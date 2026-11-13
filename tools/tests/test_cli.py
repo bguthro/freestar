@@ -103,3 +103,87 @@ def test_restore_cli_plan_error_is_clean(tmp_path, monkeypatch, capsys):
     _patch_device(monkeypatch)
     assert cli.restore_main(["--bundle", str(b), "--targets", "nope", "--yes"]) == 1
     assert "refused" in capsys.readouterr().err
+
+
+# --- safety-wiring tests (fix round 1) ---------------------------------------
+def _bundle2(tmp_path):
+    ims = []
+    for name, dev, fn, data in [("rootfs", "/dev/mmcblk0p6", "rootfs.img", b"hello rootfs"),
+                                ("uboot", "/dev/mmcblk0p1", "uboot.img", b"uboot-bytes")]:
+        (tmp_path / fn).write_bytes(data)
+        ims.append(PartitionImage(name, dev, fn, len(data),
+                                  hashlib.sha256(data).hexdigest(), "u", 2048))
+    m = BackupManifest("0.1", "2026-11-13T00:00:00Z", "Seestar S50", "aarch64", 512,
+                       None, None, ims, [])
+    (tmp_path / "manifest.json").write_text(m.to_json())
+    return tmp_path
+
+
+def _patch_device2(monkeypatch):
+    parts = [Partition(1, "/dev/mmcblk0p1", "", "uboot", "u1", "", 1 << 20, 64),
+             Partition(6, "/dev/mmcblk0p6", "", "rootfs", "u6", "ext4", 1 << 20, 2048)]
+    prof = DeviceProfile("Seestar S50", "aarch64", "/dev/mmcblk0", "/dev/mmcblk0p5",
+                         True, 2048, 512, parts)
+    runner = _Runner()
+    monkeypatch.setattr(cli, "_connect", lambda host, user: (runner, prof))
+    seen = {"plan": [], "ssh": [], "usb": []}
+    import seestar_recovery.restore as R
+    real_plan = R.plan_restore
+
+    def plan(manifest, profile, targets, **k):
+        seen["plan"].append((list(targets), k))
+        return real_plan(manifest, profile, targets, **k)
+    monkeypatch.setattr(R, "plan_restore", plan)
+    monkeypatch.setattr(R, "restore_via_ssh",
+                        lambda runner, actions, root_dev, **k: seen["ssh"].append(
+                            (actions, root_dev, k)))
+    import seestar_recovery.rkdeveloptool as K
+    monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: "TOOL")
+    monkeypatch.setattr(K, "restore_via_rockusb",
+                        lambda *a, **k: seen["usb"].append((a, k)))
+    return prof, seen
+
+
+def test_restore_cli_ssh_wiring_no_bootloader_flag(tmp_path, monkeypatch):
+    b = _bundle2(tmp_path)
+    prof, seen = _patch_device2(monkeypatch)
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes"]) == 0
+    (_, root_dev, k), = seen["ssh"]
+    assert root_dev == prof.root_dev
+    assert k["bootloader_dev"] == "/dev/mmcblk0p1"
+    assert k["allow_bootloader"] is False
+    assert seen["plan"][0][1]["allow_bootloader"] is False
+
+
+def test_restore_cli_ssh_wiring_with_bootloader_flag(tmp_path, monkeypatch):
+    b = _bundle2(tmp_path)
+    prof, seen = _patch_device2(monkeypatch)
+    assert cli.restore_main(["--bundle", str(b), "--targets", "uboot", "--yes",
+                             "--i-understand-bootloader-risk"]) == 0
+    (_, _, k), = seen["ssh"]
+    assert k["bootloader_dev"] == "/dev/mmcblk0p1"
+    assert k["allow_bootloader"] is True
+    assert seen["plan"][0][1]["allow_bootloader"] is True
+
+
+def test_restore_cli_all_excludes_uboot_unless_flag(tmp_path, monkeypatch):
+    b = _bundle2(tmp_path)
+    _, seen = _patch_device2(monkeypatch)
+    assert cli.restore_main(["--bundle", str(b), "--targets", "all", "--dry-run"]) == 0
+    assert "uboot" not in seen["plan"][0][0] and "rootfs" in seen["plan"][0][0]
+    assert cli.restore_main(["--bundle", str(b), "--targets", "all", "--dry-run",
+                             "--i-understand-bootloader-risk"]) == 0
+    assert "uboot" in seen["plan"][1][0]
+
+
+def test_restore_cli_usb_dispatch(tmp_path, monkeypatch):
+    b = _bundle2(tmp_path)
+    prof, seen = _patch_device2(monkeypatch)
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes",
+                             "--via", "usb"]) == 0
+    assert seen["ssh"] == []
+    (a, k), = seen["usb"]
+    tool, actions, profile, bundle = a
+    assert tool == "TOOL" and profile is prof and bundle == b
+    assert [x.name for x in actions] == ["rootfs"]
+    assert k["allow_bootloader"] is False
