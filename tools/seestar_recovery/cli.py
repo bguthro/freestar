@@ -61,6 +61,91 @@ def backup_main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _connect(host: str, user: str | None):
+    """Discover the device over SSH. Returns (runner, profile)."""
+    from .discover import discover_device
+    from .ssh import SSHRunner
+
+    runner = SSHRunner(host, user)
+    return runner, discover_device(runner)
+
+
 def restore_main(argv: list[str] | None = None) -> int:
-    print("seestar-restore: not implemented yet", file=sys.stderr)
-    return 2
+    ap = argparse.ArgumentParser(prog="seestar-restore")
+    ap.add_argument("--bundle", required=True, help="backup bundle directory")
+    ap.add_argument("--targets", default="all",
+                    help="comma-separated partition names, or 'all' (default)")
+    ap.add_argument("--via", choices=["ssh", "usb"], default="ssh")
+    ap.add_argument("--host", default="seestar.local")
+    ap.add_argument("--user")
+    ap.add_argument("--i-understand-bootloader-risk", action="store_true",
+                    dest="allow_bootloader")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="print the plan and exit without writing")
+    ap.add_argument("--yes", action="store_true",
+                    help="skip the interactive confirmation")
+    args = ap.parse_args(argv)
+
+    from .restore import (BOOTLOADER_PARTITION, RestoreError, plan_restore,
+                          restore_via_ssh)
+
+    bundle = Path(args.bundle)
+    mpath = bundle / MANIFEST_NAME
+    if not mpath.is_file():
+        print(f"error: {mpath} not found", file=sys.stderr)
+        return 2
+    manifest = BackupManifest.from_json(mpath.read_text())
+
+    if args.targets.strip() == "all":
+        targets = [p.name for p in manifest.partitions
+                   if args.allow_bootloader or p.name != BOOTLOADER_PARTITION]
+    else:
+        targets = [t.strip() for t in args.targets.split(",") if t.strip()]
+    if not targets:
+        print("error: no targets selected", file=sys.stderr)
+        return 2
+
+    # Both paths need a DeviceProfile to plan, so the device must be reachable
+    # over SSH here -- for --via usb, BEFORE it is put into loader mode.
+    try:
+        runner, profile = _connect(args.host, args.user)
+        actions = plan_restore(manifest, profile, targets, bundle_dir=bundle,
+                               allow_bootloader=args.allow_bootloader)
+    except RestoreError as e:
+        print(f"restore refused: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # discovery / connection failure
+        print(f"error: could not read device profile: {e}", file=sys.stderr)
+        return 1
+
+    print(f"restore plan ({args.via}):")
+    for a in actions:
+        print(f"  {a.name}: {a.image_path} -> {a.target_dev} ({a.size_bytes} bytes)")
+    if args.dry_run:
+        print("dry run: nothing written")
+        return 0
+
+    if not args.yes:
+        print("This will OVERWRITE the partitions above. Type 'yes' to continue: ",
+              end="", flush=True)
+        if sys.stdin.readline().strip() != "yes":
+            print("aborted: nothing written", file=sys.stderr)
+            return 1
+
+    try:
+        if args.via == "ssh":
+            boot = next((p.dev for p in profile.partitions
+                         if p.partlabel == BOOTLOADER_PARTITION), None)
+            restore_via_ssh(runner, actions, root_dev=profile.root_dev,
+                            bootloader_dev=boot,
+                            allow_bootloader=args.allow_bootloader)
+        else:
+            from .rkdeveloptool import RockusbTool, restore_via_rockusb
+            print("Put the device into USB loader mode now if not already.")
+            restore_via_rockusb(RockusbTool(), actions, profile, bundle,
+                                allow_bootloader=args.allow_bootloader)
+    except RestoreError as e:
+        print(f"restore failed: {e}", file=sys.stderr)
+        return 1
+    print("restore complete")
+    return 0
