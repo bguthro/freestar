@@ -30,12 +30,11 @@ class BackupFake(FakeRunner):
         cmd = " ".join(argv)
         if "blockdev --getsz" in cmd:
             return RunResult(0, f"{TOTAL_SECTORS}\n".encode(), b"")
-        if "sha256sum" in cmd:
-            h = hashlib.sha256(self._data(cmd)).hexdigest()
-            return RunResult(0, f"{h}  -\n".encode(), b"")
         if "dd if=" in cmd and binary_out is not None:
-            binary_out.write_bytes(self._data(cmd))
-            return RunResult(0, b"", b"")
+            data = self._data(cmd)
+            binary_out.write_bytes(data)
+            err = f"{hashlib.sha256(data).hexdigest()}  -\n".encode() if "sha256sum" in cmd else b""
+            return RunResult(0, b"", err)
         if binary_out is not None:  # cat / tar
             binary_out.write_bytes(b"devicefile:" + cmd.encode())
             return RunResult(0, b"", b"")
@@ -87,3 +86,13 @@ def test_backup_detects_hash_mismatch(tmp_path):
 
     with pytest.raises(BackupError, match="rootfs"):
         run_backup(Corrupt(), _profile(), tmp_path)
+
+
+def test_backup_single_pass_read_per_region(tmp_path):
+    runner = BackupFake()
+    run_backup(runner, _profile(), tmp_path)
+    dds = [" ".join(c) for c in runner.calls if "dd if=" in " ".join(c)]
+    # 7 partitions + preamble + backup_gpt, each read exactly once, tee'd to sha256sum
+    assert len(dds) == 9
+    assert all("tee" in c and "sha256sum" in c for c in dds)
+    assert not any(c.endswith("sha256sum") or c.split()[:2] == ["sudo", "sha256sum"] for c in dds)

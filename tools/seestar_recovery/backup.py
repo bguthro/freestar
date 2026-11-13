@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import shlex
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -48,15 +50,17 @@ def _image(
     filename = f"{name}.img"
     dest = out_dir / filename
 
-    # Hash on device first (same read parameters), then stream the bytes.
-    h = runner.run(["sudo", "sh", "-c", " ".join(dd + ["2>/dev/null", "|", "sha256sum"])])
-    if h.returncode != 0 or not h.stdout.split():
-        raise BackupError(f"{name}: on-device sha256sum failed: {h.stderr.decode(errors='replace').strip()}")
-    device_sha = h.stdout.split()[0].decode().lower()
-
-    r = runner.run(["sudo", *dd], binary_out=dest)
+    # Single device read: dd output goes to stdout (host file) and, via tee, to
+    # sha256sum whose digest is emitted on stderr. The hash covers exactly the
+    # bytes transferred, so live/rw partitions cannot cause false mismatches.
+    script = " ".join(dd) + " 2>/dev/null | tee >(sha256sum 1>&2)"
+    r = runner.run(["sudo", "bash", "-c", shlex.quote(script)], binary_out=dest)
     if r.returncode != 0:
         raise BackupError(f"{name}: dd failed ({r.returncode}): {r.stderr.decode(errors='replace').strip()}")
+    m = re.search(rb"\b([0-9a-fA-F]{64})\b", r.stderr)
+    if not m:
+        raise BackupError(f"{name}: no on-device sha256 digest received")
+    device_sha = m.group(1).decode().lower()
 
     size = dest.stat().st_size
     if count is not None and size != count * sector_size:
