@@ -148,8 +148,7 @@ def restore_main(argv: list[str] | None = None) -> int:
             from .rkdeveloptool import RockusbTool, restore_via_rockusb
             print("Put the device into USB loader mode now if not already.")
             restore_via_rockusb(RockusbTool(), actions, profile, bundle,
-                                allow_bootloader=args.allow_bootloader,
-                               allow_foreign=args.allow_foreign)
+                                allow_bootloader=args.allow_bootloader)
     except RestoreError as e:
         print(f"restore failed: {e}", file=sys.stderr)
         return 1
