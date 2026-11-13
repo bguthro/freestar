@@ -8,6 +8,7 @@ from seestar_recovery.restore import RestoreError, plan_restore, restore_via_ssh
 from seestar_recovery.ssh import RunResult
 from test_discover import FakeRunner
 
+ROOT = "/dev/mmcblk0p6"
 PI_DATA = b"p" * 1024
 UBOOT_DATA = b"u" * 512
 
@@ -104,7 +105,7 @@ def test_restore_via_ssh_builds_dd(tmp_path):
         "sync": RunResult(0, b"", b""),
         "mount": RunResult(0, mount_out, b""),
     })
-    restore_via_ssh(r, acts, b)
+    restore_via_ssh(r, acts, ROOT)
     cmds = [" ".join(c) for c in r.calls]
     dd = [c for c in cmds if "dd of=/dev/mmcblk0p5 bs=1M" in c]
     assert len(dd) == 1
@@ -122,7 +123,7 @@ def test_restore_via_ssh_refuses_live_root(tmp_path):
     acts = plan_restore(_manifest(_img("rootfs", data)), _profile(), ["rootfs"], bundle_dir=b)
     r = FakeRunner({"mount": RunResult(0, b"/dev/mmcblk0p6 on / type ext4 (ro)\n", b"")})
     with pytest.raises(RestoreError, match="live root"):
-        restore_via_ssh(r, acts, b)
+        restore_via_ssh(r, acts, ROOT)
     assert not any("dd" in c for c in r.calls)
 
 
@@ -131,4 +132,35 @@ def test_restore_via_ssh_dd_failure_raises(tmp_path):
     acts = plan_restore(_manifest(_img("pi", PI_DATA)), _profile(), ["pi"], bundle_dir=b)
     r = FakeRunner({"dd of=": RunResult(1, b"", b"boom"), "mount": RunResult(0, b"", b"")})
     with pytest.raises(RestoreError, match="boom"):
-        restore_via_ssh(r, acts, b)
+        restore_via_ssh(r, acts, ROOT)
+
+
+def test_restore_refuses_inconsistent_manifest_size(tmp_path):
+    big = b"x" * 8192
+    b = _bundle(tmp_path, pi=big)
+    m = _manifest(_img("pi", big, size=100))  # lies about size, sha correct
+    with pytest.raises(RestoreError, match="inconsistent"):
+        plan_restore(m, _profile(pi_size=4096), ["pi"], bundle_dir=b)
+
+
+def test_restore_via_ssh_refuses_dev_root_mount(tmp_path):
+    data = b"r" * 512
+    b = _bundle(tmp_path, rootfs=data)
+    acts = plan_restore(_manifest(_img("rootfs", data)), _profile(), ["rootfs"], bundle_dir=b)
+    r = FakeRunner({"mount": RunResult(0, b"/dev/root on / type ext4 (ro)\n", b"")})
+    with pytest.raises(RestoreError, match="live root"):
+        restore_via_ssh(r, acts, ROOT)
+    assert not any("dd" in c for c in r.calls)
+
+
+def test_restore_via_ssh_reguards_handbuilt_uboot(tmp_path):
+    from seestar_recovery.restore import RestoreAction
+
+    a = RestoreAction("uboot", tmp_path / "uboot.img", "/dev/mmcblk0p1", 512)
+    r = FakeRunner({"mount": RunResult(0, b"", b"")})
+    with pytest.raises(RestoreError, match="bootloader"):
+        restore_via_ssh(r, [a], ROOT, bootloader_dev="/dev/mmcblk0p1")
+    a2 = RestoreAction("x", tmp_path / "x.img", "/dev/mmcblk0p1", 512)
+    with pytest.raises(RestoreError, match="bootloader"):
+        restore_via_ssh(r, [a2], ROOT, bootloader_dev="/dev/mmcblk0p1")
+    assert not any("dd" in c for c in r.calls)

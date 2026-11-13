@@ -62,6 +62,17 @@ def plan_restore(
         path = bundle / img.filename
         if not path.is_file():
             raise RestoreError(f"{name}: image file {img.filename} missing from bundle")
+        real_size = path.stat().st_size
+        if real_size != img.size_bytes:
+            raise RestoreError(
+                f"{name}: image file is {real_size} bytes but manifest says "
+                f"{img.size_bytes}; manifest/file inconsistent"
+            )
+        if real_size > part.size_bytes:
+            raise RestoreError(
+                f"{name}: image file ({real_size} bytes) is larger than partition "
+                f"{part.dev} ({part.size_bytes} bytes)"
+            )
         actual = _sha256_file(path)
         if actual != img.sha256.lower():
             raise RestoreError(
@@ -83,20 +94,35 @@ def _mounts(runner: CommandRunner) -> dict[str, str]:
     return out
 
 
-def restore_via_ssh(runner: CommandRunner, actions: list[RestoreAction], bundle_dir) -> None:
+def restore_via_ssh(
+    runner: CommandRunner,
+    actions: list[RestoreAction],
+    root_dev: str,
+    *,
+    bootloader_dev: str | None = None,
+    allow_bootloader: bool = False,
+) -> None:
     """Stream each planned image to its device partition with dd.
 
-    Raw block writes do not need `/` remounted rw, so none is done (the root
-    stays ro throughout). A target mounted elsewhere (e.g. p5 at /home/pi) is
-    unmounted first; a target mounted at `/` (the live rootfs) is refused.
-    All mount checks happen before the first write.
+    Independently of plan_restore (callers may hand-build actions), refuses:
+    any action targeting root_dev or anything mounted at `/` (covers
+    `/dev/root on /`), and the bootloader (name `uboot` or bootloader_dev)
+    unless allow_bootloader. Raw block writes do not need `/` remounted rw, so
+    none is done. A target mounted elsewhere (e.g. p5 at /home/pi) is unmounted
+    first. All checks happen before the first write.
     """
     mounts = _mounts(runner)
     for a in actions:
-        if mounts.get(a.target_dev) == "/":
+        if a.target_dev == root_dev or mounts.get(a.target_dev) == "/":
             raise RestoreError(
                 f"{a.name}: {a.target_dev} is the live root filesystem; "
                 "cannot be overwritten over SSH (use recovery mode)"
+            )
+        if (
+            a.name == BOOTLOADER_PARTITION or a.target_dev == bootloader_dev
+        ) and not allow_bootloader:
+            raise RestoreError(
+                f"{a.name}: refusing to write bootloader without allow_bootloader"
             )
     for a in actions:
         if a.target_dev in mounts:
