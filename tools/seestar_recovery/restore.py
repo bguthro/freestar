@@ -29,6 +29,7 @@ def plan_restore(
     *,
     bundle_dir,
     allow_bootloader: bool = False,
+    allow_foreign: bool = False,
 ) -> list[RestoreAction]:
     """Validate every target and return write actions; raises before any write.
 
@@ -36,18 +37,48 @@ def plan_restore(
       1. image must not exceed the target partition (would corrupt neighbours)
       2. `uboot` is never written unless allow_bootloader (USB-C recovery lifeline)
       3. on-disk image SHA-256 must match the manifest
+      4. backup must come from this device: model/arch and each target's
+         partuuid + start_sector must match unless allow_foreign
+      5. the device must expose a recognizable bootloader partition (fail
+         closed on unknown models) unless allow_bootloader
     `bundle_dir` is required so the SHA guard cannot be skipped.
     """
     bundle = Path(bundle_dir)
     images = {p.name: p for p in manifest.partitions}
     parts = {p.partlabel: p for p in profile.partitions}
     actions: list[RestoreAction] = []
+    if not allow_foreign:
+        if manifest.model != profile.model or manifest.arch != profile.arch:
+            raise RestoreError(
+                f"backup is from a different device (backup model/arch "
+                f"{manifest.model!r}/{manifest.arch!r} vs device "
+                f"{profile.model!r}/{profile.arch!r}); pass allow_foreign to override"
+            )
+    if not allow_bootloader and not any(
+        p.partlabel == BOOTLOADER_PARTITION for p in profile.partitions
+    ):
+        raise RestoreError(
+            "no recognizable bootloader partition; refusing -- pass "
+            "--i-understand-bootloader-risk to override"
+        )
     for name in targets:
         if name not in images:
             raise RestoreError(f"{name}: not present in backup manifest")
         if name not in parts:
             raise RestoreError(f"{name}: no such partition on target device")
         img, part = images[name], parts[name]
+
+        if not allow_foreign:
+            if img.partuuid != part.partuuid:
+                raise RestoreError(
+                    f"{name}: partuuid mismatch (backup {img.partuuid!r} vs device "
+                    f"{part.partuuid!r}); backup is from a different device"
+                )
+            if img.start_sector != part.start_sector:
+                raise RestoreError(
+                    f"{name}: start_sector mismatch (backup {img.start_sector} vs "
+                    f"device {part.start_sector}); partition layout differs"
+                )
 
         if name == BOOTLOADER_PARTITION and not allow_bootloader:
             raise RestoreError(
@@ -94,6 +125,14 @@ def _mounts(runner: CommandRunner) -> dict[str, str]:
     return out
 
 
+def _active_swaps(runner: CommandRunner) -> set[str]:
+    r = runner.run(["cat", "/proc/swaps"])
+    if r.returncode != 0:
+        raise RestoreError("cannot read /proc/swaps; refusing to write")
+    lines = r.stdout.decode(errors="replace").splitlines()[1:]  # skip header
+    return {ln.split()[0] for ln in lines if ln.split()}
+
+
 def restore_via_ssh(
     runner: CommandRunner,
     actions: list[RestoreAction],
@@ -101,6 +140,7 @@ def restore_via_ssh(
     *,
     bootloader_dev: str | None = None,
     allow_bootloader: bool = False,
+    valid_devs: set[str] | None = None,
 ) -> None:
     """Stream each planned image to its device partition with dd.
 
@@ -110,9 +150,25 @@ def restore_via_ssh(
     unless allow_bootloader. Raw block writes do not need `/` remounted rw, so
     none is done. A target mounted elsewhere (e.g. p5 at /home/pi) is unmounted
     first. All checks happen before the first write.
+
+    `valid_devs` is the set of known partition devices; any action whose
+    target is not in it (e.g. the whole disk /dev/mmcblk0) is refused. None
+    means no device is known, so everything is refused (fail closed). Targets
+    that are active swap (/proc/swaps) are refused.
     """
     mounts = _mounts(runner)
+    swaps = _active_swaps(runner)
     for a in actions:
+        if valid_devs is None or a.target_dev not in valid_devs:
+            raise RestoreError(
+                f"{a.name}: {a.target_dev} is not a known partition device of "
+                "this device; refusing"
+            )
+        if a.target_dev in swaps:
+            raise RestoreError(
+                f"{a.name}: {a.target_dev} is active swap; refusing to overwrite "
+                "(run swapoff first; restoring swap content is not meaningful)"
+            )
         if a.target_dev == root_dev or mounts.get(a.target_dev) == "/":
             raise RestoreError(
                 f"{a.name}: {a.target_dev} is the live root filesystem; "

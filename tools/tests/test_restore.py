@@ -25,11 +25,16 @@ def _profile(pi_size=4096, uboot_size=4096):
     )
 
 
+IDX = {"uboot": 1, "pi": 5, "rootfs": 6}
+VALID = {"/dev/mmcblk0p1", "/dev/mmcblk0p5", "/dev/mmcblk0p6", "/dev/mmcblk0p7"}
+SWAPS_NONE = b"Filename\tType\tSize\tUsed\tPriority\n"
+
+
 def _img(name, data, size=None, sha=None):
     return PartitionImage(
         name=name, source_dev="/dev/x", filename=f"{name}.img",
         size_bytes=len(data) if size is None else size,
-        sha256=sha or hashlib.sha256(data).hexdigest(), partuuid="u", start_sector=0,
+        sha256=sha or hashlib.sha256(data).hexdigest(), partuuid=f"uuid{IDX[name]}", start_sector=IDX[name] * 1000,
     )
 
 
@@ -99,13 +104,13 @@ def test_restore_via_ssh_builds_dd(tmp_path):
     b = _bundle(tmp_path, pi=PI_DATA)
     acts = plan_restore(_manifest(_img("pi", PI_DATA)), _profile(), ["pi"], bundle_dir=b)
     mount_out = b"/dev/mmcblk0p6 on / type ext4 (ro)\n/dev/mmcblk0p5 on /home/pi type ext4 (rw)\n"
-    r = FakeRunner({
+    r = FakeRunner({"cat /proc/swaps": RunResult(0, SWAPS_NONE, b""), 
         "umount": RunResult(0, b"", b""),
         "dd of=": RunResult(0, b"", b""),
         "sync": RunResult(0, b"", b""),
         "mount": RunResult(0, mount_out, b""),
     })
-    restore_via_ssh(r, acts, ROOT)
+    restore_via_ssh(r, acts, ROOT, valid_devs=VALID)
     cmds = [" ".join(c) for c in r.calls]
     dd = [c for c in cmds if "dd of=/dev/mmcblk0p5 bs=1M" in c]
     assert len(dd) == 1
@@ -121,18 +126,18 @@ def test_restore_via_ssh_refuses_live_root(tmp_path):
     data = b"r" * 512
     b = _bundle(tmp_path, rootfs=data)
     acts = plan_restore(_manifest(_img("rootfs", data)), _profile(), ["rootfs"], bundle_dir=b)
-    r = FakeRunner({"mount": RunResult(0, b"/dev/mmcblk0p6 on / type ext4 (ro)\n", b"")})
+    r = FakeRunner({"cat /proc/swaps": RunResult(0, SWAPS_NONE, b""), "mount": RunResult(0, b"/dev/mmcblk0p6 on / type ext4 (ro)\n", b"")})
     with pytest.raises(RestoreError, match="live root"):
-        restore_via_ssh(r, acts, ROOT)
+        restore_via_ssh(r, acts, ROOT, valid_devs=VALID)
     assert not any("dd" in c for c in r.calls)
 
 
 def test_restore_via_ssh_dd_failure_raises(tmp_path):
     b = _bundle(tmp_path, pi=PI_DATA)
     acts = plan_restore(_manifest(_img("pi", PI_DATA)), _profile(), ["pi"], bundle_dir=b)
-    r = FakeRunner({"dd of=": RunResult(1, b"", b"boom"), "mount": RunResult(0, b"", b"")})
+    r = FakeRunner({"cat /proc/swaps": RunResult(0, SWAPS_NONE, b""), "dd of=": RunResult(1, b"", b"boom"), "mount": RunResult(0, b"", b"")})
     with pytest.raises(RestoreError, match="boom"):
-        restore_via_ssh(r, acts, ROOT)
+        restore_via_ssh(r, acts, ROOT, valid_devs=VALID)
 
 
 def test_restore_refuses_inconsistent_manifest_size(tmp_path):
@@ -147,9 +152,9 @@ def test_restore_via_ssh_refuses_dev_root_mount(tmp_path):
     data = b"r" * 512
     b = _bundle(tmp_path, rootfs=data)
     acts = plan_restore(_manifest(_img("rootfs", data)), _profile(), ["rootfs"], bundle_dir=b)
-    r = FakeRunner({"mount": RunResult(0, b"/dev/root on / type ext4 (ro)\n", b"")})
+    r = FakeRunner({"cat /proc/swaps": RunResult(0, SWAPS_NONE, b""), "mount": RunResult(0, b"/dev/root on / type ext4 (ro)\n", b"")})
     with pytest.raises(RestoreError, match="live root"):
-        restore_via_ssh(r, acts, ROOT)
+        restore_via_ssh(r, acts, ROOT, valid_devs=VALID)
     assert not any("dd" in c for c in r.calls)
 
 
@@ -157,10 +162,81 @@ def test_restore_via_ssh_reguards_handbuilt_uboot(tmp_path):
     from seestar_recovery.restore import RestoreAction
 
     a = RestoreAction("uboot", tmp_path / "uboot.img", "/dev/mmcblk0p1", 512)
-    r = FakeRunner({"mount": RunResult(0, b"", b"")})
+    r = FakeRunner({"cat /proc/swaps": RunResult(0, SWAPS_NONE, b""), "mount": RunResult(0, b"", b"")})
     with pytest.raises(RestoreError, match="bootloader"):
-        restore_via_ssh(r, [a], ROOT, bootloader_dev="/dev/mmcblk0p1")
+        restore_via_ssh(r, [a], ROOT, bootloader_dev="/dev/mmcblk0p1", valid_devs=VALID)
     a2 = RestoreAction("x", tmp_path / "x.img", "/dev/mmcblk0p1", 512)
     with pytest.raises(RestoreError, match="bootloader"):
-        restore_via_ssh(r, [a2], ROOT, bootloader_dev="/dev/mmcblk0p1")
+        restore_via_ssh(r, [a2], ROOT, bootloader_dev="/dev/mmcblk0p1", valid_devs=VALID)
     assert not any("dd" in c for c in r.calls)
+
+
+# --- final-review fixes -------------------------------------------------------
+def _plan_pi(tmp_path, manifest=None, profile=None, **kw):
+    b = _bundle(tmp_path, pi=PI_DATA)
+    return plan_restore(manifest or _manifest(_img("pi", PI_DATA)),
+                        profile or _profile(), ["pi"], bundle_dir=b, **kw)
+
+
+def test_plan_refuses_foreign_model_and_arch(tmp_path):
+    m = BackupManifest("0", "now", "other-model", "armv7l", 512, None, None, [_img("pi", PI_DATA)])
+    with pytest.raises(RestoreError, match="different device"):
+        _plan_pi(tmp_path, manifest=m)
+    assert _plan_pi(tmp_path, manifest=m, allow_foreign=True)
+    m2 = BackupManifest("0", "now", "m", "aarch64", 512, None, None, [_img("pi", PI_DATA)])
+    with pytest.raises(RestoreError, match="different device"):
+        _plan_pi(tmp_path, manifest=m2)
+
+
+def test_plan_refuses_partuuid_mismatch(tmp_path):
+    img = _img("pi", PI_DATA)
+    img.partuuid = "someone-else"
+    m = _manifest(img)
+    with pytest.raises(RestoreError, match="partuuid mismatch"):
+        _plan_pi(tmp_path, manifest=m)
+    assert _plan_pi(tmp_path, manifest=m, allow_foreign=True)
+
+
+def test_plan_refuses_start_sector_mismatch(tmp_path):
+    img = _img("pi", PI_DATA)
+    img.start_sector = 999
+    m = _manifest(img)
+    with pytest.raises(RestoreError, match="start_sector mismatch"):
+        _plan_pi(tmp_path, manifest=m)
+    assert _plan_pi(tmp_path, manifest=m, allow_foreign=True)
+
+
+def test_plan_fails_closed_without_bootloader_partition(tmp_path):
+    prof = _profile()
+    prof.partitions = [p for p in prof.partitions if p.partlabel != "uboot"]
+    with pytest.raises(RestoreError, match="no recognizable bootloader partition"):
+        _plan_pi(tmp_path, profile=prof)
+    assert _plan_pi(tmp_path, profile=prof, allow_bootloader=True)
+
+
+def test_restore_via_ssh_refuses_whole_disk_and_unknown_dev(tmp_path):
+    from seestar_recovery.restore import RestoreAction
+
+    r = FakeRunner({"cat /proc/swaps": RunResult(0, SWAPS_NONE, b""),
+                    "mount": RunResult(0, b"", b"")})
+    for dev in ("/dev/mmcblk0", "/dev/sda1"):
+        a = RestoreAction("pi", tmp_path / "pi.img", dev, 512)
+        with pytest.raises(RestoreError, match="not a known partition"):
+            restore_via_ssh(r, [a], ROOT, valid_devs=VALID)
+    a = RestoreAction("pi", tmp_path / "pi.img", "/dev/mmcblk0p5", 512)
+    with pytest.raises(RestoreError, match="not a known partition"):
+        restore_via_ssh(r, [a], ROOT)  # fail closed without valid_devs
+    assert not any("dd" in " ".join(c) for c in r.calls)
+
+
+def test_restore_via_ssh_refuses_active_swap(tmp_path):
+    from seestar_recovery.restore import RestoreAction
+
+    swaps = SWAPS_NONE + b"/dev/mmcblk0p7 partition 1024 0 -2\n"
+    r = FakeRunner({"cat /proc/swaps": RunResult(0, swaps, b""),
+                    "mount": RunResult(0, b"", b"")})
+    a_ok = RestoreAction("pi", tmp_path / "pi.img", "/dev/mmcblk0p5", 512)
+    a = RestoreAction("swap", tmp_path / "swap.img", "/dev/mmcblk0p7", 512)
+    with pytest.raises(RestoreError, match="active swap"):
+        restore_via_ssh(r, [a_ok, a], ROOT, valid_devs=VALID)
+    assert not any("dd" in " ".join(c) or "umount" in " ".join(c) for c in r.calls)

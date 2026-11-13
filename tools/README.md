@@ -2,8 +2,12 @@
 
 ## USB-C loader-mode restore (rkdeveloptool)
 
-The USB-C path is the recovery lifeline: it works even when the OS will not boot.
-It drives `rkdeveloptool` on the host to write partitions by sector offset
+The USB-C path is the recovery lifeline for a device whose OS will not boot, but
+note the limits of the CLI today: `seestar-restore --via usb` builds its restore
+plan from an SSH discovery of the device, so CLI-driven restore needs an
+SSH-reachable (booting) device. CLI planning from loader mode / offline is a
+future enhancement. For a truly non-booting device, use the manual procedure
+below. The USB-C path drives `rkdeveloptool` on the host to write partitions by sector offset
 (`rkdeveloptool wl <start_sector> <image>`) while the scope is in Rockchip loader
 mode (USB id `2207`, "USB download gadget"). No DRAM-init loader blob is needed.
 
@@ -23,14 +27,31 @@ There is no Homebrew formula. Build from source (dependency: libusb):
 Verify with `rkdeveloptool ld` (prints nothing useful until a device is attached).
 On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 
-### Flow
+### Flow (CLI, device still reachable over SSH)
 
 1. Connect the scope via USB-C.
-2. Enter loader mode: over SSH the tool runs `sudo reboot loader`
-   (`RockusbTool.enter_loader`); the device re-enumerates as `0x2207`.
-3. `restore_via_rockusb` waits for the device (default 60 s), then writes each
-   planned image with `wl <start_sector>` using the partition table from the backup profile.
-4. `RockusbTool.reset()` (`rkdeveloptool rd`) reboots the device.
+2. Put the device into loader mode yourself. The CLI does NOT do this and does not
+   call `reset()`:
+
+       ssh <user>@<host> sudo reboot loader
+
+   The device re-enumerates as `0x2207`.
+3. Run `seestar-restore --via usb ...`; `restore_via_rockusb` waits for the device
+   (default 60 s), then writes each planned image with `wl <start_sector>` using
+   the partition table from the discovered profile.
+4. When finished, power-cycle the scope (unplug USB-C and power, wait, reconnect)
+   to return to normal boot.
+
+### Manual recovery (device will not boot)
+
+1. Put the scope in loader mode: `ssh ... sudo reboot loader` if it still boots, or
+   the hardware maskrom method otherwise. Confirm with `rkdeveloptool ld`.
+2. For each backup image, take its `start_sector` from `manifest.json` and run:
+
+       rkdeveloptool wl <start_sector> <image>
+
+   Never write `uboot` unless you intend to replace the stock bootloader.
+3. Power-cycle the scope to boot normally.
 
 ### Power-cycle recovery
 

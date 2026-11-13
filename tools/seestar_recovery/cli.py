@@ -80,6 +80,9 @@ def restore_main(argv: list[str] | None = None) -> int:
     ap.add_argument("--user")
     ap.add_argument("--i-understand-bootloader-risk", action="store_true",
                     dest="allow_bootloader")
+    ap.add_argument("--i-understand-foreign-device", action="store_true",
+                    dest="allow_foreign",
+                    help="allow restoring a backup taken from a different device")
     ap.add_argument("--dry-run", action="store_true",
                     help="print the plan and exit without writing")
     ap.add_argument("--yes", action="store_true",
@@ -110,7 +113,8 @@ def restore_main(argv: list[str] | None = None) -> int:
     try:
         runner, profile = _connect(args.host, args.user)
         actions = plan_restore(manifest, profile, targets, bundle_dir=bundle,
-                               allow_bootloader=args.allow_bootloader)
+                               allow_bootloader=args.allow_bootloader,
+                               allow_foreign=args.allow_foreign)
     except RestoreError as e:
         print(f"restore refused: {e}", file=sys.stderr)
         return 1
@@ -138,12 +142,14 @@ def restore_main(argv: list[str] | None = None) -> int:
                          if p.partlabel == BOOTLOADER_PARTITION), None)
             restore_via_ssh(runner, actions, root_dev=profile.root_dev,
                             bootloader_dev=boot,
+                            valid_devs={p.dev for p in profile.partitions},
                             allow_bootloader=args.allow_bootloader)
         else:
             from .rkdeveloptool import RockusbTool, restore_via_rockusb
             print("Put the device into USB loader mode now if not already.")
             restore_via_rockusb(RockusbTool(), actions, profile, bundle,
-                                allow_bootloader=args.allow_bootloader)
+                                allow_bootloader=args.allow_bootloader,
+                               allow_foreign=args.allow_foreign)
     except RestoreError as e:
         print(f"restore failed: {e}", file=sys.stderr)
         return 1

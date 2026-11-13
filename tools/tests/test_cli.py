@@ -56,7 +56,8 @@ class _Runner:
 
 
 def _patch_device(monkeypatch):
-    parts = [Partition(6, "/dev/mmcblk0p6", "", "rootfs", "u6", "ext4", 1 << 20, 2048)]
+    parts = [Partition(1, "/dev/mmcblk0p1", "", "uboot", "u1", "", 1 << 20, 64),
+             Partition(6, "/dev/mmcblk0p6", "", "rootfs", "u6", "ext4", 1 << 20, 2048)]
     prof = DeviceProfile("Seestar S50", "aarch64", "/dev/mmcblk0", "/dev/mmcblk0p5",
                          True, 2048, 512, parts)
     runner = _Runner()
@@ -108,11 +109,12 @@ def test_restore_cli_plan_error_is_clean(tmp_path, monkeypatch, capsys):
 # --- safety-wiring tests (fix round 1) ---------------------------------------
 def _bundle2(tmp_path):
     ims = []
-    for name, dev, fn, data in [("rootfs", "/dev/mmcblk0p6", "rootfs.img", b"hello rootfs"),
-                                ("uboot", "/dev/mmcblk0p1", "uboot.img", b"uboot-bytes")]:
+    for name, dev, fn, data, uuid, start in [
+            ("rootfs", "/dev/mmcblk0p6", "rootfs.img", b"hello rootfs", "u6", 2048),
+            ("uboot", "/dev/mmcblk0p1", "uboot.img", b"uboot-bytes", "u1", 64)]:
         (tmp_path / fn).write_bytes(data)
         ims.append(PartitionImage(name, dev, fn, len(data),
-                                  hashlib.sha256(data).hexdigest(), "u", 2048))
+                                  hashlib.sha256(data).hexdigest(), uuid, start))
     m = BackupManifest("0.1", "2026-11-13T00:00:00Z", "Seestar S50", "aarch64", 512,
                        None, None, ims, [])
     (tmp_path / "manifest.json").write_text(m.to_json())
@@ -187,3 +189,32 @@ def test_restore_cli_usb_dispatch(tmp_path, monkeypatch):
     assert tool == "TOOL" and profile is prof and bundle == b
     assert [x.name for x in actions] == ["rootfs"]
     assert k["allow_bootloader"] is False
+
+
+def test_restore_cli_foreign_flag_threaded_and_default_refuses(tmp_path, monkeypatch, capsys):
+    b = _bundle2(tmp_path)
+    prof, seen = _patch_device2(monkeypatch)
+    prof.model = "Other"
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run"]) == 1
+    assert "different device" in capsys.readouterr().err
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run",
+                             "--i-understand-foreign-device"]) == 0
+    assert seen["plan"][-1][1]["allow_foreign"] is True
+
+
+def test_restore_cli_no_bootloader_partition_refused_unless_flag(tmp_path, monkeypatch, capsys):
+    b = _bundle2(tmp_path)
+    prof, seen = _patch_device2(monkeypatch)
+    prof.partitions = [p for p in prof.partitions if p.partlabel != "uboot"]
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes"]) == 1
+    assert "no recognizable bootloader" in capsys.readouterr().err
+    assert seen["ssh"] == []
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes",
+                             "--i-understand-bootloader-risk"]) == 0
+
+
+def test_restore_cli_passes_valid_devs(tmp_path, monkeypatch):
+    b = _bundle2(tmp_path)
+    prof, seen = _patch_device2(monkeypatch)
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes"]) == 0
+    assert seen["ssh"][0][2]["valid_devs"] == {"/dev/mmcblk0p1", "/dev/mmcblk0p6"}
