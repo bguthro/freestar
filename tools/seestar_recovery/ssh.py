@@ -17,7 +17,12 @@ class RunResult:
 
 class CommandRunner(Protocol):
     def run(
-        self, argv: list[str], *, capture: bool = True, binary_out: Path | None = None
+        self,
+        argv: list[str],
+        *,
+        capture: bool = True,
+        binary_out: Path | None = None,
+        stdin_file: Path | None = None,
     ) -> RunResult: ...
 
 
@@ -28,9 +33,20 @@ class SSHRunner:
         self.opts = list(opts)
 
     def run(
-        self, argv: list[str], *, capture: bool = True, binary_out: Path | None = None
+        self,
+        argv: list[str],
+        *,
+        capture: bool = True,
+        binary_out: Path | None = None,
+        stdin_file: Path | None = None,
     ) -> RunResult:
         full = ["ssh", *self.opts, f"{self.user}@{self.host}", "--", *argv]
+        if stdin_file is not None:
+            with open(stdin_file, "rb") as f:
+                p = subprocess.run(
+                    full, stdin=f, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+                )
+            return RunResult(p.returncode, p.stdout or b"", p.stderr or b"")
         if binary_out is not None:
             with open(binary_out, "wb") as f:
                 p = subprocess.run(full, stdout=f, stderr=subprocess.PIPE)

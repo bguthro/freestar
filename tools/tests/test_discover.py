@@ -17,9 +17,11 @@ class FakeRunner:
     def __init__(self, responses: dict[str, RunResult] | None = None):
         self.responses = responses or {}
         self.calls: list[list[str]] = []
+        self.stdin_files: list = []
 
-    def run(self, argv, *, capture=True, binary_out=None):
+    def run(self, argv, *, capture=True, binary_out=None, stdin_file=None):
         self.calls.append(list(argv))
+        self.stdin_files.append(stdin_file)
         cmd = " ".join(argv)
         for needle, result in self.responses.items():
             if needle in cmd:
