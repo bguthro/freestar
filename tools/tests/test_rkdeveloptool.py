@@ -84,8 +84,11 @@ def _prof():
     return p
 
 
-def _act():
-    return RestoreAction("rootfs", Path("/b/rootfs.img"), "/dev/mmcblk0p7", 10)
+def _act(tmp_path=None, size=10, name="rootfs"):
+    d = Path(tmp_path) if tmp_path else Path("/b")
+    if tmp_path:
+        (d / f"{name}.img").write_bytes(b"\0" * size)
+    return RestoreAction(name, d / f"{name}.img", "/dev/mmcblk0p7", size)
 
 
 def test_rockusb_restore_errors_when_unavailable():
@@ -93,17 +96,48 @@ def test_rockusb_restore_errors_when_unavailable():
         restore_via_rockusb(FakeTool(available=False), [_act()], _prof(), Path("/b"))
 
 
-def test_rockusb_restore_errors_when_no_device():
+def test_rockusb_restore_errors_when_no_device(tmp_path):
     t = FakeTool(device=False)
     with pytest.raises(RestoreError, match="no device in loader mode"):
-        restore_via_rockusb(t, [_act()], _prof(), Path("/b"))
+        restore_via_rockusb(t, [_act(tmp_path)], _prof(), tmp_path)
     assert t.writes == []
 
 
-def test_restore_writes_by_start_sector():
+def test_restore_writes_by_start_sector(tmp_path):
     t = FakeTool()
-    restore_via_rockusb(t, [_act()], _prof(), Path("/b"))
-    assert t.writes == [(1277952, Path("/b/rootfs.img"))]
+    a = _act(tmp_path)
+    restore_via_rockusb(t, [a], _prof(), tmp_path)
+    assert t.writes == [(1277952, a.image_path)]
+
+
+def test_uboot_refused_by_default(tmp_path):
+    prof = _prof()
+    prof.partitions.append(Partition(1, "/dev/mmcblk0p1", "", "uboot", "u", "", 1 << 20, 16384))
+    t = FakeTool()
+    with pytest.raises(RestoreError, match="bootloader"):
+        restore_via_rockusb(t, [_act(tmp_path, name="uboot")], prof, tmp_path)
+    assert t.writes == []
+    restore_via_rockusb(t, [_act(tmp_path, name="uboot")], prof, tmp_path, allow_bootloader=True)
+    assert t.writes[0][0] == 16384
+
+
+def test_oversized_image_refused_before_any_write(tmp_path):
+    t = FakeTool()
+    good = _act(tmp_path)
+    big = _act(tmp_path, size=(1 << 20) + 1, name="rootfs")
+    prof = _prof()
+    prof.partitions.append(Partition(8, "/dev/mmcblk0p8", "", "data", "u", "", 100, 99))
+    over = _act(tmp_path, size=101, name="data")
+    with pytest.raises(RestoreError, match="larger than partition"):
+        restore_via_rockusb(t, [good, over], prof, tmp_path)
+    assert t.writes == []
+
+
+def test_missing_image_refused(tmp_path):
+    t = FakeTool()
+    with pytest.raises(RestoreError, match="missing"):
+        restore_via_rockusb(t, [_act()], _prof(), tmp_path)
+    assert t.writes == []
 
 
 def test_unknown_partition_errors_before_writes():

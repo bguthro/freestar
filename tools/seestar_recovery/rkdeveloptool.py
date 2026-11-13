@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 from .discover import DeviceProfile
-from .restore import RestoreAction, RestoreError
+from .restore import BOOTLOADER_PARTITION, RestoreAction, RestoreError
 from .ssh import CommandRunner, RunResult
 
 ROCKCHIP_VID = "2207"
@@ -83,6 +83,8 @@ def restore_via_rockusb(
     actions: list[RestoreAction],
     profile: DeviceProfile,
     bundle_dir: Path,
+    *,
+    allow_bootloader: bool = False,
 ) -> None:
     """Write each action's image by start sector while the device is in loader mode."""
     if not tool.is_available():
@@ -90,9 +92,22 @@ def restore_via_rockusb(
             "rkdeveloptool not found; build/install it (see tools/README.md)"
         )
     parts = {p.partlabel: p for p in profile.partitions}
-    for a in actions:  # resolve everything before the first write
+    for a in actions:  # validate everything before the first write
         if a.name not in parts:
             raise RestoreError(f"{a.name}: no such partition in device profile")
+        if a.name == BOOTLOADER_PARTITION and not allow_bootloader:
+            raise RestoreError(
+                f"{a.name}: refusing to write bootloader without allow_bootloader "
+                "(stock U-Boot is the USB-C recovery lifeline)"
+            )
+        if not a.image_path.is_file():
+            raise RestoreError(f"{a.name}: image file {a.image_path} missing")
+        size = a.image_path.stat().st_size
+        if size > parts[a.name].size_bytes:
+            raise RestoreError(
+                f"{a.name}: image file ({size} bytes) is larger than partition "
+                f"{parts[a.name].dev} ({parts[a.name].size_bytes} bytes)"
+            )
     if not tool.wait_for_device():
         raise RestoreError(
             "no device in loader mode; run `sudo reboot loader` over SSH or "
