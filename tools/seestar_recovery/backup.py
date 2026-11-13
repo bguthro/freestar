@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .discover import DeviceProfile
+from .manifest import BackupManifest, PartitionImage, _sha256_file, system_partition_names
+from .ssh import CommandRunner
+
+TOOL_VERSION = "0.1.0"
+GPT_BACKUP_SECTORS = 33
+DEVICE_DIR = "device"
+# (remote argv, local filename under out_dir/device/)
+DEVICE_FILES = [
+    (["sudo", "cat", "/boot/zwoair_license"], "zwoair_license"),
+    (["sudo", "cat", "/boot/ASIAIR_Config.txt"], "ASIAIR_Config.txt"),
+    (["sudo", "tar", "-C", "/home/pi", "-cf", "-", ".config"], "home_pi_config.tar"),
+]
+
+
+class BackupError(RuntimeError):
+    pass
+
+
+def _dd_args(dev: str, sector_size: int, skip: int | None, count: int | None) -> list[str]:
+    if count is None:
+        return ["dd", f"if={dev}", "bs=1M"]
+    args = ["dd", f"if={dev}", f"bs={sector_size}"]
+    if skip:
+        args.append(f"skip={skip}")
+    args.append(f"count={count}")
+    return args
+
+
+def _image(
+    runner: CommandRunner,
+    out_dir: Path,
+    name: str,
+    dev: str,
+    *,
+    sector_size: int,
+    partuuid: str = "",
+    start_sector: int = 0,
+    skip: int | None = None,
+    count: int | None = None,
+) -> PartitionImage:
+    dd = _dd_args(dev, sector_size, skip, count)
+    filename = f"{name}.img"
+    dest = out_dir / filename
+
+    # Hash on device first (same read parameters), then stream the bytes.
+    h = runner.run(["sudo", "sh", "-c", " ".join(dd + ["2>/dev/null", "|", "sha256sum"])])
+    if h.returncode != 0 or not h.stdout.split():
+        raise BackupError(f"{name}: on-device sha256sum failed: {h.stderr.decode(errors='replace').strip()}")
+    device_sha = h.stdout.split()[0].decode().lower()
+
+    r = runner.run(["sudo", *dd], binary_out=dest)
+    if r.returncode != 0:
+        raise BackupError(f"{name}: dd failed ({r.returncode}): {r.stderr.decode(errors='replace').strip()}")
+
+    size = dest.stat().st_size
+    if count is not None and size != count * sector_size:
+        raise BackupError(f"{name}: short read ({size} bytes, expected {count * sector_size})")
+    host_sha = _sha256_file(dest)
+    if host_sha != device_sha:
+        raise BackupError(f"{name}: sha256 mismatch (device {device_sha}, host {host_sha})")
+    return PartitionImage(
+        name=name,
+        source_dev=dev,
+        filename=filename,
+        size_bytes=size,
+        sha256=host_sha,
+        partuuid=partuuid,
+        start_sector=start_sector,
+    )
+
+
+def run_backup(
+    runner: CommandRunner, profile: DeviceProfile, out_dir: Path, *, include_data: bool = False
+) -> BackupManifest:
+    if not profile.root_is_ro:
+        raise BackupError("root not read-only; refusing inconsistent backup")
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ss = profile.sector_size
+
+    names = system_partition_names(profile)
+    if include_data:
+        names = [p.partlabel for p in profile.partitions]
+    wanted = [p for p in profile.partitions if p.partlabel in names]
+
+    sz = runner.run(["sudo", "blockdev", "--getsz", profile.emmc_dev])
+    try:
+        total_sectors = int(sz.stdout.strip())
+    except ValueError:
+        raise BackupError(f"cannot determine size of {profile.emmc_dev}") from None
+    if sz.returncode != 0 or total_sectors <= GPT_BACKUP_SECTORS:
+        raise BackupError(f"cannot determine size of {profile.emmc_dev}")
+
+    preamble = _image(
+        runner, out_dir, "preamble", profile.emmc_dev,
+        sector_size=ss, count=profile.first_part_start_sector,
+    )
+    backup_gpt = _image(
+        runner, out_dir, "backup_gpt", profile.emmc_dev,
+        sector_size=ss, skip=total_sectors - GPT_BACKUP_SECTORS, count=GPT_BACKUP_SECTORS,
+        start_sector=total_sectors - GPT_BACKUP_SECTORS,
+    )
+    images = [
+        _image(
+            runner, out_dir, p.partlabel, p.dev,
+            sector_size=ss, partuuid=p.partuuid, start_sector=p.start_sector,
+        )
+        for p in wanted
+    ]
+
+    dev_dir = out_dir / DEVICE_DIR
+    dev_dir.mkdir(exist_ok=True)
+    device_files: list[str] = []
+    for argv, fname in DEVICE_FILES:
+        r = runner.run(argv, binary_out=dev_dir / fname)
+        if r.returncode != 0:
+            raise BackupError(f"{fname}: capture failed ({r.returncode}): {r.stderr.decode(errors='replace').strip()}")
+        device_files.append(f"{DEVICE_DIR}/{fname}")
+
+    return BackupManifest(
+        tool_version=TOOL_VERSION,
+        created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        model=profile.model,
+        arch=profile.arch,
+        sector_size=ss,
+        preamble=preamble,
+        backup_gpt=backup_gpt,
+        partitions=images,
+        device_files=device_files,
+    )
