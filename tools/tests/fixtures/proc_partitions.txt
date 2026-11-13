@@ -1,0 +1,11 @@
+major minor  #blocks  name
+
+ 179        0   61079552 mmcblk0
+ 179        1       4096 mmcblk0p1
+ 179        2       4096 mmcblk0p2
+ 179        3      65536 mmcblk0p3
+ 179        4      32768 mmcblk0p4
+ 179        5     524288 mmcblk0p5
+ 179        6    5242880 mmcblk0p6
+ 179        7    2097152 mmcblk0p7
+ 179        8   53100512 mmcblk0p8
