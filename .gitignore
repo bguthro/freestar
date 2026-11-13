@@ -1,0 +1,14 @@
+# SDD scratch workspace
+.superpowers/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+*.egg-info/
+
+# Backup artifacts — never commit device images
+*.img
+*.backup
+backups/
