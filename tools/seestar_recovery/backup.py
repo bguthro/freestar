@@ -45,6 +45,7 @@ def _image(
     start_sector: int = 0,
     skip: int | None = None,
     count: int | None = None,
+    expected_size: int | None = None,
 ) -> PartitionImage:
     dd = _dd_args(dev, sector_size, skip, count)
     filename = f"{name}.img"
@@ -53,7 +54,7 @@ def _image(
     # Single device read: dd output goes to stdout (host file) and, via tee, to
     # sha256sum whose digest is emitted on stderr. The hash covers exactly the
     # bytes transferred, so live/rw partitions cannot cause false mismatches.
-    script = " ".join(dd) + " 2>/dev/null | tee >(sha256sum 1>&2)"
+    script = "set -o pipefail; " + " ".join(dd) + " 2>/dev/null | tee >(sha256sum 1>&2)"
     r = runner.run(["sudo", "bash", "-c", shlex.quote(script)], binary_out=dest)
     if r.returncode != 0:
         raise BackupError(f"{name}: dd failed ({r.returncode}): {r.stderr.decode(errors='replace').strip()}")
@@ -65,6 +66,8 @@ def _image(
     size = dest.stat().st_size
     if count is not None and size != count * sector_size:
         raise BackupError(f"{name}: short read ({size} bytes, expected {count * sector_size})")
+    if expected_size is not None and size != expected_size:
+        raise BackupError(f"{name}: size mismatch ({size} bytes, expected {expected_size})")
     host_sha = _sha256_file(dest)
     if host_sha != device_sha:
         raise BackupError(f"{name}: sha256 mismatch (device {device_sha}, host {host_sha})")
@@ -114,6 +117,7 @@ def run_backup(
         _image(
             runner, out_dir, p.partlabel, p.dev,
             sector_size=ss, partuuid=p.partuuid, start_sector=p.start_sector,
+            expected_size=p.size_bytes,
         )
         for p in wanted
     ]

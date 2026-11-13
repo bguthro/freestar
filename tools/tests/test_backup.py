@@ -42,7 +42,9 @@ class BackupFake(FakeRunner):
 
 
 def _profile():
-    return discover_device(s50_runner())
+    prof = discover_device(s50_runner())
+    # shrink partitions so the fake can serve full-size images cheaply
+    return replace(prof, partitions=[replace(p, size_bytes=4096) for p in prof.partitions])
 
 
 def test_backup_refuses_when_root_rw(tmp_path):
@@ -96,3 +98,29 @@ def test_backup_single_pass_read_per_region(tmp_path):
     assert len(dds) == 9
     assert all("tee" in c and "sha256sum" in c for c in dds)
     assert not any(c.endswith("sha256sum") or c.split()[:2] == ["sudo", "sha256sum"] for c in dds)
+
+
+def test_script_has_pipefail_and_nonzero_rc_raises(tmp_path):
+    runner = BackupFake()
+    run_backup(runner, _profile(), tmp_path)
+    assert all("pipefail" in " ".join(c) for c in runner.calls if "dd if=" in " ".join(c))
+
+    class Fail(BackupFake):
+        def run(self, argv, *, capture=True, binary_out=None):
+            r = super().run(argv, capture=capture, binary_out=binary_out)
+            if "dd if=/dev/mmcblk0p6" in " ".join(argv):
+                return RunResult(1, b"", r.stderr)
+            return r
+
+    with pytest.raises(BackupError, match="rootfs"):
+        run_backup(Fail(), _profile(), tmp_path / "x")
+
+
+def test_truncated_partition_detected_by_size(tmp_path):
+    class Trunc(BackupFake):
+        def _data(self, cmd):
+            d = super()._data(cmd)
+            return d[:100] if "dd if=/dev/mmcblk0p6" in cmd else d
+
+    with pytest.raises(BackupError, match="size mismatch"):
+        run_backup(Trunc(), _profile(), tmp_path)
