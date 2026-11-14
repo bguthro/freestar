@@ -57,6 +57,30 @@ Differences from the SSH backup:
 
 ## Restore (quick reference)
 
+> **Which path for which situation — read this first.**
+> - **SSH restore is NOT brick recovery.** It needs a booting, SSH-reachable
+>   device, so it only helps *revert a change on a device that still boots*
+>   (e.g. undo a userspace experiment). A truly bricked (non-booting) device
+>   has no SSH — the SSH path cannot save it.
+> - **USB loader-mode restore (`--via usb [--offline]`) is the recovery path.**
+>   It talks to the SoC's Rockchip download mode over USB-C with no OS running,
+>   so it works on a non-booting device. `--offline` plans from the device's own
+>   GPT, needing no SSH at all.
+> - **Back up while the device is healthy** (SSH backup is fine here — only SSH
+>   *restore* is useless for recovery). The bundle lives on your machine, so
+>   recovery later never needs the device to boot.
+> - **Entering recovery on a non-booting device (design R2).** Two ways in:
+>   `reboot loader` (needs a running OS → U-Boot rockusb), or — for a device that
+>   will not boot — the SoC's **Maskrom** (BootROM download) mode via a **reset
+>   button on the bottom of the unit, under the battery cover** (two screws):
+>   hold reset while connecting USB, keep holding ~5 s until all LEDs are off.
+>   Maskrom sits *below* U-Boot, so it works even if the bootloader or OS is
+>   corrupt; `rkdeveloptool ld`/`rl`/`wl` then operate over USB. This is
+>   community-documented (cgobat/seestar-s50_img) and consistent with our own
+>   findings (the port enumerates as Rockchip `0x2207`), but **confirm it on your
+>   own unit before relying on it.** `uboot`/p1 restore stays refused by default;
+>   Maskrom is the floor if the bootloader itself is ever damaged.
+
     # Show the plan, write nothing:
     seestar-restore --bundle ~/seestar-backup --targets pi --dry-run
 
