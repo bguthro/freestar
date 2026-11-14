@@ -75,6 +75,15 @@ class RockusbTool:
                 f"({r.returncode}): {r.stderr.decode(errors='replace').strip()}"
             )
 
+    def read_partition(self, start_sector: int, sector_len: int, out_path: Path) -> None:
+        """Run `rkdeveloptool rl`; `sector_len` is a count of 512-byte sectors."""
+        r = self._run("rl", str(start_sector), str(sector_len), str(out_path))
+        if r.returncode != 0:
+            raise RestoreError(
+                f"rkdeveloptool rl {start_sector} {sector_len} {out_path} failed "
+                f"({r.returncode}): {r.stderr.decode(errors='replace').strip()}"
+            )
+
     def print_partition(self) -> str:
         """Run `rkdeveloptool ppt` and return the GPT listing."""
         r = self._run("ppt")

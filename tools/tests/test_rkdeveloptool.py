@@ -40,6 +40,14 @@ def test_write_failure_raises():
         _tool(StubExec(rc=1)).write_partition(1, Path("/x"))
 
 
+def test_rockusb_read_builds_rl():
+    ex = StubExec()
+    _tool(ex).read_partition(1277952, 10485760, Path("rootfs.img"))
+    assert ex.calls == [["rkdeveloptool", "rl", "1277952", "10485760", "rootfs.img"]]
+    with pytest.raises(RestoreError):
+        _tool(StubExec(rc=1)).read_partition(1, 2, Path("x.img"))
+
+
 def test_list_devices_and_wait():
     ex = StubExec([LD])
     t = _tool(ex)
