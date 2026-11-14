@@ -24,7 +24,20 @@ There is no Homebrew formula. Build from source (dependency: libusb):
     autoreconf -i && ./configure && make
     sudo make install        # or put ./rkdeveloptool on your PATH
 
+On a newer toolchain the build fails at `main.cpp` with
+`variable length arrays in C++ are a Clang extension [-Werror,-Wvla-cxx-extension]`
+— the project compiles with `-Werror`, which recent Clang/GCC promote this
+warning to. Build with the error downgraded:
+
+    make CXXFLAGS="-g -O2 -Wno-error -Wno-vla-cxx-extension -Wno-vla-extension -Wno-vla"
+
+(macOS note: Homebrew installs `libtoolize` as `glibtoolize`; if `autoreconf`
+can't find `libtoolize`, run it with `LIBTOOLIZE=glibtoolize` and add
+`$(brew --prefix libtool)/libexec/gnubin` to `PATH`.)
+
 Verify with `rkdeveloptool ld` (prints nothing useful until a device is attached).
+(`rkdeveloptool ver` reads the *chip* version from a connected device, so with no
+device it prints "Did not find any rockusb device" — that still confirms the build runs.)
 On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 
 ### Flow (CLI, device still reachable over SSH)
