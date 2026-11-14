@@ -173,9 +173,13 @@ agrees with the SSH path:
 1. `seestar-backup --user <user> --out ~/bk-ssh`
 2. `ssh <user>@<host> sudo reboot loader`, then
    `seestar-backup --via usb --out ~/bk-usb`
-3. Compare the per-image `sha256` in the two `manifest.json` files (e.g. diff
-   the sha256 lines); every system partition should match. (`backup_gpt` and
-   `device_files` may legitimately differ; see above.)
+3. Compare the per-image `sha256` in the two `manifest.json` files. The static
+   partitions (`rootfs` (read-only), `boot`, `recovery`, `uboot`, `misc`) should
+   match exactly. `pi` (p5, mounted read-write) and `swap` (p7, active) are read
+   live over SSH but static in loader mode, so their SHAs may legitimately
+   differ; treat a mismatch there as expected, not a failure. `backup_gpt` and
+   `device_files` may also differ (host-side vs live geometry; USB has no
+   filesystem access).
 
 The destructive restore validation remains the parent design's user-gated step.
 Also confirm the `ppt_s50.txt` test fixture and the `backup_gpt` offset against
