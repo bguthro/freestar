@@ -136,8 +136,10 @@ _PPT = (_Path(__file__).parent / "fixtures" / "ppt_s50.txt").read_text()
 
 
 class FakeRockusb:
-    def __init__(self):
+    def __init__(self, gpt_sig=False, short=None):
         self.reads = []
+        self.gpt_sig = gpt_sig
+        self.short = short
 
     def print_partition(self):
         return _PPT
@@ -145,7 +147,10 @@ class FakeRockusb:
     def read_partition(self, start_sector, sector_len, out_path):
         self.reads.append((start_sector, sector_len, out_path.name))
         with open(out_path, "wb") as f:  # sparse stub: real sizes are GBs
-            f.truncate(sector_len * 512)
+            f.truncate((sector_len - 1 if out_path.stem == self.short else sector_len) * 512)
+            if self.gpt_sig and out_path.stem == "backup_gpt":
+                f.seek((sector_len - 1) * 512)
+                f.write(b"EFI PART")
 
 
 @pytest.fixture(autouse=True)
@@ -187,3 +192,19 @@ def test_usb_backup_include_data(tmp_path):
     m = run_backup_usb(tool, tmp_path, include_data=True)
     assert "seestar" in [p.name for p in m.partitions]
     assert any(n == "seestar.img" for _, _, n in tool.reads)
+
+
+def test_usb_backup_gpt_signature_ok_no_warning(tmp_path, capsys):
+    run_backup_usb(FakeRockusb(gpt_sig=True), tmp_path)
+    assert "WARNING" not in capsys.readouterr().err
+
+
+def test_usb_backup_gpt_signature_missing_warns(tmp_path, capsys):
+    m = run_backup_usb(FakeRockusb(gpt_sig=False), tmp_path)
+    assert "backup_gpt signature not found" in capsys.readouterr().err
+    assert m.backup_gpt.sha256
+
+
+def test_usb_backup_short_read_detected(tmp_path):
+    with pytest.raises(BackupError, match="rootfs"):
+        run_backup_usb(FakeRockusb(gpt_sig=True, short="rootfs"), tmp_path)

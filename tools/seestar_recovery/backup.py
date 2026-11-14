@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -203,6 +204,15 @@ def run_backup_usb(
         tool, out_dir, "backup_gpt", start_sector=total_sectors - GPT_BACKUP_SECTORS,
         sector_len=GPT_BACKUP_SECTORS, sector_size=ss,
     )
+    with open(out_dir / backup_gpt.filename, "rb") as f:
+        f.seek(-ss, 2)
+        if f.read(8) != b"EFI PART":
+            print(
+                "WARNING: backup_gpt signature not found - the device may have slack "
+                "after the last partition; this secondary-GPT image may be inaccurate. "
+                "The primary GPT in preamble.img is authoritative.",
+                file=sys.stderr,
+            )
     images = [
         _image_usb(
             tool, out_dir, p.partlabel, start_sector=p.start_sector,
