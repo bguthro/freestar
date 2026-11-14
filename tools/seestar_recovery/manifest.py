@@ -30,6 +30,7 @@ class BackupManifest:
     backup_gpt: PartitionImage | None
     partitions: list[PartitionImage] = field(default_factory=list)
     device_files: list[str] = field(default_factory=list)
+    acquisition: str = "ssh"  # "ssh" | "usb-loader"
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2, sort_keys=True)
@@ -44,6 +45,7 @@ class BackupManifest:
         d["preamble"] = img(d.get("preamble"))
         d["backup_gpt"] = img(d.get("backup_gpt"))
         d["partitions"] = [PartitionImage(**p) for p in d.get("partitions", [])]
+        d.setdefault("acquisition", "ssh")
         return cls(**d)
 
 
@@ -52,7 +54,11 @@ def system_partition_names(profile: DeviceProfile) -> list[str]:
 
     Selected by stable partition name (partlabel); `label` may be empty.
     """
-    return [p.partlabel for p in profile.partitions if p.fstype != "exfat"]
+    return [
+        p.partlabel
+        for p in profile.partitions
+        if p.fstype != "exfat" and p.partlabel.lower() != "seestar"
+    ]
 
 
 def _sha256_file(path: Path) -> str:

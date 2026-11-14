@@ -56,3 +56,26 @@ def test_verify_detects_corruption(tmp_path):
     assert len(problems) == 1 and "rootfs.img" in problems[0]
     f.unlink()
     assert len(verify_images(m, tmp_path)) == 1
+
+
+def test_manifest_acquisition_roundtrip_and_default():
+    m = BackupManifest("0.1", "t", "m", "a", 512, None, None, [_img()], [],
+                       acquisition="usb-loader")
+    assert BackupManifest.from_json(m.to_json()).acquisition == "usb-loader"
+    legacy = BackupManifest("0.1", "t", "m", "a", 512, None, None, [], [])
+    import json
+    d = json.loads(legacy.to_json())
+    del d["acquisition"]
+    assert "acquisition" not in d
+    assert BackupManifest.from_json(json.dumps(d)).acquisition == "ssh"
+    assert legacy.acquisition == "ssh"
+
+
+def test_system_set_excludes_data_without_fstype():
+    names = ["uboot", "misc", "boot", "recovery", "pi", "rootfs", "swap", "seestar"]
+    parts = [Partition(i, "", "", n, f"u{i}", "", 1 << 20, i * 2048)
+             for i, n in enumerate(names, 1)]
+    loader = DeviceProfile("Seestar S50", "aarch64", "", "", True, 2048, 512, parts)
+    assert system_partition_names(loader) == names[:-1]
+    assert len(system_partition_names(loader)) == 7
+    assert system_partition_names(_profile()) == names[:-1]
