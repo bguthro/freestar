@@ -47,6 +47,17 @@ def plan_restore(
     images = {p.name: p for p in manifest.partitions}
     parts = {p.partlabel: p for p in profile.partitions}
     actions: list[RestoreAction] = []
+    # Loader-mode (`ppt`) profiles carry no model/arch/partuuid. Those checks are
+    # then unavailable: proceeding on name+start_sector+size alone requires the
+    # explicit acknowledgement (allow_foreign). start_sector stays enforced.
+    ident_unavailable = not profile.model or not profile.arch
+    if ident_unavailable and not allow_foreign:
+        raise RestoreError(
+            "device identity (model/arch) is unavailable (loader-mode partition "
+            "table only); cannot verify this backup belongs to this device -- pass "
+            "the acknowledgement (--offline / --i-understand-foreign-device, "
+            "allow_foreign) to proceed with reduced checks"
+        )
     if not allow_foreign:
         if manifest.model != profile.model or manifest.arch != profile.arch:
             raise RestoreError(
@@ -68,17 +79,26 @@ def plan_restore(
             raise RestoreError(f"{name}: no such partition on target device")
         img, part = images[name], parts[name]
 
-        if not allow_foreign:
-            if img.partuuid != part.partuuid:
-                raise RestoreError(
-                    f"{name}: partuuid mismatch (backup {img.partuuid!r} vs device "
-                    f"{part.partuuid!r}); backup is from a different device"
-                )
-            if img.start_sector != part.start_sector:
-                raise RestoreError(
-                    f"{name}: start_sector mismatch (backup {img.start_sector} vs "
-                    f"device {part.start_sector}); partition layout differs"
-                )
+        partuuid_unavailable = not part.partuuid
+        if partuuid_unavailable and not allow_foreign:
+            raise RestoreError(
+                f"{name}: device partuuid unavailable (loader-mode table); pass "
+                "the acknowledgement (allow_foreign) to proceed with reduced checks"
+            )
+        if not allow_foreign and img.partuuid != part.partuuid:
+            raise RestoreError(
+                f"{name}: partuuid mismatch (backup {img.partuuid!r} vs device "
+                f"{part.partuuid!r}); backup is from a different device"
+            )
+        # start_sector is the one identity check `ppt` can satisfy: always enforce
+        # it on the reduced-identity (loader-mode) path, even when acknowledged.
+        if (not allow_foreign or ident_unavailable or partuuid_unavailable) and (
+            img.start_sector != part.start_sector
+        ):
+            raise RestoreError(
+                f"{name}: start_sector mismatch (backup {img.start_sector} vs "
+                f"device {part.start_sector}); partition layout differs"
+            )
 
         if name == BOOTLOADER_PARTITION and not allow_bootloader:
             raise RestoreError(

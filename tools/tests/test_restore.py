@@ -240,3 +240,60 @@ def test_restore_via_ssh_refuses_active_swap(tmp_path):
     with pytest.raises(RestoreError, match="active swap"):
         restore_via_ssh(r, [a_ok, a], ROOT, valid_devs=VALID)
     assert not any("dd" in " ".join(c) or "umount" in " ".join(c) for c in r.calls)
+
+
+# --- M0.5 Task 5: offline (ppt-derived) planning --------------------------------
+from pathlib import Path  # noqa: E402
+
+from seestar_recovery.rkdeveloptool import profile_from_ppt  # noqa: E402
+
+_FIXTURES = Path(__file__).parent / "fixtures"
+# tiny table: pi is 8 sectors = 4096 bytes (live size); start sectors differ from S50
+_TINY_PPT = (
+    "NO  LBA        Size       Name\n"
+    "00  0x00004000 0x00000008 uboot\n"
+    "01  0x00006000 0x00000008 pi\n"
+)
+
+
+def _ppt_img(name, data, start, size=None):
+    return PartitionImage(
+        name=name, source_dev="/dev/x", filename=f"{name}.img",
+        size_bytes=len(data) if size is None else size,
+        sha256=hashlib.sha256(data).hexdigest(), partuuid="backup-uuid", start_sector=start,
+    )
+
+
+def test_plan_offline_oversize_uses_live_ppt_size(tmp_path):
+    prof = profile_from_ppt(_TINY_PPT)
+    live = {p.partlabel: p for p in prof.partitions}["pi"].size_bytes
+    assert live == 4096
+    data = b"x" * 8192  # larger than the live ppt partition
+    b = _bundle(tmp_path, pi=data)
+    # manifest size fits the live partition; on-disk image does not -> still refused
+    # (via the manifest/file consistency guard, which runs before the live-size
+    # file check; M0's ordering is preserved)
+    m = _manifest(_ppt_img("pi", data, 0x6000, size=100))
+    with pytest.raises(RestoreError, match="inconsistent|larger than"):
+        plan_restore(m, prof, ["pi"], bundle_dir=b, allow_foreign=True)
+    # manifest size also large: refused against the live size, not any manifest figure
+    m2 = _manifest(_ppt_img("pi", data, 0x6000))
+    with pytest.raises(RestoreError, match=r"\(4096 bytes\)"):
+        plan_restore(m2, prof, ["pi"], bundle_dir=b, allow_foreign=True)
+
+
+def test_plan_offline_identity_degrades(tmp_path):
+    prof = profile_from_ppt((_FIXTURES / "ppt_s50.txt").read_text())
+    assert prof.model == "" and prof.arch == "" and all(p.partuuid == "" for p in prof.partitions)
+    data = b"p" * 1024
+    b = _bundle(tmp_path, pi=data)
+    good = _manifest(_ppt_img("pi", data, 0x38000))
+    acts = plan_restore(good, prof, ["pi"], bundle_dir=b, allow_foreign=True)
+    assert acts[0].target_dev == "/dev/mmcblk0p5" and acts[0].size_bytes == 1024
+    # reduced identity needs the acknowledgement
+    with pytest.raises(RestoreError, match="allow_foreign|acknowledg"):
+        plan_restore(good, prof, ["pi"], bundle_dir=b, allow_foreign=False)
+    # start_sector is still enforced against the ppt table even when acknowledged
+    bad = _manifest(_ppt_img("pi", data, 999))
+    with pytest.raises(RestoreError, match="start_sector mismatch"):
+        plan_restore(bad, prof, ["pi"], bundle_dir=b, allow_foreign=True)
