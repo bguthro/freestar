@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import time
 from pathlib import Path
 from typing import Callable
 
-from .discover import DeviceProfile
+from .discover import DeviceProfile, Partition
 from .restore import BOOTLOADER_PARTITION, RestoreAction, RestoreError
 from .ssh import CommandRunner, RunResult
 
@@ -74,8 +75,64 @@ class RockusbTool:
                 f"({r.returncode}): {r.stderr.decode(errors='replace').strip()}"
             )
 
+    def print_partition(self) -> str:
+        """Run `rkdeveloptool ppt` and return the GPT listing."""
+        r = self._run("ppt")
+        if r.returncode != 0:
+            raise RestoreError(
+                f"rkdeveloptool ppt failed ({r.returncode}): "
+                f"{r.stderr.decode(errors='replace').strip()}"
+            )
+        return r.stdout.decode(errors="replace")
+
     def reset(self) -> None:
         self._run("rd")
+
+
+# `NO  LBA  Size  Name` rows; banner/header lines never match (hex 0x fields required).
+_PPT_ROW = re.compile(
+    r"^\s*(\d+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(\S+)\s*$"
+)
+
+
+def profile_from_ppt(ppt_text: str, *, sector_size: int = 512) -> DeviceProfile:
+    """Build a DeviceProfile from `rkdeveloptool ppt` output (loader mode).
+
+    Loader mode exposes only the GPT, so fs/label/model/root info is unknown.
+    ASSUMPTION: `dev` is synthesized as /dev/mmcblk0p<NO+1> (GPT entry NO is
+    0-based; Linux partition numbers are 1-based on the eMMC).
+    """
+    parts: list[Partition] = []
+    for line in ppt_text.splitlines():
+        m = _PPT_ROW.match(line)
+        if not m:
+            continue
+        no = int(m.group(1))
+        parts.append(
+            Partition(
+                index=no + 1,
+                dev=f"/dev/mmcblk0p{no + 1}",
+                label="",
+                partlabel=m.group(4),
+                partuuid="",
+                fstype="",
+                size_bytes=int(m.group(3), 16) * sector_size,
+                start_sector=int(m.group(2), 16),
+            )
+        )
+    if not parts:
+        raise ValueError("no partition rows found in rkdeveloptool ppt output")
+    parts.sort(key=lambda p: p.index)
+    return DeviceProfile(
+        model="",
+        arch="",
+        emmc_dev="/dev/mmcblk0",
+        root_dev="",
+        root_is_ro=None,
+        first_part_start_sector=min(p.start_sector for p in parts),
+        sector_size=sector_size,
+        partitions=parts,
+    )
 
 
 def restore_via_rockusb(

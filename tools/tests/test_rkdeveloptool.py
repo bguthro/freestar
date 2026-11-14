@@ -4,7 +4,7 @@ import pytest
 
 from seestar_recovery.discover import DeviceProfile, Partition
 from seestar_recovery.restore import RestoreAction, RestoreError
-from seestar_recovery.rkdeveloptool import RockusbTool, restore_via_rockusb
+from seestar_recovery.rkdeveloptool import RockusbTool, profile_from_ppt, restore_via_rockusb
 from seestar_recovery.ssh import RunResult
 from tests.test_discover import FakeRunner
 
@@ -146,3 +146,43 @@ def test_unknown_partition_errors_before_writes():
     with pytest.raises(RestoreError):
         restore_via_rockusb(t, [_act(), bad], _prof(), Path("/b"))
     assert t.writes == []
+
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+def test_print_partition_runs_ppt():
+    class Ex:
+        calls = []
+
+        def __call__(self, argv):
+            self.calls.append(list(argv))
+            return RunResult(0, b"table", b"")
+
+    ex = Ex()
+    assert _tool(ex).print_partition() == "table"
+    assert ex.calls == [["rkdeveloptool", "ppt"]]
+    with pytest.raises(RestoreError):
+        _tool(StubExec(rc=1)).print_partition()
+
+
+def test_profile_from_ppt_s50():
+    prof = profile_from_ppt((FIXTURES / "ppt_s50.txt").read_text())
+    assert len(prof.partitions) == 8
+    by = {p.partlabel: p for p in prof.partitions}
+    assert by["uboot"].start_sector == 16384
+    assert by["uboot"].size_bytes == 4 * 1024 * 1024
+    assert by["rootfs"].start_sector == 1277952
+    assert by["rootfs"].size_bytes == 5 * 1024**3
+    assert by["rootfs"].dev == "/dev/mmcblk0p6"
+    assert prof.first_part_start_sector == 16384
+    assert prof.root_dev == "" and prof.root_is_ro is None
+    assert [p.index for p in prof.partitions] == list(range(1, 9))
+    assert all(p.fstype == "" and p.label == "" for p in prof.partitions)
+
+
+def test_profile_from_ppt_rejects_malformed():
+    with pytest.raises(ValueError):
+        profile_from_ppt("garbage\nNO LBA Size Name\nzz 0xQQ nope\n")
+    with pytest.raises(ValueError):
+        profile_from_ppt("")
