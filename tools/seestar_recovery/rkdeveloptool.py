@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-import re
+import os
 import shutil
+import struct
 import subprocess
+import tempfile
 import time
+import uuid
 from pathlib import Path
 from typing import Callable
 
@@ -12,6 +15,7 @@ from .restore import BOOTLOADER_PARTITION, RestoreAction, RestoreError
 from .ssh import CommandRunner, RunResult
 
 ROCKCHIP_VID = "2207"
+GPT_READ_SECTORS = 34
 
 
 def _default_exec(argv: list[str]) -> RunResult:
@@ -84,54 +88,77 @@ class RockusbTool:
                 f"({r.returncode}): {r.stderr.decode(errors='replace').strip()}"
             )
 
-    def print_partition(self) -> str:
-        """Run `rkdeveloptool ppt` and return the GPT listing."""
-        r = self._run("ppt")
-        if r.returncode != 0:
-            raise RestoreError(
-                f"rkdeveloptool ppt failed ({r.returncode}): "
-                f"{r.stderr.decode(errors='replace').strip()}"
-            )
-        return r.stdout.decode(errors="replace")
+    def read_gpt(self) -> bytes:
+        """Read the primary GPT (LBA 0..33) via `rkdeveloptool rl 0 34 <tmp>`."""
+        fd, tmp = tempfile.mkstemp(prefix="seestar-gpt-", suffix=".bin")
+        os.close(fd)
+        try:
+            r = self._run("rl", "0", str(GPT_READ_SECTORS), tmp)
+            if r.returncode != 0:
+                raise RestoreError(
+                    f"rkdeveloptool rl 0 {GPT_READ_SECTORS} failed "
+                    f"({r.returncode}): {r.stderr.decode(errors='replace').strip()}"
+                )
+            return Path(tmp).read_bytes()
+        finally:
+            Path(tmp).unlink(missing_ok=True)
 
     def reset(self) -> None:
         self._run("rd")
 
 
-# `NO  LBA  Size  Name` rows; banner/header lines never match (hex 0x fields required).
-_PPT_ROW = re.compile(
-    r"^\s*(\d+)\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(\S+)\s*$"
-)
+def _gpt_header(gpt: bytes, ss: int) -> int:
+    """Return the header offset (LBA1), validating the signature."""
+    off = ss
+    if len(gpt) < off + 92 or gpt[off:off + 8] != b"EFI PART":
+        raise ValueError("GPT header signature 'EFI PART' not found at LBA 1")
+    return off
 
 
-def profile_from_ppt(ppt_text: str, *, sector_size: int = 512) -> DeviceProfile:
-    """Build a DeviceProfile from `rkdeveloptool ppt` output (loader mode).
+def gpt_total_sectors(gpt_bytes: bytes, *, sector_size: int = 512) -> int:
+    """Device size in sectors: AlternateLBA + 1."""
+    h = _gpt_header(gpt_bytes, sector_size)
+    return struct.unpack_from("<Q", gpt_bytes, h + 32)[0] + 1
 
-    Loader mode exposes only the GPT, so fs/label/model/root info is unknown.
-    ASSUMPTION: `dev` is synthesized as /dev/mmcblk0p<NO+1> (GPT entry NO is
-    0-based; Linux partition numbers are 1-based on the eMMC).
+
+def profile_from_gpt(gpt_bytes: bytes, *, sector_size: int = 512) -> DeviceProfile:
+    """Build a DeviceProfile from the raw primary GPT (loader mode).
+
+    Loader mode exposes only the GPT, so fs/label/model/arch/root are unknown;
+    partuuid, start and size come from the table. `dev` is synthesized as
+    /dev/mmcblk0p<N> (1-based entry order).
     """
+    h = _gpt_header(gpt_bytes, sector_size)
+    entries_lba, n, esize = struct.unpack_from("<QII", gpt_bytes, h + 72)
+    if esize < 128 or n == 0 or n > 4096:
+        raise ValueError(f"implausible GPT entry table (n={n}, size={esize})")
+    base = entries_lba * sector_size
     parts: list[Partition] = []
-    for line in ppt_text.splitlines():
-        m = _PPT_ROW.match(line)
-        if not m:
+    for i in range(n):
+        o = base + i * esize
+        if o + esize > len(gpt_bytes):
+            raise ValueError("GPT truncated: partition entry table extends past data")
+        ent = gpt_bytes[o:o + esize]
+        if not any(ent[:16]):
             continue
-        no = int(m.group(1))
+        first, last = struct.unpack_from("<QQ", ent, 32)
+        if last < first:
+            raise ValueError(f"GPT entry {i + 1} has LastLBA < FirstLBA")
+        name = ent[56:128].decode("utf-16-le", errors="replace").split("\x00", 1)[0]
         parts.append(
             Partition(
-                index=no + 1,
-                dev=f"/dev/mmcblk0p{no + 1}",
+                index=i + 1,
+                dev=f"/dev/mmcblk0p{i + 1}",
                 label="",
-                partlabel=m.group(4),
-                partuuid="",
+                partlabel=name,
+                partuuid=str(uuid.UUID(bytes_le=bytes(ent[16:32]))),
                 fstype="",
-                size_bytes=int(m.group(3), 16) * sector_size,
-                start_sector=int(m.group(2), 16),
+                size_bytes=(last - first + 1) * sector_size,
+                start_sector=first,
             )
         )
     if not parts:
-        raise ValueError("no partition rows found in rkdeveloptool ppt output")
-    parts.sort(key=lambda p: p.index)
+        raise ValueError("no used partition entries in GPT")
     return DeviceProfile(
         model="",
         arch="",

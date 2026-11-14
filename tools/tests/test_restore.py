@@ -242,61 +242,91 @@ def test_restore_via_ssh_refuses_active_swap(tmp_path):
     assert not any("dd" in " ".join(c) or "umount" in " ".join(c) for c in r.calls)
 
 
-# --- M0.5 Task 5: offline (ppt-derived) planning --------------------------------
+# --- M0.5 Task 5: offline (GPT-derived) planning --------------------------------
+import struct as _struct  # noqa: E402
+import uuid as _uuid  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from seestar_recovery.rkdeveloptool import profile_from_ppt  # noqa: E402
+from seestar_recovery.rkdeveloptool import profile_from_gpt  # noqa: E402
 
 _FIXTURES = Path(__file__).parent / "fixtures"
-# tiny table: pi is 8 sectors = 4096 bytes (live size); start sectors differ from S50
-_TINY_PPT = (
-    "NO  LBA        Size       Name\n"
-    "00  0x00004000 0x00000008 uboot\n"
-    "01  0x00006000 0x00000008 pi\n"
-)
+_GPT = (_FIXTURES / "gpt_s50.img").read_bytes()
+_PI_UUID = None
 
 
-def _ppt_img(name, data, start, size=None):
+def _tiny_gpt(entries):
+    """Minimal valid GPT (34 sectors, sparse-ish: 17 KiB) with (name, first, last)."""
+    g = bytearray(34 * 512)
+    g[512:520] = b"EFI PART"
+    _struct.pack_into("<QII", g, 512 + 72, 2, 128, 128)
+    _struct.pack_into("<Q", g, 512 + 32, 99999)
+    for i, (name, first, last) in enumerate(entries):
+        o = 1024 + i * 128
+        g[o:o + 16] = b"\x01" * 16
+        g[o + 16:o + 32] = _uuid.UUID(int=i + 1).bytes_le
+        _struct.pack_into("<QQ", g, o + 32, first, last)
+        g[o + 56:o + 56 + 2 * len(name)] = name.encode("utf-16-le")
+    return bytes(g)
+
+
+def _gpt_img(name, data, start, size=None, partuuid=None):
     return PartitionImage(
         name=name, source_dev="/dev/x", filename=f"{name}.img",
         size_bytes=len(data) if size is None else size,
-        sha256=hashlib.sha256(data).hexdigest(), partuuid="backup-uuid", start_sector=start,
+        sha256=hashlib.sha256(data).hexdigest(),
+        partuuid=partuuid if partuuid is not None else "backup-uuid", start_sector=start,
     )
 
 
-def test_plan_offline_oversize_uses_live_ppt_size(tmp_path):
-    prof = profile_from_ppt(_TINY_PPT)
-    live = {p.partlabel: p for p in prof.partitions}["pi"].size_bytes
+def _pi(prof):
+    return {p.partlabel: p for p in prof.partitions}["pi"]
+
+
+def test_plan_offline_oversize_uses_live_gpt_size(tmp_path):
+    prof = profile_from_gpt(_tiny_gpt([("uboot", 0x4000, 0x4007), ("pi", 0x6000, 0x6007)]))
+    live = _pi(prof).size_bytes
     assert live == 4096
-    data = b"x" * 8192  # larger than the live ppt partition
+    pu = _pi(prof).partuuid
+    data = b"x" * 8192  # larger than the live partition
     b = _bundle(tmp_path, pi=data)
-    # manifest size fits the live partition; on-disk image does not -> still refused
-    # (via the manifest/file consistency guard, which runs before the live-size
-    # file check; M0's ordering is preserved)
-    m = _manifest(_ppt_img("pi", data, 0x6000, size=100))
+    m = _manifest(_gpt_img("pi", data, 0x6000, size=100, partuuid=pu))
     with pytest.raises(RestoreError, match="inconsistent|larger than"):
         plan_restore(m, prof, ["pi"], bundle_dir=b, allow_foreign=True)
-    # manifest size also large: refused against the live size, not any manifest figure
-    m2 = _manifest(_ppt_img("pi", data, 0x6000))
+    m2 = _manifest(_gpt_img("pi", data, 0x6000, partuuid=pu))
     with pytest.raises(RestoreError, match=r"\(4096 bytes\)"):
         plan_restore(m2, prof, ["pi"], bundle_dir=b, allow_foreign=True)
 
 
 def test_plan_offline_identity_degrades(tmp_path):
-    prof = profile_from_ppt((_FIXTURES / "ppt_s50.txt").read_text())
-    assert prof.model == "" and prof.arch == "" and all(p.partuuid == "" for p in prof.partitions)
+    prof = profile_from_gpt(_GPT)
+    assert prof.model == "" and prof.arch == "" and all(p.partuuid for p in prof.partitions)
+    pi = _pi(prof)
     data = b"p" * 1024
     b = _bundle(tmp_path, pi=data)
-    good = _manifest(_ppt_img("pi", data, 0x38000))
+    good = _manifest(_gpt_img("pi", data, pi.start_sector, partuuid=pi.partuuid))
     acts = plan_restore(good, prof, ["pi"], bundle_dir=b, allow_foreign=True)
-    assert acts[0].target_dev == "/dev/mmcblk0p5" and acts[0].size_bytes == 1024
-    # reduced identity needs the acknowledgement
+    assert acts[0].target_dev == f"/dev/mmcblk0p{pi.index}" and acts[0].size_bytes == 1024
+    # model/arch degraded: manifest model/arch differ yet accepted; needs acknowledgement
     with pytest.raises(RestoreError, match="allow_foreign|acknowledg"):
         plan_restore(good, prof, ["pi"], bundle_dir=b, allow_foreign=False)
-    # start_sector is still enforced against the ppt table even when acknowledged
-    bad = _manifest(_ppt_img("pi", data, 999))
+    # start_sector still enforced
+    bad = _manifest(_gpt_img("pi", data, 999, partuuid=pi.partuuid))
     with pytest.raises(RestoreError, match="start_sector mismatch"):
         plan_restore(bad, prof, ["pi"], bundle_dir=b, allow_foreign=True)
+
+
+def test_plan_offline_partuuid_is_checked(tmp_path):
+    prof = profile_from_gpt(_GPT)
+    pi = _pi(prof)
+    data = b"p" * 1024
+    b = _bundle(tmp_path, pi=data)
+    bad = _manifest(_gpt_img("pi", data, pi.start_sector, partuuid="some-other-device"))
+    with pytest.raises(RestoreError, match="partuuid mismatch"):
+        plan_restore(bad, prof, ["pi"], bundle_dir=b, allow_foreign=True)
+    # empty backup partuuid also refused (no silent skip)
+    empty = _manifest(_gpt_img("pi", data, pi.start_sector, partuuid=""))
+    with pytest.raises(RestoreError, match="partuuid mismatch"):
+        plan_restore(empty, prof, ["pi"], bundle_dir=b, allow_foreign=True)
 
 
 def test_plan_ssh_profile_empty_partuuid_unchanged(tmp_path):

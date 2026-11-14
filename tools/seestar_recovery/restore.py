@@ -47,9 +47,9 @@ def plan_restore(
     images = {p.name: p for p in manifest.partitions}
     parts = {p.partlabel: p for p in profile.partitions}
     actions: list[RestoreAction] = []
-    # Loader-mode (`ppt`) profiles carry no model/arch/partuuid. Those checks are
-    # then unavailable: proceeding on name+start_sector+size alone requires the
-    # explicit acknowledgement (allow_foreign). start_sector stays enforced.
+    # Loader-mode (raw GPT) profiles carry no model/arch. Only those checks are
+    # unavailable: proceeding requires the explicit acknowledgement
+    # (allow_foreign). partuuid, start_sector and size stay enforced.
     ident_unavailable = not profile.model or not profile.arch
     if ident_unavailable and not allow_foreign:
         raise RestoreError(
@@ -79,22 +79,19 @@ def plan_restore(
             raise RestoreError(f"{name}: no such partition on target device")
         img, part = images[name], parts[name]
 
-        # Only loader-mode profiles (model/arch empty) lack partuuid; a full SSH
-        # profile keeps M0's exact partuuid behavior (empty-vs-empty matches).
-        partuuid_unavailable = ident_unavailable and not part.partuuid
-        reduced_identity = ident_unavailable or partuuid_unavailable
-        if not allow_foreign and not partuuid_unavailable and img.partuuid != part.partuuid:
-            raise RestoreError(
-                f"{name}: partuuid mismatch (backup {img.partuuid!r} vs device "
-                f"{part.partuuid!r}); backup is from a different device"
-            )
-        # start_sector is the one identity check `ppt` can satisfy: always enforce
-        # it on the reduced-identity (loader-mode) path, even when acknowledged.
-        if (not allow_foreign or reduced_identity) and img.start_sector != part.start_sector:
-            raise RestoreError(
-                f"{name}: start_sector mismatch (backup {img.start_sector} vs "
-                f"device {part.start_sector}); partition layout differs"
-            )
+        # Identity checks run unless acknowledged foreign; a loader-mode profile
+        # (model/arch unavailable) always enforces them since the GPT supplies both.
+        if not allow_foreign or ident_unavailable:
+            if img.partuuid != part.partuuid:
+                raise RestoreError(
+                    f"{name}: partuuid mismatch (backup {img.partuuid!r} vs device "
+                    f"{part.partuuid!r}); backup is from a different device"
+                )
+            if img.start_sector != part.start_sector:
+                raise RestoreError(
+                    f"{name}: start_sector mismatch (backup {img.start_sector} vs "
+                    f"device {part.start_sector}); partition layout differs"
+                )
 
         if name == BOOTLOADER_PARTITION and not allow_bootloader:
             raise RestoreError(

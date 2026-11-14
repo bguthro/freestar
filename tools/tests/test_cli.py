@@ -222,16 +222,42 @@ def test_restore_cli_passes_valid_devs(tmp_path, monkeypatch):
 
 
 # --- M0.5 Task 6: --via usb backup / --offline restore -----------------------
-_OFFLINE_PPT = (
-    "NO  LBA        Size       Name\n"
-    "00  0x00000040 0x00000800 uboot\n"
-    "01  0x00000800 0x00000800 rootfs\n"
-)
+import struct as _struct
+import uuid as _uuid
+
+
+def _tiny_gpt(entries):
+    g = bytearray(34 * 512)  # tiny and in-memory
+    g[512:520] = b"EFI PART"
+    _struct.pack_into("<QII", g, 512 + 72, 2, 128, 128)
+    _struct.pack_into("<Q", g, 512 + 32, 99999)
+    for i, (name, first, last) in enumerate(entries):
+        o = 1024 + i * 128
+        g[o:o + 16] = b"\x01" * 16
+        g[o + 16:o + 32] = _uuid.UUID(int=i + 1).bytes_le
+        _struct.pack_into("<QQ", g, o + 32, first, last)
+        g[o + 56:o + 56 + 2 * len(name)] = name.encode("utf-16-le")
+    return bytes(g)
+
+
+_OFFLINE_GPT = _tiny_gpt([("uboot", 0x40, 0x7FF), ("rootfs", 0x800, 0xFFF)])
+_U1 = str(_uuid.UUID(int=1))
+_U2 = str(_uuid.UUID(int=2))
+
+
+def _offline_bundle(tmp_path, rootfs_uuid=_U2):
+    b = _bundle2(tmp_path)
+    m = BackupManifest.from_json((b / "manifest.json").read_text())
+    for im in m.partitions:
+        im.partuuid = {"uboot": _U1, "rootfs": rootfs_uuid}[im.name]
+        im.start_sector = {"uboot": 0x40, "rootfs": 0x800}[im.name]
+    (b / "manifest.json").write_text(m.to_json())
+    return b
 
 
 class _StubTool:
-    def __init__(self, ppt=_OFFLINE_PPT, present=True):
-        self.ppt, self.present, self.calls = ppt, present, []
+    def __init__(self, gpt=_OFFLINE_GPT, present=True):
+        self.gpt, self.present, self.calls = gpt, present, []
 
     def is_available(self):
         return True
@@ -240,9 +266,9 @@ class _StubTool:
         self.calls.append("wait")
         return self.present
 
-    def print_partition(self):
-        self.calls.append("ppt")
-        return self.ppt
+    def read_gpt(self):
+        self.calls.append("gpt")
+        return self.gpt
 
     def write_partition(self, *a):
         raise AssertionError("dry run must not write")
@@ -278,11 +304,9 @@ def test_backup_cli_via_usb_no_device(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "manifest.json").exists()
 
 
-def test_restore_cli_usb_offline_plans_from_ppt(tmp_path, monkeypatch, capsys):
+def _patch_offline(monkeypatch, tool):
     import seestar_recovery.restore as R
     import seestar_recovery.rkdeveloptool as K
-    b = _bundle2(tmp_path)
-    tool = _StubTool()
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: tool)
 
     def no_ssh(*a, **k):
@@ -297,14 +321,63 @@ def test_restore_cli_usb_offline_plans_from_ppt(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(R, "plan_restore", plan)
     monkeypatch.setattr(K, "restore_via_rockusb",
                         lambda *a, **k: (_ for _ in ()).throw(AssertionError("no writes")))
+    return seen
+
+
+def test_restore_cli_usb_offline_plans_from_gpt(tmp_path, monkeypatch, capsys):
+    b = _offline_bundle(tmp_path)
+    tool = _StubTool()
+    seen = _patch_offline(monkeypatch, tool)
     rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run",
                            "--via", "usb", "--offline"])
-    assert rc == 0, capsys.readouterr().err
+    cap = capsys.readouterr()
+    assert rc == 0, cap.err
     (profile, k), = seen
     assert [p.partlabel for p in profile.partitions] == ["uboot", "rootfs"]
     assert profile.partitions[1].start_sector == 0x800
     assert k["allow_foreign"] is True
-    assert "ppt" in tool.calls
+    assert "gpt" in tool.calls
+    assert "WARNING" in cap.err and "model/arch" in cap.err
+
+
+def test_restore_cli_offline_partuuid_mismatch_refused(tmp_path, monkeypatch, capsys):
+    b = _offline_bundle(tmp_path, rootfs_uuid="someone-elses")
+    _patch_offline(monkeypatch, _StubTool())
+    rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run",
+                           "--via", "usb", "--offline"])
+    assert rc == 1
+    assert "partuuid mismatch" in capsys.readouterr().err
+
+
+def test_restore_cli_offline_yes_requires_explicit_ack(tmp_path, monkeypatch, capsys):
+    b = _offline_bundle(tmp_path)
+    tool = _StubTool()
+    _patch_offline(monkeypatch, tool)
+    rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes",
+                           "--via", "usb", "--offline"])
+    cap = capsys.readouterr()
+    assert rc == 2
+    assert "--i-understand-foreign-device" in cap.err and "WARNING" in cap.err
+    assert tool.calls == []  # refused before touching the device
+    rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run", "--yes",
+                           "--via", "usb", "--offline", "--i-understand-foreign-device"])
+    assert rc == 0
+
+
+def test_restore_cli_offline_bad_gpt_clean_error(tmp_path, monkeypatch, capsys):
+    b = _offline_bundle(tmp_path)
+    _patch_offline(monkeypatch, _StubTool(gpt=b"\0" * 17408))
+    rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run",
+                           "--via", "usb", "--offline"])
+    cap = capsys.readouterr()
+    assert rc == 1 and "GPT" in cap.err and "Traceback" not in cap.err
+
+
+def test_backup_cli_usb_bad_gpt_clean_error(tmp_path, monkeypatch, capsys):
+    import seestar_recovery.rkdeveloptool as K
+    monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: _StubTool(gpt=b"\0" * 17408))
+    assert backup_main(["--via", "usb", "--out", str(tmp_path)]) == 1
+    assert "GPT" in capsys.readouterr().err
 
 
 def test_restore_cli_offline_requires_usb(tmp_path, capsys):

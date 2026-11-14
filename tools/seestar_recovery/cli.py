@@ -44,6 +44,9 @@ def _backup_usb(out: Path, include_data: bool) -> int:
     except (BackupError, RestoreError) as e:
         print(f"backup failed: {e}", file=sys.stderr)
         return 1
+    except ValueError as e:
+        print(f"backup failed: could not parse the device GPT: {e}", file=sys.stderr)
+        return 1
     (out / MANIFEST_NAME).write_text(manifest.to_json())
     print(f"backup complete: {out / MANIFEST_NAME}")
     return 0
@@ -86,6 +89,9 @@ def backup_main(argv: list[str] | None = None) -> int:
     except BackupError as e:
         print(f"backup failed: {e}", file=sys.stderr)
         return 1
+    except ValueError as e:
+        print(f"backup failed: could not parse the device GPT: {e}", file=sys.stderr)
+        return 1
     (out / MANIFEST_NAME).write_text(manifest.to_json())
     print(f"backup complete: {out / MANIFEST_NAME}")
     return 0
@@ -126,6 +132,14 @@ def restore_main(argv: list[str] | None = None) -> int:
     if args.offline and args.via != "usb":
         print("error: --offline requires --via usb", file=sys.stderr)
         return 2
+    if args.offline:
+        print("WARNING: --offline (loader mode) cannot verify model/arch; device "
+              "identity is reduced to partuuid + start_sector + size. Make sure "
+              "this bundle belongs to THIS device.", file=sys.stderr)
+        if args.yes and not args.allow_foreign:
+            print("error: --offline --yes requires --i-understand-foreign-device "
+                  "(reduced identity must be acknowledged explicitly)", file=sys.stderr)
+            return 2
 
     from .restore import (BOOTLOADER_PARTITION, RestoreError, plan_restore,
                           restore_via_ssh)
@@ -153,7 +167,7 @@ def restore_main(argv: list[str] | None = None) -> int:
     runner = None
     try:
         if args.offline:
-            from .rkdeveloptool import RockusbTool, profile_from_ppt
+            from .rkdeveloptool import RockusbTool, profile_from_gpt
             tool = RockusbTool()
             print("Put the device into USB loader mode now if not already.")
             if not tool.is_available():
@@ -162,12 +176,15 @@ def restore_main(argv: list[str] | None = None) -> int:
             if not tool.wait_for_device():
                 raise RestoreError("no device in loader mode; hold the recovery "
                                    "button and connect USB-C")
-            profile = profile_from_ppt(tool.print_partition())
+            profile = profile_from_gpt(tool.read_gpt())
         else:
             runner, profile = _connect(args.host, args.user)
         actions = plan_restore(manifest, profile, targets, bundle_dir=bundle,
                                allow_bootloader=args.allow_bootloader,
                                allow_foreign=args.allow_foreign or args.offline)
+    except ValueError as e:
+        print(f"error: could not parse the device GPT: {e}", file=sys.stderr)
+        return 1
     except RestoreError as e:
         print(f"restore refused: {e}", file=sys.stderr)
         return 1

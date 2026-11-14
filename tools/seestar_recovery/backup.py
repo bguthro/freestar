@@ -8,7 +8,7 @@ from pathlib import Path
 
 from .discover import DeviceProfile
 from .manifest import BackupManifest, PartitionImage, _sha256_file, system_partition_names
-from .rkdeveloptool import profile_from_ppt
+from .rkdeveloptool import gpt_total_sectors, profile_from_gpt
 from .ssh import CommandRunner
 
 TOOL_VERSION = "0.1.0"
@@ -179,8 +179,9 @@ def run_backup_usb(
     tool, out_dir: Path, *, profile: DeviceProfile | None = None, include_data: bool = False
 ) -> BackupManifest:
     """Loader-mode (rockusb) read-only backup, same bundle format as run_backup."""
+    gpt = tool.read_gpt()  # read once: reused for the profile and the device size
     if profile is None:
-        profile = profile_from_ppt(tool.print_partition())
+        profile = profile_from_gpt(gpt)
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     ss = profile.sector_size
@@ -190,9 +191,8 @@ def run_backup_usb(
         names = [p.partlabel for p in profile.partitions]
     wanted = [p for p in profile.partitions if p.partlabel in names]
 
-    # No blockdev over USB: total size = end of the last partition (the data
-    # partition is the last one, so this is the device end up to the GPT tail).
-    total_sectors = max(p.start_sector + p.size_bytes // ss for p in profile.partitions)
+    # No blockdev over USB: device size comes from the GPT's AlternateLBA + 1.
+    total_sectors = gpt_total_sectors(gpt, sector_size=ss)
     if total_sectors <= GPT_BACKUP_SECTORS:
         raise BackupError("cannot determine device size from partition table")
 

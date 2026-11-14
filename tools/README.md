@@ -66,7 +66,7 @@ Differences from the SSH backup:
     # Restore over the USB-C download channel (see the detailed flow below):
     seestar-restore --bundle ~/seestar-backup --targets pi --via usb --user <user>
 
-    # Restore over USB with no SSH (device in loader mode; plans from `rkdeveloptool ppt`):
+    # Restore over USB with no SSH (device in loader mode; plans from the raw GPT read with `rl 0 34`):
     seestar-restore --bundle ~/seestar-backup --targets pi --via usb --offline --dry-run
 
 `--targets` takes a comma list or `all` (default). Safety guards refuse: a
@@ -82,7 +82,7 @@ over SSH it always includes `rootfs`, which is refused as the live root — rest
 The USB-C path is the recovery lifeline for a device whose OS will not boot.
 By default `seestar-restore --via usb` builds its restore plan from an SSH
 discovery of the device (needs a booting device). With `--offline` it instead
-plans from the device's own partition table (`rkdeveloptool ppt`), so it works
+plans from the device's own GPT (read raw with `rkdeveloptool rl 0 34` and parsed by the tool; `ppt` text output is not used because it has no sizes), so it works
 on a device that will not boot; see "Offline restore" below. The manual
 procedure below remains available. The USB-C path drives `rkdeveloptool` on the host to write partitions by sector offset
 (`rkdeveloptool wl <start_sector> <image>`) while the scope is in Rockchip loader
@@ -138,14 +138,20 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 
 - Requires `--via usb`, and the device must be connected **and in loader mode**
   (`2207`); it needs no SSH or running OS, but is not usable without the device.
-- Plans from `rkdeveloptool ppt`. No `--user` is needed.
-- `--offline` **implies `--i-understand-foreign-device`**: model/arch/`partuuid`
-  identity checks cannot run in loader mode, so identity reduces to partition
-  name + `start_sector` + live size. You are responsible for pointing at the
-  right bundle. Use `--dry-run` first.
+- Reads and parses the raw primary GPT (`rl 0 34`; 512-byte sectors, partition
+  start/size/name/`partuuid` from the entries). No `--user` is needed.
+- `--offline` **implies `--i-understand-foreign-device`** and prints a stderr
+  WARNING: model/arch cannot be verified in loader mode, so identity reduces to
+  `partuuid` + `start_sector` + live size (all still enforced from the GPT). You
+  are responsible for pointing at the right bundle. Use `--dry-run` first.
+  With `--yes`, `--i-understand-foreign-device` must be passed explicitly;
+  without `--yes` you still get the typed-`yes` confirmation.
 - All destructive-write guards still apply (`uboot` refusal unless
   `--i-understand-bootloader-risk`, oversize vs. live size, etc.).
 - Bundles from `seestar-backup --via usb` work here like any other bundle.
+  Caveat: a `usb-loader` bundle's manifest has empty model/arch, so restoring it
+  over SSH requires `--i-understand-foreign-device`; it is not literally
+  restorable "unchanged" over SSH.
 
 ### Manual recovery (device will not boot)
 
@@ -156,6 +162,9 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
        rkdeveloptool wl <start_sector> <image>
 
    Never write `uboot` unless you intend to replace the stock bootloader.
+   Only restore real partitions with `wl`. NEVER `wl` the `preamble` or
+   `backup_gpt` images: they are GPT/loader reference images, and writing
+   `backup_gpt` at a partition offset would corrupt that partition.
 3. Power-cycle the scope to boot normally.
 
 ### Power-cycle recovery
@@ -182,6 +191,5 @@ agrees with the SSH path:
    filesystem access).
 
 The destructive restore validation remains the parent design's user-gated step.
-Also confirm the `ppt_s50.txt` test fixture and the `backup_gpt` offset against
-a real loader-mode capture (`rkdeveloptool ppt` on the S50); until then the
-fixture is built from the known S50 GPT geometry.
+The `gpt_s50.img` test fixture is a real GPT captured from an S50 (34 sectors).
+Confirm the `backup_gpt` offset (`AlternateLBA + 1 - 33`) against a real loader-mode capture.

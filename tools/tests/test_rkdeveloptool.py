@@ -4,7 +4,7 @@ import pytest
 
 from seestar_recovery.discover import DeviceProfile, Partition
 from seestar_recovery.restore import RestoreAction, RestoreError
-from seestar_recovery.rkdeveloptool import RockusbTool, profile_from_ppt, restore_via_rockusb
+from seestar_recovery.rkdeveloptool import RockusbTool, gpt_total_sectors, profile_from_gpt, restore_via_rockusb
 from seestar_recovery.ssh import RunResult
 from tests.test_discover import FakeRunner
 
@@ -159,38 +159,58 @@ def test_unknown_partition_errors_before_writes():
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
-def test_print_partition_runs_ppt():
-    class Ex:
-        calls = []
+GPT = (FIXTURES / "gpt_s50.img").read_bytes()
 
-        def __call__(self, argv):
-            self.calls.append(list(argv))
-            return RunResult(0, b"table", b"")
 
-    ex = Ex()
-    assert _tool(ex).print_partition() == "table"
-    assert ex.calls == [["rkdeveloptool", "ppt"]]
+def test_read_gpt_runs_rl_and_cleans_up():
+    seen = {}
+
+    def ex(argv):
+        seen["argv"] = list(argv)
+        Path(argv[4]).write_bytes(GPT)
+        seen["tmp"] = argv[4]
+        return RunResult(0, b"", b"")
+
+    assert _tool(ex).read_gpt() == GPT
+    assert seen["argv"][:4] == ["rkdeveloptool", "rl", "0", "34"]
+    assert not Path(seen["tmp"]).exists()
     with pytest.raises(RestoreError):
-        _tool(StubExec(rc=1)).print_partition()
+        _tool(StubExec(rc=1)).read_gpt()
 
 
-def test_profile_from_ppt_s50():
-    prof = profile_from_ppt((FIXTURES / "ppt_s50.txt").read_text())
+def test_profile_from_gpt_s50():
+    prof = profile_from_gpt(GPT)
     assert len(prof.partitions) == 8
     by = {p.partlabel: p for p in prof.partitions}
     assert by["uboot"].start_sector == 16384
-    assert by["uboot"].size_bytes == 4 * 1024 * 1024
-    assert by["rootfs"].start_sector == 1277952
-    assert by["rootfs"].size_bytes == 5 * 1024**3
-    assert by["rootfs"].dev == "/dev/mmcblk0p6"
+    assert by["uboot"].size_bytes == 8192 * 512
+    assert by["uboot"].partuuid == "b750e44e-833f-4a30-c38c-b117241d84d4"
+    r = by["rootfs"]
+    assert r.start_sector == 1277952 and r.size_bytes == 10485760 * 512
+    assert r.partuuid == "614e0000-0000-4b53-8000-1d2800005999"
+    assert r.dev == "/dev/mmcblk0p6"
+    s = by["seestar"]
+    assert s.partlabel == "seestar" and s.partlabel != "seestar\x00grow"
+    assert s.start_sector == 15958016 and s.start_sector + s.size_bytes // 512 - 1 == 122159040
     assert prof.first_part_start_sector == 16384
     assert prof.root_dev == "" and prof.root_is_ro is None
     assert [p.index for p in prof.partitions] == list(range(1, 9))
-    assert all(p.fstype == "" and p.label == "" for p in prof.partitions)
 
 
-def test_profile_from_ppt_rejects_malformed():
+def test_gpt_total_sectors():
+    assert gpt_total_sectors(GPT) == 122159104
+
+
+def test_profile_from_gpt_rejects_bad_input():
+    bad = bytearray(GPT)
+    bad[512:520] = b"XXXXXXXX"
     with pytest.raises(ValueError):
-        profile_from_ppt("garbage\nNO LBA Size Name\nzz 0xQQ nope\n")
+        profile_from_gpt(bytes(bad))
     with pytest.raises(ValueError):
-        profile_from_ppt("")
+        gpt_total_sectors(bytes(bad))
+    with pytest.raises(ValueError):
+        profile_from_gpt(b"")
+    empty = bytearray(GPT)
+    empty[1024:1024 + 128 * 128] = bytes(128 * 128)
+    with pytest.raises(ValueError):
+        profile_from_gpt(bytes(empty))

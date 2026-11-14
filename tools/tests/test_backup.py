@@ -130,9 +130,10 @@ def test_truncated_partition_detected_by_size(tmp_path):
 from pathlib import Path as _Path
 
 from seestar_recovery.backup import run_backup_usb
-from seestar_recovery.rkdeveloptool import profile_from_ppt
+from seestar_recovery.rkdeveloptool import profile_from_gpt
 
-_PPT = (_Path(__file__).parent / "fixtures" / "ppt_s50.txt").read_text()
+_GPT = (_Path(__file__).parent / "fixtures" / "gpt_s50.img").read_bytes()
+_TOTAL = 122159104
 
 
 class FakeRockusb:
@@ -141,8 +142,8 @@ class FakeRockusb:
         self.gpt_sig = gpt_sig
         self.short = short
 
-    def print_partition(self):
-        return _PPT
+    def read_gpt(self):
+        return _GPT
 
     def read_partition(self, start_sector, sector_len, out_path):
         self.reads.append((start_sector, sector_len, out_path.name))
@@ -167,7 +168,7 @@ def _cheap_sha(monkeypatch):
 def test_usb_backup_plan(tmp_path):
     tool = FakeRockusb()
     m = run_backup_usb(tool, tmp_path)
-    prof = profile_from_ppt(_PPT)
+    prof = profile_from_gpt(_GPT)
     by_name = {n[:-4]: (s, l) for s, l, n in tool.reads}
     for p in prof.partitions:
         if p.partlabel == "seestar":
@@ -176,8 +177,8 @@ def test_usb_backup_plan(tmp_path):
     assert len([n for n in by_name if n not in ("preamble", "backup_gpt")]) == 7
     assert "seestar" not in by_name
     assert by_name["preamble"] == (0, prof.first_part_start_sector) == (0, 16384)
-    data = prof.partitions[-1]
-    total = data.start_sector + data.size_bytes // 512
+    total = _TOTAL
+    assert total - 33 == 122159071
     assert by_name["backup_gpt"] == (total - 33, 33)
     assert m.acquisition == "usb-loader"
     assert m.device_files == []
@@ -208,3 +209,12 @@ def test_usb_backup_gpt_signature_missing_warns(tmp_path, capsys):
 def test_usb_backup_short_read_detected(tmp_path):
     with pytest.raises(BackupError, match="rootfs"):
         run_backup_usb(FakeRockusb(gpt_sig=True, short="rootfs"), tmp_path)
+
+
+def test_usb_backup_bad_gpt_raises_valueerror(tmp_path):
+    class Bad(FakeRockusb):
+        def read_gpt(self):
+            return b"\0" * 17408
+
+    with pytest.raises(ValueError):
+        run_backup_usb(Bad(), tmp_path)
