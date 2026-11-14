@@ -297,3 +297,24 @@ def test_plan_offline_identity_degrades(tmp_path):
     bad = _manifest(_ppt_img("pi", data, 999))
     with pytest.raises(RestoreError, match="start_sector mismatch"):
         plan_restore(bad, prof, ["pi"], bundle_dir=b, allow_foreign=True)
+
+
+def test_plan_ssh_profile_empty_partuuid_unchanged(tmp_path):
+    # full SSH-style profile (model/arch set), one partition with empty partuuid;
+    # backup image also empty -> M0 behavior: matches, not refused by identity logic
+    prof = _profile()
+    for p in prof.partitions:
+        if p.partlabel == "pi":
+            p.partuuid = ""
+    img = _img("pi", PI_DATA)
+    img.partuuid = ""
+    assert _plan_pi(tmp_path, manifest=_manifest(img), profile=prof)
+    # and a non-empty backup partuuid vs empty device partuuid still refuses
+    with pytest.raises(RestoreError, match="partuuid mismatch"):
+        _plan_pi(tmp_path, manifest=_manifest(_img("pi", PI_DATA)), profile=prof)
+
+
+def test_plan_blank_manifest_identity_refused_on_ssh_profile(tmp_path):
+    m = BackupManifest("0", "now", "", "", 512, None, None, [_img("pi", PI_DATA)])
+    with pytest.raises(RestoreError, match="different device"):
+        _plan_pi(tmp_path, manifest=m)

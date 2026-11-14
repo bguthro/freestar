@@ -79,22 +79,18 @@ def plan_restore(
             raise RestoreError(f"{name}: no such partition on target device")
         img, part = images[name], parts[name]
 
-        partuuid_unavailable = not part.partuuid
-        if partuuid_unavailable and not allow_foreign:
-            raise RestoreError(
-                f"{name}: device partuuid unavailable (loader-mode table); pass "
-                "the acknowledgement (allow_foreign) to proceed with reduced checks"
-            )
-        if not allow_foreign and img.partuuid != part.partuuid:
+        # Only loader-mode profiles (model/arch empty) lack partuuid; a full SSH
+        # profile keeps M0's exact partuuid behavior (empty-vs-empty matches).
+        partuuid_unavailable = ident_unavailable and not part.partuuid
+        reduced_identity = ident_unavailable or partuuid_unavailable
+        if not allow_foreign and not partuuid_unavailable and img.partuuid != part.partuuid:
             raise RestoreError(
                 f"{name}: partuuid mismatch (backup {img.partuuid!r} vs device "
                 f"{part.partuuid!r}); backup is from a different device"
             )
         # start_sector is the one identity check `ppt` can satisfy: always enforce
         # it on the reduced-identity (loader-mode) path, even when acknowledged.
-        if (not allow_foreign or ident_unavailable or partuuid_unavailable) and (
-            img.start_sector != part.start_sector
-        ):
+        if (not allow_foreign or reduced_identity) and img.start_sector != part.start_sector:
             raise RestoreError(
                 f"{name}: start_sector mismatch (backup {img.start_sector} vs "
                 f"device {part.start_sector}); partition layout differs"
