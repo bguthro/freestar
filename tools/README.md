@@ -34,6 +34,27 @@ Notes:
   `start_sector` per image) is written into the bundle dir.
 - The S50 system set is ~8 GB. `--host` defaults to `seestar.local`.
 
+### Backup over USB-C (loader mode)
+
+    # No --user needed. Scope must already be in loader mode (USB id 2207):
+    seestar-backup --via usb --out ~/seestar-usb-backup
+    seestar-backup --via usb --out ~/seestar-usb-backup --include-data
+
+Put the scope in loader mode yourself first (the tool does not do it): connect
+USB-C, then `ssh <user>@<host> sudo reboot loader` while it still boots, or use
+the hardware maskrom method (see "Manual recovery" below). The tool then waits
+for the `0x2207` device and reads the partitions with `rkdeveloptool`.
+
+Differences from the SSH backup:
+- Integrity is **host-side SHA-256 only**; there is no on-device digest.
+- The `backup_gpt` image is best-effort: the tool warns on stderr if its
+  `EFI PART` signature is missing (the device may have slack after the last
+  partition). The primary GPT in `preamble.img` is authoritative.
+- `device_files` is empty (no filesystem access in loader mode).
+- The manifest records `acquisition: "usb-loader"` but is otherwise the same
+  bundle format, so a USB bundle restores through the normal paths and can be
+  checked with `--verify-only`.
+
 ## Restore (quick reference)
 
     # Show the plan, write nothing:
@@ -45,6 +66,9 @@ Notes:
     # Restore over the USB-C download channel (see the detailed flow below):
     seestar-restore --bundle ~/seestar-backup --targets pi --via usb --user <user>
 
+    # Restore over USB with no SSH (device in loader mode; plans from `rkdeveloptool ppt`):
+    seestar-restore --bundle ~/seestar-backup --targets pi --via usb --offline --dry-run
+
 `--targets` takes a comma list or `all` (default). Safety guards refuse: a
 foreign device (model / `partuuid` / `start_sector` mismatch — override
 `--i-understand-foreign-device`), the `uboot` bootloader (override
@@ -55,12 +79,12 @@ over SSH it always includes `rootfs`, which is refused as the live root — rest
 
 ## USB-C loader-mode restore (rkdeveloptool)
 
-The USB-C path is the recovery lifeline for a device whose OS will not boot, but
-note the limits of the CLI today: `seestar-restore --via usb` builds its restore
-plan from an SSH discovery of the device, so CLI-driven restore needs an
-SSH-reachable (booting) device. CLI planning from loader mode / offline is a
-future enhancement. For a truly non-booting device, use the manual procedure
-below. The USB-C path drives `rkdeveloptool` on the host to write partitions by sector offset
+The USB-C path is the recovery lifeline for a device whose OS will not boot.
+By default `seestar-restore --via usb` builds its restore plan from an SSH
+discovery of the device (needs a booting device). With `--offline` it instead
+plans from the device's own partition table (`rkdeveloptool ppt`), so it works
+on a device that will not boot; see "Offline restore" below. The manual
+procedure below remains available. The USB-C path drives `rkdeveloptool` on the host to write partitions by sector offset
 (`rkdeveloptool wl <start_sector> <image>`) while the scope is in Rockchip loader
 mode (USB id `2207`, "USB download gadget"). No DRAM-init loader blob is needed.
 
@@ -108,6 +132,21 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 4. When finished, power-cycle the scope (unplug USB-C and power, wait, reconnect)
    to return to normal boot.
 
+### Offline restore (`--via usb --offline`)
+
+    seestar-restore --bundle <bundle> --targets <names> --via usb --offline --dry-run
+
+- Requires `--via usb`, and the device must be connected **and in loader mode**
+  (`2207`); it needs no SSH or running OS, but is not usable without the device.
+- Plans from `rkdeveloptool ppt`. No `--user` is needed.
+- `--offline` **implies `--i-understand-foreign-device`**: model/arch/`partuuid`
+  identity checks cannot run in loader mode, so identity reduces to partition
+  name + `start_sector` + live size. You are responsible for pointing at the
+  right bundle. Use `--dry-run` first.
+- All destructive-write guards still apply (`uboot` refusal unless
+  `--i-understand-bootloader-risk`, oversize vs. live size, etc.).
+- Bundles from `seestar-backup --via usb` work here like any other bundle.
+
 ### Manual recovery (device will not boot)
 
 1. Put the scope in loader mode: `ssh ... sudo reboot loader` if it still boots, or
@@ -125,3 +164,20 @@ If the scope is stuck in loader mode or a write is interrupted, power-cycle it
 (unplug USB-C and power, wait, reconnect). Loader mode is not persistent, and
 the stock U-Boot is untouched unless `uboot` was explicitly restored, so the
 device can re-enter loader mode and the restore can be retried.
+
+## Non-destructive on-device cross-check (validation)
+
+User-gated; writes nothing to the device. Proves the loader-mode acquisition
+agrees with the SSH path:
+
+1. `seestar-backup --user <user> --out ~/bk-ssh`
+2. `ssh <user>@<host> sudo reboot loader`, then
+   `seestar-backup --via usb --out ~/bk-usb`
+3. Compare the per-image `sha256` in the two `manifest.json` files (e.g. diff
+   the sha256 lines); every system partition should match. (`backup_gpt` and
+   `device_files` may legitimately differ; see above.)
+
+The destructive restore validation remains the parent design's user-gated step.
+Also confirm the `ppt_s50.txt` test fixture and the `backup_gpt` offset against
+a real loader-mode capture (`rkdeveloptool ppt` on the S50); until then the
+fixture is built from the known S50 GPT geometry.
