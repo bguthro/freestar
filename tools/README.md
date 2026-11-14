@@ -1,5 +1,58 @@
 # seestar_recovery tools
 
+Host-side backup/restore for a Seestar's eMMC: `seestar-backup` images the
+system partitions to your machine; `seestar-restore` writes them back, over SSH
+(`dd`) or over the USB-C Rockchip download channel (`rkdeveloptool`). Python
+≥3.11, standard library only (plus `rkdeveloptool` on `PATH` for USB restore).
+
+## Install
+
+From the repo root:
+
+    python3 -m pip install -e tools/     # provides `seestar-backup` and `seestar-restore`
+
+(Or run without installing from `tools/`: the package imports via `conftest.py`
+for tests; for real use, install it so the console commands are on your `PATH`.)
+
+## Backup
+
+    # Full system backup — every system partition (p1–p7) + GPT + the pre-partition
+    # region + device-unique files. Excludes the ~51 GB exFAT data partition.
+    seestar-backup --user <user> --host seestar.local --out ~/seestar-backup
+
+    # Also include the data (images) partition:
+    seestar-backup --user <user> --out ~/seestar-backup --include-data
+
+    # Verify an existing bundle offline (no device needed); exit 1 on any mismatch:
+    seestar-backup --verify-only ~/seestar-backup
+
+Notes:
+- The device's root filesystem **must be mounted read-only** (stock state). The
+  tool refuses to back up a read-write root, so the snapshot is consistent.
+- Each region is imaged in a single pass and SHA-256'd on the device, then
+  re-verified on the host; a `manifest.json` (sizes, sha256, partuuid,
+  `start_sector` per image) is written into the bundle dir.
+- The S50 system set is ~8 GB. `--host` defaults to `seestar.local`.
+
+## Restore (quick reference)
+
+    # Show the plan, write nothing:
+    seestar-restore --bundle ~/seestar-backup --targets pi --dry-run
+
+    # Restore one partition over SSH (prompts for a typed `yes`; add --yes to skip):
+    seestar-restore --bundle ~/seestar-backup --targets pi --user <user>
+
+    # Restore over the USB-C download channel (see the detailed flow below):
+    seestar-restore --bundle ~/seestar-backup --targets pi --via usb --user <user>
+
+`--targets` takes a comma list or `all` (default). Safety guards refuse: a
+foreign device (model / `partuuid` / `start_sector` mismatch — override
+`--i-understand-foreign-device`), the `uboot` bootloader (override
+`--i-understand-bootloader-risk`), and any oversized, corrupt, whole-disk,
+live-root, or active-swap target. `--targets all` excludes `uboot` by default;
+over SSH it always includes `rootfs`, which is refused as the live root — restore
+`rootfs` via the USB path or the manual procedure below.
+
 ## USB-C loader-mode restore (rkdeveloptool)
 
 The USB-C path is the recovery lifeline for a device whose OS will not boot, but
