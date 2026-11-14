@@ -55,8 +55,8 @@ def plan_restore(
         raise RestoreError(
             "device identity (model/arch) is unavailable (loader-mode partition "
             "table only); cannot verify this backup belongs to this device -- pass "
-            "the acknowledgement (--offline / --i-understand-foreign-device, "
-            "allow_foreign) to proceed with reduced checks"
+            "the acknowledgement (--i-understand-foreign-device, or use "
+            "--via usb --offline which implies it) to proceed with reduced checks"
         )
     if not allow_foreign:
         if manifest.model != profile.model or manifest.arch != profile.arch:

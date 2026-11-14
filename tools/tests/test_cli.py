@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 
 from seestar_recovery import cli
 from seestar_recovery.cli import backup_main
@@ -218,3 +219,95 @@ def test_restore_cli_passes_valid_devs(tmp_path, monkeypatch):
     prof, seen = _patch_device2(monkeypatch)
     assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes"]) == 0
     assert seen["ssh"][0][2]["valid_devs"] == {"/dev/mmcblk0p1", "/dev/mmcblk0p6"}
+
+
+# --- M0.5 Task 6: --via usb backup / --offline restore -----------------------
+_OFFLINE_PPT = (
+    "NO  LBA        Size       Name\n"
+    "00  0x00000040 0x00000800 uboot\n"
+    "01  0x00000800 0x00000800 rootfs\n"
+)
+
+
+class _StubTool:
+    def __init__(self, ppt=_OFFLINE_PPT, present=True):
+        self.ppt, self.present, self.calls = ppt, present, []
+
+    def is_available(self):
+        return True
+
+    def wait_for_device(self, timeout_s=60):
+        self.calls.append("wait")
+        return self.present
+
+    def print_partition(self):
+        self.calls.append("ppt")
+        return self.ppt
+
+    def write_partition(self, *a):
+        raise AssertionError("dry run must not write")
+
+
+def test_backup_cli_via_usb(tmp_path, monkeypatch):
+    import seestar_recovery.backup as B
+    import seestar_recovery.rkdeveloptool as K
+    tool = _StubTool()
+    seen = {}
+    monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: tool)
+
+    def fake_usb(t, out, *, profile=None, include_data=False):
+        seen["usb"] = (t, Path(out), include_data)
+        return BackupManifest("0.1", "2026-11-13T00:00:00Z", "", "", 512,
+                              None, None, [], [])
+
+    def no_ssh(*a, **k):
+        raise AssertionError("SSH run_backup must not be used")
+    monkeypatch.setattr(B, "run_backup_usb", fake_usb)
+    monkeypatch.setattr(B, "run_backup", no_ssh)
+    assert backup_main(["--via", "usb", "--out", str(tmp_path)]) == 0
+    assert seen["usb"] == (tool, tmp_path, False)
+    assert "wait" in tool.calls
+    assert (tmp_path / "manifest.json").is_file()
+
+
+def test_backup_cli_via_usb_no_device(tmp_path, monkeypatch, capsys):
+    import seestar_recovery.rkdeveloptool as K
+    monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: _StubTool(present=False))
+    assert backup_main(["--via", "usb", "--out", str(tmp_path)]) == 1
+    assert "loader" in capsys.readouterr().err
+    assert not (tmp_path / "manifest.json").exists()
+
+
+def test_restore_cli_usb_offline_plans_from_ppt(tmp_path, monkeypatch, capsys):
+    import seestar_recovery.restore as R
+    import seestar_recovery.rkdeveloptool as K
+    b = _bundle2(tmp_path)
+    tool = _StubTool()
+    monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: tool)
+
+    def no_ssh(*a, **k):
+        raise AssertionError("SSH discovery must not be used offline")
+    monkeypatch.setattr(cli, "_connect", no_ssh)
+    seen = []
+    real_plan = R.plan_restore
+
+    def plan(manifest, profile, targets, **k):
+        seen.append((profile, k))
+        return real_plan(manifest, profile, targets, **k)
+    monkeypatch.setattr(R, "plan_restore", plan)
+    monkeypatch.setattr(K, "restore_via_rockusb",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("no writes")))
+    rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run",
+                           "--via", "usb", "--offline"])
+    assert rc == 0, capsys.readouterr().err
+    (profile, k), = seen
+    assert [p.partlabel for p in profile.partitions] == ["uboot", "rootfs"]
+    assert profile.partitions[1].start_sector == 0x800
+    assert k["allow_foreign"] is True
+    assert "ppt" in tool.calls
+
+
+def test_restore_cli_offline_requires_usb(tmp_path, capsys):
+    b = _bundle2(tmp_path)
+    assert cli.restore_main(["--bundle", str(b), "--offline"]) == 2
+    assert "--via usb" in capsys.readouterr().err
