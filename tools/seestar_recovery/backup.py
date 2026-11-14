@@ -7,18 +7,29 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .discover import DeviceProfile
-from .manifest import BackupManifest, PartitionImage, _sha256_file, system_partition_names
+from .manifest import (
+    DATA_PARTITION_LABEL,
+    BackupManifest,
+    PartitionImage,
+    _sha256_file,
+    system_partition_names,
+)
 from .rkdeveloptool import gpt_total_sectors, profile_from_gpt
 from .ssh import CommandRunner
 
 TOOL_VERSION = "0.1.0"
 GPT_BACKUP_SECTORS = 33
 DEVICE_DIR = "device"
-# (remote argv, local filename under out_dir/device/)
+# (remote source path to probe, capture argv, local filename under out_dir/device/)
+# These are convenience extracts of per-unit files that already live inside the
+# imaged partitions (/boot is on rootfs, /home/pi is on the pi partition), and
+# they vary by product/firmware (the ASIAIR files are absent on a stock S50), so
+# a missing source is skipped with a warning rather than aborting the backup.
 DEVICE_FILES = [
-    (["sudo", "cat", "/boot/zwoair_license"], "zwoair_license"),
-    (["sudo", "cat", "/boot/ASIAIR_Config.txt"], "ASIAIR_Config.txt"),
-    (["sudo", "tar", "-C", "/home/pi", "-cf", "-", ".config"], "home_pi_config.tar"),
+    # Per-unit ZWO license (JSON); lives under /home/pi/.ZWO on the S50 (p5/pi).
+    ("/home/pi/.ZWO/zwoair_license", ["sudo", "cat", "/home/pi/.ZWO/zwoair_license"], "zwoair_license"),
+    ("/boot/ASIAIR_Config.txt", ["sudo", "cat", "/boot/ASIAIR_Config.txt"], "ASIAIR_Config.txt"),
+    ("/home/pi/.config", ["sudo", "tar", "-C", "/home/pi", "-cf", "-", ".config"], "home_pi_config.tar"),
 ]
 
 
@@ -95,7 +106,11 @@ def run_backup(
 
     names = system_partition_names(profile)
     if include_data:
-        names = [p.partlabel for p in profile.partitions]
+        # add the exFAT data partition, but never swap (volatile, never imaged)
+        names = names + [
+            p.partlabel for p in profile.partitions
+            if p.partlabel.lower() == DATA_PARTITION_LABEL
+        ]
     wanted = [p for p in profile.partitions if p.partlabel in names]
 
     sz = runner.run(["sudo", "blockdev", "--getsz", profile.emmc_dev])
@@ -127,7 +142,14 @@ def run_backup(
     dev_dir = out_dir / DEVICE_DIR
     dev_dir.mkdir(exist_ok=True)
     device_files: list[str] = []
-    for argv, fname in DEVICE_FILES:
+    for src, argv, fname in DEVICE_FILES:
+        if runner.run(["sudo", "test", "-e", src]).returncode != 0:
+            print(
+                f"WARNING: device file {src} not present on this unit; skipping "
+                "(its bytes, if any, are already inside the imaged partitions)",
+                file=sys.stderr,
+            )
+            continue
         r = runner.run(argv, binary_out=dev_dir / fname)
         if r.returncode != 0:
             raise BackupError(f"{fname}: capture failed ({r.returncode}): {r.stderr.decode(errors='replace').strip()}")
@@ -188,7 +210,11 @@ def run_backup_usb(
 
     names = system_partition_names(profile)
     if include_data:
-        names = [p.partlabel for p in profile.partitions]
+        # add the exFAT data partition, but never swap (volatile, never imaged)
+        names = names + [
+            p.partlabel for p in profile.partitions
+            if p.partlabel.lower() == DATA_PARTITION_LABEL
+        ]
     wanted = [p for p in profile.partitions if p.partlabel in names]
 
     # No blockdev over USB: device size comes from the GPT's AlternateLBA + 1.

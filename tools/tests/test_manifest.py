@@ -39,9 +39,9 @@ def _profile():
                          True, 2048, 512, parts)
 
 
-def test_system_set_excludes_data():
+def test_system_set_excludes_data_and_swap():
     assert system_partition_names(_profile()) == [
-        "uboot", "misc", "boot", "recovery", "pi", "rootfs", "swap"]
+        "uboot", "misc", "boot", "recovery", "pi", "rootfs"]  # no data, no swap
 
 
 def test_verify_detects_corruption(tmp_path):
@@ -71,11 +71,13 @@ def test_manifest_acquisition_roundtrip_and_default():
     assert legacy.acquisition == "ssh"
 
 
-def test_system_set_excludes_data_without_fstype():
+def test_system_set_excludes_data_and_swap_without_fstype():
+    # Loader mode has no blkid fstype/label; data and swap are excluded by
+    # partlabel alone (case-insensitive), identically to the SSH path.
     names = ["uboot", "misc", "boot", "recovery", "pi", "rootfs", "swap", "seestar"]
     parts = [Partition(i, "", "", n, f"u{i}", "", 1 << 20, i * 2048)
              for i, n in enumerate(names, 1)]
     loader = DeviceProfile("Seestar S50", "aarch64", "", "", True, 2048, 512, parts)
-    assert system_partition_names(loader) == names[:-1]
-    assert len(system_partition_names(loader)) == 7
-    assert system_partition_names(_profile()) == names[:-1]
+    assert system_partition_names(loader) == names[:-2]  # drops swap + seestar
+    assert len(system_partition_names(loader)) == 6
+    assert system_partition_names(_profile()) == names[:-2]

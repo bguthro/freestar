@@ -12,3 +12,6 @@ __pycache__/
 *.img
 *.backup
 backups/
+
+# rkdeveloptool drops a log/ dir in cwd
+log/

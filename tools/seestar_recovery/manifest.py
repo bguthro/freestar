@@ -49,15 +49,24 @@ class BackupManifest:
         return cls(**d)
 
 
-def system_partition_names(profile: DeviceProfile) -> list[str]:
-    """Default backup set: every partition except the exFAT data partition.
+DATA_PARTITION_LABEL = "seestar"  # exFAT user-images partition (only with --include-data)
+SWAP_LABEL = "swap"  # volatile paged-out RAM; recreated at boot, never imaged or restored
 
-    Selected by stable partition name (partlabel); `label` may be empty.
+
+def system_partition_names(profile: DeviceProfile) -> list[str]:
+    """Default backup set: every partition except the exFAT data partition and swap.
+
+    Selected by stable partition name (partlabel, case-insensitive) so it works
+    identically in loader mode, where `fstype`/`label` from blkid are unavailable.
+    Swap holds paged-out RAM — meaningless to back up (its contents differ every
+    boot) or restore (restore refuses active swap), and the partition is recreated
+    at boot — so it is never imaged. Its geometry is still preserved in the GPT
+    captured in `preamble.img`/`backup_gpt.img`.
     """
     return [
         p.partlabel
         for p in profile.partitions
-        if p.fstype != "exfat" and p.partlabel.lower() != "seestar"
+        if p.partlabel.lower() not in (DATA_PARTITION_LABEL, SWAP_LABEL)
     ]
 
 

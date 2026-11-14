@@ -13,7 +13,16 @@ TOTAL_SECTORS = 61079552 * 2
 
 
 class BackupFake(FakeRunner):
-    """Serves deterministic bytes per dd command and matching sha256sum output."""
+    """Serves deterministic bytes per dd command and matching sha256sum output.
+
+    ``absent`` names device-file source paths that do not exist on the device:
+    their ``test -e`` probe and any capture attempt return non-zero (the latter
+    writing an empty file first, as the real runner streams stdout to binary_out).
+    """
+
+    def __init__(self, absent=()):
+        super().__init__()
+        self.absent = list(absent)
 
     def _data(self, cmd: str) -> bytes:
         m = re.search(r"dd if=(\S+)", cmd)
@@ -35,7 +44,13 @@ class BackupFake(FakeRunner):
             binary_out.write_bytes(data)
             err = f"{hashlib.sha256(data).hexdigest()}  -\n".encode() if "sha256sum" in cmd else b""
             return RunResult(0, b"", err)
-        if binary_out is not None:  # cat / tar
+        absent = any(p in cmd for p in self.absent)
+        if "test -e" in cmd:  # device-file existence probe
+            return RunResult(1 if absent else 0, b"", b"")
+        if binary_out is not None:  # cat / tar device-file capture
+            if absent:
+                binary_out.write_bytes(b"")
+                return RunResult(1, b"", b"No such file or directory\n")
             binary_out.write_bytes(b"devicefile:" + cmd.encode())
             return RunResult(0, b"", b"")
         return RunResult(127, b"", b"no canned response")
@@ -63,8 +78,10 @@ def test_backup_plan_commands(tmp_path):
     assert any("dd if=/dev/mmcblk0 " in c and "count=16384" in c for c in cmds)
     assert any(f"skip={TOTAL_SECTORS - 33}" in c and "count=33" in c for c in cmds)
     assert not any("mmcblk0p8" in c for c in cmds)
-    assert len(m.partitions) == 7
+    assert len(m.partitions) == 6
     assert "seestar" not in [p.name for p in m.partitions]
+    assert "swap" not in [p.name for p in m.partitions]  # volatile, never imaged
+    assert not any("dd if=/dev/mmcblk0p7 " in c for c in cmds)  # no read of swap dev
     assert m.preamble.name == "preamble" and m.backup_gpt.name == "backup_gpt"
     assert len(m.device_files) == 3
     for im in [*m.partitions, m.preamble, m.backup_gpt]:
@@ -73,9 +90,39 @@ def test_backup_plan_commands(tmp_path):
     assert (tmp_path / "rootfs.img").is_file()
 
 
+def test_backup_skips_missing_device_file(tmp_path, capsys):
+    # A device-unique file that is absent on this unit (e.g. ASIAIR files on an
+    # S50) must be skipped, not abort the whole backup after imaging everything.
+    runner = BackupFake(absent=["/home/pi/.ZWO/zwoair_license"])
+    m = run_backup(runner, _profile(), tmp_path)
+    assert len(m.partitions) == 6  # all imaged partitions still present (swap excluded)
+    assert "device/zwoair_license" not in m.device_files
+    assert len(m.device_files) == 2  # the two present files captured
+    assert not (tmp_path / "device" / "zwoair_license").exists()  # no empty stub left
+    assert "zwoair_license" in capsys.readouterr().err  # warned about the skip
+
+
+def test_backup_fatal_when_present_device_file_unreadable(tmp_path):
+    # Present but uncapturable (permissions/IO) is a real failure, still fatal.
+    class Unreadable(BackupFake):
+        def run(self, argv, *, capture=True, binary_out=None):
+            cmd = " ".join(argv)
+            if "cat /home/pi/.ZWO/zwoair_license" in cmd and binary_out is not None:
+                self.calls.append(list(argv))
+                binary_out.write_bytes(b"")
+                return RunResult(1, b"", b"Permission denied\n")
+            return super().run(argv, capture=capture, binary_out=binary_out)
+
+    with pytest.raises(BackupError, match="zwoair_license"):
+        run_backup(Unreadable(), _profile(), tmp_path)
+
+
 def test_backup_include_data(tmp_path):
     m = run_backup(BackupFake(), _profile(), tmp_path, include_data=True)
-    assert len(m.partitions) == 8
+    names = [p.name for p in m.partitions]
+    assert len(m.partitions) == 7  # 6 system + exFAT data, still no swap
+    assert "seestar" in names
+    assert "swap" not in names
 
 
 def test_backup_detects_hash_mismatch(tmp_path):
@@ -94,8 +141,8 @@ def test_backup_single_pass_read_per_region(tmp_path):
     runner = BackupFake()
     run_backup(runner, _profile(), tmp_path)
     dds = [" ".join(c) for c in runner.calls if "dd if=" in " ".join(c)]
-    # 7 partitions + preamble + backup_gpt, each read exactly once, tee'd to sha256sum
-    assert len(dds) == 9
+    # 6 partitions (swap excluded) + preamble + backup_gpt, each read once, tee'd to sha256sum
+    assert len(dds) == 8
     assert all("tee" in c and "sha256sum" in c for c in dds)
     assert not any(c.endswith("sha256sum") or c.split()[:2] == ["sudo", "sha256sum"] for c in dds)
 
@@ -171,11 +218,14 @@ def test_usb_backup_plan(tmp_path):
     prof = profile_from_gpt(_GPT)
     by_name = {n[:-4]: (s, l) for s, l, n in tool.reads}
     for p in prof.partitions:
-        if p.partlabel == "seestar":
+        if p.partlabel in ("seestar", "swap"):
             continue
         assert by_name[p.partlabel] == (p.start_sector, p.size_bytes // 512)
-    assert len([n for n in by_name if n not in ("preamble", "backup_gpt")]) == 7
+    assert len([n for n in by_name if n not in ("preamble", "backup_gpt")]) == 6
     assert "seestar" not in by_name
+    assert "swap" not in by_name  # volatile, never imaged in loader mode either
+    swap = next(p for p in prof.partitions if p.partlabel == "swap")
+    assert not any(s == swap.start_sector for s, _, _ in tool.reads)  # no rl of swap sectors
     assert by_name["preamble"] == (0, prof.first_part_start_sector) == (0, 16384)
     total = _TOTAL
     assert total - 33 == 122159071
@@ -192,7 +242,9 @@ def test_usb_backup_include_data(tmp_path):
     tool = FakeRockusb()
     m = run_backup_usb(tool, tmp_path, include_data=True)
     assert "seestar" in [p.name for p in m.partitions]
+    assert "swap" not in [p.name for p in m.partitions]  # data added, swap still not
     assert any(n == "seestar.img" for _, _, n in tool.reads)
+    assert not any(n == "swap.img" for _, _, n in tool.reads)
 
 
 def test_usb_backup_gpt_signature_ok_no_warning(tmp_path, capsys):

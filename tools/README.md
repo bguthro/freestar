@@ -20,8 +20,8 @@ for tests; for real use, install it so the console commands are on your `PATH`.)
 > - **SSH (default) — for a healthy, booting device.** Simplest (no loader mode),
 >   and the stronger integrity check: each image is hashed *on the device* and
 >   re-verified on the host. Use it for routine backups. Root is read-only so the
->   snapshot is consistent (`pi`/p5 and `swap`/p7 are read live, so they vary run
->   to run).
+>   snapshot is consistent (`pi`/p5 is mounted read-write, so it may vary run to
+>   run; swap/p7 is not imaged).
 > - **USB loader mode (`--via usb`) — for a non-booting device, or a
 >   maximally-consistent snapshot.** Use it to preserve a device that won't boot
 >   *before* you reflash it, or when you want every partition read while nothing
@@ -32,8 +32,9 @@ for tests; for real use, install it so the console commands are on your `PATH`.)
 >   bundle on your machine is what makes recovery possible later, and (unlike SSH
 >   *restore*) an SSH *backup* is perfectly fine for that.
 
-    # Full system backup — every system partition (p1–p7) + GPT + the pre-partition
-    # region + device-unique files. Excludes the ~51 GB exFAT data partition.
+    # Full system backup — the system partitions (p1–p6) + GPT + the pre-partition
+    # region + device-unique files. Excludes the ~51 GB exFAT data partition and
+    # the swap partition (p7).
     seestar-backup --user <user> --host seestar.local --out ~/seestar-backup
 
     # Also include the data (images) partition:
@@ -48,7 +49,13 @@ Notes:
 - Each region is imaged in a single pass and SHA-256'd on the device, then
   re-verified on the host; a `manifest.json` (sizes, sha256, partuuid,
   `start_sector` per image) is written into the bundle dir.
-- The S50 system set is ~8 GB. `--host` defaults to `seestar.local`.
+- The S50 system set is ~6 GB. `--host` defaults to `seestar.local`.
+- **Swap (p7) is not imaged.** Its contents are volatile paged-out RAM —
+  meaningless to back up (they differ every boot) or restore (restore refuses
+  active swap), and the partition is recreated at boot. Its geometry is still
+  preserved in the GPT (`preamble.img`/`backup_gpt.img`). Device-unique files
+  that are absent on this unit (e.g. ASIAIR-specific files) are skipped with a
+  warning rather than aborting the backup.
 
 ### Backup over USB-C (loader mode)
 
@@ -224,11 +231,14 @@ agrees with the SSH path:
    `seestar-backup --via usb --out ~/bk-usb`
 3. Compare the per-image `sha256` in the two `manifest.json` files. The static
    partitions (`rootfs` (read-only), `boot`, `recovery`, `uboot`, `misc`) should
-   match exactly. `pi` (p5, mounted read-write) and `swap` (p7, active) are read
-   live over SSH but static in loader mode, so their SHAs may legitimately
-   differ; treat a mismatch there as expected, not a failure. `backup_gpt` and
-   `device_files` may also differ (host-side vs live geometry; USB has no
-   filesystem access).
+   match exactly. `pi` (p5, mounted read-write) is read live over SSH but static
+   in loader mode, so its SHA may legitimately differ; treat a mismatch there as
+   expected, not a failure. `backup_gpt` and `device_files` may also differ
+   (host-side vs live geometry; USB has no filesystem access). `swap` (p7) is not
+   imaged by either path, so it never appears in the comparison; its geometry is
+   cross-checked through the GPT instead (parse the primary GPT from each
+   bundle's `preamble.img` and confirm every partition's `start_sector`, size and
+   `partuuid` agree across the two bundles and with the SSH discovery).
 
 The destructive restore validation remains the parent design's user-gated step.
 The `gpt_s50.img` test fixture is a real GPT captured from an S50 (34 sectors).
