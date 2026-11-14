@@ -16,6 +16,22 @@ for tests; for real use, install it so the console commands are on your `PATH`.)
 
 ## Backup
 
+> **Which backup method?**
+> - **SSH (default) — for a healthy, booting device.** Simplest (no loader mode),
+>   and the stronger integrity check: each image is hashed *on the device* and
+>   re-verified on the host. Use it for routine backups. Root is read-only so the
+>   snapshot is consistent (`pi`/p5 and `swap`/p7 are read live, so they vary run
+>   to run).
+> - **USB loader mode (`--via usb`) — for a non-booting device, or a
+>   maximally-consistent snapshot.** Use it to preserve a device that won't boot
+>   *before* you reflash it, or when you want every partition read while nothing
+>   is mounted or changing, or when SSH isn't available. Trade-offs: host-side
+>   hashing only (no on-device digest), and you must put the scope into
+>   loader/maskrom mode first.
+> - Either way, **back up while the device is still healthy** if you can — the
+>   bundle on your machine is what makes recovery possible later, and (unlike SSH
+>   *restore*) an SSH *backup* is perfectly fine for that.
+
     # Full system backup — every system partition (p1–p7) + GPT + the pre-partition
     # region + device-unique files. Excludes the ~51 GB exFAT data partition.
     seestar-backup --user <user> --host seestar.local --out ~/seestar-backup
