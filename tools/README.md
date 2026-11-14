@@ -57,6 +57,23 @@ Notes:
   that are absent on this unit (e.g. ASIAIR-specific files) are skipped with a
   warning rather than aborting the backup.
 
+### Compressing a bundle
+
+Bundles are written **uncompressed** (one raw `.img` per partition), so they are
+directly restorable and `--verify-only`-able — but they are large (an S50 system
+bundle is ~6 GB) and slow to move over a network. The images compress well
+(rootfs ~40%, zero/boot regions ~9%): a full bundle packs to **~2.4× smaller**.
+For now, compress a finished bundle by hand before archiving it:
+
+    tar -C ~ -cf - seestar-backup | zstd -3 -T0 -o seestar-backup.tar.zst
+    shasum -a 256 seestar-backup.tar.zst > seestar-backup.tar.zst.sha256
+    # restore/verify later:
+    zstd -d -c seestar-backup.tar.zst | tar -x -C ~    # then seestar-backup --verify-only
+
+> **Planned:** a native `--compress` (zstd) option that writes `<name>.img.zst`
+> and records the compressed-file sha256 in the manifest, so compressed bundles
+> stay directly verifiable and restorable. Not yet implemented.
+
 ### Backup over USB-C (loader mode)
 
     # No --user needed. Scope must already be in loader mode (USB id 2207):
