@@ -124,3 +124,66 @@ def test_truncated_partition_detected_by_size(tmp_path):
 
     with pytest.raises(BackupError, match="size mismatch"):
         run_backup(Trunc(), _profile(), tmp_path)
+
+
+# ---- USB loader-mode backup ----
+from pathlib import Path as _Path
+
+from seestar_recovery.backup import run_backup_usb
+from seestar_recovery.rkdeveloptool import profile_from_ppt
+
+_PPT = (_Path(__file__).parent / "fixtures" / "ppt_s50.txt").read_text()
+
+
+class FakeRockusb:
+    def __init__(self):
+        self.reads = []
+
+    def print_partition(self):
+        return _PPT
+
+    def read_partition(self, start_sector, sector_len, out_path):
+        self.reads.append((start_sector, sector_len, out_path.name))
+        with open(out_path, "wb") as f:  # sparse stub: real sizes are GBs
+            f.truncate(sector_len * 512)
+
+
+@pytest.fixture(autouse=True)
+def _cheap_sha(monkeypatch):
+    import seestar_recovery.backup as b
+
+    orig = b._sha256_file
+    monkeypatch.setattr(
+        b, "_sha256_file",
+        lambda p: orig(p) if p.stat().st_size < 1 << 24 else "ab" * 32,
+    )
+
+
+def test_usb_backup_plan(tmp_path):
+    tool = FakeRockusb()
+    m = run_backup_usb(tool, tmp_path)
+    prof = profile_from_ppt(_PPT)
+    by_name = {n[:-4]: (s, l) for s, l, n in tool.reads}
+    for p in prof.partitions:
+        if p.partlabel == "seestar":
+            continue
+        assert by_name[p.partlabel] == (p.start_sector, p.size_bytes // 512)
+    assert len([n for n in by_name if n not in ("preamble", "backup_gpt")]) == 7
+    assert "seestar" not in by_name
+    assert by_name["preamble"] == (0, prof.first_part_start_sector) == (0, 16384)
+    data = prof.partitions[-1]
+    total = data.start_sector + data.size_bytes // 512
+    assert by_name["backup_gpt"] == (total - 33, 33)
+    assert m.acquisition == "usb-loader"
+    assert m.device_files == []
+    imgs = [m.preamble, m.backup_gpt, *m.partitions]
+    assert all(len(i.sha256) == 64 for i in imgs)
+    assert m.backup_gpt.start_sector == total - 33
+    assert all((tmp_path / i.filename).stat().st_size == i.size_bytes for i in imgs)
+
+
+def test_usb_backup_include_data(tmp_path):
+    tool = FakeRockusb()
+    m = run_backup_usb(tool, tmp_path, include_data=True)
+    assert "seestar" in [p.name for p in m.partitions]
+    assert any(n == "seestar.img" for _, _, n in tool.reads)

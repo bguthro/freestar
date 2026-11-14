@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .discover import DeviceProfile
 from .manifest import BackupManifest, PartitionImage, _sha256_file, system_partition_names
+from .rkdeveloptool import profile_from_ppt
 from .ssh import CommandRunner
 
 TOOL_VERSION = "0.1.0"
@@ -141,4 +142,84 @@ def run_backup(
         backup_gpt=backup_gpt,
         partitions=images,
         device_files=device_files,
+    )
+
+
+def _image_usb(
+    tool,
+    out_dir: Path,
+    name: str,
+    *,
+    start_sector: int,
+    sector_len: int,
+    sector_size: int,
+    source_dev: str = "",
+    partuuid: str = "",
+) -> PartitionImage:
+    filename = f"{name}.img"
+    dest = out_dir / filename
+    tool.read_partition(start_sector, sector_len, dest)
+    expected = sector_len * sector_size
+    size = dest.stat().st_size if dest.exists() else -1
+    if size != expected:
+        raise BackupError(f"{name}: size mismatch ({size} bytes, expected {expected})")
+    return PartitionImage(
+        name=name,
+        source_dev=source_dev,
+        filename=filename,
+        size_bytes=size,
+        sha256=_sha256_file(dest),
+        partuuid=partuuid,
+        start_sector=start_sector,
+    )
+
+
+def run_backup_usb(
+    tool, out_dir: Path, *, profile: DeviceProfile | None = None, include_data: bool = False
+) -> BackupManifest:
+    """Loader-mode (rockusb) read-only backup, same bundle format as run_backup."""
+    if profile is None:
+        profile = profile_from_ppt(tool.print_partition())
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ss = profile.sector_size
+
+    names = system_partition_names(profile)
+    if include_data:
+        names = [p.partlabel for p in profile.partitions]
+    wanted = [p for p in profile.partitions if p.partlabel in names]
+
+    # No blockdev over USB: total size = end of the last partition (the data
+    # partition is the last one, so this is the device end up to the GPT tail).
+    total_sectors = max(p.start_sector + p.size_bytes // ss for p in profile.partitions)
+    if total_sectors <= GPT_BACKUP_SECTORS:
+        raise BackupError("cannot determine device size from partition table")
+
+    preamble = _image_usb(
+        tool, out_dir, "preamble", start_sector=0,
+        sector_len=profile.first_part_start_sector, sector_size=ss,
+    )
+    backup_gpt = _image_usb(
+        tool, out_dir, "backup_gpt", start_sector=total_sectors - GPT_BACKUP_SECTORS,
+        sector_len=GPT_BACKUP_SECTORS, sector_size=ss,
+    )
+    images = [
+        _image_usb(
+            tool, out_dir, p.partlabel, start_sector=p.start_sector,
+            sector_len=p.size_bytes // ss, sector_size=ss,
+            source_dev=p.dev, partuuid=p.partuuid,
+        )
+        for p in wanted
+    ]
+    return BackupManifest(
+        tool_version=TOOL_VERSION,
+        created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        model=profile.model,
+        arch=profile.arch,
+        sector_size=ss,
+        preamble=preamble,
+        backup_gpt=backup_gpt,
+        partitions=images,
+        device_files=[],
+        acquisition="usb-loader",
     )
