@@ -246,7 +246,10 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
   or Maskrom (the tool brings it to Maskrom with the loader). It needs no SSH or
   running OS, but is not usable without the device. The GPT's device size must
   equal the flash size `rfi` reports. Validated as a dry run on 2026-12-02, from
-  `Loader` and again from an already-prepared Maskrom.
+  `Loader` and again from an already-prepared Maskrom, and in a real brick
+  recovery the same day: with `rootfs` deliberately zeroed so the scope would not
+  boot, `--offline --targets rootfs` restored it (6 min). The full read-back and
+  the on-device sha256 matched the bundle, and the scope booted normally.
 - Reads and parses the raw primary GPT (`rl 0 34`; 512-byte sectors, partition
   start/size/name/`partuuid` from the entries). No `--user` is needed.
 - `--offline` **implies `--i-understand-foreign-device`** and prints a stderr

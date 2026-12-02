@@ -374,11 +374,11 @@ the exFAT data partition (~28 GB of saved images, compresses only to ~0.6).
 
 The "awkward middle" (rootfs bad, bootloader intact, no SSH) now has a
 no-disassembly path: **reset button → rockusb → `rd 3` → `db` → `wl`.** It
-reaches every failure mode in the table above that leaves the BootROM working.
-**Reads and writes are both proven** (write test below). Prerequisite (A) is
-met. Not yet rehearsed: a real partition restore (e.g. `wl` a golden `rootfs`
-over a deliberately broken one) — until then, keep the SSH backup as the
-primary safety net.
+reaches every failure mode in the table above that leaves U-Boot working (the
+`rd 3` step needs U-Boot's rockusb).
+**Reads, writes and a real brick recovery are all proven** (write test and
+rehearsal below). Prerequisite (A) is met: a scope with a broken `rootfs` and an
+intact U-Boot is recoverable over USB-C with no case opening.
 
 ### Write round-trip on `misc` — PASS
 
@@ -399,6 +399,23 @@ never touching the BCB blocks:
 Note: `rd` (plain reset) from Maskrom with the battery out left the scope
 **powered off** (one battery LED, nothing on USB) rather than rebooting it.
 Reinstall the battery and press power to boot normally.
+
+### Brick-recovery rehearsal (`rootfs`) — PASS
+
+Restored from the 2026-11-14 SSH bundle with the repo tool (`--via usb`, which
+drives `rd 3` + `db` itself):
+
+| step | result |
+|---|---|
+| pre-check (Maskrom + `db`) | `rl 1277952 2048` = bundle `rootfs.img` first MiB; ext4 magic `0xef53` |
+| **break**: `wl 1277952` 1 MiB of zeros | read back all-zero; ext4 magic gone |
+| `rd`, battery in, power | **no boot**: power LED yellow, no USB device, no `Seestar` disk, `seestar.local` unresolvable for 2.5+ min |
+| battery out, hold reset, plug in USB-C | `ld` → `Loader` (U-Boot intact, so rockusb still reachable) |
+| `seestar-restore --bundle seestar-bk-ssh-20261114 --targets rootfs --via usb --offline --dry-run --loader …` | `rd 3` + `db` done by the tool; plan `rootfs` → p6, 5 GiB |
+| same, with `--i-understand-foreign-device --yes` | `restore complete`, rc=0, **6:14** (~14 MB/s) |
+| `rl 1277952 10485760` (full read-back, 4:53) | sha256 `32219027…c55369` = golden image = manifest |
+| `rd`, battery in, power | three beeps, **booted**: `Seestar` disk mounted, SSH up, `/` = p6 ro, `/home/pi` = p5 rw |
+| on-device `sha256sum /dev/mmcblk0p6` | `3221902717c80461e8b5ad33225b23edb50575285e39b19a0f98a7dfc6c55369`, identical |
 
 ### Building the loader (macOS, no `boot_merger`)
 
@@ -425,4 +442,7 @@ inside the NAS archive above.
   issued); `seestar-backup --via usb` (5:45, `--verify-only` OK) SHA-256-matched
   the 11-14 SSH bundle for preamble, uboot, misc, boot, recovery, rootfs and
   backup_gpt, with only the read-write `pi` differing.
-- Open: rehearse a full partition restore over Maskrom.
+- Done: brick-recovery rehearsal (`rootfs` deliberately broken, restored over
+  Maskrom with the tool, booted; see above).
+- Open (M4 only): how Maskrom is reached if U-Boot itself is broken (BootROM
+  auto-entry or the PCB test point, both untested).
