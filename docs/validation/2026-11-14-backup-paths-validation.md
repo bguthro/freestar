@@ -4,6 +4,13 @@ On-hardware validation of `seestar-backup`'s two acquisition paths against a rea
 Seestar S50 (`ZWO SeeStar Board V0.1 (Rockchip-RV1126-Linux)`, armv7l, SAMSUNG
 eMMC 122,159,104 sectors / 59,648 MB, SoC chip tag `6211` = RV1126).
 
+> **⚠ Superseded in part — see [Revisited 2026-12-02](#revisited-2026-12-02--software-only-maskrom-validated)
+> at the end.** Maskrom **is** reachable on a healthy unit with no PCB test point
+> (rockusb → `rkdeveloptool rd 3`); the RV1126 Maskrom PID is **`0x110b`, not
+> `0x350a`**; and bare Maskrom **cannot** `rl`/`wl` — a `db` loader is required.
+> The Maskrom rows/claims below are kept as the original record but are wrong
+> where they conflict with that section.
+
 ## Outcome
 
 | Path | Result |
@@ -267,3 +274,120 @@ cross-check section). **Nothing committed.**
 - `rv1126_loader_v1.16.111.bin` (built, chip-matched) + rockusb probe captures
   under the session scratchpad `rkbin-build/` — unnecessary for Maskrom, kept for
   reference.
+
+---
+
+## Revisited 2026-12-02 — software-only Maskrom, validated
+
+Prompted by a contributed procedure
+([`docs/software_only_maskrom_mode_seestar_S50.txt`](../software_only_maskrom_mode_seestar_S50.txt)):
+enter U-Boot rockusb, then `rkdeveloptool rd 3`. Reproduced on the same unit.
+
+### Procedure that worked
+
+1. **Battery out.** Hold the bottom reset button, plug USB-C into the host (USB
+   powers the board), keep holding ~5 s, release. (With the battery *in*,
+   plugging in USB alone did not enumerate anything — the board stayed off.)
+2. `rkdeveloptool ld` → `Vid=0x2207,Pid=0x110b … Loader` (U-Boot rockusb, the
+   32 MiB-capped mode).
+3. `rkdeveloptool rd 3` → `Reset Device OK.` — subcode 3 is
+   `RST_RESETMASKROM_SUBCODE` (`RKComm.h`): U-Boot sets the boot-mode register
+   and resets into the BootROM. This is the "PMU BOOT_MODE" route listed above as
+   untried, done for us by U-Boot.
+4. `rkdeveloptool ld` → `Vid=0x2207,Pid=0x110b … Maskrom`.
+5. `rkdeveloptool db rv1126_loader_v1.16.111.bin` (RAM only — writes nothing to
+   flash) → `Downloading bootloader succeeded.` Device still reports `Maskrom`.
+6. `rl`/`rfi` now work across the whole eMMC.
+
+### Evidence
+
+**Mode is identified by `bcdUSB`, not PID.** `RKScan.cpp` classifies a device
+as Maskrom when `bcdUSB & 1 == 0`, else Loader. On RV1126 both modes are PID
+`0x110b`:
+
+| | rockusb (before `rd 3`) | Maskrom (after) |
+|---|---|---|
+| `idProduct` | `0x110b` | `0x110b` |
+| `bcdUSB` | `0x0201` → Loader | `0x0200` → Maskrom |
+| `bcdDevice` | `0x0223` | `0x0100` (different firmware answering) |
+
+**Bare Maskrom (no `db`) cannot touch flash.** `rl 0 1`, `rl 65536 1`,
+`rl 1277952 1` → `Read LBA failed!` (rc=1, empty file); `rfi` → `Read Flash
+Info failed!`. It fails cleanly — no `0xCC`, no false success. The BootROM only
+accepts the 471/472 loader upload; `rl`/`wl` are served by the usbplug that `db`
+loads.
+
+**After `db`, no cliff.** `rfi` → SAMSUNG, 122,159,104 sectors. Reads compared
+against the 2026-11-14 SSH golden bundle:
+
+| read | golden image | result |
+|---|---|---|
+| `rl 0 1` | `preamble.img` | match |
+| `rl 65535 1`, `65536 1`, `70000 1` | `boot.img` (zeros there) | match, not `0xCC` |
+| `rl 1277952 1` | `rootfs.img` | match (zero sector) |
+| `rl 122159071 1` | `backup_gpt.img` | match (real data) |
+| `rl 163840 2048` (1 MiB) | `recovery.img`+0 | **SHA-256 match**, 2047/2048 non-zero sectors |
+| `rl 1277952 2048` (1 MiB) | `rootfs.img`+0 | **SHA-256 match** |
+| `rl 1482752 2048` (1 MiB) | `rootfs.img`+100 MiB | **SHA-256 match**, 2023/2048 non-zero sectors |
+
+**Full-device dump — PASS.** `rl 0 122159104 full_emmc.img` in Maskrom (after
+`db`): rc=0, 58 min (~18 MB/s, USB 2.0), 62,545,461,248 bytes = exactly
+122,159,104 sectors. Scan of all 59,648 MiB: **zero** all-`0xCC` chunks. Region
+compare against the SSH golden bundle:
+
+| region | result |
+|---|---|
+| `preamble`, `uboot`, `misc`, `boot`, `recovery` | **SHA-256 match** |
+| `rootfs` (5 GiB) | **SHA-256 match** |
+| `backup_gpt` (sector 122,159,071) | **SHA-256 match** |
+| `pi` (512 MiB, rw `/home/pi`) | differs — 476/131,072 4K blocks (1.9 MB) in 31 runs, all in ext4 superblock/group-metadata areas; superblock `mnt_count` 20→4 and `lastcheck` changed (fsck + remounts since 11-14; scope clock unset). Legitimate filesystem activity, not a read error — and the golden `pi` was itself a live `dd` of a mounted rw fs. |
+
+This is the first verified **full-device** USB backup of the unit, including the
+swap and exFAT data partitions that the SSH bundle excludes. Sha256 of the raw
+image: `17b7e5f939c9412059a705b91cc7d7692bd9f51ea9fb05b1f8d8e4ad5f6de9c8`.
+Bundle: `~/seestar-bk-maskrom-20261202/` (image, loader, comparison report);
+archived to the NAS as `seestar-bk-maskrom-20261202.tar.zst` (+ `.sha256`) under
+`/Volumes/bguthro/Seestar/backup-2026-12-02/`.
+
+### Corrections to the 2026-11-14 record
+
+- **Maskrom is reachable on a healthy unit, software-only, no case opening:**
+  reset-button rockusb → `rd 3`. The PCB test point is not needed. (It can also
+  presumably follow `reboot loader` on a booting unit — not re-tested.)
+- **RV1126 Maskrom is `0x110b`, not `0x350a`** (`0x350a` is another Rockchip
+  SoC). Trust only the `Loader`/`Maskrom` word in `ld` output. The test fixture
+  `tools/tests/test_rkdeveloptool.py` also uses `0x350a`.
+- **Bare Maskrom needs a `db` loader.** The `canOPENER.sh` "`rl 0`/`wl 0` with no
+  `db`" claim is false on this unit; `rv1126_loader_v1.16.111.bin` is
+  **required**, not "unnecessary".
+- **The 32 MiB cliff is specific to ZWO's U-Boot rockusb.** Rockchip's usbplug
+  (via `db`) reads the full device.
+
+### Recovery-model impact
+
+The "awkward middle" (rootfs bad, bootloader intact, no SSH) now has a
+no-disassembly path: **reset button → rockusb → `rd 3` → `db` → `wl`.** It
+reaches every failure mode in the table above that leaves the BootROM working.
+**Reads are proven; writes are not yet** — prerequisite (A) is met on the read
+side only. Next: a `wl` round-trip on a harmless target (e.g. rewrite `misc` with
+its own golden bytes, read back, compare), then a non-destructive full restore
+rehearsal. Until then, the SSH backup remains the safety net.
+
+### Building the loader (macOS, no `boot_merger`)
+
+From `rockchip-linux/rkbin` (sparse checkout of `RKBOOT/` + `bin/rv11/`):
+`RV1126MINIALL.ini` → ddr `rv1126_ddr_924MHz_v1.16.bin`, usbplug
+`rv1126_usbplug_v1.24.bin`, spl `rv1126_spl_v1.11.bin`. Copy it to `config.ini`
+and run `rkdeveloptool pack`. **`pack` has an off-by-one:** it stores
+`LOADER1`/`LOADER2` at slots 1–2 of a 2-entry array and then fails with
+`parseLoader failed!`; renumber them to `LOADER0`/`LOADER1` in the copy. Output:
+`rv1126_loader_v1.16.111.bin`, 313,678 bytes, sha256
+`69fd1c0954705d65c9586596ea8d42624c5efb810757c924557773b036577fe2`. Kept
+alongside the dump in `~/seestar-bk-maskrom-20261202/`.
+
+### Still to update (not yet changed)
+
+- `tools/README.md` recovery section and design-doc R2: correct the entry method,
+  the `db` requirement, and the PID.
+- `seestar-backup`/`seestar-restore --via usb`: drive `rd 3` + `db` and read in
+  Maskrom instead of the 32 MiB-capped rockusb mode.
