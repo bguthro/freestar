@@ -375,10 +375,30 @@ the exFAT data partition (~28 GB of saved images, compresses only to ~0.6).
 The "awkward middle" (rootfs bad, bootloader intact, no SSH) now has a
 no-disassembly path: **reset button → rockusb → `rd 3` → `db` → `wl`.** It
 reaches every failure mode in the table above that leaves the BootROM working.
-**Reads are proven; writes are not yet** — prerequisite (A) is met on the read
-side only. Next: a `wl` round-trip on a harmless target (e.g. rewrite `misc` with
-its own golden bytes, read back, compare), then a non-destructive full restore
-rehearsal. Until then, the SSH backup remains the safety net.
+**Reads and writes are both proven** (write test below). Prerequisite (A) is
+met. Not yet rehearsed: a real partition restore (e.g. `wl` a golden `rootfs`
+over a deliberately broken one) — until then, keep the SSH backup as the
+primary safety net.
+
+### Write round-trip on `misc` — PASS
+
+In Maskrom after `db`. `misc` (p2, sector 24,576, 4 MiB) was first read and
+matched the golden `misc.img` (`0558d40d…`); only offsets 0 and 16 KiB (BCB)
+are non-zero. Writing the same bytes back would prove nothing (a no-op write
+also "passes"), so the test wrote *changed* data into the unused zero tail,
+never touching the BCB blocks:
+
+| step | result |
+|---|---|
+| `wl 30720 pattern.bin` — 1 MiB `/dev/urandom` at misc +3 MiB | rc=0 |
+| `rl 30720 2048` | **SHA-256 identical** to the pattern |
+| `wl 30720` original 1 MiB of zeros | rc=0 |
+| `rl 24576 8192` (whole `misc`) | **`0558d40d…`** = pre-test read = golden |
+| `rkdeveloptool rd`, then battery in + power button | normal boot; Linux `dd` of `/dev/mmcblk0p2` (4 MiB) → **`0558d40d…`** |
+
+Note: `rd` (plain reset) from Maskrom with the battery out left the scope
+**powered off** (one battery LED, nothing on USB) rather than rebooting it.
+Reinstall the battery and press power to boot normally.
 
 ### Building the loader (macOS, no `boot_merger`)
 
@@ -398,3 +418,4 @@ inside the NAS archive above.
   the `db` requirement, and the PID.
 - `seestar-backup`/`seestar-restore --via usb`: drive `rd 3` + `db` and read in
   Maskrom instead of the 32 MiB-capped rockusb mode.
+- `tools/tests/test_rkdeveloptool.py`: fixture PID `0x350a` → `0x110b`.
