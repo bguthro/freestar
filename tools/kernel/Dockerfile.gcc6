@@ -1,0 +1,19 @@
+# Reproducible build environment for the Seestar S50 kernel (RV1126, Linux 4.19.111).
+#
+# Stock was built with Linaro GCC 6.3-2017.05. Linaro no longer serves that
+# release (releases.linaro.org redirects; no archived copy), so this uses
+# Ubuntu 18.04's packaged GCC 6 cross compiler (same major version). The
+# compiler version is not part of the ARM module vermagic.
+FROM ubuntu@sha256:152dc042452c496007f07ca9127571cb9c29697f42acbfad72324b2bb2e43c98
+
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        gcc-6-arm-linux-gnueabihf binutils-arm-linux-gnueabihf cpp-6-arm-linux-gnueabihf \
+        make bc bison flex libssl-dev python python3 lzop liblz4-tool xz-utils kmod cpio \
+        u-boot-tools device-tree-compiler git ca-certificates file gcc libc6-dev \
+    && rm -rf /var/lib/apt/lists/* \
+    && ln -s /usr/bin/arm-linux-gnueabihf-gcc-6 /usr/local/bin/arm-linux-gnueabihf-gcc \
+    && ln -s /usr/bin/arm-linux-gnueabihf-cpp-6 /usr/local/bin/arm-linux-gnueabihf-cpp
+
+COPY build.sh /usr/local/bin/seestar-kernel-build
+WORKDIR /work

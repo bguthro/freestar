@@ -1,0 +1,52 @@
+Drop Firefly's closed mmc_blk_data blob from the eMMC block driver.
+
+Firefly's RV1126 tree (commit 5aa1051e, "Firefly add RV1126/RV1109 support")
+links a prebuilt archive, drivers/mmc/core/mmc_blk_data (device-bound data:
+eMMC CID, CPU serial, SHA-2/HMAC, a "mdev" misc device), into mmc_block and
+calls it from mmc_blk_probe/mmc_blk_remove. The stock ZWO S50 kernel has none
+of these symbols and no /dev/mdev, and the blob makes the kernel non-free.
+Remove the link and the two calls; the header stays (usb251xb.c includes it).
+
+--- a/drivers/mmc/core/Makefile
++++ b/drivers/mmc/core/Makefile
+@@ -19,4 +19,3 @@
+ obj-$(CONFIG_MMC_TEST)		+= mmc_test.o
+ obj-$(CONFIG_SDIO_UART)		+= sdio_uart.o
+ mmc_core-$(CONFIG_MMC_CRYPTO)	+= crypto.o
+-mmc_block-objs          += mmc_blk_data
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -49,7 +49,6 @@
+ 
+ #include "queue.h"
+ #include "block.h"
+-#include "block_data.h"
+ #include "core.h"
+ #include "card.h"
+ #include "crypto.h"
+@@ -2937,12 +2936,8 @@
+ 	list_for_each_entry(part_md, &md->part, part) {
+ 		if (mmc_add_disk(part_md))
+ 			goto out;
+ 	}
+ 
+-    if (card->host->restrict_caps & RESTRICT_CARD_TYPE_EMMC) {
+-        mmc_blk_data_init(md);
+-    }
+-
+ 	/* Add two debugfs entries */
+ 	mmc_blk_add_debugfs(card, md);
+ 
+@@ -2975,12 +2970,8 @@
+ 	#if defined(CONFIG_MMC_DW_ROCKCHIP)
+ 	if (card->host->restrict_caps & RESTRICT_CARD_TYPE_EMMC)
+ 		this_card = NULL;
+ 	#endif
+ 
+-    if (card->host->restrict_caps & RESTRICT_CARD_TYPE_EMMC) {
+-        mmc_blk_data_deinit(md);
+-    }
+-
+ 	mmc_blk_remove_parts(card, md);
+ 	pm_runtime_get_sync(&card->dev);
+ 	if (md->part_curr != md->part_type) {
