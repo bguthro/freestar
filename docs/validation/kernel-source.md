@@ -22,6 +22,24 @@ what ZWO changed, and what has no source at all. Newest results first.
   planned in
   [`docs/superpowers/plans/2026-12-02-m2-kernel-boot-probe.md`](../superpowers/plans/2026-12-02-m2-kernel-boot-probe.md).
 
+## 2026-12-02 — from-source build matched to stock
+
+Built in the GCC 6.5 container (`tools/kernel/`) from Firefly v2.2.5e plus
+`patches/0001`, which drops Firefly's closed `mmc_blk_data` blob. The blob is
+absent from stock, which suggests ZWO's base was Rockchip's own RV1126 SDK
+kernel rather than Firefly's. The config was reconstructed with
+`python -m seestar_kernel.configdiff`
+(see `tools/kernel/README.md`).
+
+- **Built-in drivers:** identical to stock (400).
+- **Code symbols:** 34 missing, all version differences in two drivers
+  (vendor RTL8152/8153 USB-Ethernet, `bq25890`).
+- **Module vermagic:** identical.
+- **`zImage` size:** within 3 KB of stock (6,684,608 against 6,681,464 bytes).
+
+GCC 13 / binutils 2.42 cannot build this 2020-era tree (gas rejects
+`isb`/`dmb` in ARM mode). The modern container is for Rockchip `develop-6.1`.
+
 ## 2026-12-02 — first survey
 
 Read-only: the running unit (firmware 7.75 / app 3.2.0) over SSH, public git

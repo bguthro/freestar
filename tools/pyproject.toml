@@ -16,7 +16,7 @@ seestar-backup = "seestar_recovery.cli:backup_main"
 seestar-restore = "seestar_recovery.cli:restore_main"
 
 [tool.setuptools]
-packages = ["seestar_recovery"]
+packages = ["seestar_recovery", "seestar_kernel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

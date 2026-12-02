@@ -75,4 +75,26 @@ cd tools && python -m seestar_kernel.configdiff --stock-builtin ../stock/modules
   --stock-kallsyms ../stock/kallsyms --ours-builtin ../out/modules.builtin --ours-map ../out/System.map
 ```
 
-The target config is committed as `seestar-s50.config`.
+The target config is committed as `seestar-s50.config`. It started from
+`rv1126_defconfig`, with each built-in difference mapped to its option and
+applied (`--src`, `--stock-modules`), then a few parent options set by hand:
+
+- `NETFILTER` and the nftables families;
+- `USB_CONFIGFS=m`, without the DFU/UVC/UAC functions;
+- `WL_ROCKCHIP=m`;
+- cgroups (cpu, cpuset, cpuacct, freezer, devices), with cgroup namespaces
+  only;
+- `HIDRAW`, `USB_HIDDEV`, `UNICODE`, `USB_SERIAL_CONSOLE`, `USB_OTG`.
+
+Result against stock (2026-12-02, unit on firmware 7.75):
+
+- **Built-in drivers:** an exact match (0 missing, 0 extra, out of 400).
+- **Code symbols:** 34 missing, about 721 extra, out of about 35,000. The
+  missing ones are code-version differences, not config: Firefly ships a
+  newer vendor RTL8152/8153 driver and a different `bq25890` charger driver.
+  The extras are mostly measurement artefacts (exit functions and linker
+  tables that `/proc/kallsyms` doesn't list for built-in code, and clock-mux
+  parent arrays), plus newer Firefly code (`pc9202` watchdog, RTL8156).
+- **`zImage`:** 6,684,608 bytes, against stock's 6,681,464.
+- **Module vermagic:** `4.19.111 SMP preempt mod_unload ARMv7 p2v8`,
+  identical to stock.
