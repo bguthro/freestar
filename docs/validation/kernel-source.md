@@ -1,0 +1,100 @@
+# Kernel source — Seestar S50
+
+Can we build the S50 kernel and its drivers from source (M2)? What is public,
+what ZWO changed, and what has no source at all. Newest results first.
+
+## Current status (updated 2026-12-02)
+
+**The base kernel is very likely public. Several ZWO drivers are not.**
+
+- **Base tree: Firefly `rv1126_rv1109/linux_release_v2.2.5e`**
+  ([gitlab.com/firefly-linux/kernel](https://gitlab.com/firefly-linux/kernel),
+  tagged 2023-07-11). It is kernel 4.19.111 and carries the exact `rkcif`
+  driver version the scope runs, the RV1126 ISP drivers, `rv1126_defconfig`,
+  the base board DTS and an `imx462` driver. This is an inference from version
+  and date matches, not a byte comparison.
+- **No public ZWO kernel source** was found.
+- **ZWO-only drivers** (no public source): `eaf` (focuser), `pwm_gpio`,
+  `pwrled_gpio`, `zwo-beeper`, and ZWO's revision of `imx462`.
+- Specs for those are planned in
+  [`docs/superpowers/plans/2026-12-02-zwo-driver-specs.md`](../superpowers/plans/2026-12-02-zwo-driver-specs.md).
+  A first boot of a kernel built from source, keeping ZWO's DTB and modules, is
+  planned in
+  [`docs/superpowers/plans/2026-12-02-m2-kernel-boot-probe.md`](../superpowers/plans/2026-12-02-m2-kernel-boot-probe.md).
+
+## 2026-12-02 — first survey
+
+Read-only: the running unit (firmware 7.75 / app 3.2.0) over SSH, public git
+hosts, and the unpacked firmware update packages in `~/dev/firmware/unpacked/`.
+
+### The running kernel
+
+- `Linux version 4.19.111 (jerry@ubuntu) (gcc version 6.3.1 20170404 (Linaro
+  GCC 6.3-2017.05)) #2 SMP PREEMPT Thu Aug 31 13:55:30 CST 2023`. 32-bit ARMv7.
+- No `/proc/config.gz` (no `CONFIG_IKCONFIG`), so the exact config must be
+  reconstructed. The material for that: `modules.builtin` (400 entries),
+  `/proc/kallsyms` (43,102 symbols), and the module dependency files.
+- `/lib/modules/4.19.111/build` → `/home/jerry/seestar/kernel` (ZWO's private
+  tree, dated 2023-07-07).
+- Module vermagic: `4.19.111 SMP preempt mod_unload ARMv7 p2v8`, with no
+  modversions. A kernel built with the same version string and a compatible
+  config should load the stock `.ko` files. Struct layouts still depend on the
+  config, so "loads" is not the same as "works".
+- DT compatible: `rockchip,rv1126-evb-ddr3-v12`, `rockchip,rv1126`. Model
+  string: `ZWO SeeStar Board V0.1`.
+
+### Loaded modules
+
+| module | licence (modinfo) | author / origin | public source? |
+|---|---|---|---|
+| `video_rkcif`, `video_rkisp`, `video_rkispp`, `phy_rockchip_mipi_rx` | GPL v2 / Dual BSD/GPL | Rockchip | yes: the Firefly v2.2.5e tree; `rkcif` v00.01.0a = source v0.1.10 |
+| `imx462` | GPL v2 | Rockchip driver, **ZWO revision** | partly: public copies are version 00.01.00; the unit runs **00.01.09** |
+| `eaf` | GPL | JerryCui (ZWO); "Eaf pwm driver"; built out-of-tree (`…/zwo/sdk/eaf_ko/eaf.c`) | **no** |
+| `pwm_gpio` | GPL | JerryCui (ZWO); "PWM-GPIO Driver" | **no** |
+| `pwrled_gpio` | GPL | wpf (ZWO); "GPIO_TEST Driver" | **no** |
+| `bcmdhd` (WiFi) | GPL and additional rights | Broadcom/AMPAK; version 101.10.361.29, built 2025-10-17 | the SDK has an older release (100.10.545.9); the matching vendor release is not located |
+| `galcore` (`galcore_puma.ko`, NPU) | Dual MIT/GPL | Rockchip/Vivante, out-of-tree, version 6.4.6.5.351518 | not in the kernel tree; not yet looked for |
+| `ak09915` (magnetometer) | GPL | Invensense out-of-tree driver | not in the kernel tree; not yet looked for |
+| `inv_mpu6050(_i2c)`, `industrialio_triggered_buffer`, `videobuf2_*`, `v4l2_fwnode`, `exfat`, USB gadget | GPL | upstream / in-tree | yes |
+
+`zwo-beeper.ko` is not installed on this unit (firmware 7.75). S50 update
+packages ship it from app v3.3.1.
+
+### Public trees checked
+
+| tree | 4.19.111? | `imx462` | `rkcif` | notes |
+|---|---|---|---|---|
+| `rockchip-linux/kernel` `develop-4.19` (GitHub) | no: SUBLEVEL 232; the 4.19.111 merge is `bfe2901c20a8` (2020-03-18) | 00.01.00 (added 2021-06-04, `cd98dfb7fd13`) | — | the Rockchip mainline branch |
+| `firefly-linux/kernel` `rv1126_rv1109/linux_release_v2.2.5e` (2023-07-11) | **yes** | 00.01.00 | **v0.1.10** | best match |
+| `firefly-linux/kernel` `rv1126_rv1109/linux_release_v2.2.5d` / `firefly` | yes | 00.01.00 | — | neighbours |
+| `rockchip-linux/kernel` `develop-5.10` | n/a | absent | — | the newer series; no `imx462` |
+
+The ZWO build tree is dated four days before the v2.2.5e tag, so ZWO's base is
+v2.2.5e or a commit just before it.
+
+### Firmware update packages carry the modules
+
+The OTA packages (`iscope/others/`, per-model folders `S50`, `S50P`, `S50N`,
+`S30`, `S30P`, and 64-bit `iscope_64/others/S30 Pro`, `S50 Pro`) ship
+the ZWO modules for every firmware version unpacked locally (v2.6.1 to v3.5.0).
+The S50 binaries `eaf.ko`, `pwrled_gpio.ko`, `imx462.ko` and `video_rkcif.ko`
+on the unit are **byte-identical** to the v3.4.0 and v3.5.0 packages. The
+unit's `pwm_gpio.ko` is the factory rootfs copy (2023-07-07), which differs
+from the one S50 packages ship from v3.3.1.
+
+All the ZWO modules are **unstripped, with DWARF debug info**. That gives source
+file names, function names, types and line tables, which makes specs written
+from static analysis accurate. `eaf.ko`'s strings show a misc device that
+toggles GPIOs between GPIO-output and PWM mode on a timer, which is consistent
+with driving the focuser stepper.
+
+### Not yet established
+
+- A byte comparison of a v2.2.5e build against stock (for example, the stock
+  `video_rkcif.ko` against one built from v2.2.5e).
+- ZWO's kernel config (reconstruct it from builtins and kallsyms).
+- What ZWO changed in the kernel image itself, beyond the modules (the DTB
+  comes from the stock `boot.img`, so it is not needed for a first boot).
+- Sources for `galcore`, `ak09915`, and the newer `bcmdhd`.
+- Whether ZWO publishes GPL source on request. The modules declare GPL, so a
+  request is the owner's call.
