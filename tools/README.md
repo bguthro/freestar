@@ -17,17 +17,20 @@ for tests; for real use, install it so the console commands are on your `PATH`.)
 ## Backup
 
 > **Which backup method?**
-> - **SSH (default) — for a healthy, booting device.** Simplest (no loader mode),
+> - **SSH (default) — for a healthy, booting device.** Simplest (no USB mode switching),
 >   and the stronger integrity check: each image is hashed *on the device* and
 >   re-verified on the host. Use it for routine backups. Root is read-only so the
 >   snapshot is consistent (`pi`/p5 is mounted read-write, so it may vary run to
 >   run; swap/p7 is not imaged).
-> - **USB loader mode (`--via usb`) — for a non-booting device, or a
+> - **USB (`--via usb`) — for a non-booting device, or a
 >   maximally-consistent snapshot.** Use it to preserve a device that won't boot
 >   *before* you reflash it, or when you want every partition read while nothing
 >   is mounted or changing, or when SSH isn't available. Trade-offs: host-side
->   hashing only (no on-device digest), and you must put the scope into
->   loader/maskrom mode first.
+>   hashing only (no on-device digest), and you must first put the scope into
+>   **Maskrom with the loader downloaded** by hand — see
+>   [Entering Maskrom](#entering-maskrom-required-for-any-usb-read-or-write).
+>   **Never use it from plain `reboot loader` mode:** that mode silently returns
+>   `0xCC` filler for everything past 32 MiB and still reports success.
 > - Either way, **back up while the device is still healthy** if you can — the
 >   bundle on your machine is what makes recovery possible later, and (unlike SSH
 >   *restore*) an SSH *backup* is perfectly fine for that.
@@ -74,23 +77,30 @@ For now, compress a finished bundle by hand before archiving it:
 > and records the compressed-file sha256 in the manifest, so compressed bundles
 > stay directly verifiable and restorable. Not yet implemented.
 
-### Backup over USB-C (loader mode)
+### Backup over USB-C (Maskrom)
 
-    # No --user needed. Scope must already be in loader mode (USB id 2207):
+    # No --user needed. Scope must already be in Maskrom WITH the loader
+    # downloaded (see "Entering Maskrom" below):
     seestar-backup --via usb --out ~/seestar-usb-backup
     seestar-backup --via usb --out ~/seestar-usb-backup --include-data
 
-Put the scope in loader mode yourself first (the tool does not do it): connect
-USB-C, then `ssh <user>@<host> sudo reboot loader` while it still boots, or use
-the hardware maskrom method (see "Manual recovery" below). The tool then waits
-for the `0x2207` device and reads the partitions with `rkdeveloptool`.
+Put the scope in Maskrom and download the loader yourself first; the tool does
+not do it yet, and it does **not** check the mode: it accepts any `0x2207`
+device. Run it only after `rkdeveloptool ld` says `Maskrom` **and**
+`rkdeveloptool rfi` succeeds. From plain rockusb (`reboot loader`) it would
+produce a bundle that is `0xCC` past 32 MiB yet passes `--verify-only`. Same-mode
+manual reads of the full eMMC were validated on 2026-12-02 (every system
+partition SHA-256-matched the SSH bundle); the tool run end-to-end in this mode
+has not been exercised yet.
 
 Differences from the SSH backup:
 - Integrity is **host-side SHA-256 only**; there is no on-device digest.
 - The `backup_gpt` image is best-effort: the tool warns on stderr if its
-  `EFI PART` signature is missing (the device may have slack after the last
-  partition). The primary GPT in `preamble.img` is authoritative.
-- `device_files` is empty (no filesystem access in loader mode).
+  `EFI PART` signature is missing. On the S50 the signature is known to be there,
+  so **treat that warning as a failed read**: it is exactly what a plain-rockusb
+  (32 MiB-capped) run produces. The primary GPT in `preamble.img` is
+  authoritative.
+- `device_files` is empty (no filesystem access over USB).
 - The manifest records `acquisition: "usb-loader"` but is otherwise the same
   bundle format, so a USB bundle restores through the normal paths and can be
   checked with `--verify-only`.
@@ -102,24 +112,22 @@ Differences from the SSH backup:
 >   device, so it only helps *revert a change on a device that still boots*
 >   (e.g. undo a userspace experiment). A truly bricked (non-booting) device
 >   has no SSH — the SSH path cannot save it.
-> - **USB loader-mode restore (`--via usb [--offline]`) is the recovery path.**
->   It talks to the SoC's Rockchip download mode over USB-C with no OS running,
+> - **USB restore (`--via usb [--offline]`) in Maskrom is the recovery path.**
+>   It talks to the SoC's BootROM download mode over USB-C with no OS running,
 >   so it works on a non-booting device. `--offline` plans from the device's own
->   GPT, needing no SSH at all.
+>   GPT, needing no SSH at all. It must run in **Maskrom with the loader
+>   downloaded**, never plain `reboot loader` rockusb, which can't reach past
+>   32 MiB (i.e. `recovery`, `pi`, `rootfs`).
 > - **Back up while the device is healthy** (SSH backup is fine here — only SSH
 >   *restore* is useless for recovery). The bundle lives on your machine, so
 >   recovery later never needs the device to boot.
-> - **Entering recovery on a non-booting device (design R2).** Two ways in:
->   `reboot loader` (needs a running OS → U-Boot rockusb), or — for a device that
->   will not boot — the SoC's **Maskrom** (BootROM download) mode via a **reset
->   button on the bottom of the unit, under the battery cover** (two screws):
->   hold reset while connecting USB, keep holding ~5 s until all LEDs are off.
->   Maskrom sits *below* U-Boot, so it works even if the bootloader or OS is
->   corrupt; `rkdeveloptool ld`/`rl`/`wl` then operate over USB. This is
->   community-documented (cgobat/seestar-s50_img) and consistent with our own
->   findings (the port enumerates as Rockchip `0x2207`), but **confirm it on your
->   own unit before relying on it.** `uboot`/p1 restore stays refused by default;
->   Maskrom is the floor if the bootloader itself is ever damaged.
+> - **Entering recovery on a non-booting device (design R2).** Software-only, no
+>   case opening, validated on hardware 2026-12-02: reset button + USB → U-Boot
+>   rockusb → `rkdeveloptool rd 3` → Maskrom → `rkdeveloptool db <loader>`. See
+>   [Entering Maskrom](#entering-maskrom-required-for-any-usb-read-or-write).
+>   This needs stock U-Boot to still run (it provides the rockusb step); if the
+>   bootloader itself is dead the BootROM should fall into Maskrom by itself
+>   (expected, not tested). `uboot`/p1 restore stays refused by default.
 
     # Show the plan, write nothing:
     seestar-restore --bundle ~/seestar-backup --targets pi --dry-run
@@ -130,7 +138,7 @@ Differences from the SSH backup:
     # Restore over the USB-C download channel (see the detailed flow below):
     seestar-restore --bundle ~/seestar-backup --targets pi --via usb --user <user>
 
-    # Restore over USB with no SSH (device in loader mode; plans from the raw GPT read with `rl 0 34`):
+    # Restore over USB with no SSH (device in Maskrom with the loader downloaded; plans from the raw GPT read with `rl 0 34`):
     seestar-restore --bundle ~/seestar-backup --targets pi --via usb --offline --dry-run
 
 `--targets` takes a comma list or `all` (default). Safety guards refuse: a
@@ -141,7 +149,7 @@ live-root, or active-swap target. `--targets all` excludes `uboot` by default;
 over SSH it always includes `rootfs`, which is refused as the live root — restore
 `rootfs` via the USB path or the manual procedure below.
 
-## USB-C loader-mode restore (rkdeveloptool)
+## USB-C restore (rkdeveloptool, Maskrom)
 
 The USB-C path is the recovery lifeline for a device whose OS will not boot.
 By default `seestar-restore --via usb` builds its restore plan from an SSH
@@ -149,8 +157,39 @@ discovery of the device (needs a booting device). With `--offline` it instead
 plans from the device's own GPT (read raw with `rkdeveloptool rl 0 34` and parsed by the tool; `ppt` text output is not used because it has no sizes), so it works
 on a device that will not boot; see "Offline restore" below. The manual
 procedure below remains available. The USB-C path drives `rkdeveloptool` on the host to write partitions by sector offset
-(`rkdeveloptool wl <start_sector> <image>`) while the scope is in Rockchip loader
-mode (USB id `2207`, "USB download gadget"). No DRAM-init loader blob is needed.
+(`rkdeveloptool wl <start_sector> <image>`) while the scope is in **Maskrom with
+the RV1126 loader downloaded** (see below). A loader blob **is** required: bare
+Maskrom refuses `rl`/`wl`/`rfi`, and U-Boot's own rockusb mode can't address past
+32 MiB.
+
+### Entering Maskrom (required for any USB read or write)
+
+Validated on an S50 on 2026-12-02 (see
+`docs/validation/2026-11-14-backup-paths-validation.md`, "Revisited 2026-12-02"):
+
+1. **Battery out.** Press and hold the reset button on the bottom of the unit,
+   plug USB-C into the host (USB powers the board), keep holding ~5 s, release.
+   (With the battery in, plugging in USB alone just charges; nothing enumerates.)
+2. `rkdeveloptool ld` → `Vid=0x2207,Pid=0x110b … Loader` (U-Boot rockusb,
+   32 MiB-capped; **do not read or write here**).
+3. `rkdeveloptool rd 3` (reset into Maskrom), then `rkdeveloptool ld` →
+   `… Maskrom`. On the RV1126 **both modes are PID `0x110b`**; only the
+   `Loader`/`Maskrom` word distinguishes them. Ignore the LEDs.
+4. `rkdeveloptool db rv1126_loader_v1.16.111.bin` → `Downloading bootloader
+   succeeded.` This loads into RAM only and writes nothing to flash.
+5. `rkdeveloptool rfi` must now report 122,159,104 sectors (59,648 MB). Only now
+   run `rl`/`wl` or the `--via usb` commands.
+
+To exit: `rkdeveloptool rd`. With the battery out this leaves the scope **off**;
+reinstall the battery and press power to boot normally.
+
+**Building the loader** (on macOS too; no `boot_merger` needed): sparse-clone
+`rockchip-linux/rkbin` (`RKBOOT/`, `bin/rv11/`), copy `RKBOOT/RV1126MINIALL.ini`
+to `config.ini` in the rkbin root, **renumber `LOADER1=`/`LOADER2=` to
+`LOADER0=`/`LOADER1=`** (works around an off-by-one in `rkdeveloptool pack` that
+otherwise fails with `parseLoader failed!`), then run `rkdeveloptool pack`. The
+expected output is `rv1126_loader_v1.16.111.bin`, 313,678 bytes, sha256
+`69fd1c0954705d65c9586596ea8d42624c5efb810757c924557773b036577fe2`.
 
 ### Obtaining rkdeveloptool
 
@@ -183,13 +222,13 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 
 ### Flow (CLI, device still reachable over SSH)
 
-1. Connect the scope via USB-C.
-2. Put the device into loader mode yourself. The CLI does NOT do this and does not
-   call `reset()`:
-
-       ssh <user>@<host> sudo reboot loader
-
-   The device re-enumerates as `0x2207`.
+1. Run SSH discovery while the device still boots (`seestar-restore --via usb`
+   does this first), or use `--offline`.
+2. Put the device into Maskrom with the loader downloaded yourself
+   ([Entering Maskrom](#entering-maskrom-required-for-any-usb-read-or-write)).
+   The CLI does NOT do this and does not call `reset()`. (`ssh <user>@<host> sudo
+   reboot loader` also reaches rockusb, from which `rd 3` should work the same
+   way, but that variant is untested.)
 3. Run `seestar-restore --via usb ...`; `restore_via_rockusb` waits for the device
    (default 60 s), then writes each planned image with `wl <start_sector>` using
    the partition table from the discovered profile.
@@ -200,12 +239,13 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 
     seestar-restore --bundle <bundle> --targets <names> --via usb --offline --dry-run
 
-- Requires `--via usb`, and the device must be connected **and in loader mode**
-  (`2207`); it needs no SSH or running OS, but is not usable without the device.
+- Requires `--via usb`, and the device must be connected **and in Maskrom with
+  the loader downloaded**; it needs no SSH or running OS, but is not usable
+  without the device.
 - Reads and parses the raw primary GPT (`rl 0 34`; 512-byte sectors, partition
   start/size/name/`partuuid` from the entries). No `--user` is needed.
 - `--offline` **implies `--i-understand-foreign-device`** and prints a stderr
-  WARNING: model/arch cannot be verified in loader mode, so identity reduces to
+  WARNING: model/arch cannot be verified over USB, so identity reduces to
   `partuuid` + `start_sector` + live size (all still enforced from the GPT). You
   are responsible for pointing at the right bundle. Use `--dry-run` first.
   With `--yes`, `--i-understand-foreign-device` must be passed explicitly;
@@ -219,8 +259,9 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 
 ### Manual recovery (device will not boot)
 
-1. Put the scope in loader mode: `ssh ... sudo reboot loader` if it still boots, or
-   the hardware maskrom method otherwise. Confirm with `rkdeveloptool ld`.
+1. Put the scope in Maskrom with the loader downloaded
+   ([Entering Maskrom](#entering-maskrom-required-for-any-usb-read-or-write)).
+   Confirm `rkdeveloptool ld` says `Maskrom` and `rkdeveloptool rfi` succeeds.
 2. For each backup image, take its `start_sector` from `manifest.json` and run:
 
        rkdeveloptool wl <start_sector> <image>
@@ -229,27 +270,30 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
    Only restore real partitions with `wl`. NEVER `wl` the `preamble` or
    `backup_gpt` images: they are GPT/loader reference images, and writing
    `backup_gpt` at a partition offset would corrupt that partition.
-3. Power-cycle the scope to boot normally.
+   Read each written range back with `rl` and compare it to the image before
+   rebooting (the `misc` write round-trip was validated this way).
+3. `rkdeveloptool rd`, reinstall the battery, and press power to boot normally.
 
 ### Power-cycle recovery
 
-If the scope is stuck in loader mode or a write is interrupted, power-cycle it
-(unplug USB-C and power, wait, reconnect). Loader mode is not persistent, and
+If the scope is stuck in Maskrom/rockusb or a write is interrupted, power-cycle
+it (unplug USB-C and power, wait, reconnect). These modes are not persistent, and
 the stock U-Boot is untouched unless `uboot` was explicitly restored, so the
-device can re-enter loader mode and the restore can be retried.
+device can re-enter Maskrom and the restore can be retried.
 
 ## Non-destructive on-device cross-check (validation)
 
-User-gated; writes nothing to the device. Proves the loader-mode acquisition
+User-gated; writes nothing to the device. Proves the USB (Maskrom) acquisition
 agrees with the SSH path:
 
 1. `seestar-backup --user <user> --out ~/bk-ssh`
-2. `ssh <user>@<host> sudo reboot loader`, then
-   `seestar-backup --via usb --out ~/bk-usb`
+2. Enter Maskrom and download the loader
+   ([Entering Maskrom](#entering-maskrom-required-for-any-usb-read-or-write)),
+   then `seestar-backup --via usb --out ~/bk-usb`
 3. Compare the per-image `sha256` in the two `manifest.json` files. The static
    partitions (`rootfs` (read-only), `boot`, `recovery`, `uboot`, `misc`) should
    match exactly. `pi` (p5, mounted read-write) is read live over SSH but static
-   in loader mode, so its SHA may legitimately differ; treat a mismatch there as
+   over USB, so its SHA may legitimately differ; treat a mismatch there as
    expected, not a failure. `backup_gpt` and `device_files` may also differ
    (host-side vs live geometry; USB has no filesystem access). `swap` (p7) is not
    imaged by either path, so it never appears in the comparison; its geometry is
@@ -259,4 +303,6 @@ agrees with the SSH path:
 
 The destructive restore validation remains the parent design's user-gated step.
 The `gpt_s50.img` test fixture is a real GPT captured from an S50 (34 sectors).
-Confirm the `backup_gpt` offset (`AlternateLBA + 1 - 33`) against a real loader-mode capture.
+The `backup_gpt` offset (`AlternateLBA + 1 - 33`) is confirmed against a real
+capture: the SSH bundle's `backup_gpt.img` and a Maskrom `rl 122159071` read both
+carry the `EFI PART` secondary header and match byte-for-byte.

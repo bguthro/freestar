@@ -8,7 +8,7 @@ from seestar_recovery.rkdeveloptool import RockusbTool, gpt_total_sectors, profi
 from seestar_recovery.ssh import RunResult
 from tests.test_discover import FakeRunner
 
-LD = b"DevNo=1\tVid=0x2207,Pid=0x350a,LocationID=101\tLoader\n"
+LD = b"DevNo=1\tVid=0x2207,Pid=0x110b,LocationID=101\tMaskrom\n"  # RV1126: both modes are 0x110b
 
 
 class StubExec:

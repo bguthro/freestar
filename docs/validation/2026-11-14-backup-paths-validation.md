@@ -412,10 +412,12 @@ and run `rkdeveloptool pack`. **`pack` has an off-by-one:** it stores
 `69fd1c0954705d65c9586596ea8d42624c5efb810757c924557773b036577fe2`. Kept
 inside the NAS archive above.
 
-### Still to update (not yet changed)
+### Follow-ups
 
-- `tools/README.md` recovery section and design-doc R2: correct the entry method,
-  the `db` requirement, and the PID.
-- `seestar-backup`/`seestar-restore --via usb`: drive `rd 3` + `db` and read in
-  Maskrom instead of the 32 MiB-capped rockusb mode.
-- `tools/tests/test_rkdeveloptool.py`: fixture PID `0x350a` → `0x110b`.
+- Done: `tools/README.md` (new "Entering Maskrom" procedure; `--via usb` only
+  from Maskrom + `db`), design doc §3.5/§7/R2, and the test fixture PID
+  (`0x350a` → `0x110b`).
+- Open: `seestar-backup`/`seestar-restore --via usb` should drive `rd 3` + `db`
+  themselves and refuse to run unless `ld` says `Maskrom` and `rfi` succeeds
+  (today they accept any `0x2207` device, including 32 MiB-capped rockusb).
+- Open: rehearse a full partition restore over Maskrom.
