@@ -1,0 +1,46 @@
+matt@matt-Precision-Tower-7910:~$ uname -a
+Linux matt-Precision-Tower-7910 5.15.0-122-generic #132-Ubuntu SMP Thu Aug 29 13:45:52 UTC 2024 x86_64 x86_64 x86_64 GNU/Linux
+
+Nothing attached:
+matt@matt-Precision-Tower-7910:~$ lsusb
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 8087:800a Intel Corp. Hub
+Bus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 002 Device 002: ID 8087:8002 Intel Corp. 8 channel internal hub
+Bus 003 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 003 Device 002: ID 0461:0010 Primax Electronics, Ltd HP PR1101U / Primax PMX-KPR1101U Keyboard
+Bus 003 Device 003: ID 413c:301a Dell Computer Corp. Dell MS116 Optical Mouse
+Bus 003 Device 004: ID 0a12:0001 Cambridge Silicon Radio, Ltd Bluetooth Dongle (HCI mode)
+Bus 004 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
+matt@matt-Precision-Tower-7910:~$ 
+
+##While holding the reset button on the bottom plug the USB from you computer to the seestar.
+##Hold the button for 5 seconds seconds after it is pluged in
+##No lights should come on. Use the rkdeveloptool to test the connection. 
+##Repeat steps if it doesnt connect
+
+matt@matt-Precision-Tower-7910:~$ lsusb
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 8087:800a Intel Corp. Hub
+Bus 002 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 002 Device 002: ID 8087:8002 Intel Corp. 8 channel internal hub
+Bus 003 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 003 Device 002: ID 0461:0010 Primax Electronics, Ltd HP PR1101U / Primax PMX-KPR1101U Keyboard
+Bus 003 Device 003: ID 413c:301a Dell Computer Corp. Dell MS116 Optical Mouse
+Bus 003 Device 004: ID 0a12:0001 Cambridge Silicon Radio, Ltd Bluetooth Dongle (HCI mode)
+Bus 003 Device 010: ID 2207:110b Fuzhou Rockchip Electronics Company USB download gadget
+Bus 004 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
+
+Its now in loader mode:
+matt@matt-Precision-Tower-7910:~/Downloads/rkdeveloptool$ ./rkdeveloptool ld
+DevNo=1	Vid=0x2207,Pid=0x110b,LocationID=305	Loader
+
+Send it into maskrom mode:
+matt@matt-Precision-Tower-7910:~/Downloads/rkdeveloptool$ sudo ./rkdeveloptool rd 3
+Reset Device OK.
+
+Check mode:
+matt@matt-Precision-Tower-7910:~/Downloads/rkdeveloptool$ sudo ./rkdeveloptool ld
+DevNo=1	Vid=0x2207,Pid=0x110b,LocationID=305	Maskrom
+
+
