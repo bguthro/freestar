@@ -6,10 +6,15 @@ Newest results first.
 
 ## Current status (updated 2026-12-02)
 
-**Very likely not enforced** (strong static inference; not yet confirmed by a
-boot test). Every stage of the stock boot chain is **unsigned**, and the unit
-boots it. The confirming on-device test is planned in
-[`docs/superpowers/plans/2026-12-02-secure-boot-confirmation-test.md`](../superpowers/plans/2026-12-02-secure-boot-confirmation-test.md).
+**Not enforced: confirmed on hardware.** A modified, unsigned `boot.img`
+(a same-length bootargs edit, hashes recomputed) booted normally from `boot`
+(p3), and the edit showed up in `/proc/cmdline`. U-Boot checks each image's
+sha256 hash but no signature. We can boot our own kernel: package it as a FIT
+like the stock `boot.img`, with correct hashes and no signing key. Stock
+`boot` has been restored. Details:
+[boot test](#2026-12-02--modified-bootimg-boot-test--pass).
+
+The static evidence behind this, stage by stage:
 
 | stage | what we found | enforced? |
 |---|---|---|
@@ -20,7 +25,7 @@ boots it. The confirming on-device test is planned in
 | U-Boot code | contains Rockchip verified-boot support (`## Verified-boot: %d`, `FIT: %ssigned, %sconf required`, `Can't read verified-boot flag`) reading a flag from OTP | the mechanism exists; it would bite only if the fuse were burned |
 | running Linux | `/proc/cmdline` and `/chosen` carry no verified-boot state (no `androidboot.verifiedbootstate`) | consistent with **no** |
 
-**What this means:** we can very likely boot a kernel we build, packaged as a FIT
+**What this means:** we can boot a kernel we build, packaged as a FIT
 like the stock `boot.img` with correct per-image sha256 hashes. No signing key
 is needed.
 
@@ -28,8 +33,43 @@ is needed.
 writes the secure-boot fuse or a key hash to OTP. That is irreversible and
 would lock the unit to signed images.
 
-**Not yet observed:** U-Boot's `## Verified-boot: 0/1` line (the console is
-on internal pads, not USB-C), and an actual boot of a modified image.
+**Not observed:** U-Boot's `## Verified-boot: 0/1` line (the console is on
+internal pads, not USB-C). The boot test makes it unnecessary for C1.
+
+## 2026-12-02 — modified `boot.img` boot test — PASS
+
+Plan: [`docs/superpowers/plans/2026-12-02-secure-boot-confirmation-test.md`](../superpowers/plans/2026-12-02-secure-boot-confirmation-test.md).
+Tool: `python -m seestar_recovery.bootimage` (`tools/seestar_recovery/bootimage.py`).
+
+**Image.** From the stock `boot.img` (sha256 `b61262ba5b910857889b9081378fca3209e330289b815a76213f84489e11dc8c`,
+2026-11-14 bundle) `bootimage patch` changed `earlycon=uart8250,mmio32,0xff570000`
+to `…0xFF570000` (the same address, so a harmless change) in the FIT `fdt` and in
+the RSCE `rk-kernel.dtb`. It then rewrote that entry's SHA-1 and the FIT sha256
+of `fdt` and `resource`. Result sha256
+`1651d61dd91fee15708e4b5372c8d9ac3455d1ac04cc9dde60890be8a6ec5445`, and
+`bootimage verify` passes. It differs from stock in exactly 88 bytes:
+two 32-byte FIT hash values (0x140, 0x2e8), 2 marker bytes in `fdt` (0x13a93),
+the 20-byte RSCE SHA-1 (0x67aae0), and 2 marker bytes in the resource DTB
+(0x68e293). The signature nodes were left as they were (no `value`).
+
+**Run** (scope on battery, USB-C attached, booted normally):
+
+1. Pre-flight: `/proc/cmdline` had `0xff570000`; p3 (`/dev/mmcblk0p3`, PARTUUID
+   `43784a32-…`) matched stock.
+2. `dd` of the test image to p3 over SSH; the read-back sha256 matched `1651d61d…`.
+3. Reboot. SSH was back after about 25 s, with uptime 0 min.
+4. **Observed:** `/proc/cmdline`, `/proc/device-tree/chosen/bootargs` and the
+   kernel's `Kernel command line:` dmesg line all contain
+   `earlycon=uart8250,mmio32,0xFF570000`. `androidboot.mode=normal`, root
+   `/dev/mmcblk0p6`, and p3 still held the test image, so this was the normal
+   boot path running the modified image, not a fallback to `recovery`.
+5. Restored stock with `seestar-restore --targets boot` over SSH. p3 sha256
+   = `b61262ba…`, then a reboot; `/proc/cmdline` is identical to the pre-test
+   line.
+
+**Conclusion:** U-Boot loaded and booted a `boot.img` whose contents differ
+from anything ZWO built, with no signature. Secure boot (C1/R1) is **not
+enforced** on this unit. Owning the kernel (M2) is unblocked.
 
 ## 2026-12-02 — static inspection
 
