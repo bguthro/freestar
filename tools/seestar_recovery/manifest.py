@@ -57,7 +57,7 @@ def system_partition_names(profile: DeviceProfile) -> list[str]:
     """Default backup set: every partition except the exFAT data partition and swap.
 
     Selected by stable partition name (partlabel, case-insensitive) so it works
-    identically in loader mode, where `fstype`/`label` from blkid are unavailable.
+    identically over USB, where `fstype`/`label` from blkid are unavailable.
     Swap holds paged-out RAM — meaningless to back up (its contents differ every
     boot) or restore (restore refuses active swap), and the partition is recreated
     at boot — so it is never imaged. Its geometry is still preserved in the GPT

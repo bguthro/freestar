@@ -417,7 +417,12 @@ inside the NAS archive above.
 - Done: `tools/README.md` (new "Entering Maskrom" procedure; `--via usb` only
   from Maskrom + `db`), design doc §3.5/§7/R2, and the test fixture PID
   (`0x350a` → `0x110b`).
-- Open: `seestar-backup`/`seestar-restore --via usb` should drive `rd 3` + `db`
-  themselves and refuse to run unless `ld` says `Maskrom` and `rfi` succeeds
-  (today they accept any `0x2207` device, including 32 MiB-capped rockusb).
+- Done: `--via usb` now drives `rd 3` + `db` itself (`prepare_maskrom`, new
+  `--loader` option), refuses anything but Loader→Maskrom, and cross-checks the
+  `rfi` flash size against the GPT. Validated on hardware 2026-12-02:
+  `seestar-restore --via usb --offline --dry-run` from `Loader` (rd 3 + db + GPT
+  read) and again from an already-prepared Maskrom (only `ld`, `rfi`, `rl 0`
+  issued); `seestar-backup --via usb` (5:45, `--verify-only` OK) SHA-256-matched
+  the 11-14 SSH bundle for preamble, uboot, misc, boot, recovery, rootfs and
+  backup_gpt, with only the read-write `pi` differing.
 - Open: rehearse a full partition restore over Maskrom.

@@ -198,9 +198,15 @@ def _image_usb(
 
 
 def run_backup_usb(
-    tool, out_dir: Path, *, profile: DeviceProfile | None = None, include_data: bool = False
+    tool,
+    out_dir: Path,
+    *,
+    loader: Path,
+    profile: DeviceProfile | None = None,
+    include_data: bool = False,
 ) -> BackupManifest:
-    """Loader-mode (rockusb) read-only backup, same bundle format as run_backup."""
+    """Read-only USB backup in Maskrom (`loader` downloaded); same bundle format as run_backup."""
+    flash_sectors = tool.prepare_maskrom(loader)
     gpt = tool.read_gpt()  # read once: reused for the profile and the device size
     if profile is None:
         profile = profile_from_gpt(gpt)
@@ -221,6 +227,11 @@ def run_backup_usb(
     total_sectors = gpt_total_sectors(gpt, sector_size=ss)
     if total_sectors <= GPT_BACKUP_SECTORS:
         raise BackupError("cannot determine device size from partition table")
+    if total_sectors != flash_sectors:
+        raise BackupError(
+            f"partition table says {total_sectors} sectors but the device reports "
+            f"{flash_sectors}; refusing to back up"
+        )
 
     preamble = _image_usb(
         tool, out_dir, "preamble", start_sector=0,

@@ -182,10 +182,12 @@ def test_restore_cli_all_excludes_uboot_unless_flag(tmp_path, monkeypatch):
 def test_restore_cli_usb_dispatch(tmp_path, monkeypatch):
     b = _bundle2(tmp_path)
     prof, seen = _patch_device2(monkeypatch)
+    ldr = _ldr(tmp_path)
     assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes",
-                             "--via", "usb"]) == 0
+                             "--via", "usb", "--loader", str(ldr)]) == 0
     assert seen["ssh"] == []
     (a, k), = seen["usb"]
+    assert k["loader"] == ldr
     tool, actions, profile, bundle = a
     assert tool == "TOOL" and profile is prof and bundle == b
     assert [x.name for x in actions] == ["rootfs"]
@@ -255,16 +257,26 @@ def _offline_bundle(tmp_path, rootfs_uuid=_U2):
     return b
 
 
+def _ldr(tmp_path):
+    f = tmp_path / "rv1126_loader.bin"
+    f.write_bytes(b"loader")
+    return f
+
+
 class _StubTool:
-    def __init__(self, gpt=_OFFLINE_GPT, present=True):
+    def __init__(self, gpt=_OFFLINE_GPT, present=True, sectors=100000):
         self.gpt, self.present, self.calls = gpt, present, []
+        self.sectors = sectors
 
     def is_available(self):
         return True
 
-    def wait_for_device(self, timeout_s=60):
-        self.calls.append("wait")
-        return self.present
+    def prepare_maskrom(self, loader, timeout_s=60):
+        self.calls.append("prepare")
+        if not self.present:
+            from seestar_recovery.restore import RestoreError
+            raise RestoreError("no Rockchip device found; hold the reset button")
+        return self.sectors
 
     def read_gpt(self):
         self.calls.append("gpt")
@@ -281,8 +293,8 @@ def test_backup_cli_via_usb(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: tool)
 
-    def fake_usb(t, out, *, profile=None, include_data=False):
-        seen["usb"] = (t, Path(out), include_data)
+    def fake_usb(t, out, *, loader, profile=None, include_data=False):
+        seen["usb"] = (t, Path(out), include_data, loader)
         return BackupManifest("0.1", "2026-11-13T00:00:00Z", "", "", 512,
                               None, None, [], [])
 
@@ -290,17 +302,18 @@ def test_backup_cli_via_usb(tmp_path, monkeypatch):
         raise AssertionError("SSH run_backup must not be used")
     monkeypatch.setattr(B, "run_backup_usb", fake_usb)
     monkeypatch.setattr(B, "run_backup", no_ssh)
-    assert backup_main(["--via", "usb", "--out", str(tmp_path)]) == 0
-    assert seen["usb"] == (tool, tmp_path, False)
-    assert "wait" in tool.calls
+    ldr = _ldr(tmp_path)
+    assert backup_main(["--via", "usb", "--out", str(tmp_path), "--loader", str(ldr)]) == 0
+    assert seen["usb"] == (tool, tmp_path, False, ldr)
     assert (tmp_path / "manifest.json").is_file()
 
 
 def test_backup_cli_via_usb_no_device(tmp_path, monkeypatch, capsys):
     import seestar_recovery.rkdeveloptool as K
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: _StubTool(present=False))
-    assert backup_main(["--via", "usb", "--out", str(tmp_path)]) == 1
-    assert "loader" in capsys.readouterr().err
+    assert backup_main(["--via", "usb", "--out", str(tmp_path),
+                        "--loader", str(_ldr(tmp_path))]) == 1
+    assert "no Rockchip device" in capsys.readouterr().err
     assert not (tmp_path / "manifest.json").exists()
 
 
@@ -329,14 +342,14 @@ def test_restore_cli_usb_offline_plans_from_gpt(tmp_path, monkeypatch, capsys):
     tool = _StubTool()
     seen = _patch_offline(monkeypatch, tool)
     rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run",
-                           "--via", "usb", "--offline"])
+                           "--via", "usb", "--offline", "--loader", str(_ldr(tmp_path))])
     cap = capsys.readouterr()
     assert rc == 0, cap.err
     (profile, k), = seen
     assert [p.partlabel for p in profile.partitions] == ["uboot", "rootfs"]
     assert profile.partitions[1].start_sector == 0x800
     assert k["allow_foreign"] is True
-    assert "gpt" in tool.calls
+    assert tool.calls == ["prepare", "gpt"]  # Maskrom + loader before the GPT read
     assert "WARNING" in cap.err and "model/arch" in cap.err
 
 
@@ -344,7 +357,7 @@ def test_restore_cli_offline_partuuid_mismatch_refused(tmp_path, monkeypatch, ca
     b = _offline_bundle(tmp_path, rootfs_uuid="someone-elses")
     _patch_offline(monkeypatch, _StubTool())
     rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run",
-                           "--via", "usb", "--offline"])
+                           "--via", "usb", "--offline", "--loader", str(_ldr(tmp_path))])
     assert rc == 1
     assert "partuuid mismatch" in capsys.readouterr().err
 
@@ -354,13 +367,14 @@ def test_restore_cli_offline_yes_requires_explicit_ack(tmp_path, monkeypatch, ca
     tool = _StubTool()
     _patch_offline(monkeypatch, tool)
     rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes",
-                           "--via", "usb", "--offline"])
+                           "--via", "usb", "--offline", "--loader", str(_ldr(tmp_path))])
     cap = capsys.readouterr()
     assert rc == 2
     assert "--i-understand-foreign-device" in cap.err and "WARNING" in cap.err
     assert tool.calls == []  # refused before touching the device
     rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run", "--yes",
-                           "--via", "usb", "--offline", "--i-understand-foreign-device"])
+                           "--via", "usb", "--offline", "--i-understand-foreign-device",
+                           "--loader", str(_ldr(tmp_path))])
     assert rc == 0
 
 
@@ -368,7 +382,7 @@ def test_restore_cli_offline_bad_gpt_clean_error(tmp_path, monkeypatch, capsys):
     b = _offline_bundle(tmp_path)
     _patch_offline(monkeypatch, _StubTool(gpt=b"\0" * 17408))
     rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--dry-run",
-                           "--via", "usb", "--offline"])
+                           "--via", "usb", "--offline", "--loader", str(_ldr(tmp_path))])
     cap = capsys.readouterr()
     assert rc == 1 and "GPT" in cap.err and "Traceback" not in cap.err
 
@@ -376,7 +390,8 @@ def test_restore_cli_offline_bad_gpt_clean_error(tmp_path, monkeypatch, capsys):
 def test_backup_cli_usb_bad_gpt_clean_error(tmp_path, monkeypatch, capsys):
     import seestar_recovery.rkdeveloptool as K
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: _StubTool(gpt=b"\0" * 17408))
-    assert backup_main(["--via", "usb", "--out", str(tmp_path)]) == 1
+    assert backup_main(["--via", "usb", "--out", str(tmp_path),
+                        "--loader", str(_ldr(tmp_path))]) == 1
     assert "GPT" in capsys.readouterr().err
 
 
@@ -384,3 +399,27 @@ def test_restore_cli_offline_requires_usb(tmp_path, capsys):
     b = _bundle2(tmp_path)
     assert cli.restore_main(["--bundle", str(b), "--offline"]) == 2
     assert "--via usb" in capsys.readouterr().err
+
+
+def test_backup_cli_usb_requires_loader(tmp_path, capsys):
+    assert backup_main(["--via", "usb", "--out", str(tmp_path)]) == 2
+    assert "--loader" in capsys.readouterr().err
+
+
+def test_backup_cli_usb_missing_loader_file(tmp_path, capsys):
+    assert backup_main(["--via", "usb", "--out", str(tmp_path),
+                        "--loader", str(tmp_path / "nope.bin")]) == 2
+    assert "nope.bin" in capsys.readouterr().err
+
+
+def test_restore_cli_usb_requires_loader_before_discovery(tmp_path, monkeypatch, capsys):
+    b = _bundle2(tmp_path)
+
+    def no_connect(*a, **k):
+        raise AssertionError("must refuse before SSH discovery")
+    monkeypatch.setattr(cli, "_connect", no_connect)
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs",
+                             "--via", "usb", "--dry-run"]) == 2
+    assert "--loader" in capsys.readouterr().err
+    assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--via", "usb",
+                             "--dry-run", "--loader", str(tmp_path / "nope.bin")]) == 2

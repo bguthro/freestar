@@ -183,17 +183,27 @@ _GPT = (_Path(__file__).parent / "fixtures" / "gpt_s50.img").read_bytes()
 _TOTAL = 122159104
 
 
+_LOADER = _Path("/loaders/rv1126_loader.bin")
+
+
 class FakeRockusb:
-    def __init__(self, gpt_sig=False, short=None):
+    def __init__(self, gpt_sig=False, short=None, sectors=_TOTAL):
         self.reads = []
+        self.events = []
         self.gpt_sig = gpt_sig
         self.short = short
+        self.sectors = sectors
+
+    def prepare_maskrom(self, loader, timeout_s=60):
+        self.events.append(("prepare", loader))
+        return self.sectors
 
     def read_gpt(self):
         return _GPT
 
     def read_partition(self, start_sector, sector_len, out_path):
         self.reads.append((start_sector, sector_len, out_path.name))
+        self.events.append(("rl", out_path.name))
         with open(out_path, "wb") as f:  # sparse stub: real sizes are GBs
             f.truncate((sector_len - 1 if out_path.stem == self.short else sector_len) * 512)
             if self.gpt_sig and out_path.stem == "backup_gpt":
@@ -214,7 +224,7 @@ def _cheap_sha(monkeypatch):
 
 def test_usb_backup_plan(tmp_path):
     tool = FakeRockusb()
-    m = run_backup_usb(tool, tmp_path)
+    m = run_backup_usb(tool, tmp_path, loader=_LOADER)
     prof = profile_from_gpt(_GPT)
     by_name = {n[:-4]: (s, l) for s, l, n in tool.reads}
     for p in prof.partitions:
@@ -240,7 +250,7 @@ def test_usb_backup_plan(tmp_path):
 
 def test_usb_backup_include_data(tmp_path):
     tool = FakeRockusb()
-    m = run_backup_usb(tool, tmp_path, include_data=True)
+    m = run_backup_usb(tool, tmp_path, loader=_LOADER, include_data=True)
     assert "seestar" in [p.name for p in m.partitions]
     assert "swap" not in [p.name for p in m.partitions]  # data added, swap still not
     assert any(n == "seestar.img" for _, _, n in tool.reads)
@@ -248,19 +258,19 @@ def test_usb_backup_include_data(tmp_path):
 
 
 def test_usb_backup_gpt_signature_ok_no_warning(tmp_path, capsys):
-    run_backup_usb(FakeRockusb(gpt_sig=True), tmp_path)
+    run_backup_usb(FakeRockusb(gpt_sig=True), tmp_path, loader=_LOADER)
     assert "WARNING" not in capsys.readouterr().err
 
 
 def test_usb_backup_gpt_signature_missing_warns(tmp_path, capsys):
-    m = run_backup_usb(FakeRockusb(gpt_sig=False), tmp_path)
+    m = run_backup_usb(FakeRockusb(gpt_sig=False), tmp_path, loader=_LOADER)
     assert "backup_gpt signature not found" in capsys.readouterr().err
     assert m.backup_gpt.sha256
 
 
 def test_usb_backup_short_read_detected(tmp_path):
     with pytest.raises(BackupError, match="rootfs"):
-        run_backup_usb(FakeRockusb(gpt_sig=True, short="rootfs"), tmp_path)
+        run_backup_usb(FakeRockusb(gpt_sig=True, short="rootfs"), tmp_path, loader=_LOADER)
 
 
 def test_usb_backup_bad_gpt_raises_valueerror(tmp_path):
@@ -269,4 +279,18 @@ def test_usb_backup_bad_gpt_raises_valueerror(tmp_path):
             return b"\0" * 17408
 
     with pytest.raises(ValueError):
-        run_backup_usb(Bad(), tmp_path)
+        run_backup_usb(Bad(), tmp_path, loader=_LOADER)
+
+
+def test_usb_backup_prepares_maskrom_before_any_read(tmp_path):
+    tool = FakeRockusb(gpt_sig=True)
+    run_backup_usb(tool, tmp_path, loader=_LOADER)
+    assert tool.events[0] == ("prepare", _LOADER)
+    assert sum(1 for e in tool.events if e[0] == "prepare") == 1
+
+
+def test_usb_backup_refuses_when_flash_size_disagrees_with_gpt(tmp_path):
+    tool = FakeRockusb(gpt_sig=True, sectors=65536)  # e.g. a 32 MiB-capped view
+    with pytest.raises(BackupError, match="65536"):
+        run_backup_usb(tool, tmp_path, loader=_LOADER)
+    assert tool.reads == []

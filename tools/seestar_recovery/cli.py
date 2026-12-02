@@ -24,7 +24,31 @@ def _verify(bundle_dir: Path) -> int:
     return 0
 
 
-def _backup_usb(out: Path, include_data: bool) -> int:
+USB_ENTRY_HELP = (
+    "USB mode: battery out, hold the reset button on the bottom, plug in USB-C, keep "
+    "holding ~5 s, release. The tool then resets the device into Maskrom (rd 3) and "
+    "downloads the loader (db) itself."
+)
+USB_EXIT_HELP = (
+    "Device left in Maskrom. To boot normally: `rkdeveloptool rd` (with the battery "
+    "out this leaves it off), reinstall the battery, press power."
+)
+
+
+def _check_loader(loader: str | None) -> Path | None:
+    """--loader is required for --via usb and must exist; None (after printing) if not."""
+    if not loader:
+        print("error: --via usb requires --loader PATH (the RV1126 loader, e.g. "
+              "rv1126_loader_v1.16.111.bin; see tools/README.md)", file=sys.stderr)
+        return None
+    path = Path(loader)
+    if not path.is_file():
+        print(f"error: loader {path} not found", file=sys.stderr)
+        return None
+    return path
+
+
+def _backup_usb(out: Path, include_data: bool, loader: Path) -> int:
     from .backup import BackupError, run_backup_usb
     from .restore import RestoreError
     from .rkdeveloptool import RockusbTool
@@ -34,13 +58,9 @@ def _backup_usb(out: Path, include_data: bool) -> int:
         print("error: rkdeveloptool not found; build/install it (see tools/README.md)",
               file=sys.stderr)
         return 1
-    print("Put the device into USB loader mode now if not already.")
-    if not tool.wait_for_device():
-        print("error: no device in loader mode; hold the recovery button and "
-              "connect USB-C", file=sys.stderr)
-        return 1
+    print(USB_ENTRY_HELP)
     try:
-        manifest = run_backup_usb(tool, out, include_data=include_data)
+        manifest = run_backup_usb(tool, out, loader=loader, include_data=include_data)
     except (BackupError, RestoreError) as e:
         print(f"backup failed: {e}", file=sys.stderr)
         return 1
@@ -49,13 +69,15 @@ def _backup_usb(out: Path, include_data: bool) -> int:
         return 1
     (out / MANIFEST_NAME).write_text(manifest.to_json())
     print(f"backup complete: {out / MANIFEST_NAME}")
+    print(USB_EXIT_HELP)
     return 0
 
 
 def backup_main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="seestar-backup")
     ap.add_argument("--via", choices=["ssh", "usb"], default="ssh",
-                    help="ssh (default) or usb (rockusb loader mode, no --user)")
+                    help="ssh (default) or usb (Maskrom via rd 3 + db, no --user)")
+    ap.add_argument("--loader", help="with --via usb: RV1126 loader to download (db)")
     ap.add_argument("--host", default="seestar.local")
     ap.add_argument("--user")
     ap.add_argument("--out", help="output bundle directory")
@@ -75,7 +97,10 @@ def backup_main(argv: list[str] | None = None) -> int:
         return 2
 
     if args.via == "usb":
-        return _backup_usb(Path(args.out), args.include_data)
+        loader = _check_loader(args.loader)
+        if loader is None:
+            return 2
+        return _backup_usb(Path(args.out), args.include_data, loader)
 
     from .backup import BackupError, run_backup
     from .discover import discover_device
@@ -119,8 +144,9 @@ def restore_main(argv: list[str] | None = None) -> int:
     ap.add_argument("--i-understand-foreign-device", action="store_true",
                     dest="allow_foreign",
                     help="allow restoring a backup taken from a different device")
+    ap.add_argument("--loader", help="with --via usb: RV1126 loader to download (db)")
     ap.add_argument("--offline", action="store_true",
-                    help="with --via usb: build the device profile from the loader-mode "
+                    help="with --via usb: build the device profile from the device's "
                          "partition table (no SSH). Implies "
                          "--i-understand-foreign-device (identity cannot be verified)")
     ap.add_argument("--dry-run", action="store_true",
@@ -132,8 +158,13 @@ def restore_main(argv: list[str] | None = None) -> int:
     if args.offline and args.via != "usb":
         print("error: --offline requires --via usb", file=sys.stderr)
         return 2
+    loader = None
+    if args.via == "usb":
+        loader = _check_loader(args.loader)
+        if loader is None:
+            return 2
     if args.offline:
-        print("WARNING: --offline (loader mode) cannot verify model/arch; device "
+        print("WARNING: --offline (USB) cannot verify model/arch; device "
               "identity is reduced to partuuid + start_sector + size. Make sure "
               "this bundle belongs to THIS device.", file=sys.stderr)
         if args.yes and not args.allow_foreign:
@@ -161,22 +192,19 @@ def restore_main(argv: list[str] | None = None) -> int:
         return 2
 
     # Planning needs a DeviceProfile: over SSH (device reachable, for --via usb
-    # BEFORE loader mode), or with --offline from the loader-mode partition table.
+    # BEFORE entering USB mode), or with --offline from the GPT read in Maskrom.
     # Offline has no model/arch/partuuid, so it implies the foreign-device
     # acknowledgement; start_sector and size checks still apply.
     runner = None
     try:
         if args.offline:
-            from .rkdeveloptool import RockusbTool, profile_from_gpt
+            from .rkdeveloptool import RockusbTool, profile_via_maskrom
             tool = RockusbTool()
-            print("Put the device into USB loader mode now if not already.")
+            print(USB_ENTRY_HELP)
             if not tool.is_available():
                 raise RestoreError("rkdeveloptool not found; build/install it "
                                    "(see tools/README.md)")
-            if not tool.wait_for_device():
-                raise RestoreError("no device in loader mode; hold the recovery "
-                                   "button and connect USB-C")
-            profile = profile_from_gpt(tool.read_gpt())
+            profile = profile_via_maskrom(tool, loader)
         else:
             runner, profile = _connect(args.host, args.user)
         actions = plan_restore(manifest, profile, targets, bundle_dir=bundle,
@@ -197,6 +225,8 @@ def restore_main(argv: list[str] | None = None) -> int:
         print(f"  {a.name}: {a.image_path} -> {a.target_dev} ({a.size_bytes} bytes)")
     if args.dry_run:
         print("dry run: nothing written")
+        if args.offline:
+            print(USB_EXIT_HELP)
         return 0
 
     if not args.yes:
@@ -217,11 +247,13 @@ def restore_main(argv: list[str] | None = None) -> int:
         else:
             from .rkdeveloptool import RockusbTool, restore_via_rockusb
             if not args.offline:
-                print("Put the device into USB loader mode now if not already.")
+                print(USB_ENTRY_HELP)
             restore_via_rockusb(tool if args.offline else RockusbTool(), actions, profile, bundle,
-                                allow_bootloader=args.allow_bootloader)
+                                loader=loader, allow_bootloader=args.allow_bootloader)
     except RestoreError as e:
         print(f"restore failed: {e}", file=sys.stderr)
         return 1
     print("restore complete")
+    if args.via == "usb":
+        print(USB_EXIT_HELP)
     return 0

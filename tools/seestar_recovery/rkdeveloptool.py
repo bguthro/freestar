@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -16,6 +17,7 @@ from .ssh import CommandRunner, RunResult
 
 ROCKCHIP_VID = "2207"
 GPT_READ_SECTORS = 34
+_RFI_SECTORS = re.compile(r"Flash Size:\s*(\d+)\s*Sectors")
 
 
 def _default_exec(argv: list[str]) -> RunResult:
@@ -106,6 +108,81 @@ class RockusbTool:
     def reset(self) -> None:
         self._run("rd")
 
+    # --- Maskrom preparation ------------------------------------------------
+    # U-Boot's rockusb ("Loader") can only address the first 32 MiB of the eMMC
+    # and silently returns 0xCC past it. Full-device access needs the BootROM's
+    # Maskrom plus a downloaded usbplug loader (`db`). On the RV1126 both modes
+    # are PID 0x110b; only the mode word printed by `ld` tells them apart.
+
+    def device_mode(self) -> str | None:
+        """Mode word of the first Rockchip device in `ld` ("Loader", "Maskrom", ...)."""
+        for line in self.list_devices():
+            if ROCKCHIP_VID in line.lower():
+                return line.split()[-1]
+        return None
+
+    def flash_sectors(self) -> int | None:
+        """Total sectors from `rfi`, or None if flash info can't be read."""
+        r = self._run("rfi")
+        if r.returncode != 0:
+            return None
+        m = _RFI_SECTORS.search(r.stdout.decode(errors="replace"))
+        return int(m.group(1)) if m else None
+
+    def _wait_mode(self, accept, timeout_s: int) -> str | None:
+        deadline = time.monotonic() + timeout_s
+        while True:
+            mode = self.device_mode()
+            if accept(mode):
+                return mode
+            if time.monotonic() >= deadline:
+                return mode
+            self._sleep(1)
+
+    def prepare_maskrom(self, loader: Path, timeout_s: int = 60) -> int:
+        """Bring the device to Maskrom with the loader running; return flash sectors.
+
+        Loader (rockusb) -> `rd 3` -> Maskrom -> `db loader` -> `rfi` must succeed.
+        Idempotent: a device already in Maskrom with a working `rfi` is left alone.
+        """
+        loader = Path(loader)
+        if not loader.is_file():
+            raise RestoreError(
+                f"loader {loader} not found; build rv1126_loader_*.bin (see tools/README.md)"
+            )
+        mode = self._wait_mode(lambda m: m is not None, timeout_s)
+        if mode is None:
+            raise RestoreError(
+                "no Rockchip device found; battery out, hold the reset button, "
+                "plug in USB-C, keep holding ~5 s (see tools/README.md)"
+            )
+        if mode == "Loader":
+            r = self._run("rd", "3")
+            if r.returncode != 0:
+                raise RestoreError(f"rkdeveloptool rd 3 (reset to Maskrom) failed ({r.returncode})")
+            mode = self._wait_mode(lambda m: m == "Maskrom", timeout_s)
+            if mode != "Maskrom":
+                raise RestoreError(
+                    f"device did not come back in Maskrom after rd 3 (mode: {mode})"
+                )
+        elif mode != "Maskrom":
+            raise RestoreError(f"unexpected Rockchip device mode {mode!r}; expected Loader or Maskrom")
+        sectors = self.flash_sectors()
+        if sectors is None:
+            r = self._run("db", str(loader))
+            if r.returncode != 0:
+                raise RestoreError(
+                    f"rkdeveloptool db {loader} failed ({r.returncode}): "
+                    f"{r.stderr.decode(errors='replace').strip()}"
+                )
+            sectors = self.flash_sectors()
+            if sectors is None:
+                raise RestoreError(
+                    "could not read flash info (rfi) after downloading the loader; "
+                    "is it the right loader for this SoC?"
+                )
+        return sectors
+
 
 def _gpt_header(gpt: bytes, ss: int) -> int:
     """Return the header offset (LBA1), validating the signature."""
@@ -122,9 +199,9 @@ def gpt_total_sectors(gpt_bytes: bytes, *, sector_size: int = 512) -> int:
 
 
 def profile_from_gpt(gpt_bytes: bytes, *, sector_size: int = 512) -> DeviceProfile:
-    """Build a DeviceProfile from the raw primary GPT (loader mode).
+    """Build a DeviceProfile from the raw primary GPT (read over USB).
 
-    Loader mode exposes only the GPT, so fs/label/model/arch/root are unknown;
+    USB access exposes only the GPT, so fs/label/model/arch/root are unknown;
     partuuid, start and size come from the table. `dev` is synthesized as
     /dev/mmcblk0p<N> (1-based entry order).
     """
@@ -177,9 +254,15 @@ def restore_via_rockusb(
     profile: DeviceProfile,
     bundle_dir: Path,
     *,
+    loader: Path,
     allow_bootloader: bool = False,
 ) -> None:
-    """Write each action's image by start sector while the device is in loader mode."""
+    """Write each action's image by start sector, in Maskrom with `loader` running.
+
+    Every action is validated before the device is touched; the device is then
+    brought to Maskrom (`prepare_maskrom`) and nothing is written to a range past
+    the end of the flash it reports.
+    """
     if not tool.is_available():
         raise RestoreError(
             "rkdeveloptool not found; build/install it (see tools/README.md)"
@@ -201,10 +284,30 @@ def restore_via_rockusb(
                 f"{a.name}: image file ({size} bytes) is larger than partition "
                 f"{parts[a.name].dev} ({parts[a.name].size_bytes} bytes)"
             )
-    if not tool.wait_for_device():
-        raise RestoreError(
-            "no device in loader mode; run `sudo reboot loader` over SSH or "
-            "hold the recovery button and connect USB-C"
-        )
+    sectors = tool.prepare_maskrom(loader)
+    for a in actions:
+        p = parts[a.name]
+        if p.start_sector + p.size_bytes // profile.sector_size > sectors:
+            raise RestoreError(
+                f"{a.name}: partition ends beyond the device's reported flash "
+                f"({sectors} sectors); refusing to write"
+            )
     for a in actions:
         tool.write_partition(parts[a.name].start_sector, a.image_path)
+
+
+def profile_via_maskrom(tool: RockusbTool, loader: Path) -> DeviceProfile:
+    """Prepare Maskrom, read the primary GPT and build a profile from it.
+
+    Refuses if the GPT's device size disagrees with the flash size `rfi`
+    reports (a sign of the wrong mode/device or a bad read).
+    """
+    sectors = tool.prepare_maskrom(loader)
+    gpt = tool.read_gpt()
+    total = gpt_total_sectors(gpt)
+    if total != sectors:
+        raise RestoreError(
+            f"partition table says {total} sectors but the device reports {sectors}; "
+            "refusing to continue"
+        )
+    return profile_from_gpt(gpt)
