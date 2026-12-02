@@ -168,7 +168,7 @@ Maskrom refuses `rl`/`wl`/`rfi`, and U-Boot's own rockusb mode can't address pas
 ### Entering Maskrom (required for any USB read or write)
 
 Validated on an S50 on 2026-12-02 (see
-`docs/validation/2026-11-14-backup-paths-validation.md`, "Revisited 2026-12-02").
+`docs/validation/backup-recovery-validation.md`, section "2026-12-02").
 `--via usb` does steps 2–5 itself; you only do step 1 and pass `--loader`. The
 manual steps are for `rkdeveloptool` use outside the tool:
 
