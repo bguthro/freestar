@@ -123,3 +123,22 @@ def test_cli_patch(tmp_path):
     src.write_bytes(_img())
     assert main(["patch", str(src), str(dst), "--old", OLD.decode(), "--new", NEW.decode()]) == 0
     assert verify_boot_image(dst.read_bytes()) == [] and NEW in dst.read_bytes()
+
+
+@pytest.mark.parametrize("damage", ["truncated", "bad_struct_offset", "stray_end", "missing"])
+def test_cli_malformed_input_is_a_clean_error(tmp_path, capsys, damage):
+    img = bytearray(_img())
+    path = tmp_path / "x.img"
+    if damage == "truncated":
+        img = img[:44]
+    elif damage == "bad_struct_offset":
+        import struct as _s
+        _s.pack_into(">I", img, 8, 0x7FFFFFF0)
+    elif damage == "stray_end":
+        import struct as _s
+        off_struct = _s.unpack_from(">I", img, 8)[0]
+        _s.pack_into(">I", img, off_struct, 2)  # END_NODE where root BEGIN_NODE belongs
+    if damage != "missing":
+        path.write_bytes(bytes(img))
+    assert main(["verify", str(path)]) == 1
+    assert "error:" in capsys.readouterr().err

@@ -8,9 +8,13 @@ Newest results first.
 
 **Not enforced: confirmed on hardware.** A modified, unsigned `boot.img`
 (a same-length bootargs edit, hashes recomputed) booted normally from `boot`
-(p3), and the edit showed up in `/proc/cmdline`. U-Boot checks each image's
-sha256 hash but no signature. We can boot our own kernel: package it as a FIT
-like the stock `boot.img`, with correct hashes and no signing key. Stock
+(p3), and the edit showed up in `/proc/cmdline`. No signature is required.
+We did not test whether U-Boot rejects an image with a *wrong* sha256, so
+always recompute the hashes. The test changed the DTB and `resource`, not the
+kernel payload. Nothing in the chain treats the kernel differently, so a
+self-built kernel packaged as a FIT like the stock `boot.img`, with correct
+hashes and no signing key, should boot. The first M2 kernel boot will confirm
+it. Stock
 `boot` has been restored. Details:
 [boot test](#2026-12-02--modified-bootimg-boot-test--pass).
 
@@ -25,7 +29,7 @@ The static evidence behind this, stage by stage:
 | U-Boot code | contains Rockchip verified-boot support (`## Verified-boot: %d`, `FIT: %ssigned, %sconf required`, `Can't read verified-boot flag`) reading a flag from OTP | the mechanism exists; it would bite only if the fuse were burned |
 | running Linux | `/proc/cmdline` and `/chosen` carry no verified-boot state (no `androidboot.verifiedbootstate`) | consistent with **no** |
 
-**What this means:** we can boot a kernel we build, packaged as a FIT
+**What this means:** a kernel we build should boot, packaged as a FIT
 like the stock `boot.img` with correct per-image sha256 hashes. No signing key
 is needed.
 

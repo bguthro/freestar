@@ -44,27 +44,47 @@ class RsceEntry:
 
 
 def _walk(img: bytes):
-    """Yield (path, prop_name, value_offset, value_len) for every property."""
+    """Yield (path, prop_name, value_offset, value_len) for every property.
+
+    Any malformation (bad offsets, truncation, unbalanced nodes) raises ValueError.
+    """
+    try:
+        yield from _walk_unchecked(img)
+    except (struct.error, IndexError) as e:
+        raise ValueError(f"malformed FIT header: {e}") from None
+
+
+def _walk_unchecked(img: bytes):
     if len(img) < 40 or struct.unpack_from(">I", img, 0)[0] != FDT_MAGIC:
         raise ValueError("not a FIT image (no FDT magic at offset 0)")
     _, total, off_struct, off_strings = struct.unpack_from(">IIII", img, 0)
     if total > len(img):
         raise ValueError("FIT header truncated")
+    if not (40 <= off_struct < total and 40 <= off_strings <= total):
+        raise ValueError("malformed FIT header: offsets outside the header")
+    img = img[:total]  # never let the walker read into the payloads
     p, path = off_struct, []
     while True:
         tok = struct.unpack_from(">I", img, p)[0]
         p += 4
         if tok == _BEGIN:
-            end = img.index(b"\0", p)
+            end = img.find(b"\0", p)
+            if end < 0:
+                raise ValueError("malformed FIT header: unterminated node name")
             path.append(img[p:end].decode(errors="replace"))
             p = (end + 4) & ~3
         elif tok == _END:
+            if not path:
+                raise ValueError("malformed FIT header: unbalanced END_NODE")
             path.pop()
         elif tok == _PROP:
             ln, nameoff = struct.unpack_from(">II", img, p)
             p += 8
             s = off_strings + nameoff
-            yield "/".join(path), img[s:img.index(b"\0", s)].decode(), p, ln
+            e = img.find(b"\0", s)
+            if e < 0 or p + ln > len(img):
+                raise ValueError("malformed FIT header: bad property")
+            yield "/".join(path), img[s:e].decode(errors="replace"), p, ln
             p = (p + ln + 3) & ~3
         elif tok == _NOP:
             continue
@@ -215,7 +235,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(a.dst).write_bytes(out)
         print(f"wrote {a.dst} ({len(out)} bytes), sha256 {hashlib.sha256(out).hexdigest()}")
         return 0
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 
