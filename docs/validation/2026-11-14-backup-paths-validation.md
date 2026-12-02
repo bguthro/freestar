@@ -4,14 +4,25 @@ On-hardware validation of `seestar-backup`'s two acquisition paths against a rea
 Seestar S50 (`ZWO SeeStar Board V0.1 (Rockchip-RV1126-Linux)`, armv7l, SAMSUNG
 eMMC 122,159,104 sectors / 59,648 MB, SoC chip tag `6211` = RV1126).
 
-> **⚠ Superseded in part — see [Revisited 2026-12-02](#revisited-2026-12-02--software-only-maskrom-validated)
-> at the end.** Maskrom **is** reachable on a healthy unit with no PCB test point
-> (rockusb → `rkdeveloptool rd 3`); the RV1126 Maskrom PID is **`0x110b`, not
-> `0x350a`**; and bare Maskrom **cannot** `rl`/`wl` — a `db` loader is required.
-> The Maskrom rows/claims below are kept as the original record but are wrong
-> where they conflict with that section.
+## Current status (updated 2026-12-02)
 
-## Outcome
+| Path | Result |
+|---|---|
+| **SSH (`dd` over SSH)** | **PASS**: complete, integrity-verified golden backup (2026-11-14) |
+| **USB, plain rockusb (`reboot loader` / reset button, `ld` says `Loader`)** | **FAIL, by design unusable**: can't address past 32 MiB; silently returns `0xCC`. The tool now refuses to read or write in this mode |
+| **USB Maskrom (`rd 3` + `db` loader), `seestar-backup`/`seestar-restore --via usb`** | **PASS**: reachable on a healthy unit with no case opening; full-eMMC dump, write round-trip, tool backup, and a **real brick recovery** (deliberately broken `rootfs` restored and booted) all verified on hardware |
+
+**Bottom line:** a scope whose Linux won't boot, as long as U-Boot (p1) is
+intact, is recoverable over USB-C: battery out, hold reset, plug in, then
+`seestar-restore --via usb --offline --loader <loader> …`. Still open, M4 only:
+reaching Maskrom if U-Boot itself is broken.
+
+Details and evidence: [Revisited 2026-12-02](#revisited-2026-12-02--software-only-maskrom-validated). Everything between here and
+that section is the **original 2026-11-14 record**, kept for history. Where it
+conflicts with the 2026-12-02 section (Maskrom "not reachable", "no loader
+needed", PID `0x350a`, recovery "OPEN"), the 2026-12-02 section is correct.
+
+## Original outcome (2026-11-14)
 
 | Path | Result |
 |---|---|
@@ -84,6 +95,9 @@ last partition" case. The offset formula is validated via SSH only.
 
 ## The real lifeline is UMS / fastboot, not rockusb or Maskrom
 
+> **Superseded (2026-12-02):** Maskrom via `rd 3` + `db` turned out to be the
+> working full-device path; UMS/fastboot were not needed. See [Revisited 2026-12-02](#revisited-2026-12-02--software-only-maskrom-validated).
+
 Decompiling `uboot.img` (gzip FIT → U-Boot binary) shows this is a **Rockchip
 Android-style U-Boot** (kernel cmdline carries `androidboot.mode=normal`, and a
 `misc`/BCB partition is present). It supports **four** USB/boot modes, of which we
@@ -120,6 +134,10 @@ built-in "copy your images off over USB" feature — **data partition only, not 
 system-recovery path**, and it is read-write so eject cleanly before unplugging.
 
 ## Maskrom — the real lifeline, but not enterable on a healthy unit
+
+> **Superseded (2026-12-02):** Maskrom *is* enterable on a healthy unit
+> (reset-button rockusb → `rd 3`); its PID is `0x110b`; bare Maskrom needs a `db`
+> loader. See [Revisited 2026-12-02](#revisited-2026-12-02--software-only-maskrom-validated).
 
 **Maskrom (`0x350a`) has no 32 MiB cliff and needs no loader.** The 32 MiB cap is
 specific to U-Boot's rockusb (`0x110b`) — the mode we kept entering. The community
@@ -165,6 +183,10 @@ uses is the wrong, 32 MiB-limited mode. For a scope that still boots, **UMS/fast
 (see above) is the full-device path; for a dead bootloader, **Maskrom** is.
 
 ## Recovery model — can we un-brick a bad rootfs write? (OPEN — blocks SeestarOS)
+
+> **Resolved (2026-12-02): yes.** A deliberately broken `rootfs` was restored
+> over USB Maskrom with `seestar-restore --via usb --offline` and the scope booted.
+> See [Brick-recovery rehearsal](#brick-recovery-rehearsal-rootfs--pass).
 
 This is the question that matters for the project's "never brick it" principle:
 **if we write an experimental rootfs and it won't boot (no SSH), can we recover?**
@@ -214,6 +236,8 @@ rely on being able to recover a non-booting rootfs over USB.**
 
 ## Bugs found and fixed during validation (code changed, not committed)
 
+> (Since committed: `19683e2`.)
+
 1. **Device-file collection aborted the whole backup on a missing file.** The
    first SSH run imaged all 7.6 GB then failed at `cat /boot/zwoair_license: No
    such file` (an ASIAIR path absent on the S50), writing no manifest. Fixed: a
@@ -232,6 +256,10 @@ All 86 unit tests pass. README edited to match (swap not imaged; device-file ski
 cross-check section). **Nothing committed.**
 
 ## Required corrections (follow-ups)
+
+> **Status (2026-12-02):** the docs corrections and the Maskrom path are done
+> (see [Follow-ups](#follow-ups)). The "reject all-`0xCC`" guards were not added;
+> instead the tool refuses rockusb mode entirely and checks the `rfi` size against the GPT.
 
 **Tool — close the silent-corruption gap (USB path hashes host-side only):**
 - Reject any imaged region that is entirely `0xCC` (fill pattern) in USB backup.
