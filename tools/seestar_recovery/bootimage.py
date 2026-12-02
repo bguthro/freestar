@@ -33,6 +33,8 @@ class FitImage:
     hash_algo: str
     hash_value_offset: int  # absolute file offset of hash/value bytes
     hash_value_size: int = 0
+    position_offset: int = -1  # absolute file offset of the data-position value
+    size_offset: int = -1  # absolute file offset of the data-size value
 
 
 @dataclass
@@ -114,7 +116,9 @@ def fit_images(img: bytes) -> dict[str, FitImage]:
             o, ln = h["algo"]
             algo = img[o:o + ln].rstrip(b"\0").decode(errors="replace")
         vo, vl = h.get("value", (-1, 0))
-        out[nm] = FitImage(nm, pos, size, algo, vo, vl)
+        if pr["data-position"][1] != 4 or pr["data-size"][1] != 4:
+            raise ValueError(f"{nm}: data-position/data-size are not 32-bit")
+        out[nm] = FitImage(nm, pos, size, algo, vo, vl, pr["data-position"][0], pr["data-size"][0])
     if not out:
         raise ValueError("FIT has no /images with external data")
     return out
@@ -213,6 +217,38 @@ def patch_bootargs(img: bytes, old: bytes, new: bytes) -> bytes:
     return result
 
 
+def replace_image(img: bytes, name: str, data: bytes, *, total_size: int | None = None) -> bytes:
+    """Replace one FIT image's payload, re-laying out the payloads (in their
+    original order, 512-byte aligned) and rewriting every data-position,
+    data-size and sha256 in place. Pads with zeros to `total_size` if given."""
+    bad = verify_boot_image(img)
+    if bad:
+        raise ValueError("input image does not verify: " + "; ".join(bad))
+    imgs = fit_images(img)
+    if name not in imgs:
+        raise ValueError(f"FIT has no image named {name!r} (has: {', '.join(sorted(imgs))})")
+    order = sorted(imgs.values(), key=lambda i: i.data_position)
+    start = order[0].data_position
+    out = bytearray(img[:start])
+    for im in order:
+        payload = data if im.name == name else img[im.data_position:im.data_position + im.data_size]
+        pos = len(out)
+        out.extend(payload)
+        out.extend(b"\0" * (-len(out) % 512))
+        struct.pack_into(">I", out, im.position_offset, pos)
+        struct.pack_into(">I", out, im.size_offset, len(payload))
+        out[im.hash_value_offset:im.hash_value_offset + 32] = hashlib.sha256(payload).digest()
+    if total_size is not None:
+        if len(out) > total_size:
+            raise ValueError(f"result ({len(out)} bytes) exceeds total size {total_size}")
+        out.extend(b"\0" * (total_size - len(out)))
+    result = bytes(out)
+    after = verify_boot_image(result)
+    if after:  # pragma: no cover - internal consistency guard
+        raise ValueError("replaced image failed verification: " + "; ".join(after))
+    return result
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m seestar_recovery.bootimage")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -223,6 +259,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("dst")
     p.add_argument("--old", required=True)
     p.add_argument("--new", required=True)
+    r = sub.add_parser("replace", help="replace one image's payload, re-laying out the rest")
+    r.add_argument("src")
+    r.add_argument("dst")
+    r.add_argument("--image", required=True)
+    r.add_argument("--data", required=True)
+    r.add_argument("--total-size", type=int)
     a = ap.parse_args(argv)
     try:
         if a.cmd == "verify":
@@ -231,7 +273,11 @@ def main(argv: list[str] | None = None) -> int:
                 print(pr, file=sys.stderr)
             print("OK" if not problems else f"{len(problems)} problem(s)")
             return 0 if not problems else 1
-        out = patch_bootargs(Path(a.src).read_bytes(), a.old.encode(), a.new.encode())
+        if a.cmd == "replace":
+            out = replace_image(Path(a.src).read_bytes(), a.image, Path(a.data).read_bytes(),
+                                total_size=a.total_size)
+        else:
+            out = patch_bootargs(Path(a.src).read_bytes(), a.old.encode(), a.new.encode())
         Path(a.dst).write_bytes(out)
         print(f"wrote {a.dst} ({len(out)} bytes), sha256 {hashlib.sha256(out).hexdigest()}")
         return 0

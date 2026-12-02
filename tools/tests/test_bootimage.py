@@ -2,8 +2,8 @@ import hashlib
 
 import pytest
 
-from seestar_recovery.bootimage import (fit_images, main, patch_bootargs, rsce_entries,
-                                        verify_boot_image)
+from seestar_recovery.bootimage import (fit_images, main, patch_bootargs, replace_image,
+                                        rsce_entries, verify_boot_image)
 from tests.fitbuilder import build_fdt, make_boot_image
 
 OLD = b"earlycon=uart8250,mmio32,0xff570000"
@@ -142,3 +142,71 @@ def test_cli_malformed_input_is_a_clean_error(tmp_path, capsys, damage):
         path.write_bytes(bytes(img))
     assert main(["verify", str(path)]) == 1
     assert "error:" in capsys.readouterr().err
+
+
+def _payload(img, name):
+    i = fit_images(img)[name]
+    return img[i.data_position:i.data_position + i.data_size]
+
+
+def test_replace_same_size():
+    img = _img()
+    new_k = b"Z" * 3000
+    out = replace_image(img, "kernel", new_k)
+    assert verify_boot_image(out) == [] and len(out) == len(img)
+    assert _payload(out, "kernel") == new_k
+    k = fit_images(img)["kernel"]
+    allowed = set(range(k.data_position, k.data_position + 3000)) | set(
+        range(k.hash_value_offset, k.hash_value_offset + 32))
+    assert {i for i in range(len(img)) if img[i] != out[i]} <= allowed
+
+
+def test_replace_larger_moves_following_images():
+    img = _img()
+    out = replace_image(img, "kernel", b"Z" * 8000)
+    assert verify_boot_image(out) == []
+    imgs = fit_images(out)
+    assert _payload(out, "kernel") == b"Z" * 8000
+    assert _payload(out, "resource") == _payload(img, "resource")
+    assert _payload(out, "fdt") == _payload(img, "fdt")
+    assert imgs["resource"].data_position >= imgs["kernel"].data_position + 8000
+    assert all(i.data_position % 512 == 0 for i in imgs.values())
+
+
+def test_replace_smaller():
+    img = _img()
+    out = replace_image(img, "kernel", b"Z" * 100)
+    assert verify_boot_image(out) == []
+    assert fit_images(out)["resource"].data_position < fit_images(img)["resource"].data_position
+    assert _payload(out, "resource") == _payload(img, "resource")
+
+
+def test_replace_unknown_image():
+    with pytest.raises(ValueError, match="no image"):
+        replace_image(_img(), "ramdisk", b"x")
+
+
+def test_replace_refuses_unverified_input():
+    img = _img()
+    with pytest.raises(ValueError, match="does not verify"):
+        replace_image(_flip(img, fit_images(img)["kernel"].data_position), "kernel", b"x")
+
+
+def test_replace_exceeds_total_size():
+    with pytest.raises(ValueError, match="exceeds"):
+        replace_image(_img(), "kernel", b"Z" * 100000, total_size=20000)
+
+
+def test_replace_pads_to_total_size():
+    out = replace_image(_img(), "kernel", b"Z" * 4000, total_size=65536)
+    assert len(out) == 65536 and verify_boot_image(out) == []
+
+
+def test_cli_replace(tmp_path):
+    src, dst, k = tmp_path / "in.img", tmp_path / "out.img", tmp_path / "zImage"
+    src.write_bytes(_img())
+    k.write_bytes(b"Q" * 5000)
+    assert main(["replace", str(src), str(dst), "--image", "kernel", "--data", str(k),
+                 "--total-size", "65536"]) == 0
+    out = dst.read_bytes()
+    assert len(out) == 65536 and _payload(out, "kernel") == b"Q" * 5000
