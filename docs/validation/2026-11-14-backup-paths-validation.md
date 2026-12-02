@@ -345,9 +345,16 @@ compare against the SSH golden bundle:
 This is the first verified **full-device** USB backup of the unit, including the
 swap and exFAT data partitions that the SSH bundle excludes. Sha256 of the raw
 image: `17b7e5f939c9412059a705b91cc7d7692bd9f51ea9fb05b1f8d8e4ad5f6de9c8`.
-Bundle: `~/seestar-bk-maskrom-20261202/` (image, loader, comparison report);
-archived to the NAS as `seestar-bk-maskrom-20261202.tar.zst` (+ `.sha256`) under
-`/Volumes/bguthro/Seestar/backup-2026-12-02/`.
+Bundle (raw image, loader, comparison report, README) archived to the NAS as
+`seestar-bk-maskrom-20261202.tar.zst` (19.3 GB, sha256
+`1085f81214214d8ed5b261190cf0b1d2651a8495fef6f263181f6ec34ff6b8c1`, + `.sha256`)
+under `/volume1/bguthro/Seestar/backup-2026-12-02/`; verified with `sha256sum`
+on the NAS. Local copies deleted. It is ~8x the 11-14 archive because it includes
+the exFAT data partition (~28 GB of saved images, compresses only to ~0.6).
+
+> **Copy to the NAS over SSH, not SMB.** The first `cp` over the SMB mount
+> silently corrupted 43.7 MB of the 19.3 GB file (same size, no error); `rsync
+> --inplace` over SSH repaired it. Always verify with a NAS-side hash.
 
 ### Corrections to the 2026-11-14 record
 
@@ -383,7 +390,7 @@ and run `rkdeveloptool pack`. **`pack` has an off-by-one:** it stores
 `parseLoader failed!`; renumber them to `LOADER0`/`LOADER1` in the copy. Output:
 `rv1126_loader_v1.16.111.bin`, 313,678 bytes, sha256
 `69fd1c0954705d65c9586596ea8d42624c5efb810757c924557773b036577fe2`. Kept
-alongside the dump in `~/seestar-bk-maskrom-20261202/`.
+inside the NAS archive above.
 
 ### Still to update (not yet changed)
 
