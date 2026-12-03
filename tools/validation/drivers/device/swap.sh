@@ -23,7 +23,14 @@
 # start it detached as the imager does; restart air_ble as pi from its cwd.
 # Prints every holder's state at the end; exit 1 if one is not running.
 # Without the flag, behaviour is unchanged.
-# Needs lib.sh (pause/stop/resume and holder helpers) in the same directory.
+# pwm_gpio: any reload probes all 14 seestar-gpios lines as inputs, and the
+# imager re-drives channels 1-4 but not 7 ('esp') (Ruling 12, OBSERVED
+# 2026-12-02). So the lines are saved before rmmod (pwm_restore.py snapshot),
+# and after the imager is back, channels 6-13 that were outputs are restored
+# (pwm_restore.py restore: waits 10 s, never drives 1-5, WARNING and exit 1 if
+# a difference remains).
+# Needs lib.sh (pause/stop/resume and holder helpers) in the same directory,
+# and for pwm_gpio also pwm_restore.py.
 set -u
 usage() { echo "usage: swap.sh eaf|pwrled_gpio|pwm_gpio stock|ours [OURS_KO] [--stop-holders]" >&2; exit 2; }
 stop_h=0 n=0 mod='' which='' ours_ko=''
@@ -49,7 +56,12 @@ case $which in
 esac
 [ -r "$ko" ] || { echo "missing $ko" >&2; exit 2; }
 
-. "$(dirname "$0")/lib.sh"
+here=$(dirname "$0")
+. "$here/lib.sh"
+snap=/tmp/pwm_gpio_lines.json
+if [ "$mod" = pwm_gpio ]; then
+  [ -r "$here/pwm_restore.py" ] || { echo "ABORT: pwm_gpio needs $here/pwm_restore.py" >&2; exit 2; }
+fi
 if [ "$stop_h" = 1 ]; then
   why=$(holder_tools_ok) || { echo "ABORT: --stop-holders needs $why" >&2; exit 2; }
 fi
@@ -60,6 +72,11 @@ stop_imager
 h=$(holders "$node")
 if [ -n "$h" ]; then
   echo "ABORT: $node still held by:"; echo "$h"; resume
+  [ "$stop_h" = 1 ] && { restart_holders "$mod"; holder_states "$mod" "$node"; }
+  exit 1
+fi
+if [ "$mod" = pwm_gpio ] && ! python3 "$here/pwm_restore.py" snapshot "$snap"; then
+  echo "ABORT: could not save the pwm_gpio lines"; resume
   [ "$stop_h" = 1 ] && { restart_holders "$mod"; holder_states "$mod" "$node"; }
   exit 1
 fi
@@ -80,6 +97,9 @@ fi
 resume
 if [ "$stop_h" = 1 ]; then
   restart_holders "$mod" || rc=1
-  holder_states "$mod" "$node"
 fi
+if [ "$mod" = pwm_gpio ]; then
+  python3 "$here/pwm_restore.py" restore "$snap" --wait 10 || rc=1
+fi
+[ "$stop_h" = 1 ] && holder_states "$mod" "$node"
 exit $rc

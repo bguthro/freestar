@@ -24,6 +24,7 @@ precondition is not met.
 import argparse
 import errno
 import fcntl
+import json
 import os
 import random
 import re
@@ -35,6 +36,14 @@ import time
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from conf import CASES, Fail, Skip, case, check, gpio_states, process_running, run  # noqa: E402
+
+# pwm_restore.py: next to this script on the scope, one directory up in the repo.
+sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+try:
+    import pwm_restore as PR  # noqa: E402
+except ImportError:  # the rmmod cases then print no line diff
+    PR = None
+SNAP = "/tmp/pwm_gpio_lines.json"  # the file swap.sh's restore also uses
 
 NODE = "/dev/pwm-gpio-misc"
 MODULE = "pwm_gpio"
@@ -463,6 +472,7 @@ def rmmod_and_reinsert(before):
     dmesg since BEFORE has no Oops/BUG/WARNING, then insmod --ko and check the
     node is back and GPIO 82 is an input. Returns (problems, gpio 82 after rmmod)."""
     problems, st = [], None
+    lines_before = save_lines()
     try:
         r = subprocess.run(["rmmod", MODULE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True)
@@ -489,7 +499,37 @@ def rmmod_and_reinsert(before):
                 problems.append("after insmod, gpio %d is %r, want in" % (HEATER_GPIO, after))
         else:
             problems.append("%s missing after insmod" % NODE)
+        report_lines(lines_before)
     return problems, st
+
+
+def save_lines():
+    """The seestar-gpios lines before an rmmod, also written to SNAP for
+    pwm_restore.py restore. None without pwm_restore.py."""
+    if PR is None:
+        print("# pwm_restore.py missing: no seestar-gpios line diff", flush=True)
+        return None
+    lines = PR.parse_lines(read_gpio_text())
+    try:
+        with open(SNAP, "w") as f:
+            json.dump({str(ch): list(v) for ch, v in lines.items()}, f)
+    except OSError as e:
+        print("# could not write %s: %r" % (SNAP, e), flush=True)
+    return lines
+
+
+def report_lines(before):
+    """Print how the reload changed the seestar-gpios lines (the reprobe makes
+    all 14 inputs). This script drives channel 5 only: the others are put
+    back by the imager (1-4) and pwm_restore.py (6-13) after imager.sh start."""
+    if PR is None or before is None:
+        return
+    d = PR.diff(before, PR.parse_lines(read_gpio_text()))
+    if not d:
+        return
+    print("# WARNING: the reload changed %d seestar-gpios lines: %s" % (len(d), "; ".join(map(PR.describe, d))),
+          flush=True)
+    print("# after imager.sh start: python3 pwm_restore.py restore %s --wait 10" % SNAP, flush=True)
 
 
 def rmmod_detail(st):

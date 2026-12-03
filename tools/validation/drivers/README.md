@@ -38,6 +38,7 @@ The stock results below are the baselines (OBSERVED 2026-12-02, firmware 7.75).
 | `device/cam_sync_sample.sh` | scope (root) | `master-gpios`, `xvs-gpios`, XHS PWM, `imx462_hrtimer` expiry |
 | `device/swap.sh` | scope (root) | swap `eaf`, `pwrled_gpio` or `pwm_gpio` between stock and ours (`--stop-holders` for `eaf`, `pwm_gpio`) |
 | `device/imager.sh` | scope (root) | `stop`/`start` the imager (daemon paused/resumed) around a conformance test |
+| `device/pwm_restore.py` | scope (root) | save the 14 `pwm_gpio` lines before a reload; restore channels 6–13 afterwards (used by `swap.sh pwm_gpio`) |
 | `device/lib.sh` | scope | shared daemon/imager helpers, sourced by `swap.sh` and `imager.sh` |
 | `device/conformance/conf.py` | scope | conformance runner: `@case`, `PASS`/`FAIL`/`SKIP` lines, exit code = failures |
 | `device/conformance/pwrled_conf.py` | scope (root) | `pwrled_gpio` conformance cases |
@@ -58,7 +59,7 @@ unit-tested in `tools/tests/test_validation_summaries.py`.
 ## Swapping a module
 
     ssh pi@seestar.local 'mkdir -p /tmp/ours /tmp/seestar-validation'
-    scp device/swap.sh device/lib.sh pi@seestar.local:/tmp/seestar-validation/
+    scp device/swap.sh device/lib.sh device/pwm_restore.py pi@seestar.local:/tmp/seestar-validation/
     scp our.ko pi@seestar.local:/tmp/ours/eaf.ko
     ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf ours --stop-holders'
     ... run the checks ...
@@ -99,7 +100,23 @@ can swap only `pwrled_gpio`.
    cwd, without the imager's `killall -2 nginx`.
 5. For `pwm_gpio`, it restarts `air_ble` detached, as its recorded user
    (`pi`) from its recorded cwd (`/tmp/bsa_server/config`).
-6. It prints `state:` lines for the imager, each holder and the node's
+6. For `pwm_gpio`, it restores the static outputs the imager doesn't
+   re-drive. Any `pwm_gpio` reload, stock or ours, probes all 14
+   `seestar-gpios` lines as inputs. The imager re-drives channels 1–4 but not
+   channel 7 (`esp`, GPIO 84, `out hi` at boot), which would stay an input
+   until a reboot (OBSERVED 2026-12-02).
+   - Before `rmmod`, `swap.sh` saves the 14 lines (`pwm_restore.py snapshot
+     /tmp/pwm_gpio_lines.json`).
+   - After the imager and the holders are back, `pwm_restore.py restore`
+     waits 10 s, then sets every channel 6–13 that was an output and now
+     differs back to it with SET_MODE 1 and SET_LEVEL. It prints each restore
+     and the remaining diff.
+   - It never drives channels 1–4: a difference there gives a `WARNING`
+     line. Channel 5 (the heater) is left to the imager; channel 0 and lines
+     that were inputs are only reported.
+   - It exits 1 if a difference remains.
+   - `swap.sh pwm_gpio` needs `pwm_restore.py` next to it.
+7. It prints `state:` lines for the imager, each holder and the node's
    holders. It exits 1 if one of them is not running.
 
 It needs `setsid`, `su` and `sudo`, and checks for them before stopping
@@ -217,6 +234,14 @@ re-applies its heater setting when it restarts). Extra options:
 | `start_stop_storm` | 1000 START/STOP cycles at 10 %, STOP 0–0.3 ms after START: every STOP returns 0, then mode 0, line `in`, no new `Oops`/`BUG`/`WARNING`. PASS reports the new "not in PWM mode" lines | ~1000 × < 1 ms at 10 % |
 | `rmmod_during_pwm` | ours and `--holders-stopped` only: 0.1 s at 10 %, STOP, close, `rmmod pwm_gpio`; GPIO 82 released, no oops; `insmod --ko`; node back, GPIO 82 `in`. Fails first if another process holds the node. Afterwards channels 1–4 are inputs (as after any swap) until the imager restarts | 0.1 s at 10 % |
 | `rmmod_during_pwm_running` | ours and `--holders-stopped` only: START at 10 %, close the fd with the PWM running, `rmmod pwm_gpio` after 0.1 s (remove must stop it). GPIO 82 then released, or listed only as `in` / `out lo` (not driven); no oops; `insmod --ko`; node back, GPIO 82 `in` | ~0.1 s at 10 % (more only if rmmod fails; teardown STOPs it) |
+
+Both `rmmod_*` cases also reprobe all 14 lines as inputs.
+- They save the lines to `/tmp/pwm_gpio_lines.json` before `rmmod` (with
+  `pwm_restore.py` copied next to the script).
+- After `insmod` they print a `# WARNING` with the diff. They don't restore
+  it themselves: this script drives channel 5 only.
+- After `imager.sh start`, run `python3 pwm_restore.py restore
+  /tmp/pwm_gpio_lines.json --wait 10` as root.
 
 The runner's helpers are unit-tested in `tools/tests/test_conformance_conf.py`;
 `eaf_conf.py`'s helpers, and its cases against a fake driver that follows the

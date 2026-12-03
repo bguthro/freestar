@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+# Written from docs/specs/drivers/pwm_gpio.md and observations-2026-12.md,
+# seestar-os commit 169f579.
+"""On the scope, as root: put back the pwm_gpio static outputs that a module
+reload cleared and the imager does not re-drive.
+
+    pwm_restore.py snapshot FILE
+    pwm_restore.py restore FILE [--wait SECONDS]
+
+Any pwm_gpio reload (stock or ours) probes all 14 seestar-gpios lines as
+inputs. The imager re-drives channels 1-4 when it restarts, but not channel
+7 ('esp', GPIO 84, out hi at boot) (ledger Ruling 12, OBSERVED 2026-12-02).
+
+snapshot: save the 14 lines' direction and level from /sys/kernel/debug/gpio.
+restore:  after SECONDS (default 10, for the imager to re-drive), compare
+          with FILE. Channels 6-13 that were outputs and differ are restored
+          through /dev/pwm-gpio-misc with SET_MODE 1, then SET_LEVEL (the
+          saved level). Channels 1-4 (the user's power ports) are NEVER
+          driven: a difference gives a WARNING. Channel 5 (the heater) belongs
+          to the imager, and channel 0 and former inputs are reported only.
+          Exit 1, with a WARNING line, if a difference remains on 1-4 or on
+          a restorable channel.
+"""
+import argparse
+import fcntl
+import json
+import os
+import re
+import struct
+import sys
+import time
+
+sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
+
+NODE = "/dev/pwm-gpio-misc"
+# S50 seestar-gpios, DT index (= channel) order -> Linux GPIO
+# (docs/specs/drivers/observations-2026-12.md, "seestar-gpios").
+CHAN_GPIO = (109, 110, 111, 116, 117, 82, 83, 84, 72, 73, 96, 78, 74, 88)
+POWER_CHANNELS = (1, 2, 3, 4)   # never driven
+HEATER = 5                      # the imager owns it
+RESTORABLE = tuple(range(6, 14))
+
+# pwm_gpio.md "ioctls": _IOW('C', 2, 8) SET_MODE, _IOW('C', 8, 8) SET_LEVEL.
+SET_MODE = 0x40084302
+SET_LEVEL = 0x40084308
+
+_GPIO_LINE = re.compile(r"^\s*gpio-(\d+)\s+\([^)]*\)\s+(in|out)\s+(hi|lo)\b", re.M)
+
+# --- pure helpers (unit-tested in tools/tests/test_pwm_restore.py) -----------
+
+
+def parse_lines(text):
+    """{channel: (direction, level)} of the seestar-gpios lines listed in
+    /sys/kernel/debug/gpio TEXT; a line that is not listed is absent."""
+    by_gpio = {int(n): (d, l) for n, d, l in _GPIO_LINE.findall(text)}
+    return {ch: by_gpio[g] for ch, g in enumerate(CHAN_GPIO) if g in by_gpio}
+
+
+def diff(before, after):
+    """[(channel, before, after)] for each channel whose state differs; a
+    missing state is None."""
+    return [(ch, before.get(ch), after.get(ch)) for ch in range(len(CHAN_GPIO))
+            if before.get(ch) != after.get(ch)]
+
+
+def plan(diffs):
+    """Split DIFFS into {"restore": [(channel, level)], "warn": [channel],
+    "note": [channel]}. Restore only channels 6-13 that were outputs; warn
+    about 1-4; note channel 0, 5 and former inputs."""
+    out = {"restore": [], "warn": [], "note": []}
+    for ch, b, _ in diffs:
+        if ch in POWER_CHANNELS:
+            out["warn"].append(ch)
+        elif ch in RESTORABLE and b is not None and b[0] == "out":
+            out["restore"].append((ch, 1 if b[1] == "hi" else 0))
+        else:
+            out["note"].append(ch)
+    return out
+
+
+def describe(d):
+    ch, b, a = d
+    fmt = lambda s: "not listed" if s is None else "%s %s" % tuple(s)  # noqa: E731
+    return "ch%d gpio-%d: %s -> %s" % (ch, CHAN_GPIO[ch], fmt(b), fmt(a))
+
+
+# --- device access ----------------------------------------------------------
+
+
+def read_text():
+    with open("/sys/kernel/debug/gpio") as f:
+        return f.read()
+
+
+def drive(fd, ch, level):
+    """SET_MODE 1 (output, driven low), then SET_LEVEL LEVEL on channel CH."""
+    if ch not in RESTORABLE:  # the guard: never 0-5
+        raise ValueError("refusing to drive channel %d" % ch)
+    fcntl.ioctl(fd, SET_MODE, bytearray(struct.pack("<2I", ch, 1)))
+    fcntl.ioctl(fd, SET_LEVEL, bytearray(struct.pack("<2I", ch, level)))
+
+
+def snapshot(path):
+    lines = parse_lines(read_text())
+    with open(path, "w") as f:
+        json.dump({str(ch): list(st) for ch, st in lines.items()}, f)
+    print("pwm_restore: saved %d seestar-gpios lines to %s" % (len(lines), path))
+    return 0
+
+
+def load(path):
+    with open(path) as f:
+        return {int(ch): tuple(st) for ch, st in json.load(f).items()}
+
+
+def restore(path, wait):
+    before = load(path)
+    if wait > 0:
+        print("pwm_restore: waiting %g s for the imager to re-drive its lines" % wait, flush=True)
+        time.sleep(wait)
+    p = plan(diff(before, parse_lines(read_text())))
+    if p["restore"]:
+        fd = os.open(NODE, os.O_RDWR)
+        try:
+            for ch, level in p["restore"]:
+                try:
+                    drive(fd, ch, level)
+                    print("pwm_restore: restored ch%d gpio-%d to out %s" % (ch, CHAN_GPIO[ch], "hi" if level else "lo"))
+                except OSError as e:
+                    print("pwm_restore: restoring ch%d failed: %s" % (ch, e))
+        finally:
+            os.close(fd)
+    final = diff(before, parse_lines(read_text()))
+    fp = plan(final)
+    for d in final:
+        print("pwm_restore: diff %s" % describe(d))
+    if not final:
+        print("pwm_restore: all 14 lines as before")
+    for d in final:
+        if d[0] in fp["warn"]:
+            print("WARNING: power port %s (not driven by this tool)" % describe(d))
+    left = [ch for ch, _ in fp["restore"]]
+    if left:
+        print("WARNING: channels %s still differ after the restore" % left)
+    return 1 if (fp["warn"] or left) else 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="cmd")
+    s = sub.add_parser("snapshot")
+    s.add_argument("file")
+    r = sub.add_parser("restore")
+    r.add_argument("file")
+    r.add_argument("--wait", type=float, default=10.0, metavar="SECONDS")
+    a = ap.parse_args(argv)
+    if a.cmd == "snapshot":
+        return snapshot(a.file)
+    if a.cmd == "restore":
+        return restore(a.file, a.wait)
+    ap.print_usage()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

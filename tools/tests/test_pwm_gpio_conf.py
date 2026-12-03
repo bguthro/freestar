@@ -223,7 +223,7 @@ class FakePwm(pc.PwmGpio):
 
 
 @pytest.fixture
-def fake(monkeypatch):
+def fake(monkeypatch, tmp_path):
     f = FakePwm()
     # The idle state seen after the app's heater "off": a low output.
     f.mode[5], f.out[5], f.pwm[5] = 1, True, [100000, 90000]
@@ -231,6 +231,7 @@ def fake(monkeypatch):
     monkeypatch.setattr(pc, "read_gpio_text", f.gpio_text)
     monkeypatch.setattr(pc, "dmesg_lines", lambda: [])
     monkeypatch.setattr(pc, "HEATER_SECONDS", 0.05)
+    monkeypatch.setattr(pc, "SNAP", str(tmp_path / "pwm_gpio_lines.json"))
     monkeypatch.setattr(pc.time, "sleep", lambda s: None)
     return f
 
@@ -336,6 +337,7 @@ def test_rmmod_cases_pass_when_remove_stops(fake, loadable, monkeypatch, capsys,
     code, out = run_cases(monkeypatch, capsys, [name], which="ours", holders_stopped=True)
     assert code == 0, out
     assert "gpio 82 after rmmod: released (not listed)" in out
+    assert pc.PR is not None and Path(pc.SNAP).exists()
     assert loadable["cmds"] == ["rmmod", "insmod"]
     assert not set(fake.indices) & set(pc.POWER_CHANNELS)
 
@@ -386,3 +388,18 @@ def test_heater_duty_out_of_range_fails(fake, monkeypatch, capsys):
     code, out = run_cases(monkeypatch, capsys, ["heater_10pct_duty"])
     assert code == 1 and "want 5-15 %" in out
     assert fake.mode[5] != 2
+
+
+def test_rmmod_reports_changed_lines(fake, loadable, monkeypatch, capsys):
+    # Channel 7 ('esp', gpio 84) is out hi until the reprobe makes it an input.
+    base = pc.read_gpio_text
+
+    def text():
+        ch7 = "in lo" if "insmod" in loadable["cmds"] else "out hi"
+        return base() + " gpio-84  ( |pwm-gpio ) %s\n" % ch7
+
+    monkeypatch.setattr(pc, "read_gpio_text", text)
+    code, out = run_cases(monkeypatch, capsys, ["rmmod_during_pwm"], which="ours", holders_stopped=True)
+    assert code == 0, out
+    assert "# WARNING: the reload changed 1 seestar-gpios lines: ch7 gpio-84: out hi -> in lo" in out
+    assert "pwm_restore.py restore" in out
