@@ -48,6 +48,17 @@ at boot.
   entered (it never logs `Enter rfkill_wlan_probe`). WiFi worked regardless,
   presumably powered by the bootloader's state.
 
+  **Cause, found the same day:** the log also has `clk: couldn't get assigned
+  clock 0 for /wireless-wlan`. ZWO's DTB sets `assigned-clocks = <&pmucru 27>`
+  (parent `CLK_RTC32K`) on that node. PMU clock 27 is `CLK_32K_IOE`, the
+  32 kHz clock output to the AP6256, added by Rockchip commit `3256732d55c4`
+  (develop-4.19, 2020-11-24). Firefly v2.2.5e doesn't have that commit, so
+  `of_clk_set_defaults` fails before the driver's probe function is called.
+  Every other PMU clock ID in ZWO's DTB matches Firefly's numbering. Fix:
+  `tools/kernel/patches/0002` (that commit, unchanged). It builds, but is not
+  yet boot-tested. This is more evidence that ZWO's base is Rockchip's SDK
+  kernel rather than Firefly's tree.
+
 Not tested: imaging, focusing, the beeper, suspend, or a long session. "Loads
 and enumerates" is not the same as "works".
 
@@ -140,9 +151,8 @@ with driving the focuser stepper.
 
 ### Not yet established
 
-- Why `wlan-platdata` (`net/rfkill/rfkill-wlan.c`) fails with `-ENOENT` on
-  our kernel (probably pinctrl, assigned clocks or a power domain in the
-  driver core).
+- A boot test of patch 0002 (`CLK_32K_IOE`): `wlan-platdata` should then
+  probe as on stock.
 - Functional tests on our kernel: capture an image, move the focuser, a full
   session.
 

@@ -39,6 +39,12 @@ commits `patches/*.patch`:
   stock S50 kernel has none of its symbols, and it is non-free, so it is
   removed. This also means ZWO's base was most likely Rockchip's own RV1126
   SDK kernel, not Firefly's.
+- `0002-clk-rockchip-rv1126-add-CLK_32K_IOE-support.patch`: Rockchip's
+  upstream commit `3256732d55c4` (develop-4.19, 2020-11-24), unchanged. It adds
+  PMU clock 27, `CLK_32K_IOE`, the mux that sends a 32 kHz clock out to the
+  WiFi/BT module. ZWO's DTB names it in the `wireless-wlan` node's
+  `assigned-clocks`, and Firefly's tree doesn't have it. Without the patch,
+  `wlan-platdata` (`net/rfkill/rfkill-wlan.c`) fails to probe with `-ENOENT`.
 
 ## Build
 
