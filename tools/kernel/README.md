@@ -134,7 +134,7 @@ Still binary-only: ZWO's `eaf`, `pwm_gpio`, `pwrled_gpio` and `zwo-beeper`
 
 Both load unchanged on our kernel (boot probe).
 
-The gadget and exFAT modules were also swapped in on the unit at runtime and
+The gadget, exFAT and IMU modules were also swapped in on the unit at runtime and
 worked (see `docs/validation/kernel-source.md`).
 
 Result against stock (2026-12-02, unit on firmware 7.75):

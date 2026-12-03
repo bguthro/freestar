@@ -19,8 +19,8 @@ modules and software unchanged.**
 - **No public ZWO kernel source** was found.
 - **Modules:** every stock in-tree module, and `exfat` (arter97
   `5.8-2arter97`, out of tree), now builds from source with the same
-  functions as stock's. The gadget and exFAT modules were confirmed on the unit
-  (see below); the IMU modules weren't (`zwoair_imager` holds them). Binary-only, besides
+  functions as stock's. The gadget, exFAT and IMU modules were all confirmed on
+  the unit (see below). Binary-only, besides
   ZWO's: `ak09915` (magnetometer, no public source found) and `galcore_puma`
   (Rockchip NPU prebuilt).
 - **ZWO-only drivers** (no public source): `eaf` (focuser), `pwm_gpio`,
@@ -38,7 +38,7 @@ modules and software unchanged.**
   switches to an AP6255; this unit is not ext32k. See
   [s50-ota-boot-images.md](s50-ota-boot-images.md).
 
-## 2026-12-02 — from-source modules swapped in on the unit
+## 2026-12-02 — from-source modules swapped in on the unit (gadget, exFAT, IMU)
 
 Our modules (built by `seestar-s50.config` and `build-exfat.sh`) were copied to
 `/tmp` and swapped in for stock's at runtime, on the **stock kernel**. Stock's
@@ -59,9 +59,31 @@ were reloaded afterwards. Rootfs was not touched.
 
   Stock's module was then reloaded and p8 remounted, with the same tree.
 - No `Unknown symbol`, `disagrees`, `Invalid module format` or oops in `dmesg`.
-- **Not tested:** `inv-mpu6050`, `inv-mpu6050-i2c` and
-  `industrialio-triggered-buffer`. `zwoair_imager` keeps the MPU-6500 and
-  AK09915 IIO buffers enabled and open, so a swap means stopping the imager.
+- **IMU** (`inv-mpu6050`, `inv-mpu6050-i2c`, `industrialio-triggered-buffer`;
+  stock `ak09915` reloaded alongside). `zwoair_imager` holds both IIO devices
+  open with buffers enabled. `zwoair_daemon.sh` restarts it within 2 s, so the
+  daemon was paused with SIGSTOP and the imager stopped. Unloading also needs
+  each device's buffer disabled **and its `current_trigger` cleared**: each
+  device uses its own trigger, which pins the module.
+  - Ours loaded with the original numbering (`iio:device1` = `ak09915`,
+    `iio:device2` = `mpu6500`).
+  - The resumed daemon restarted the imager on our modules. It reopened both
+    devices, and all 31 sensor settings matched stock's: scales,
+    `calibbias`, `sampling_frequency`, buffer, trigger and scan elements.
+  - MPU-6500 raw readings (scope at rest, averages of 3):
+
+    | condition | stock | ours |
+    |---|---|---|
+    | after the imager configured it | accel 16, -15527, -111 | accel 19, -15521, -104 |
+    | freshly loaded | accel 55, -16248, -157 | accel 70, -16224, -178 |
+
+    The gyro was within ±15 counts in all four.
+  - Stock was then reloaded and the imager restarted. Settings were identical
+    to the pre-test snapshot.
+
+  A first attempt left the MPU-6500 unloaded for about a minute: the test
+  script's fallback used wrong stock paths. It was reloaded by hand and the
+  imager restarted, with all settings back as before.
 
 ## 2026-12-02 — boot probe: outcome A (full boot)
 
