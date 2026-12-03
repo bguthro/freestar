@@ -5,22 +5,54 @@ what ZWO changed, and what has no source at all. Newest results first.
 
 ## Current status (updated 2026-12-02)
 
-**The base kernel is very likely public. Several ZWO drivers are not.**
+**A kernel built from public source boots the S50 and runs ZWO's binary
+modules and software unchanged.**
 
-- **Base tree: Firefly `rv1126_rv1109/linux_release_v2.2.5e`**
+- **Base tree:** Firefly `rv1126_rv1109/linux_release_v2.2.5e`
   ([gitlab.com/firefly-linux/kernel](https://gitlab.com/firefly-linux/kernel),
-  tagged 2023-07-11). It is kernel 4.19.111 and carries the exact `rkcif`
-  driver version the scope runs, the RV1126 ISP drivers, `rv1126_defconfig`,
-  the base board DTS and an `imx462` driver. This is an inference from version
-  and date matches, not a byte comparison.
+  tagged 2023-07-11), without Firefly's closed `mmc_blk_data` blob. It is kernel
+  4.19.111 and carries the exact `rkcif` version the scope runs. ZWO's own base
+  was most likely Rockchip's RV1126 SDK kernel, which Firefly's tree mirrors.
+- **Boot probe:** outcome A, a full boot (see below). The build recipe and
+  config are in `tools/kernel/`.
 - **No public ZWO kernel source** was found.
 - **ZWO-only drivers** (no public source): `eaf` (focuser), `pwm_gpio`,
   `pwrled_gpio`, `zwo-beeper`, and ZWO's revision of `imx462`.
 - Specs for those are planned in
   [`docs/superpowers/plans/2026-12-02-zwo-driver-specs.md`](../superpowers/plans/2026-12-02-zwo-driver-specs.md).
-  A first boot of a kernel built from source, keeping ZWO's DTB and modules, is
-  planned in
-  [`docs/superpowers/plans/2026-12-02-m2-kernel-boot-probe.md`](../superpowers/plans/2026-12-02-m2-kernel-boot-probe.md).
+
+## 2026-12-02 — boot probe: outcome A (full boot)
+
+Stock `boot.img` with only the FIT `kernel` payload replaced by our `zImage`
+(`python -m seestar_recovery.bootimage replace`). The DTB and resource payloads
+were byte-identical to stock's. FIT `load`/`entry` are `0xffffff01` (U-Boot
+chooses the address). The image (sha256 `edf0557d…62e2b2`) was flashed to p3,
+and a one-line hook in `asiair.sh` logged `/proc/version`, `lsmod` and `dmesg`
+at boot.
+
+- **Kernel:** `Linux version 4.19.111 (seestar-os@build) … gcc version 6.5.0
+  (Ubuntu/Linaro 6.5.0-2ubuntu1~18.04) #8 SMP PREEMPT Wed Dec 2 22:50:19 UTC
+  2026`. SSH was back 51 s after the reboot.
+- **Modules:** the same 21 as stock at boot, including all of ZWO's: `eaf`,
+  `pwm_gpio`, `pwrled_gpio`, `imx462`, `video_rkcif`, `video_rkisp`,
+  `video_rkispp`, `bcmdhd`, `galcore`. No `disagrees about version`,
+  `Unknown symbol` or `Invalid module format` errors.
+- **Devices:** `/dev/eaf-misc`, `/dev/pwm-gpio-misc` and `/dev/pwrled-misc` are
+  present. The `media-ctl -p` topology of all three media devices (`rkcif` with
+  `m00_f_imx462 5-001a`, `rkisp`, `rkispp`) is identical to stock's.
+- **Userspace:** `zwoair_imager`, `zwoair_guider`, `zwoair_daemon.sh`,
+  `zwoair_updater` and `zwoair_file_server` were running. WiFi came up.
+- **One difference:** `wlan-platdata: probe of wireless-wlan failed with
+  error -2`. On stock, `rfkill_wlan_probe` runs and sets up the AP6256 power
+  GPIOs. On ours the driver core fails before the driver's probe function is
+  entered (it never logs `Enter rfkill_wlan_probe`). WiFi worked regardless,
+  presumably powered by the bootloader's state.
+
+Not tested: imaging, focusing, the beeper, suspend, or a long session. "Loads
+and enumerates" is not the same as "works".
+
+Stock `boot` (`b61262ba…`) and the original `asiair.sh` (`40d56ea1…`) were then
+restored, and the stock kernel booted again.
 
 ## 2026-12-02 — from-source build matched to stock
 
@@ -108,9 +140,14 @@ with driving the focuser stepper.
 
 ### Not yet established
 
+- Why `wlan-platdata` (`net/rfkill/rfkill-wlan.c`) fails with `-ENOENT` on
+  our kernel (probably pinctrl, assigned clocks or a power domain in the
+  driver core).
+- Functional tests on our kernel: capture an image, move the focuser, a full
+  session.
+
 - A byte comparison of a v2.2.5e build against stock (for example, the stock
   `video_rkcif.ko` against one built from v2.2.5e).
-- ZWO's kernel config (reconstruct it from builtins and kallsyms).
 - What ZWO changed in the kernel image itself, beyond the modules (the DTB
   comes from the stock `boot.img`, so it is not needed for a first boot).
 - Sources for `galcore`, `ak09915`, and the newer `bcmdhd`.
