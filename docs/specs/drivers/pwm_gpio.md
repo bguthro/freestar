@@ -265,5 +265,8 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
   that 1–4 are the external power ports.
 - `air_ble`'s use of the device.
 - Confirm the heater is powered by raw high (current draw or a thermal
-  check), explain the one-off steady-high reading at 20 % on the first switch-on after boot, and find why off leaves the
+  check). A first try on 2026-12-02 was inconclusive: on USB power with a full
+  battery, `battery/current_now` stayed at 0 to -1 mA through 30 s at 90 %,
+  because the charger feeds the system directly. Repeat on battery only (USB
+  unplugged), or with a thermal check. Also explain the one-off steady-high reading at 20 % on the first switch-on after boot, and find why off leaves the
   line as a low output (see [Limits enforced](#limits-enforced)).
