@@ -31,8 +31,9 @@ scripts):
   `pwm_gpio.ko`) into `/lib/modules/4.19.111/kernel/drivers/misc/` and runs
   `depmod`.
 - The S50 boot images in the package (`update.img`, and `update_ext32k.img`
-  for units with an external 32 kHz clock) carry a `beeper` DT node (below).
-  They are written when the running kernel is older than the package's.
+  for boards whose Wi-Fi 32 kHz clock comes from the PMIC) carry a `beeper` DT
+  node (below). They are written when the running kernel is older than the
+  package's (see [s50-ota-boot-images](../../validation/s50-ota-boot-images.md)).
 - `asiair.sh` loads the module with `insmod` if `zwo_beeper` isn't loaded.
 
 On 7.75, sounds come from **audio playback**: `zwoair_imager` runs `aplay` on
