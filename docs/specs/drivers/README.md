@@ -86,6 +86,16 @@ Each spec opens with:
 
 | module | spec | status | open questions |
 |---|---|---|---|
-| (index added in Task 9) | | | |
+| `eaf` (S50 focuser stepper) | [eaf.md](eaf.md) | draft | 5 |
+| `pwm_gpio` (GPIO / heater / user ports) | [pwm_gpio.md](pwm_gpio.md) | draft | 3 |
+| `pwrled_gpio` (power-button LED) | [pwrled_gpio.md](pwrled_gpio.md) | draft | 3 |
+| `zwo-beeper` (buzzer; not on 7.75) | [zwo-beeper.md](zwo-beeper.md) | draft | 3 |
+| `imx462` (ZWO changes vs public 00.01.00) | [imx462-zwo-delta.md](imx462-zwo-delta.md) | draft | 5 |
+| `video_rkcif` (ZWO changes vs public v00.01.0a) | [video_rkcif-zwo-delta.md](video_rkcif-zwo-delta.md) | draft | 2 |
+
+Unit observations behind these specs:
+[observations-2026-12.md](observations-2026-12.md). "Draft" means written
+from binary analysis and observation and not yet confirmed by a second
+reviewer or by exercising the hardware.
 
 Template: [`_template.md`](_template.md).
