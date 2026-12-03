@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0
 # Out-of-tree build of the open ZWO drivers (tools/kernel/build-zwo-drivers.sh).
-# Written from docs/specs/drivers/pwrled_gpio.md (460123a) and eaf.md (4208978), seestar-os.
+# Written from docs/specs/drivers/pwrled_gpio.md (460123a), eaf.md (4208978) and
+# pwm_gpio.md (169f579), seestar-os.
 ccflags-y += -I$(src)/include
 obj-m += pwrled_gpio/pwrled_gpio.o
 obj-m += eaf/eaf.o
+obj-m += pwm_gpio/pwm_gpio.o
