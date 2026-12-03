@@ -59,8 +59,10 @@ name and device node, so the app and `rc.local` find it.
 
 Holders: `zwoair_imager` holds `/dev/eaf-misc` and `/dev/pwm-gpio-misc`.
 `/dev/pwm-gpio-misc` is **also** held by `air_ble` (restart with
-`/home/pi/ASIAIR/bin/bluetooth.sh start`) and by `zwoair_file_server` (started
-under `sudo`; how it is restarted is not yet known). `swap.sh` stops only the
+`/home/pi/ASIAIR/bin/bluetooth.sh start`) and by the `sudo` wrapper of
+`zwoair_file_server` (the imager launches it as `sudo zwoair_file_server`; the
+wrapper inherited the imager's descriptors, and it survives an imager restart;
+whether a new imager relaunches it if it is gone is not yet known). `swap.sh` stops only the
 imager and aborts if other holders remain. `pwrled_gpio` is held by nobody
 (the imager opens it per write). The camera modules (`imx462`, `video_rkcif`)
 are held by the media pipeline; swapping them needs its own procedure.
