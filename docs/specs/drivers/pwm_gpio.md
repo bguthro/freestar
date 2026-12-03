@@ -17,10 +17,11 @@ Status: draft. Labels: **READ**, **OBSERVED** (date), **INFERRED**, **DOC**,
 | S30, v3.3.1–v3.5.0 (`7fa1c0da6e6b…`); v2.6.1–v3.3.0 (`d0560fbd…`) | `iscope/others/S30/pwm_gpio.ko` | | see [Model variants](#model-variants) |
 | S50 Pro = S30 Pro, v3.4.0–v3.5.0 | `iscope_64/others/<model>/pwm_gpio.ko` | `fb308a686153…` | built for Linux **6.1.141 aarch64** |
 
-The package build is shipped in the update but the 7.75 unit loads the
-factory build from its rootfs (OBSERVED 2026-12-02; `rc.local` loads
-`/lib/modules/…/pwm_gpio.ko`). Whether an update installs the package build
-into `/lib/modules` is **unresolved**.
+The 7.75 unit loads the factory build from its rootfs (OBSERVED 2026-12-02;
+`rc.local` loads `/lib/modules/…/pwm_gpio.ko`). From v3.3.1, the package's
+`update_package.sh` replaces that file on S50 units with the package build
+(together with `zwo-beeper.ko`) and runs `depmod` (READ in v3.5.0; v3.3.1 by
+text search). So updated S50 units run the package build.
 
 ## Purpose and hardware
 
@@ -198,16 +199,15 @@ adds "global timer period_ns is 0" and "global period_ns=%u, duty_ns=%u"
 
 ## Version history
 
-- **S50:** the factory build is on the unit. The package build first ships in
-  v3.3.1 and is unchanged through v3.5.0 (READ, sha256 index).
+- **S50:** the factory build is on the 7.75 unit. The package build first
+  ships, and is installed by the update, in v3.3.1, and is unchanged through
+  v3.5.0 (READ, sha256 index and update script).
 - **S30:** changed once, at v3.3.1.
 
 ## Open questions
 
 - The roles of channels 0, 6, 7 (`esp`), 8, 9, 11, 12 and 13, and confirmation
   that 1–4 are the external power ports.
-- Whether a firmware update installs the package build into `/lib/modules`
-  (the 7.75 unit still has the factory build).
 - `air_ble`'s use of the device.
 - Heater duty and period values used by `_turn_on` (90 % is the recommended
   duty; the period is not yet read).
