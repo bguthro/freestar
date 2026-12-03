@@ -19,7 +19,8 @@ modules and software unchanged.**
 - **No public ZWO kernel source** was found.
 - **Modules:** every stock in-tree module, and `exfat` (arter97
   `5.8-2arter97`, out of tree), now builds from source with the same
-  functions as stock's (not yet loaded on the unit). Binary-only, besides
+  functions as stock's. The gadget and exFAT modules were confirmed on the unit
+  (see below); the IMU modules weren't (`zwoair_imager` holds them). Binary-only, besides
   ZWO's: `ak09915` (magnetometer, no public source found) and `galcore_puma`
   (Rockchip NPU prebuilt).
 - **ZWO-only drivers** (no public source): `eaf` (focuser), `pwm_gpio`,
@@ -36,6 +37,31 @@ modules and software unchanged.**
   ext32k variant only rewires the Wi-Fi 32 kHz clock to the RK809 PMIC and
   switches to an AP6255; this unit is not ext32k. See
   [s50-ota-boot-images.md](s50-ota-boot-images.md).
+
+## 2026-12-02 — from-source modules swapped in on the unit
+
+Our modules (built by `seestar-s50.config` and `build-exfat.sh`) were copied to
+`/tmp` and swapped in for stock's at runtime, on the **stock kernel**. Stock's
+were reloaded afterwards. Rootfs was not touched.
+
+- **USB gadget.** With stock's `g_mass_storage` stack unloaded, ours loaded
+  with stock's parameters (`file=/dev/mmcblk0p8`, removable, one LUN) and
+  reported "g_mass_storage ready". `g_ether` (with `u_ether`, `usb_f_rndis`,
+  `usb_f_ecm`, `usb_f_ecm_subset`) reported "g_ether ready", and `g_ffs` with
+  `usb_f_fs` registered. The UDC was not attached to a host, so no USB
+  transfer was tested.
+- **exFAT.** With the `seestar` partition (p8) unmounted and stock's module
+  unloaded:
+  - ours mounted it with `rc.local`'s options;
+  - it gave the same mount flags as stock and the same 112 files with
+    identical contents (md5 of every file);
+  - a 1 MiB file written, re-read after dropping caches, then deleted, matched.
+
+  Stock's module was then reloaded and p8 remounted, with the same tree.
+- No `Unknown symbol`, `disagrees`, `Invalid module format` or oops in `dmesg`.
+- **Not tested:** `inv-mpu6050`, `inv-mpu6050-i2c` and
+  `industrialio-triggered-buffer`. `zwoair_imager` keeps the MPU-6500 and
+  AK09915 IIO buffers enabled and open, so a swap means stopping the imager.
 
 ## 2026-12-02 — boot probe: outcome A (full boot)
 
