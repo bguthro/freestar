@@ -48,6 +48,8 @@ Module `pwm_gpio`, no parameters. Loaded first of the ZWO modules by
 
 ## Device-tree binding
 
+Evidence for this section: READ, `pwm_gpio_dev_probe` in both builds.
+
 The same as [`eaf`](eaf.md#device-tree-binding), with `compatible = "pwm-gpio"`:
 `gpios` gives the channel list (specifier flags are ignored; I/O is raw), and
 the `default` pinctrl state is selected at probe. Every channel starts as an
@@ -56,6 +58,8 @@ input (READ).
 ## Userspace interface
 
 ### Device node
+
+Evidence for this section: READ, factory `88ff9a77…` and package `76db4e23…` `pwm_gpio_misc_open` / `pwm_gpio_misc_release`; OBSERVED as stated.
 
 `/dev/pwm-gpio-misc`, misc, dynamic minor (56 observed), mode `0666`
 (OBSERVED). It's held open by `zwoair_imager` (three descriptors) and
@@ -67,6 +71,8 @@ input (READ).
   before freeing (READ).
 
 ### ioctls
+
+Evidence for this section: READ, `pwm_gpio_misc_ioctl` in both builds (package: also `pwm_gpio_global_timer_pwm_disable`, `pwm_gpio_start_legacy_pwm_timer`); structure layouts from DWARF.
 
 Magic `'C'` (0x43). As with `eaf`, every per-channel command reads a `u32
 index` first; an out-of-range index gives `-EINVAL`. Argument structures,
@@ -80,7 +86,7 @@ little-endian `u32` (READ, DWARF, identical in every build):
 | # | number | arg | factory | package |
 |---|---|---|---|---|
 | 1 | `0x80084301` `_IOR('C',1,8)` | `work_mode` out | **GET_MODE** (0/1/2) | the same |
-| 2 | `0x40084302` `_IOW('C',2,8)` | `work_mode` in | **SET_MODE**: 0 = input; 1 = output, driven low; leaving mode 2 stops the PWM | the same. Mode ≥ 3 gives `-EINVAL` ("invalid mode") |
+| 2 | `0x40084302` `_IOW('C',2,8)` | `work_mode` in | **SET_MODE**: 0 = input; 1 = output, driven low; leaving mode 2 stops the PWM. **Mode 2 (or ≥ 3) from another mode is accepted, returns 0 and has no effect**: the line stays as it was and no PWM starts; the PWM is entered only by START. The stock heater init sends SET_MODE 2 | the same for 0, 1 and 2 (mode 2: accepted, returns 0, no effect). Mode ≥ 3 gives `-EINVAL` ("invalid mode") |
 | 3 | `0x800C4303` `_IOR('C',3,12)` | `pwm_param` out | **GET_PWM** | the same |
 | 4 | `0x400C4304` `_IOW('C',4,12)` | `pwm_param` in | **SET_PWM**: stops the channel's PWM, if running, and returns the line to **input**. Then requires `period_ns` ≠ 0 and `duty_ns` ≤ `period_ns`, otherwise `-EINVAL`; stores both | the same, and re-times the global PWM if it is on |
 | 5 | `0x40044305` `_IOW('C',5,4)` | `u32 index` | **START**: `-EINVAL` if already in mode 2, or if the period/duty check fails. Otherwise the line becomes an output and the PWM starts | the same; if the global PWM is on and this is channel 1–4, the global timer drives it instead of a per-channel timer |
@@ -103,6 +109,8 @@ both builds. A daemon that uses only 1–8 works with either.
 
 ### Per-channel PWM (both builds)
 
+Evidence for this section: READ, `pwm_gpio_timer_func` (both), package `pwm_gpio_calc_logic_on`.
+
 Continuous, with no count. Each period the line is high for `duty_ns`, then
 low for `period_ns − duty_ns` (READ):
 
@@ -118,6 +126,8 @@ low for `period_ns − duty_ns` (READ):
   period at expiry stops it, logging "PWM period is 0" (package build).
 
 ### Global PWM gating (package build)
+
+Evidence for this section: READ, package `pwm_gpio_calc_effective_out`, `pwm_gpio_global_timer_apply`, `pwm_gpio_global_timer_func`, `pwm_gpio_global_timer_update_timer`.
 
 While the global PWM is enabled (`0 < duty < period`), the output of
 channels **1–4** is:

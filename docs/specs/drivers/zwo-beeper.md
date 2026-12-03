@@ -58,6 +58,8 @@ driver name is `zwo-beeper`.
 
 ## Device-tree binding
 
+Evidence for this section: READ, `zwo-beeper.ko` `51a018e2…`, `zwo_beeper_probe`; DT node from the v3.5.0 S50 `update.img` DTB.
+
 As shipped in the v3.5.0 S50 boot image (READ, extracted DTB):
 
 ```
@@ -88,6 +90,8 @@ beeper; there is no read or write (READ).
 
 ### ioctls
 
+Evidence for this section: READ, `zwo_beeper_misc_ioctl`, `set_status`; enum values from DWARF.
+
 Magic `'a'` (0x61). Each argument is a `u32` (READ):
 
 | # | number | name | semantics |
@@ -112,6 +116,8 @@ Magic `'a'` (0x61). Each argument is a `u32` (READ):
 
 ### sysfs
 
+Evidence for this section: READ, `*_show` / `*_store` (`freq_store`, `status_store`, …).
+
 There are attributes on the platform device, `freq`, `duration`, `counts`,
 `intervals`, `duty` and `status`, with the same meanings (READ):
 
@@ -121,6 +127,8 @@ There are attributes on the platform device, `freq`, `duration`, `counts`,
   gives `-EINVAL`; `start` while busy gives `-EBUSY`.
 
 ## Behaviour
+
+Evidence for this section: READ, `zwo_beeper_probe` (defaults), `zwo_beeper_work`, `set_status`, `stop_ringing`, `zwo_beeper_remove`.
 
 Defaults after probe: `freq` 1000 Hz (or `beeper-hz`), `duration` 1000 ms,
 `intervals` 1000 ms, `counts` 1, `duty` 50 % (READ).

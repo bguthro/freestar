@@ -60,6 +60,8 @@ Pin cross-check: the channel index is the position in the DT `gpios` list. At id
 
 ## Device-tree binding
 
+Evidence for this section: READ, `eaf.ko` `7039f119…` v3.5.0, `pwm_gpio_dev_probe`.
+
 | property | required | meaning |
 |---|---|---|
 | `compatible = "zwo,eaf"` | yes | |
@@ -84,6 +86,8 @@ Probe behaviour (READ):
 
 ### Device node
 
+Evidence for this section: READ, `pwm_gpio_misc_open`, `pwm_gpio_misc_release` (the eaf build keeps ZWO's `pwm_gpio_*` function names).
+
 | node | type | minor | mode | file operations |
 |---|---|---|---|---|
 | `/dev/eaf-misc` | misc | dynamic (55 observed) | `0666` (OBSERVED; set by udev or the misc mode, **unresolved** which) | open, release, `unlocked_ioctl` |
@@ -95,6 +99,8 @@ Probe behaviour (READ):
 - **No read or write.**
 
 ### ioctls
+
+Evidence for this section: READ, `pwm_gpio_misc_ioctl`, `pwm_gpio_disable` (numbers also checked in the disassembly); structure layouts from DWARF.
 
 Magic `'E'` (0x45). Every command first reads a `u32 index` from the start of
 the argument and rejects it with `-EINVAL` ("index out of range") if it is ≥
@@ -129,6 +135,8 @@ the stock daemon relies on them.
 None (READ, OBSERVED).
 
 ## Behaviour
+
+Evidence for this section: READ, `pwm_gpio_misc_ioctl` (START/STOP), `pwm_gpio_timer_func` (edges, counting, ramp), `pwm_gpio_dev_remove`.
 
 ### Channel modes
 

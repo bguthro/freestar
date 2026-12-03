@@ -46,6 +46,8 @@ Module `pwrled_gpio`, no parameters. Loaded by `/etc/rc.local` after `eaf`
 
 ## Device-tree binding
 
+Evidence for this section: READ, `pwrled_gpio.ko` `432c7108…`, `pwrled_misc_dev_probe`.
+
 | property | meaning |
 |---|---|
 | `compatible = "zwo,pwrkeyled"` | |
@@ -74,6 +76,8 @@ sysfs.
 
 ### write
 
+Evidence for this section: READ, `basic_write`.
+
 The payload is a decimal command, compared as an **exact string**. A trailing
 newline makes it invalid, so `echo -n` is required (READ). A payload longer
 than 20 bytes is rejected with `-EFAULT`.
@@ -94,6 +98,8 @@ are left as they were, and read reports 0 (READ).
 
 ### read
 
+Evidence for this section: READ, `basic_read`.
+
 The driver fills the caller's buffer with the current command number as
 decimal text (up to 20 bytes) but **returns 0** (READ). Tools that honour the
 return value, such as `cat`, therefore see nothing. ZWO's helper reads the
@@ -101,6 +107,8 @@ buffer anyway. An open driver should return the text length, since a correct
 reader doesn't depend on a zero return.
 
 ## Behaviour
+
+Evidence for this section: READ, `basic_write`, `my_hrtimer_callback` (initial values from `.data`/`.bss`), `pwrled_misc_dev_remove`.
 
 - **Steady:** the group's lines are driven high.
 - **Blink:** 1 s on, 1 s off, starting 1 ms after the write (READ, timer
