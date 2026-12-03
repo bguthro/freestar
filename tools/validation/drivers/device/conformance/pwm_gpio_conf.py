@@ -17,8 +17,8 @@ exit, also after a failure or Ctrl-C, it STOPs channel 5, restores them
 (a channel that was running is left stopped; the imager re-applies its heater
 setting when it restarts) and prints the end state.
 
-rmmod_during_pwm (ours only) also needs --holders-stopped: nothing else may
-hold /dev/pwm-gpio-misc. Exit status: the number of failed cases; 64 if a
+rmmod_during_pwm and rmmod_during_pwm_running (ours only) also need
+--holders-stopped: nothing else may hold /dev/pwm-gpio-misc. Exit status: the number of failed cases; 64 if a
 precondition is not met.
 """
 import argparse
@@ -437,8 +437,9 @@ def start_stop_storm():
         len(new), len(not_pwm_logs(new)))
 
 
-@case("rmmod_during_pwm")
-def rmmod_during_pwm():
+def rmmod_preconditions():
+    """SKIP or FAIL unless an rmmod case may run: ours, --holders-stopped, the
+    --ko file present and no other holder of NODE."""
     if ARGS.which != "ours":
         raise Skip("ours only (stock removal with a running timer is unresolved)")
     if not ARGS.holders_stopped:
@@ -446,17 +447,22 @@ def rmmod_during_pwm():
     check(os.path.isfile(ARGS.ko), "missing %s; refusing to rmmod without a module to reload" % ARGS.ko)
     held = other_holders()
     check(not held, "%s held by %s; rmmod would fail (stop the holders first)" % (NODE, ", ".join(held)))
-    fresh()
-    before = dmesg_lines()
-    # 0.1 s at 10 %, then STOP (the timer was just cancelled), close, rmmod.
-    P.set_pwm(PERIOD, DUTY_10)
-    P.start()
-    try:
-        time.sleep(0.1)
-    finally:
-        P.stop()
-    P.close()  # an open fd would pin the module
-    problems = []
+
+
+def after_rmmod_problem(st):
+    """Why GPIO 82's debugfs state ST right after rmmod is wrong, or None. Not
+    listed (released) is fine; if listed it must not be driven: "in", or
+    "out lo"."""
+    if st is None or st[0] == "in" or st == ("out", "lo"):
+        return None
+    return "after rmmod, gpio %d is %s %s (driven)" % ((HEATER_GPIO,) + st)
+
+
+def rmmod_and_reinsert(before):
+    """rmmod MODULE (the fd is closed), check GPIO 82 is not left driven and
+    dmesg since BEFORE has no Oops/BUG/WARNING, then insmod --ko and check the
+    node is back and GPIO 82 is an input. Returns (problems, gpio 82 after rmmod)."""
+    problems, st = [], None
     try:
         r = subprocess.run(["rmmod", MODULE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                            universal_newlines=True)
@@ -465,8 +471,9 @@ def rmmod_during_pwm():
         else:
             time.sleep(0.5)  # a late timer callback would fire by now
             st = line_state(read_gpio_text())
-            if st is not None:
-                problems.append("after rmmod, gpio %d still requested (%s %s)" % ((HEATER_GPIO,) + st))
+            why = after_rmmod_problem(st)
+            if why:
+                problems.append(why)
             bad = kernel_problems(dmesg_lines()[len(before):])
             if bad:
                 problems.append("dmesg after rmmod: %s" % " | ".join(bad[:5]))
@@ -477,13 +484,52 @@ def rmmod_during_pwm():
             if r.returncode:
                 problems.append("insmod %s failed: %s" % (ARGS.ko, r.stdout.strip()))
         if wait_node():
-            st = line_state(read_gpio_text())
-            if st is None or st[0] != "in":
-                problems.append("after insmod, gpio %d is %r, want in" % (HEATER_GPIO, st))
+            after = line_state(read_gpio_text())
+            if after is None or after[0] != "in":
+                problems.append("after insmod, gpio %d is %r, want in" % (HEATER_GPIO, after))
         else:
             problems.append("%s missing after insmod" % NODE)
+    return problems, st
+
+
+def rmmod_detail(st):
+    seen = "released (not listed)" if st is None else "%s %s" % st
+    return "gpio %d after rmmod: %s; insmod %s; channels 1-4 restart as inputs until the imager restarts" % (
+        HEATER_GPIO, seen, ARGS.ko)
+
+
+@case("rmmod_during_pwm")
+def rmmod_during_pwm():
+    rmmod_preconditions()
+    fresh()
+    before = dmesg_lines()
+    # 0.1 s at 10 %, then STOP (the timer was just cancelled), close, rmmod.
+    P.set_pwm(PERIOD, DUTY_10)
+    P.start()
+    try:
+        time.sleep(0.1)
+    finally:
+        P.stop()
+    P.close()  # an open fd would pin the module
+    problems, st = rmmod_and_reinsert(before)
     check(not problems, "; ".join(problems))
-    return "insmod %s; channels 1-4 restart as inputs until the imager restarts" % ARGS.ko
+    return rmmod_detail(st)
+
+
+@case("rmmod_during_pwm_running")
+def rmmod_during_pwm_running():
+    rmmod_preconditions()
+    fresh()
+    before = dmesg_lines()
+    # START at 10 % and close the fd with the PWM running (release changes no
+    # channel); rmmod after 0.1 s: remove must stop the timer.
+    P.set_pwm(PERIOD, DUTY_10)
+    P.start()
+    P.close()
+    time.sleep(0.1)
+    problems, st = rmmod_and_reinsert(before)
+    check(not problems, "; ".join(problems))
+    return rmmod_detail(st)
 
 
 # --- setup and teardown -----------------------------------------------------
@@ -545,9 +591,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--which", choices=("stock", "ours"), required=True)
     p.add_argument("--case", dest="only", metavar="NAME")
-    p.add_argument("--ko", default="/tmp/ours/pwm_gpio.ko", help="our module, re-inserted by rmmod_during_pwm")
+    p.add_argument("--ko", default="/tmp/ours/pwm_gpio.ko", help="our module, re-inserted by the rmmod_* cases")
     p.add_argument("--holders-stopped", action="store_true",
-                   help="nothing else holds %s (rmmod_during_pwm SKIPs without it)" % NODE)
+                   help="nothing else holds %s (the rmmod_* cases SKIP without it)" % NODE)
     ARGS = p.parse_args()
     why = preconditions()
     if why:

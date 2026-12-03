@@ -202,9 +202,9 @@ channel 5, writes back the PWM settings and, if it was a static output, mode
 1 and its level. A channel that was running is left stopped (the imager
 re-applies its heater setting when it restarts). Extra options:
 - `--ko PATH` (default `/tmp/ours/pwm_gpio.ko`): our module, re-inserted by
-  `rmmod_during_pwm`.
+  the `rmmod_*` cases.
 - `--holders-stopped`: nothing else holds `/dev/pwm-gpio-misc` (the file
-  server and `air_ble` are stopped). `rmmod_during_pwm` SKIPs without it.
+  server and `air_ble` are stopped). The `rmmod_*` cases SKIP without it.
 
 | case | checks | heater on |
 |---|---|---|
@@ -216,6 +216,7 @@ re-applies its heater setting when it restarts). Extra options:
 | `heater_10pct_duty` | period 100,000, duty 10,000, START, 2 s of GPIO 82 samples: mode 2, line `out`, high in 5–15 % of ≥ 100 samples; STOP returns 0 and the line is `in` | 2 s at 10 % |
 | `start_stop_storm` | 1000 START/STOP cycles at 10 %, STOP 0–0.3 ms after START: every STOP returns 0, then mode 0, line `in`, no new `Oops`/`BUG`/`WARNING`. PASS reports the new "not in PWM mode" lines | ~1000 × < 1 ms at 10 % |
 | `rmmod_during_pwm` | ours and `--holders-stopped` only: 0.1 s at 10 %, STOP, close, `rmmod pwm_gpio`; GPIO 82 released, no oops; `insmod --ko`; node back, GPIO 82 `in`. Fails first if another process holds the node. Afterwards channels 1–4 are inputs (as after any swap) until the imager restarts | 0.1 s at 10 % |
+| `rmmod_during_pwm_running` | ours and `--holders-stopped` only: START at 10 %, close the fd with the PWM running, `rmmod pwm_gpio` after 0.1 s (remove must stop it). GPIO 82 then released, or listed only as `in` / `out lo` (not driven); no oops; `insmod --ko`; node back, GPIO 82 `in` | ~0.1 s at 10 % (more only if rmmod fails; teardown STOPs it) |
 
 The runner's helpers are unit-tested in `tools/tests/test_conformance_conf.py`;
 `eaf_conf.py`'s helpers, and its cases against a fake driver that follows the

@@ -255,7 +255,7 @@ def run_cases(monkeypatch, capsys, names=None, **args):
 
 PWM_CASES = ["errno_bad_magic", "errno_number_0", "errno_number_9", "errno_index_14",
              "errno_set_pwm_duty_gt_period", "set_mode_2_is_noop", "set_level_needs_mode_1",
-             "heater_10pct_duty", "start_stop_storm", "rmmod_during_pwm"]
+             "heater_10pct_duty", "start_stop_storm", "rmmod_during_pwm", "rmmod_during_pwm_running"]
 
 
 def test_cases_registered_in_order():
@@ -268,6 +268,7 @@ def test_all_cases_pass_on_spec_fake_and_touch_only_channel_5(fake, monkeypatch,
     assert "PASS heater_10pct_duty: high in 10.0 % of" in out
     assert "PASS start_stop_storm: 1000 cycles" in out
     assert "SKIP rmmod_during_pwm: ours only" in out
+    assert "SKIP rmmod_during_pwm_running: ours only" in out
     assert not set(fake.indices) & set(pc.POWER_CHANNELS)
     assert set(fake.indices) == {5, 14}
     assert fake.indices.count(14) == 1
@@ -277,8 +278,86 @@ def test_all_cases_pass_on_spec_fake_and_touch_only_channel_5(fake, monkeypatch,
 
 
 def test_rmmod_skips_without_holders_stopped(fake, monkeypatch, capsys):
-    code, out = run_cases(monkeypatch, capsys, ["rmmod_during_pwm"], which="ours")
-    assert code == 0 and "SKIP rmmod_during_pwm: needs --holders-stopped" in out
+    code, out = run_cases(monkeypatch, capsys, ["rmmod_during_pwm", "rmmod_during_pwm_running"], which="ours")
+    assert code == 0
+    assert "SKIP rmmod_during_pwm: needs --holders-stopped" in out
+    assert "SKIP rmmod_during_pwm_running: needs --holders-stopped" in out
+
+
+def test_after_rmmod_problem():
+    assert pc.after_rmmod_problem(None) is None
+    assert pc.after_rmmod_problem(("in", "hi")) is None
+    assert pc.after_rmmod_problem(("out", "lo")) is None
+    assert "driven" in pc.after_rmmod_problem(("out", "hi"))
+
+
+class Proc:
+    def __init__(self, rc=0, out=""):
+        self.returncode, self.stdout = rc, out
+
+
+@pytest.fixture
+def loadable(fake, monkeypatch):
+    """rmmod/insmod against the fake. REMOVE_STOPS: whether the fake's remove
+    stops a running channel (ours must). After rmmod, line 82 is unlisted if
+    released, or still listed as driven when remove left it running."""
+    state = {"loaded": True, "remove_stops": True, "cmds": []}
+    real_text = fake.gpio_text
+
+    def text():
+        if state["loaded"]:
+            return real_text()
+        if fake.mode[5] == 2:  # left running across rmmod: still driven
+            return " gpio-82  ( |pwm-gpio ) out hi\n"
+        return "gpiochip2: GPIOs 64-95\n"
+
+    def run(cmd, **kw):
+        state["cmds"].append(cmd[0])
+        if cmd[0] == "rmmod":
+            if state["remove_stops"] and fake.mode[5] == 2:
+                fake.mode[5], fake.out[5] = 0, False
+            state["loaded"] = False
+        elif cmd[0] == "insmod":
+            fake.mode[5], fake.out[5], fake.pwm[5] = 0, False, [1000000000, 0]
+            state["loaded"] = True
+        return Proc()
+
+    monkeypatch.setattr(pc, "read_gpio_text", text)
+    monkeypatch.setattr(pc.subprocess, "run", run)
+    monkeypatch.setattr(pc, "module_loaded", lambda: state["loaded"])
+    monkeypatch.setattr(pc, "wait_node", lambda secs=2.0: state["loaded"])
+    monkeypatch.setattr(pc, "other_holders", lambda: [])
+    monkeypatch.setattr(pc.os.path, "isfile", lambda path: True)
+    return state
+
+
+@pytest.mark.parametrize("name", ["rmmod_during_pwm", "rmmod_during_pwm_running"])
+def test_rmmod_cases_pass_when_remove_stops(fake, loadable, monkeypatch, capsys, name):
+    code, out = run_cases(monkeypatch, capsys, [name], which="ours", holders_stopped=True)
+    assert code == 0, out
+    assert "gpio 82 after rmmod: released (not listed)" in out
+    assert loadable["cmds"] == ["rmmod", "insmod"]
+    assert not set(fake.indices) & set(pc.POWER_CHANNELS)
+
+
+def test_rmmod_running_fails_when_remove_leaves_it_driven(fake, loadable, monkeypatch, capsys):
+    loadable["remove_stops"] = False
+    code, out = run_cases(monkeypatch, capsys, ["rmmod_during_pwm_running"], which="ours", holders_stopped=True)
+    assert code == 1 and "after rmmod, gpio 82 is out hi (driven)" in out
+
+
+def test_rmmod_running_closes_fd_while_running(fake, loadable, monkeypatch, capsys):
+    seen = []
+    real = pc.subprocess.run
+
+    def spy(cmd, **kw):
+        if cmd[0] == "rmmod":
+            seen.append(fake.mode[5])
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(pc.subprocess, "run", spy)
+    run_cases(monkeypatch, capsys, ["rmmod_during_pwm_running"], which="ours", holders_stopped=True)
+    assert seen == [2]
 
 
 def test_rmmod_fails_without_ko(fake, monkeypatch, capsys):
