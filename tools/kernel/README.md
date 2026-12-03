@@ -172,8 +172,10 @@ The object tree can be mounted read-only: `make M=` writes only into the copy.
 The logic headers have host tests: `make -C drivers/zwo/tests`. On-unit
 checks: `tools/validation/drivers/README.md` (conformance and A/B).
 
-Still binary-only (open replacements in progress, see above): ZWO's `eaf`, `pwm_gpio`, `pwrled_gpio` and `zwo-beeper`
-(clean-room specs in `docs/specs/drivers/`), `ak09915` and `galcore_puma`.
+ZWO's `pwrled_gpio` has an open replacement (built above). Open replacements
+for `eaf` and `pwm_gpio` are in progress. Still binary-only: ZWO's `eaf`,
+`pwm_gpio` and `zwo-beeper` (clean-room specs in `docs/specs/drivers/`),
+`ak09915` and `galcore_puma`.
 - `ak09915` is the magnetometer: GPL, by InvenSense, built in ZWO's tree. It
   isn't in Firefly's or Rockchip's trees, and no public source was found.
 - `galcore_puma` is Rockchip's NPU driver, an out-of-tree prebuilt.

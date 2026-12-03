@@ -8,9 +8,13 @@
 # SRC_DIR  the repo's drivers/zwo (may be read-only; it is copied first)
 # OUT      directory that receives the *.ko files
 # OBJ      (env) the kernel build-object directory, default /obj
-# Fails unless every module's vermagic is exactly stock's.
+# Fails unless every module's vermagic is exactly stock's; then nothing is copied.
 set -euo pipefail
 VERMAGIC="4.19.111 SMP preempt mod_unload ARMv7 p2v8"
+if [ $# -ne 2 ]; then
+  echo "usage: build-zwo-drivers.sh SRC_DIR OUT   (OBJ env: kernel object tree, default /obj)" >&2
+  exit 2
+fi
 src=$1 out=$2
 obj=${OBJ:-/obj}
 work=$(mktemp -d)
@@ -18,15 +22,20 @@ trap 'rm -rf "$work"' EXIT
 cp -r "$src"/. "$work"/
 rm -rf "$work/tests"   # host tests, not kernel code
 make -C "$obj" ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- M="$work" modules
-mkdir -p "$out"
 mods=$(find "$work" -name '*.ko' | sort)
 [ -n "$mods" ] || { echo "ERROR: no modules built" >&2; exit 1; }
+# Check every module before copying any, so OUT never holds a partial set.
+bad=0
 for ko in $mods; do
   have=$(modinfo -F vermagic "$ko" | sed 's/ *$//')
   if [ "$have" != "$VERMAGIC" ]; then
     echo "ERROR: $(basename "$ko") vermagic '$have', expected '$VERMAGIC'" >&2
-    exit 1
+    bad=1
   fi
+done
+[ "$bad" -eq 0 ] || exit 1
+mkdir -p "$out"
+for ko in $mods; do
   cp "$ko" "$out/"
   echo "$(basename "$ko"): vermagic ok, sha256 $(sha256sum "$ko" | cut -d' ' -f1)"
 done

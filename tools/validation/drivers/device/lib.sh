@@ -32,10 +32,11 @@ stop_imager() {
   echo "imager stopped (daemon $daemon paused)"
 }
 
-# Resumes the daemon and waits up to 30 s for it to relaunch the imager.
+# Resumes the daemon and waits up to 30 s for it to relaunch the imager. A
+# not-yet-reaped zombie of the old imager must not end the wait early.
 resume() {
   [ -n "$daemon" ] && kill -CONT "$daemon"
-  for i in $(seq 30); do sleep 1; pgrep -x zwoair_imager >/dev/null && break; done
+  for i in $(seq 30); do sleep 1; imager_running && break; done
   echo "daemon resumed; imager pid=$(pgrep -x zwoair_imager)"
 }
 
