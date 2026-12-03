@@ -187,14 +187,14 @@ def run_cases(monkeypatch, capsys, names, **args):
     monkeypatch.setattr(ec, "ARGS", argparse.Namespace(**a))
     ec.SAVED = ec.save_outputs()
     ec.restore_outputs(ec.SAVED)
-    cases = [c for c in conf.CASES if c[0] in names]
+    cases = [c for c in conf.CASES if c[0] in names and c[1].__module__ == ec.__name__]
     with pytest.raises(SystemExit) as e:
         conf.run(cases)
     ec.teardown()
     return e.value.code, capsys.readouterr().out
 
 
-DEFAULT = [n for n, _ in conf.CASES if n not in ec.EXPLICIT_ONLY]
+DEFAULT = [n for n, f in conf.CASES if n not in ec.EXPLICIT_ONLY and f.__module__ == ec.__name__]
 
 
 def net_steps(trains, enable_only=False):

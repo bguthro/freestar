@@ -42,6 +42,7 @@ The stock results below are the baselines (OBSERVED 2026-12-02, firmware 7.75).
 | `device/conformance/conf.py` | scope | conformance runner: `@case`, `PASS`/`FAIL`/`SKIP` lines, exit code = failures |
 | `device/conformance/pwrled_conf.py` | scope (root) | `pwrled_gpio` conformance cases |
 | `device/conformance/eaf_conf.py` | scope (root) | `eaf` conformance cases (the focuser moves, net zero) |
+| `device/conformance/pwm_gpio_conf.py` | scope (root) | `pwm_gpio` conformance cases (channel 5, the heater, only) |
 
 Host scripts copy what they need to `/tmp/seestar-validation-host` on the
 scope and delete that directory afterwards. It is separate from
@@ -190,9 +191,36 @@ Extra options:
 | `rmmod_during_train` | ours and `--gating confirmed` only: ENABLE high, a train of 200 at 1.5 ms, `rmmod eaf` after 0.1 s. Then no oops, no channel line left an output, `insmod --ko` works, and all 13 lines are inputs. Fails first if another process holds `/dev/eaf-misc` (rmmod would be refused) |
 | `enable_gating_check` | **only with `--case enable_gating_check`**, while the owner watches: after `--gating-wait` s, ENABLE high, 20 pulses at 1.5 ms with DIR 0, then 20 with DIR 1 |
 
+`pwm_gpio_conf.py` (`docs/specs/drivers/pwm_gpio.md`) **pulses the dew
+heater** and drives **channel 5 (GPIO 82) only**. Every ioctl passes one guard
+that refuses any other channel index (index 14 is allowed for
+`errno_index_14`, which the driver rejects); channels 1–4, the user's power
+ports, are never addressed. The number-9 probe sends an all-zero payload, so
+a package-build unit (where 9 is GLOBAL_SET) rejects it too. At start it saves
+channel 5's mode, PWM settings and (in mode 1) level; at exit it STOPs
+channel 5, writes back the PWM settings and, if it was a static output, mode
+1 and its level. A channel that was running is left stopped (the imager
+re-applies its heater setting when it restarts). Extra options:
+- `--ko PATH` (default `/tmp/ours/pwm_gpio.ko`): our module, re-inserted by
+  `rmmod_during_pwm`.
+- `--holders-stopped`: nothing else holds `/dev/pwm-gpio-misc` (the file
+  server and `air_ble` are stopped). `rmmod_during_pwm` SKIPs without it.
+
+| case | checks | heater on |
+|---|---|---|
+| `errno_bad_magic`, `errno_number_0`, `errno_number_9` | magic `'Z'`, number 0, number 9 (all-zero payload) give `EINVAL` | no |
+| `errno_index_14` | GET_MODE on index 14 gives `EINVAL` | no |
+| `errno_set_pwm_duty_gt_period` | after SET_PWM 100,000/10,000, SET_PWM with duty 100,001 gives `EINVAL`; GET_PWM unchanged | no |
+| `set_mode_2_is_noop` | SET_MODE 2 from mode 0 returns 0; mode stays 0, GPIO 82 stays `in` | no |
+| `set_level_needs_mode_1` | SET_LEVEL 0 in mode 0 gives `EINVAL` | no |
+| `heater_10pct_duty` | period 100,000, duty 10,000, START, 2 s of GPIO 82 samples: mode 2, line `out`, high in 5–15 % of ≥ 100 samples; STOP returns 0 and the line is `in` | 2 s at 10 % |
+| `start_stop_storm` | 1000 START/STOP cycles at 10 %, STOP 0–0.3 ms after START: every STOP returns 0, then mode 0, line `in`, no new `Oops`/`BUG`/`WARNING`. PASS reports the new "not in PWM mode" lines | ~1000 × < 1 ms at 10 % |
+| `rmmod_during_pwm` | ours and `--holders-stopped` only: 0.1 s at 10 %, STOP, close, `rmmod pwm_gpio`; GPIO 82 released, no oops; `insmod --ko`; node back, GPIO 82 `in`. Fails first if another process holds the node. Afterwards channels 1–4 are inputs (as after any swap) until the imager restarts | 0.1 s at 10 % |
+
 The runner's helpers are unit-tested in `tools/tests/test_conformance_conf.py`;
 `eaf_conf.py`'s helpers, and its cases against a fake driver that follows the
-spec, in `tools/tests/test_eaf_conf.py`.
+spec, in `tools/tests/test_eaf_conf.py`; `pwm_gpio_conf.py`'s, with its
+channel guard, in `tools/tests/test_pwm_gpio_conf.py`.
 
 ## Stock baselines (OBSERVED 2026-12-02)
 
