@@ -13,7 +13,8 @@ modules and software unchanged.**
   tagged 2023-07-11), without Firefly's closed `mmc_blk_data` blob. It is kernel
   4.19.111 and carries the exact `rkcif` version the scope runs. ZWO's own base
   was most likely Rockchip's RV1126 SDK kernel, which Firefly's tree mirrors.
-- **Boot probe:** outcome A, a full boot (see below). The build recipe and
+- **Boot probe:** outcome A, a full boot (see below). With patch 0002, every
+  driver probe succeeds or fails exactly as on stock. The build recipe and
   config are in `tools/kernel/`.
 - **No public ZWO kernel source** was found.
 - **ZWO-only drivers** (no public source): `eaf` (focuser), `pwm_gpio`,
@@ -55,8 +56,11 @@ at boot.
   (develop-4.19, 2020-11-24). Firefly v2.2.5e doesn't have that commit, so
   `of_clk_set_defaults` fails before the driver's probe function is called.
   Every other PMU clock ID in ZWO's DTB matches Firefly's numbering. Fix:
-  `tools/kernel/patches/0002` (that commit, unchanged). It builds, but is not
-  yet boot-tested. This is more evidence that ZWO's base is Rockchip's SDK
+  `tools/kernel/patches/0002` (that commit, unchanged). **Boot-tested
+  2026-12-02:** with 0002, the `[WLAN_RFKILL]` probe lines are identical to
+  stock's. `clk_32k_ioe` runs at 32,768 Hz with parent `clk_rtc32k`, the
+  module set is identical, and the only failed driver probe is the
+  `mipi-csi2` one stock also has. This is more evidence that ZWO's base is Rockchip's SDK
   kernel rather than Firefly's tree.
 
 Not tested: imaging, focusing, the beeper, suspend, or a long session. "Loads
@@ -151,8 +155,6 @@ with driving the focuser stepper.
 
 ### Not yet established
 
-- A boot test of patch 0002 (`CLK_32K_IOE`): `wlan-platdata` should then
-  probe as on stock.
 - Functional tests on our kernel: capture an image, move the focuser, a full
   session.
 
