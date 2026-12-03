@@ -115,7 +115,12 @@ static enum hrtimer_restart pg_timer_fn(struct hrtimer *t)
 	gpiod_set_raw_value(c->gpio, c->pwm.high);
 	spin_unlock_irqrestore(&c->lock, flags);
 
-	/* From the previous expiry, so the waveform doesn't drift. */
+	/*
+	 * From the previous expiry, so the waveform doesn't drift: with
+	 * now = expires this is exactly expires += next. A late callback
+	 * leaves the next expiry in the past, so the missed edges replay in a
+	 * burst and the phase catches up; nothing is skipped or inverted.
+	 */
 	hrtimer_forward(t, hrtimer_get_expires(t), ns_to_ktime(next));
 	return HRTIMER_RESTART;
 }
@@ -400,6 +405,7 @@ static int pg_remove(struct platform_device *pdev)
 		if (p->ch[i].mode == PG_MODE_PWM)
 			pg_halt(&p->ch[i]);
 	mutex_unlock(&p->mutex);
+	mutex_destroy(&p->mutex);
 	return 0;
 }
 
