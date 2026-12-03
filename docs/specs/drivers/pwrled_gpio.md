@@ -25,18 +25,18 @@ three **patterns** (steady, blink, breathe), chosen by writing a number to a
 character device (READ). On the S50 the lines are (pins from
 [observations](observations-2026-12.md#pwrkeyled-compatible--zwopwrkeyled-driver-pwrled_gpio)):
 
-| group | lines driven | S50 pin |
-|---|---|---|
-| A | Linux GPIO 85 | GPIO2_C5 |
-| B | Linux GPIO 86 | GPIO2_C6 |
-| A+B | 85 and 86 together | |
-| C | Linux GPIO 87 | GPIO2_C7 (DT active-low) |
+| group | lines driven | S50 pin | lights (OBSERVED 2026-12-02) |
+|---|---|---|---|
+| A | Linux GPIO 85 | GPIO2_C5 | power LED **red** |
+| B | Linux GPIO 86 | GPIO2_C6 | power LED **green** |
+| A+B | 85 and 86 together | | power LED **yellow/orange** (red + green) |
+| C | Linux GPIO 87 | GPIO2_C7 (DT active-low) | power LED **blue** |
 
 The driver uses the **fixed Linux GPIO numbers 85, 86 and 87**, not the order
 of the DT list (READ). It writes **raw** levels: "on" is raw high on all three
-lines, including 87, even though the DT marks 87 active-low (READ). What each
-line lights (colour, which LED) is **unresolved**. Groups A and B together
-suggest a two-colour LED, with A+B as the mixed colour (INFERRED).
+lines, including 87, even though the DT marks 87 active-low (READ). All three lines drive one RGB power LED, and raw high lights each
+colour, including blue on line 87: the DT's active-low flag on 87 does not
+describe the LED's polarity (OBSERVED 2026-12-02, below).
 
 ## Loading
 
@@ -125,6 +125,25 @@ Evidence for this section: READ, `basic_write`, `my_hrtimer_callback` (initial v
   running timer (**unresolved** whether that is safe; an open driver must
   cancel it).
 
+### Observed on the unit (2026-12-02)
+
+Firmware 7.75. Each command 1–12 was written to `/dev/pwrled-misc` (no
+newline) for 10–12 s while the line levels were sampled every 50 ms from
+`/sys/kernel/debug/gpio`, and a person watched the LED. Then `0`, and finally
+the imager's style was restored. (OBSERVED)
+
+- **Before the test** the buffer filled by `read` held `2` (steady green),
+  written by `zwoair_imager` at idle, and the `read` call returned 0, as
+  described above.
+- **Steady (1, 2, 3, 10):** the group's lines high for the whole window, the
+  other lines low.
+- **Blink (4, 5, 6, 11):** the group's lines high for about half the samples
+  and low for the other half (≈ 1 s on, 1 s off by eye).
+- **Breathe (7, 8, 9, 12):** about half high and half low at 50 ms sampling
+  (expected for a 1 kHz PWM sampled slowly); by eye a slow fade up and down.
+- Colours as in the [table](#purpose-and-hardware): A red, B green, A+B
+  yellow/orange, C blue. Only one group lit at a time.
+
 ## Errors and log messages
 
 | condition | result |
@@ -168,8 +187,9 @@ Unchanged from v2.6.1 to v3.5.0. The unit's copy is the same binary (READ).
 
 ## Open questions
 
-- What groups A, B and C light physically (colours or LEDs), and the active-low
-  flag on line 87 versus the driver's raw "on = high".
+- Why the DT marks line 87 active-low although raw high lights the blue LED.
+  The stock driver ignores the flag; an open driver that honours DT flags
+  would invert blue unless the DT is corrected.
 - The imager's style-number mapping (boot, connected, charging, low battery,
   updating, and so on).
 - Whether module removal with a running timer is safe in the stock driver.

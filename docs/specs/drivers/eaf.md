@@ -204,6 +204,37 @@ replacement userspace (READ, `zwoair_imager`):
 An open driver may add its own minimum period and maximum count as a guard.
 It must not change these semantics.
 
+### Observed on the unit (2026-12-02)
+
+Firmware 7.75, `zwoair_imager` running. The focuser was moved +100 steps and
+back through the app's `move_focuser` RPC (via seestar_alp), from position
+1563 to 1663 and back to 1563. Meanwhile a second opener sampled the STEP,
+DIR and ENABLE line states (`/sys/kernel/debug/gpio`) and the read-only
+GET_MODE and GET_PWM ioctls about every 7 ms. (OBSERVED)
+
+| | before | move +100 | move −100 |
+|---|---|---|---|
+| GET_PWM `period_ns`, `duty`, count, `backlash` | 1,500,000, 50, 1563, 0 (from an earlier move) | 1,500,000, 50, 100, 0 | same |
+| DIR (ch 6, mode 1) | low | **low** (towards higher positions) | **high** (towards lower) |
+| ENABLE (ch 10, mode 1) | high (idle) | **low** while moving, high again about 0.85 s after the train ends | same |
+| STEP (ch 3) | mode 2, remaining 0, line low | remaining count falls 100 → 0 in about 0.15 s, line toggling | same |
+
+This confirms, on the hardware:
+
+- the channel roles and DIR polarity in [Purpose and hardware](#purpose-and-hardware);
+- that the imager sends SET_PWM (here with speed mode 0, 1.5 ms) and START for
+  each move, with no backlash on these moves;
+- 100 pulses at 1.5 ms take about 0.15 s (no ramp: the period is above 1 ms);
+- after a train ends by itself the channel **stays in mode 2** with remaining
+  count 0 and STEP low ([Pulse train](#pulse-train) items 4–5);
+- ENABLE is de-asserted after motion ends, and DIR keeps its last level;
+- a second open of `/dev/eaf-misc` and read-only ioctls do not disturb a
+  running train.
+
+The 7 ms sampling cannot resolve single 0.75 ms pulses, so pulse widths and
+the exact count of edges were not measured; the remaining count from GET_MODE
+is the evidence for the count.
+
 ### Module removal
 
 Every channel is stopped and returned to input, and the misc device is removed
