@@ -192,9 +192,19 @@ A replacement driver needs the same guarantees.
   - **Off leaves the line driven low as an output**, not returned to input as
     the decompiled `_turn_off` path suggests. Which call does that is
     **unresolved**.
-  - The 20 % reading is **unresolved**: it should have been about 20 % high,
-    not steady high. Possible causes are a different path for low values or
-    a start-up phase.
+  - Low settings, re-run the same day (each from off, 8 batches of 100 samples
+    about 11 s apart, so about 90 s per setting):
+
+    | setting | raw high | per batch |
+    |---|---|---|
+    | 10 % | 80/800 (10.0 %) | 8–11 |
+    | 20 % | 169/800 (21.1 %) | 19–23 |
+    | 30 % | 248/800 (31.0 %) | 26–33 |
+
+    Duty tracks the setting linearly, with no start-up phase. The first
+    run's steady high at 20 % **did not reproduce**. That run was the first
+    switch-on since boot, with the line still an input; why it read steady
+    high is **unresolved**.
 
 ## Errors and log messages
 
@@ -255,5 +265,5 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
   that 1–4 are the external power ports.
 - `air_ble`'s use of the device.
 - Confirm the heater is powered by raw high (current draw or a thermal
-  check), explain the steady-high reading at 20 %, and find why off leaves the
+  check), explain the one-off steady-high reading at 20 % on the first switch-on after boot, and find why off leaves the
   line as a low output (see [Limits enforced](#limits-enforced)).
