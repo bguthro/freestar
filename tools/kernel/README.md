@@ -155,7 +155,24 @@ docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
   seestar-kernel-build:gcc6 /cfg/build-exfat.sh /m /out
 ```
 
-Still binary-only: ZWO's `eaf`, `pwm_gpio`, `pwrled_gpio` and `zwo-beeper`
+**Open ZWO drivers** (`drivers/zwo`, clean-room from `docs/specs/drivers/`):
+`build-zwo-drivers.sh` copies the tree (without the host `tests/`), builds every
+module in `drivers/zwo/Kbuild` against the object tree, and copies the `.ko`
+files to OUT. It fails unless each module's vermagic is exactly
+`4.19.111 SMP preempt mod_unload ARMv7 p2v8`, and prints each one's sha256.
+Today it builds `pwrled_gpio`.
+
+```sh
+docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj:ro \
+  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/drivers/zwo":/m:ro -v "$PWD/out/zwo":/out \
+  seestar-kernel-build:gcc6 /cfg/build-zwo-drivers.sh /m /out
+```
+
+The object tree can be mounted read-only: `make M=` writes only into the copy.
+The logic headers have host tests: `make -C drivers/zwo/tests`. On-unit
+checks: `tools/validation/drivers/README.md` (conformance and A/B).
+
+Still binary-only (open replacements in progress, see above): ZWO's `eaf`, `pwm_gpio`, `pwrled_gpio` and `zwo-beeper`
 (clean-room specs in `docs/specs/drivers/`), `ak09915` and `galcore_puma`.
 - `ak09915` is the magnetometer: GPL, by InvenSense, built in ZWO's tree. It
   isn't in Firefly's or Rockchip's trees, and no public source was found.

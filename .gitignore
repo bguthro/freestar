@@ -8,6 +8,9 @@ __pycache__/
 .venv/
 *.egg-info/
 
+# Build outputs (tools/kernel)
+/out/
+
 # Backup artifacts — never commit device images
 *.img
 *.backup
