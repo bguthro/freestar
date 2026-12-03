@@ -173,9 +173,28 @@ A replacement driver needs the same guarantees.
   An open stack must keep those checks in userspace; the driver doesn't
   provide them.
 - **Polarity:** the DT marks channel 5 active-low, but the driver drives raw
-  levels, so the PWM's high phase (`duty_ns`) is raw high. Whether the heater
-  is on during the raw-high or the raw-low phase (that is, whether "90 %"
-  heats 90 % or 10 % of the time) is **unresolved**.
+  levels, so the PWM's high phase (`duty_ns`) is raw high (READ). The heater is
+  most likely **powered by raw high**, so "90 %" heats 90 % of the time
+  (INFERRED from the observation below: the off and idle level is raw low, and
+  an active-low heater would then be on whenever the heater is "off").
+- **Observation (OBSERVED 2026-12-02,** app heater command `pi_output_set2`
+  `{"heater":{"state","value"}}` sent through seestar_alp; GPIO 82 = GPIO2_C2
+  level sampled 400 times from `/sys/kernel/debug/gpio`**):**
+
+  | state | line |
+  |---|---|
+  | after boot, never switched on | `in lo` (400/400) |
+  | heater 20 % | `out hi` (400/400) |
+  | heater 80 % | `out hi` 318, `out lo` 82 (79.5 % high) |
+  | heater 0 (off) | `out lo` (600/600) |
+
+  - 80 % matches duty = raw-high fraction.
+  - **Off leaves the line driven low as an output**, not returned to input as
+    the decompiled `_turn_off` path suggests. Which call does that is
+    **unresolved**.
+  - The 20 % reading is **unresolved**: it should have been about 20 % high,
+    not steady high. Possible causes are a different path for low values or
+    a start-up phase.
 
 ## Errors and log messages
 
@@ -235,5 +254,6 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
 - The roles of channels 0, 6, 7 (`esp`), 8, 9, 11, 12 and 13, and confirmation
   that 1–4 are the external power ports.
 - `air_ble`'s use of the device.
-- Which raw level actually powers the heater (channel 5 is DT active-low;
-  see [Limits enforced](#limits-enforced)).
+- Confirm the heater is powered by raw high (current draw or a thermal
+  check), explain the steady-high reading at 20 %, and find why off leaves the
+  line as a low output (see [Limits enforced](#limits-enforced)).
