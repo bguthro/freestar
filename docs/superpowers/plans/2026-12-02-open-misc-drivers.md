@@ -24,7 +24,7 @@
 - **Portability to 6.1.** Use only APIs present in both 4.19 and 6.1: gpiod descriptors, `hrtimer` (`CLOCK_MONOTONIC`, `HRTIMER_MODE_REL`, re-armed with `hrtimer_forward`), `miscdevice`, `of_device_id`, `devm_*`, spinlocks. No integer-GPIO (`gpio_request`) API, no `setup_timer`/`init_timer`.
 - **ABI.** Build against the gcc6 4.19.111 object tree (`tools/kernel/build.sh` with `seestar-s50.config`). `modinfo -F vermagic` must print exactly `4.19.111 SMP preempt mod_unload ARMv7 p2v8`.
 - **pwm_gpio interface:** the **factory build** command set, 1–8 (the 7.75 unit runs it; `zwoair_imager` uses only 1–8). Commands 9–11 return `-EINVAL`, as in the factory build. Adopt the package build's 1 µs minimum timer interval (safe, invisible to consumers).
-- **Physical actions need the owner's explicit approval for each run.** Every step marked **⚠ APPROVAL** is a stop: describe the action and wait for a yes. That covers swapping a module, running a conformance test and running a host harness script. Conformance tests never drive `pwm_gpio` channels 1–4 (the user's external power ports) or `eaf` channel 3 without the net-zero DIR pairing in Task 4.
+- **Physical actions need the owner's explicit approval for each run.** Every step marked **⚠ APPROVAL** is a stop: describe the action and wait for a yes. That covers swapping a module, running a conformance test and running a host harness script. Conformance tests never drive `pwm_gpio` channels 1–4 (the user's external power ports), and every `eaf` channel 3 train is paired with an equal train in the other DIR (net zero), except where Task 4 Step 1a has confirmed that ENABLE high blocks motion.
 - **Stock is always one command away:** `swap.sh MODULE stock`, or a reboot (`/etc/rc.local` loads stock). Never write the eMMC, OTP, `uboot` or `boot` in this plan.
 - Commit directly to `main` and push. Each commit message ends with the session's attribution trailers.
 
@@ -234,11 +234,17 @@ static void test_no_ramp_above_1ms(void) {
 
 **Files:**
 - Create: `drivers/zwo/eaf/eaf.c`, `tools/validation/drivers/device/conformance/eaf_conf.py`
-- Modify: `drivers/zwo/Kbuild`
+- Modify: `drivers/zwo/Kbuild`, `tools/validation/drivers/device/swap.sh` (`--stop-holders`), `tools/validation/drivers/README.md`
 
 **Interfaces:**
 - Consumes: `eaf_logic.h` (Task 3), `conf.py`, `imager.sh`, `build-zwo-drivers.sh`, `swap.sh` (Task 2).
+- Produces: `swap.sh MODULE stock|ours [OURS_KO] --stop-holders`, also used by Task 6.
 
+- [ ] **Step 0: Holder procedure.** Stopping the imager does not free `/dev/eaf-misc`. The `sudo` wrapper of `zwoair_file_server` holds it too; the imager launches the wrapper, which inherits its descriptors and survives an imager restart. `/dev/pwm-gpio-misc` additionally has `air_ble` (holder table in `tools/validation/drivers/README.md`, OBSERVED 2026-12-02).
+  1. Read-only: read `/home/pi/ASIAIR/bin/*.sh` and the process tree to decide how to restart the file server once it is stopped (does a fresh imager relaunch it?). `air_ble` restarts with `bluetooth.sh start`.
+  2. Add `--stop-holders` to `swap.sh`: after stopping the imager, stop the file server and its wrapper (and `air_ble` for `pwm_gpio`), swap, then restart them, and check each is running again.
+  3. Record a Ruling for the restart method.
+  4. **⚠ APPROVAL:** dry run `swap.sh eaf stock --stop-holders` (stock → stock). Expected: no abort, and the imager, the file server and their descriptors are back afterwards.
 - [ ] **Step 1: Write the conformance cases** in `eaf_conf.py`. The imager is stopped throughout. Every motion is a **net-zero pair**: ENABLE (ch 10) low, DIR (ch 6) 0 for N pulses, then DIR 1 for N, then ENABLE high, so the imager's stored position stays valid.
   - `open_ioctl_numbers`: GET_MODE/GET_PWM on channels 0–12 succeed, and channel 13 gives `EINVAL`.
   - `errno_bad_magic`, `errno_number_0`, `errno_number_9`: `EINVAL`.
@@ -249,8 +255,11 @@ static void test_no_ramp_above_1ms(void) {
   - `stop_returns_completed`: START with count 400, STOP after about 100 ms; the return value equals 400 minus the remaining count, and is greater than 0.
   - `backlash_excluded`: count 10, backlash 5; remaining never exceeds 10.
   - `ramp_500us_duration`: two 400-pulse trains at 500,000 ns (net-zero pair); record each duration (first remaining < count until remaining 0, sampled every 1 ms). Print both, so stock and ours can be compared within 5 % (Review Focus 5).
-  - `start_stop_storm`: 1000 START/STOP cycles with count 1 on ch 3 with **ENABLE high**; then mode 0, and no `Oops`, `BUG` or `WARNING` in `dmesg` since the case started.
-  - `rmmod_during_train` (**ours only**): start an unlimited train with ENABLE high, `rmmod eaf`; then no oops, all lines inputs, and `insmod` works again.
+  - `start_stop_storm`: 1000 START/STOP cycles with count 1 on ch 3; then mode 0, and no `Oops`, `BUG` or `WARNING` in `dmesg` since the case started. Two variants:
+    - if Step 1a confirmed that ENABLE high blocks motion: ENABLE high, STOP sent right after START (this exercises the STOP-versus-expiry race);
+    - otherwise: ENABLE low, **DIR flipped every cycle**, and each cycle waits for remaining 0 before STOP, so exactly one pulse per cycle and net zero over the even count. The race is then not covered; record a Ruling.
+  - `rmmod_during_train` (**ours only**): runs only if Step 1a confirmed that ENABLE high blocks motion. Start a **bounded** train (count 200, 1.5 ms) with ENABLE high, `rmmod eaf` after about 100 ms; then no oops, all lines inputs, and `insmod` works again. If gating was not confirmed, skip the case and record a Ruling (the removal path is then covered only by `remove` stopping every channel, checked by reading the code against the spec).
+- [ ] **Step 1a ⚠ APPROVAL: ENABLE gating check** (stock module, imager stopped). The owner watches and listens at the focuser while 20 pulses at 1.5 ms are sent on ch 3 with ENABLE (ch 10) **high**, then the same 20 with DIR flipped (net zero if it does move). Record what they saw. Nothing in the spec establishes that ENABLE high blocks steps (the stepper chip is an open question), so no case relies on it unless this check confirms it.
 - [ ] **Step 2 ⚠ APPROVAL: run against stock** (the focuser moves back and forth by net zero). Expected: all PASS; note the `ramp_500us_duration` values. A FAIL means the spec or the test is wrong: stop and resolve.
 - [ ] **Step 3: Implement `eaf.c`:**
   - DT GPIOs as channels; all are inputs at probe (spec, Loading and Device-tree binding);
@@ -261,7 +270,7 @@ static void test_no_ramp_above_1ms(void) {
 
   The driver leaves **every** channel an input at probe and open. The "static outputs, set to 0/1 at open" in the spec's channel table come from `zwoair_imager` (that table's role column is the consumer's), so the app sets them through SET_MODE and SET_LEVEL.
 - [ ] **Step 4: Build** (`build-zwo-drivers.sh`); the host tests still pass.
-- [ ] **Step 5 ⚠ APPROVAL: swap in ours, run the conformance test.** Expected: all PASS, with ramp durations within 5 % of stock's.
+- [ ] **Step 5 ⚠ APPROVAL: swap in ours (`--stop-holders`), run the conformance test.** Expected: all PASS, with ramp durations within 5 % of stock's.
 - [ ] **Step 6 ⚠ APPROVAL: A/B with `host/focuser_move.py`**, stock then ours. Expected: identical `train` lines; `timing` within 10 %; position restored. Then `swap.sh eaf stock`.
 - [ ] **Step 7: Commit** (`feat(drivers): open eaf, conformance-tested against stock`).
 
@@ -312,13 +321,12 @@ static void test_floor(void) {
 
 **Files:**
 - Create: `drivers/zwo/pwm_gpio/pwm_gpio.c`, `tools/validation/drivers/device/conformance/pwm_gpio_conf.py`
-- Modify: `drivers/zwo/Kbuild`, `tools/validation/drivers/device/swap.sh` (`--stop-holders` for `pwm_gpio`), `tools/validation/drivers/README.md`
+- Modify: `drivers/zwo/Kbuild`
 
 **Interfaces:**
-- Consumes: `pwm_logic.h` (Task 5), Task 2's tooling.
+- Consumes: `pwm_logic.h` (Task 5), Task 2's tooling, `swap.sh --stop-holders` (Task 4, which also stops and restarts `air_ble` for `pwm_gpio`).
 
-- [ ] **Step 1: Holder procedure (read-only first).** `/dev/pwm-gpio-misc` is held by `zwoair_imager`, `air_ble` and the `sudo` wrapper of `zwoair_file_server`. The wrapper inherited the imager's descriptors and survives an imager restart (OBSERVED 2026-12-02). Read `/home/pi/ASIAIR/bin/*.sh` and the process tree to decide how to restart `air_ble` (`bluetooth.sh start`) and the file server. Then add `--stop-holders` to `swap.sh`: it stops `air_ble` and the file server with its wrapper, and restarts them after the swap. Record a Ruling for the file-server restart method.
-- [ ] **Step 2: Write the conformance cases** in `pwm_gpio_conf.py`. Use **channel 5 (heater) only**; never channels 1–4.
+- [ ] **Step 1: Write the conformance cases** in `pwm_gpio_conf.py`. Use **channel 5 (heater) only**; never channels 1–4.
   - `errno_bad_magic`, `errno_number_0`, `errno_number_9` (factory: `EINVAL`), `errno_index_14`.
   - `errno_set_pwm_duty_gt_period`: `EINVAL`, and GET_PWM unchanged.
   - `set_mode_2_is_noop`: SET_MODE 2 from mode 0 returns 0 and the mode stays 0.
@@ -326,12 +334,12 @@ static void test_floor(void) {
   - `heater_10pct_duty`: period 100,000, duty 10,000 for 2 s; GPIO 82 is high in 5–15 % of samples; STOP returns 0, and the line ends as an input (`in`).
   - `start_stop_storm`: 1000 cycles; mode 0 at the end; no `Oops`, `BUG` or `WARNING` in `dmesg`.
   - `rmmod_during_pwm` (**ours only**).
-- [ ] **Step 3 ⚠ APPROVAL: run against stock** (the heater pulses for a few seconds). Expected: all PASS. A FAIL means the spec or the test is wrong: stop and resolve.
-- [ ] **Step 4: Implement `pwm_gpio.c`** to the spec, factory command set 1–8, with `pwm_logic.h`. Per-channel hrtimers and locking as in Task 4; `remove` stops all channels.
-- [ ] **Step 5: Build**; the host tests still pass.
-- [ ] **Step 6 ⚠ APPROVAL: swap in ours (`--stop-holders`), run the conformance test.** Expected: all PASS. Afterwards `air_ble` and the file server are running again.
-- [ ] **Step 7 ⚠ APPROVAL: A/B with `host/heater_duty.py`**, stock then ours. Expected: each level within ±2 percentage points of stock's, and an **identical `final line` row** (Review Focus 3). Then swap back to stock.
-- [ ] **Step 8: Commit** (`feat(drivers): open pwm_gpio, conformance-tested against stock`).
+- [ ] **Step 2 ⚠ APPROVAL: run against stock** (the heater pulses for a few seconds). Expected: all PASS. A FAIL means the spec or the test is wrong: stop and resolve.
+- [ ] **Step 3: Implement `pwm_gpio.c`** to the spec, factory command set 1–8, with `pwm_logic.h`. Per-channel hrtimers and locking as in Task 4; `remove` stops all channels.
+- [ ] **Step 4: Build**; the host tests still pass.
+- [ ] **Step 5 ⚠ APPROVAL: swap in ours (`--stop-holders`), run the conformance test.** Expected: all PASS. Afterwards `air_ble` and the file server are running again.
+- [ ] **Step 6 ⚠ APPROVAL: A/B with `host/heater_duty.py`**, stock then ours. Expected: each level within ±2 percentage points of stock's, and an **identical `final line` row** (Review Focus 3). Then swap back to stock.
+- [ ] **Step 7: Commit** (`feat(drivers): open pwm_gpio, conformance-tested against stock`).
 
 ### Task 7: Provenance and results
 
@@ -351,7 +359,7 @@ static void test_floor(void) {
 
 ## Out of scope (later plans)
 
-- **`imx462` and `video_rkcif` deltas.** These are patches on public drivers, not new modules. `video_rkcif`'s spec leaves 44 size differences unattributed, so it is incomplete. The `imx462` slave period has an open question (5000 ms gave 4833 ms). Swapping camera modules needs its own procedure (the media pipeline holds them). Settle those first.
+- **`imx462` and `video_rkcif` deltas.** These are patches on public drivers, not new modules. `video_rkcif`'s spec leaves 44 size differences unattributed, so it is incomplete. The `imx462` slave period has an open question (5000 ms gave 4833 ms). Swapping camera modules needs its own procedure: the media pipeline holds them, and so do the imager and the file server's `sudo` wrapper (`/dev/video1`, `/dev/v4l-subdev2`). Settle those first.
 - **`zwo-beeper`.** Firmware 7.75's DT has no `beeper` node, so nothing on this unit can test it.
 - **Rockchip `develop-6.1`.** These drivers are written to be portable to it; building and testing there belongs to the M2 step-2 plan.
 - **Making the open drivers the default** (replacing files under `/lib/modules` or `rc.local`). This plan only swaps at runtime.

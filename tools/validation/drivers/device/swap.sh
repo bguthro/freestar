@@ -8,8 +8,11 @@
 # stop zwoair_imager, check nothing else holds the device node, rmmod, insmod,
 # check the node is back, resume the daemon and wait for the imager.
 # If loading fails, the stock module is loaded again from its rc.local path.
-# Other holders (pwm_gpio: air_ble and zwoair_file_server, OBSERVED 2026-12-02)
-# make the script stop before rmmod; it does not kill them.
+# Other holders make the script stop before rmmod; it does not kill them.
+# OBSERVED 2026-12-02: the sudo wrapper of zwoair_file_server (launched by the
+# imager, inheriting its descriptors) holds eaf-misc and pwm-gpio-misc, and
+# air_ble holds pwm-gpio-misc. So only pwrled_gpio swaps without a holder
+# procedure.
 set -u
 mod=$1 which=$2
 case $mod in

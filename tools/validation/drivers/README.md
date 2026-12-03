@@ -57,15 +57,25 @@ unit-tested in `tools/tests/test_validation_summaries.py`.
 (copy `device/swap.sh` over first). Our module must keep the stock module
 name and device node, so the app and `rc.local` find it.
 
-Holders: `zwoair_imager` holds `/dev/eaf-misc` and `/dev/pwm-gpio-misc`.
-`/dev/pwm-gpio-misc` is **also** held by `air_ble` (restart with
-`/home/pi/ASIAIR/bin/bluetooth.sh start`) and by the `sudo` wrapper of
-`zwoair_file_server` (the imager launches it as `sudo zwoair_file_server`; the
-wrapper inherited the imager's descriptors, and it survives an imager restart;
-whether a new imager relaunches it if it is gone is not yet known). `swap.sh` stops only the
-imager and aborts if other holders remain. `pwrled_gpio` is held by nobody
-(the imager opens it per write). The camera modules (`imx462`, `video_rkcif`)
-are held by the media pipeline; swapping them needs its own procedure.
+Holders (OBSERVED 2026-12-02):
+
+| node | held by |
+|---|---|
+| `/dev/eaf-misc` | `zwoair_imager`; the `sudo` wrapper of `zwoair_file_server` |
+| `/dev/pwm-gpio-misc` | `zwoair_imager` (2); the file-server wrapper (2); `air_ble` |
+| `/dev/pwrled-misc` | nobody (the imager opens it per write) |
+| `/dev/video1`, `/dev/v4l-subdev2` | `zwoair_imager`; the file-server wrapper |
+
+The imager launches `sudo zwoair_file_server`, and the `sudo` wrapper
+inherits the imager's open descriptors. It survives an imager restart, so
+stopping the imager does **not** free `eaf` or `pwm_gpio`. Whether a new imager
+relaunches the file server if it is gone is not yet known. `air_ble` is
+restarted with `/home/pi/ASIAIR/bin/bluetooth.sh start`. `swap.sh` stops only
+the imager and aborts while other holders remain; so today it can swap only
+`pwrled_gpio`. Swapping `eaf` or `pwm_gpio` needs a holder procedure (planned
+in `docs/superpowers/plans/2026-12-02-open-misc-drivers.md`, Task 4).
+The camera modules are also held by the media pipeline and need their own
+procedure.
 
 ## Stock baselines (OBSERVED 2026-12-02)
 
