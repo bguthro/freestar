@@ -13,6 +13,7 @@
 # imager, inheriting its descriptors) holds eaf-misc and pwm-gpio-misc, and
 # air_ble holds pwm-gpio-misc. So only pwrled_gpio swaps without a holder
 # procedure.
+# Needs lib.sh (pause/stop/resume helpers) in the same directory.
 set -u
 mod=$1 which=$2
 case $mod in
@@ -29,25 +30,11 @@ case $which in
 esac
 [ -r "$ko" ] || { echo "missing $ko" >&2; exit 2; }
 
-daemon=$(pgrep -f zwoair_daemon.sh | head -1)
-resume() {
-  [ -n "$daemon" ] && kill -CONT "$daemon"
-  for i in $(seq 30); do sleep 1; pgrep -x zwoair_imager >/dev/null && break; done
-  echo "daemon resumed; imager pid=$(pgrep -x zwoair_imager)"
-}
-holders() {
-  for p in /proc/[0-9]*; do
-    ls -l "$p/fd" 2>/dev/null | grep -q " $node\$" && echo "${p#/proc/} $(cat "$p/comm")"
-  done
-}
+. "$(dirname "$0")/lib.sh"
+find_daemon
+stop_imager
 
-[ -n "$daemon" ] && kill -STOP "$daemon"
-pkill -TERM -x zwoair_imager
-for i in $(seq 20); do pgrep -x zwoair_imager >/dev/null || break; sleep 0.5; done
-pgrep -x zwoair_imager >/dev/null && { pkill -KILL -x zwoair_imager; sleep 1; }
-echo "imager stopped (daemon $daemon paused)"
-
-h=$(holders)
+h=$(holders "$node")
 if [ -n "$h" ]; then
   echo "ABORT: $node still held by:"; echo "$h"; resume; exit 1
 fi

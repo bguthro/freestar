@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+# Written from docs/specs/drivers/pwrled_gpio.md, seestar-os commit 460123a.
+"""On the scope, as root, with the imager stopped (imager.sh stop): conformance
+test of the loaded pwrled_gpio module against docs/specs/drivers/pwrled_gpio.md.
+
+    pwrled_conf.py --which stock|ours [--case NAME] [--ko PATH]
+
+Needs conf.py in the same directory. The LED changes colour while it runs.
+At exit (also after a failure or Ctrl-C) it writes back the style the imager
+had set, read first as led_style.py does. Exit status: the number of failed
+cases; 64 if a precondition is not met.
+"""
+import argparse
+import ctypes
+import errno
+import os
+import re
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from conf import CASES, Skip, case, check, read_gpio_levels, run  # noqa: E402
+
+NODE = "/dev/pwrled-misc"
+MODULE = "pwrled_gpio"
+LINES = (85, 86, 87)  # groups A, B, C; raw high = on
+STEADY = {"0": (), "1": (85,), "2": (86,), "3": (85, 86), "10": (87,)}
+ARGS = None  # set by main()
+
+
+def write(payload):
+    """Write PAYLOAD (bytes, no newline added); returns the byte count or raises OSError."""
+    fd = os.open(NODE, os.O_WRONLY)
+    try:
+        return os.write(fd, payload)
+    finally:
+        os.close(fd)
+
+
+def write_errno(payload):
+    """The errno of writing PAYLOAD, or None if it succeeded."""
+    try:
+        write(payload)
+    except OSError as e:
+        return e.errno
+    return None
+
+
+def read_cmd():
+    """(return value of read(), buffer text). Stock fills the buffer but returns
+    0, so os.read would see nothing; call libc read directly."""
+    libc = ctypes.CDLL(None, use_errno=True)
+    buf = ctypes.create_string_buffer(21)
+    fd = os.open(NODE, os.O_RDONLY)
+    try:
+        n = libc.read(fd, buf, 20)
+    finally:
+        os.close(fd)
+    if n < 0:
+        raise OSError(ctypes.get_errno(), "read %s" % NODE)
+    return n, buf.value.decode()
+
+
+def fresh():
+    """Start each case from "0" (off, no timer), so the order of cases does not matter."""
+    write(b"0")
+    time.sleep(0.05)
+
+
+def levels_str(lv):
+    return " ".join("%d=%s" % (n, lv[n]) for n in LINES)
+
+
+def dmesg_lines():
+    out = subprocess.run(["dmesg"], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout
+    return out.splitlines()
+
+
+def module_loaded():
+    with open("/proc/modules") as f:
+        return any(line.split(" ", 1)[0] == MODULE for line in f)
+
+
+def wait_node(secs=2.0):
+    t0 = time.time()
+    while time.time() - t0 < secs:
+        if os.path.exists(NODE):
+            return True
+        time.sleep(0.1)
+    return os.path.exists(NODE)
+
+
+@case("write_valid_returns_len")
+def write_valid_returns_len():
+    fresh()
+    n = write(b"7")
+    check(n == 1, "write '7' returned %r, want 1" % n)
+
+
+@case("write_newline_efault")
+def write_newline_efault():
+    fresh()
+    e = write_errno(b"1\n")
+    check(e == errno.EFAULT, "write '1\\n' gave errno %r, want EFAULT" % e)
+
+
+@case("write_13_efault")
+def write_13_efault():
+    fresh()
+    e = write_errno(b"13")
+    check(e == errno.EFAULT, "write '13' gave errno %r, want EFAULT" % e)
+
+
+@case("write_21_bytes_efault")
+def write_21_bytes_efault():
+    fresh()
+    e = write_errno(b"1" * 21)
+    check(e == errno.EFAULT, "write of 21 bytes gave errno %r, want EFAULT" % e)
+
+
+@case("read_reports_last_cmd")
+def read_reports_last_cmd():
+    fresh()
+    write(b"5")
+    n, text = read_cmd()
+    check(text == "5", "buffer after '5' holds %r, want '5'" % text)
+    # The spec: stock returns 0; an open driver should return the text length.
+    want = 0 if ARGS.which == "stock" else len(text)
+    check(n == want, "read() returned %d, want %d for %s" % (n, want, ARGS.which))
+
+
+@case("steady_levels")
+def steady_levels():
+    fresh()
+    bad = []
+    for cmd, on in sorted(STEADY.items(), key=lambda kv: int(kv[0])):
+        write(cmd.encode())
+        time.sleep(0.1)
+        lv = read_gpio_levels(LINES)
+        want = {n: ("hi" if n in on else "lo") for n in LINES}
+        if lv != want:
+            bad.append("cmd %s: %s, want %s" % (cmd, levels_str(lv), levels_str(want)))
+    check(not bad, "; ".join(bad))
+
+
+@case("invalid_keeps_lines")
+def invalid_keeps_lines():
+    fresh()
+    write(b"2")
+    time.sleep(0.1)
+    e = write_errno(b"x")
+    check(e == errno.EFAULT, "write 'x' gave errno %r, want EFAULT" % e)
+    time.sleep(0.1)
+    lv = read_gpio_levels(LINES)
+    check(lv[86] == "hi", "after '2' then 'x': %s, want 86=hi" % levels_str(lv))
+
+
+@case("rmmod_during_breathe")
+def rmmod_during_breathe():
+    if ARGS.which != "ours":
+        raise Skip("ours only (stock removal with a running timer is unresolved)")
+    check(os.path.isfile(ARGS.ko), "missing %s; refusing to rmmod without a module to reload" % ARGS.ko)
+    fresh()
+    before = dmesg_lines()
+    write(b"9")
+    time.sleep(0.5)  # let the breathe timer run
+    problems = []
+    try:
+        r = subprocess.run(["rmmod", MODULE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True)
+        if r.returncode:
+            problems.append("rmmod failed: %s" % r.stdout.strip())
+        else:
+            time.sleep(0.5)  # a late timer callback would fire by now
+            new = dmesg_lines()[len(before):]
+            bad = [l for l in new if re.search(r"Oops|BUG|WARNING", l)]
+            if bad:
+                problems.append("dmesg after rmmod: %s" % " | ".join(bad[:5]))
+    finally:
+        if not module_loaded():
+            r = subprocess.run(["insmod", ARGS.ko], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               universal_newlines=True)
+            if r.returncode:
+                problems.append("insmod %s failed: %s" % (ARGS.ko, r.stdout.strip()))
+    if not wait_node():
+        problems.append("%s missing after insmod" % NODE)
+    check(not problems, "; ".join(problems))
+
+
+def preconditions():
+    if os.geteuid() != 0:
+        return "run as root (debugfs, rmmod)"
+    if not os.path.exists(NODE):
+        return "%s missing; is %s loaded?" % (NODE, MODULE)
+    if subprocess.run(["pgrep", "-x", "zwoair_imager"], stdout=subprocess.DEVNULL).returncode == 0:
+        return "zwoair_imager is running; run imager.sh stop first"
+    return None
+
+
+def restore(style):
+    if not style:
+        print("# no saved style; not restoring", flush=True)
+        return
+    try:
+        write(style.encode())
+        print("# restored style %r" % read_cmd()[1], flush=True)
+    except OSError as e:
+        print("# could not restore style %r: %s" % (style, e), flush=True)
+
+
+def main():
+    global ARGS
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--which", choices=("stock", "ours"), required=True)
+    p.add_argument("--case", dest="only", metavar="NAME")
+    p.add_argument("--ko", default="/tmp/ours/pwrled_gpio.ko",
+                   help="our module, re-inserted by rmmod_during_breathe")
+    ARGS = p.parse_args()
+    why = preconditions()
+    if why:
+        print("ABORT: " + why, flush=True)
+        sys.exit(64)
+    style = read_cmd()[1]
+    print("# pwrled_gpio conformance, which=%s, imager style before: %r" % (ARGS.which, style), flush=True)
+    try:
+        run(CASES, ARGS.only)
+    finally:
+        restore(style)
+
+
+if __name__ == "__main__":
+    main()

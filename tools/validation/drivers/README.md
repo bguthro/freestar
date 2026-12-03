@@ -37,6 +37,10 @@ The stock results below are the baselines (OBSERVED 2026-12-02, firmware 7.75).
 | `device/gpio_duty.sh` | scope (root) | fraction of samples a GPIO reads high |
 | `device/cam_sync_sample.sh` | scope (root) | `master-gpios`, `xvs-gpios`, XHS PWM, `imx462_hrtimer` expiry |
 | `device/swap.sh` | scope (root) | swap `eaf`, `pwrled_gpio` or `pwm_gpio` between stock and ours |
+| `device/imager.sh` | scope (root) | `stop`/`start` the imager (daemon paused/resumed) around a conformance test |
+| `device/lib.sh` | scope | shared daemon/imager helpers, sourced by `swap.sh` and `imager.sh` |
+| `device/conformance/conf.py` | scope | conformance runner: `@case`, `PASS`/`FAIL`/`SKIP` lines, exit code = failures |
+| `device/conformance/pwrled_conf.py` | scope (root) | `pwrled_gpio` conformance cases |
 
 Host scripts copy what they need to `/tmp/seestar-validation` on the scope
 and delete it afterwards. Run them as:
@@ -49,12 +53,14 @@ unit-tested in `tools/tests/test_validation_summaries.py`.
 
 ## Swapping a module
 
+    ssh pi@seestar.local 'mkdir -p /tmp/ours /tmp/seestar-validation'
+    scp device/swap.sh device/lib.sh pi@seestar.local:/tmp/seestar-validation/
     scp our.ko pi@seestar.local:/tmp/ours/eaf.ko
     ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf ours'
     ... run the checks ...
     ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf stock'
 
-(copy `device/swap.sh` over first). Our module must keep the stock module
+(`swap.sh` needs `lib.sh` in the same directory). Our module must keep the stock module
 name and device node, so the app and `rc.local` find it.
 
 Holders (OBSERVED 2026-12-02):
@@ -76,6 +82,53 @@ the imager and aborts while other holders remain; so today it can swap only
 in `docs/superpowers/plans/2026-12-02-open-misc-drivers.md`, Task 4).
 The camera modules are also held by the media pipeline and need their own
 procedure.
+
+## Conformance tests
+
+A conformance test checks a driver's userspace interface (writes, reads,
+errnos, line levels) against its spec, case by case, on the scope. It must pass
+against the **stock** module first, which shows the test matches reality, and
+then against ours. Running one is a physical action (the LED changes colour
+for about 30 s): only with the owner's approval for that run.
+
+Copy the scripts into one directory and stop the imager, so nothing else writes
+the driver:
+
+    ssh pi@seestar.local 'mkdir -p /tmp/seestar-validation'
+    scp device/lib.sh device/imager.sh device/conformance/conf.py \
+        device/conformance/pwrled_conf.py pi@seestar.local:/tmp/seestar-validation/
+    ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/imager.sh stop'
+    ssh pi@seestar.local 'sudo python3 /tmp/seestar-validation/pwrled_conf.py --which stock'
+    ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/imager.sh start'
+
+Options of every `*_conf.py`:
+
+- `--which stock|ours`: the module loaded (`swap.sh` chooses it). Cases that
+  only apply to ours print `SKIP` for stock.
+- `--case NAME`: run one case only (an unknown name is a failure).
+- `pwrled_conf.py --ko PATH`: our module, re-inserted by
+  `rmmod_during_breathe` (default `/tmp/ours/pwrled_gpio.ko`).
+
+Each case prints `PASS name`, `FAIL name: why` or `SKIP name: why`; lines
+starting with `#` are information. The exit status is the number of failures
+(64: a precondition failed, such as not root, the node missing or the imager
+running). `pwrled_conf.py` reads the imager's LED style first and writes it
+back at exit, also after a failure.
+
+`pwrled_conf.py` cases (`docs/specs/drivers/pwrled_gpio.md`):
+
+| case | checks |
+|---|---|
+| `write_valid_returns_len` | write `7` returns 1 |
+| `write_newline_efault` | `1\n` gives `EFAULT` |
+| `write_13_efault` | `13` gives `EFAULT` |
+| `write_21_bytes_efault` | a 21-byte payload gives `EFAULT` |
+| `read_reports_last_cmd` | after `5` the read buffer holds `5`; `read()` returns 0 (stock) or the text length (ours, as the spec recommends) |
+| `steady_levels` | for `0`, `1`, `2`, `3`, `10`, GPIO 85/86/87 levels equal the group mask (raw high = on) |
+| `invalid_keeps_lines` | after `2` then `x` (`EFAULT`), line 86 is still high |
+| `rmmod_during_breathe` | ours only: `9`, `rmmod pwrled_gpio`, no new `Oops`/`BUG`/`WARNING` in `dmesg`, `insmod --ko` again, `/dev/pwrled-misc` back |
+
+The runner's helpers are unit-tested in `tools/tests/test_conformance_conf.py`.
 
 ## Stock baselines (OBSERVED 2026-12-02)
 
