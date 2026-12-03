@@ -63,7 +63,11 @@ if [ -n "$h" ]; then
   [ "$stop_h" = 1 ] && { restart_holders "$mod"; holder_states "$mod" "$node"; }
   exit 1
 fi
-rmmod "$mod" || { echo "ABORT: rmmod $mod failed"; resume; exit 1; }
+if ! rmmod "$mod"; then
+  echo "ABORT: rmmod $mod failed"; resume
+  [ "$stop_h" = 1 ] && { restart_holders "$mod"; holder_states "$mod" "$node"; }
+  exit 1
+fi
 if insmod "$ko" && [ -c "$node" ]; then
   echo "loaded $which: $ko sha256=$(sha256sum "$ko" | cut -c1-12)"
   rc=0

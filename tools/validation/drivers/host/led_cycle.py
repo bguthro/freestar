@@ -9,9 +9,9 @@ OBSERVED 2026-12-02). docs/specs/drivers/pwrled_gpio.md
 import argparse
 import sys
 
-from common import cleanup, push, require_yes, ssh
+from common import REMOTE_DIR, cleanup, push, require_yes, ssh
 
-R = "/tmp/seestar-validation"
+R = REMOTE_DIR
 
 
 def main():

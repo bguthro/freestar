@@ -18,7 +18,10 @@ from pathlib import Path
 HOST = os.environ.get("SEESTAR_HOST", "seestar.local")
 SSH = f"{os.environ.get('SEESTAR_SSH_USER', 'pi')}@{HOST}"
 DEVICE_DIR = Path(__file__).resolve().parent.parent / "device"
-REMOTE_DIR = "/tmp/seestar-validation"
+# The host scripts' own directory on the scope. Not /tmp/seestar-validation:
+# cleanup() removes this directory, and the conformance and swap scripts live
+# in /tmp/seestar-validation during a session.
+REMOTE_DIR = "/tmp/seestar-validation-host"
 
 
 def require_yes(argv, what):

@@ -11,9 +11,9 @@ import re
 import sys
 import time
 
-from common import Scope, cleanup, push, require_yes, ssh
+from common import REMOTE_DIR, Scope, cleanup, push, require_yes, ssh
 
-R = "/tmp/seestar-validation"
+R = REMOTE_DIR
 
 
 def duty():

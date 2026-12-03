@@ -43,7 +43,7 @@ def main():
     vs = s.result("get_view_state") or {}
     if vs.get("View", {}).get("state") == "working":
         s.close(); sys.exit("a view is already running; stop it first")
-    smp = Sampler(f"sh /tmp/seestar-validation/cam_sync_sample.sh {a.seconds + 12}")
+    smp = Sampler(f"cam_sync_sample.sh {a.seconds + 12}")
     opened = False
     try:
         s.rpc("set_setting", {"exp_ms": {"continuous": a.exp_ms}})

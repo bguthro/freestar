@@ -43,8 +43,10 @@ The stock results below are the baselines (OBSERVED 2026-12-02, firmware 7.75).
 | `device/conformance/pwrled_conf.py` | scope (root) | `pwrled_gpio` conformance cases |
 | `device/conformance/eaf_conf.py` | scope (root) | `eaf` conformance cases (the focuser moves, net zero) |
 
-Host scripts copy what they need to `/tmp/seestar-validation` on the scope
-and delete it afterwards. Run them as:
+Host scripts copy what they need to `/tmp/seestar-validation-host` on the
+scope and delete that directory afterwards. It is separate from
+`/tmp/seestar-validation`, where the swap and conformance scripts are copied
+by hand, so a host script's cleanup cannot delete them mid-session. Run them as:
 
     export SEESTAR_ALP=/path/to/seestar_alp     # a checkout with its .venv-mcp
     $SEESTAR_ALP/.venv-mcp/bin/python host/focuser_move.py --yes
