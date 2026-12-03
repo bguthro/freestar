@@ -13,7 +13,7 @@ Status: draft. Labels: **READ**, **OBSERVED** (date), **INFERRED**, **DOC**,
 | build | file | sha256 | `.modinfo` |
 |---|---|---|---|
 | S50, packages v3.3.1–v3.5.0 | `iscope/others/S50/zwo-beeper.ko` | `51a018e28553…` | licence GPL, description "ZWO PWM beeper driver", alias `platform:zwo-beeper`, vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8` |
-| common (installed on S30 and S30 Pro), v2.6.1–v3.5.0 | `iscope/others/zwo-beeper.ko` | `46d602859d34…` | the same |
+| common (installed on the 32-bit S30 and `S30P`), v2.6.1–v3.5.0 | `iscope/others/zwo-beeper.ko` | `46d602859d34…` | the same |
 
 The two builds decompile to identical code and differ only in build host
 (READ). Provenance (READ, DWARF): one source file, `zwo-beeper.c`
@@ -170,10 +170,13 @@ check!" (impossible status, returns -1). Nothing parses these.
 
 ## Model variants
 
-The S30 and S30 Pro use the common build, loaded from `rc.local`. A 2025-05-14
-comment in the update script says a new build fixed "abnormal beeper noise
-caused by ripple" on those models (READ, `update_package.sh`, translated). The
+The 32-bit S30 and `S30P` use the common build, loaded from `rc.local`. A
+2025-05-14 comment in the update script says a new build fixed "abnormal
+beeper noise caused by ripple" on "30 and 30P" (READ, `update_package.sh`, translated). The
 S50 build is functionally identical.
+
+
+Naming: **`S30P` / `S50P`** are 32-bit (RV1126, Linux 4.19) model folders in packages v2.6.1–v3.3.1; **`S30 Pro` / `S50 Pro`** are the 64-bit (`iscope_64`, Linux 6.1 aarch64) folders from v3.4.0. Whether they are the same products on new hardware is **unresolved** (READ, `drivers_index.json`). The 64-bit packages ship no `zwo-beeper.ko`.
 
 ## Version history
 

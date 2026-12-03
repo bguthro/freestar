@@ -95,6 +95,12 @@ written by `rc.local`, the media and V4L2 node layout, and `.modinfo`
 - `librkaiq` and `rkisp` use the stream through the standard Rockchip paths;
   not re-analysed.
 
+## Model variants
+
+The S30 and `S50N` share a different ZWO build (`684d5363…`), and the 32-bit
+`S30P` has its own (`e70012ac…`). Neither is compared here (READ,
+`drivers_index.json`).
+
 ## Version history
 
 The ZWO build is byte-identical across v2.6.1–v3.5.0 and matches the unit's

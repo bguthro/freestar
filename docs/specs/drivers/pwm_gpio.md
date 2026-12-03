@@ -15,7 +15,7 @@ Status: draft. Labels: **READ**, **OBSERVED** (date), **INFERRED**, **DOC**,
 | **factory** (unit rootfs, firmware 7.75) | `/lib/modules/4.19.111/kernel/drivers/misc/pwm_gpio.ko` | `88ff9a7788fc…` | "PWM-GPIO Driver", author JerryCui; about 460 source lines (READ, DWARF) |
 | **package** S50, v3.3.1–v3.5.0 | `iscope/others/S50/pwm_gpio.ko` | `76db4e23eee2…` | the same description; about 1,440 lines; adds a global PWM and lifetime guards (READ) |
 | S30, v3.3.1–v3.5.0 (`7fa1c0da6e6b…`); v2.6.1–v3.3.0 (`d0560fbd…`) | `iscope/others/S30/pwm_gpio.ko` | | see [Model variants](#model-variants) |
-| S50 Pro = S30 Pro, v3.4.0–v3.5.0 | `iscope_64/others/<model>/pwm_gpio.ko` | `fb308a686153…` | built for Linux **6.1.141 aarch64** |
+| 64-bit `S50 Pro` = `S30 Pro`, v3.4.0–v3.5.0 | `iscope_64/others/<model>/pwm_gpio.ko` | `fb308a686153…` | built for Linux **6.1.141 aarch64** |
 
 The 7.75 unit loads the factory build from its rootfs (OBSERVED 2026-12-02;
 `rc.local` loads `/lib/modules/…/pwm_gpio.ko`). From v3.3.1, the package's
@@ -65,7 +65,10 @@ Evidence for this section: READ, factory `88ff9a77…` and package `76db4e23…`
 (OBSERVED). It's held open by `zwoair_imager` (three descriptors) and
 `air_ble` (OBSERVED 2026-12-02).
 
-- **Factory build:** open and release only set and clear a flag (READ).
+- **Factory build:** open attaches the file to the single device state and
+  release does nothing that affects channels. Opens are not exclusive; any
+  number of descriptors share the channels (READ, `pwm_gpio_misc_open`,
+  `pwm_gpio_misc_release`).
 - **Package build:** keeps an open count. Once removal has started, open and
   every ioctl fail with `-ENODEV`, and removal waits for the last close
   before freeing (READ).
@@ -157,11 +160,22 @@ A replacement driver needs the same guarantees.
 - Period and duty sanity checks only, plus the 1 µs minimum interval
   (package build). There is no frequency cap, duty cap or maximum on-time
   (READ).
-- The heater is ganged in software only. The consumer warns when a heater
-  duty other than 90 % is requested ("You'd better use %90 duty to turn on the
-  heater!"). It also checks a heater status over I²C (`/dev/i2c-0`) and skips
-  that check while charging (READ, `Heater_Turn_On`). An open stack must keep
-  those checks in userspace; the driver does not provide them.
+- The heater is controlled in software only (READ, `zwoair_imager`
+  `Heater_Turn_On`, `_turn_on`, `_turn_off`):
+  - **on:** SET_PWM on channel 5 with period **100,000 ns** (10 kHz) and
+    `duty_ns` = duty% × 1,000, then START;
+  - **off:** STOP, which returns the line to input;
+  - a duty other than 90 % only **warns** ("You'd better use %90 duty to turn
+    on the heater!"); nothing clamps it;
+  - before switching, it checks a heater status over I²C (`/dev/i2c-0`) and
+    refuses on error, except while charging, when it skips the check.
+
+  An open stack must keep those checks in userspace; the driver doesn't
+  provide them.
+- **Polarity:** the DT marks channel 5 active-low, but the driver drives raw
+  levels, so the PWM's high phase (`duty_ns`) is raw high. Whether the heater
+  is on during the raw-high or the raw-low phase (that is, whether "90 %"
+  heats 90 % or 10 % of the time) is **unresolved**.
 
 ## Errors and log messages
 
@@ -192,17 +206,19 @@ adds "global timer period_ns is 0" and "global period_ns=%u, duty_ns=%u"
 - **`air_ble`** holds the device open (OBSERVED). Its ioctl use is
   **unresolved**: the binary isn't decompiled, and a byte match for command
   11 may be coincidental.
-- **The 64-bit `zwoair_imager`** (S50 Pro, S30 Pro) uses the global PWM
+- **The 64-bit `zwoair_imager`** (`S50 Pro`, `S30 Pro`) uses the global PWM
   commands for **power-LED brightness** (`SetLedBrightness`: 0, 50 or 100 %)
   (READ). So commands 9–11 exist for the Pro hardware; the 32-bit S50 code
   path doesn't use them.
 
 ## Model variants
 
+Naming: **`S30P` / `S50P`** are 32-bit (RV1126, Linux 4.19) model folders in packages v2.6.1–v3.3.1; **`S30 Pro` / `S50 Pro`** are the 64-bit (`iscope_64`, Linux 6.1 aarch64) folders from v3.4.0. Whether they are the same products on new hardware is **unresolved** (READ, `drivers_index.json`). The 32-bit `S30P` ships no `pwm_gpio.ko` of its own.
+
 - **S30:** the v3.3.1+ build has the same function set and structs as the S50
   package build (READ, DWARF). The pre-v3.3.1 build is not yet compared
   (**unresolved**).
-- **S50 Pro / S30 Pro** (`fb308a686153…`, one binary for both): a Linux 6.1
+- **64-bit `S50 Pro` / `S30 Pro`** (`fb308a686153…`, one binary for both): a Linux 6.1
   aarch64 build with the same ioctl structs and global-timer functions (READ,
   DWARF). Interface summary: the same `'C'` commands 1–11 (INFERRED from the
   identical structs; the numbers aren't checked in its code).
@@ -219,5 +235,5 @@ adds "global timer period_ns is 0" and "global period_ns=%u, duty_ns=%u"
 - The roles of channels 0, 6, 7 (`esp`), 8, 9, 11, 12 and 13, and confirmation
   that 1–4 are the external power ports.
 - `air_ble`'s use of the device.
-- Heater duty and period values used by `_turn_on` (90 % is the recommended
-  duty; the period is not yet read).
+- Which raw level actually powers the heater (channel 5 is DT active-low;
+  see [Limits enforced](#limits-enforced)).

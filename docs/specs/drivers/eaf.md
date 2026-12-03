@@ -96,7 +96,7 @@ Evidence for this section: READ, `pwm_gpio_misc_open`, `pwm_gpio_misc_release` (
   It logs "misc device opened 1" (READ).
 - **Release:** it logs "misc device released." and does **not** stop running
   pulse trains (READ).
-- **No read or write.**
+- **No read or write** (READ: the file operations have open, release and `unlocked_ioctl` only).
 
 ### ioctls
 
@@ -154,9 +154,10 @@ disassembly):
 1. The line becomes an output and goes **high** immediately; the mode becomes 2.
 2. **Working period** = max(`period_ns`, 1,000,000 ns). A requested period
    shorter than 1 ms starts at 1 ms and ramps down (step 6).
-3. Each period is a high phase of `duty`/100 × working period, then a low phase
-   of (100 − `duty`)/100 × working period. Both are computed as
-   `phase_percent × (working_period / 100)`, using integer division.
+3. Each period is a high phase of `duty` × ⌊working period / 100⌋ ns, then a
+   low phase of (100 − `duty`) × ⌊working period / 100⌋ ns. The observable
+   effect of the rounding: a period that isn't a multiple of 100 ns comes out
+   slightly short.
 4. Counting happens at the end of each low phase, before the next rising edge:
    - while backlash pulses remain, one is consumed and the train continues;
    - otherwise one counted pulse is consumed, and if none remain, the train
@@ -216,7 +217,7 @@ All messages are `printk` with a `[function:line]` prefix and `\r\n` endings
 | message text | condition | errno |
 |---|---|---|
 | `Error, magic failed.` | ioctl type ≠ `'E'` | `-EINVAL` |
-| `Error, number failed.` | ioctl number > 8 | `-EINVAL` |
+| `Error, number failed.` | ioctl number 0 or > 8 | `-EINVAL` |
 | `Error, index out of range, %d.` | index ≥ channel count | `-EINVAL` |
 | `Error, copy from user failed.` / `copy to user failed.` | user copy fault | `-EFAULT` |
 | `Error, period_ns = %d, duty = %d` | SET_PWM with duty > 100 | `-EINVAL` |
@@ -273,9 +274,12 @@ open at idle, OBSERVED 2026-12-02):
     **unresolved** (to be specified from its decompilation);
   - its consumer uses more channels (13, 14 and 15 appear in the S30 open
     sequence), so the S30 DT has more `gpios`.
-- **S30 Pro / S50 Pro:** no `eaf.ko` in the 64-bit packages. Their focuser
-  uses another path: `zwoair_imager` has a `dw9800` (I²C VCM driver) back end
-  for camera id 1, and its S30P path. Out of scope here.
+- **32-bit `S30P`** (v2.6.1–v3.3.1): no `eaf.ko`. It ships `dw9800-vcm.ko`,
+  and `zwoair_imager` has a `dw9800` (I²C voice-coil) focuser back end for
+  camera id 1 and an S30P path (READ). Out of scope here.
+- **64-bit `S30 Pro` / `S50 Pro`** (v3.4.0+): no `eaf.ko` either; their focuser
+  path is not analysed.
+- Naming: **`S30P` / `S50P`** are 32-bit (RV1126, Linux 4.19) model folders in packages v2.6.1–v3.3.1; **`S30 Pro` / `S50 Pro`** are the 64-bit (`iscope_64`, Linux 6.1 aarch64) folders from v3.4.0. Whether they are the same products on new hardware is **unresolved** (READ, `drivers_index.json`).
 
 ## Version history
 

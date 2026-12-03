@@ -130,6 +130,8 @@ ZWO adds `set_selection` and extends `get_selection` (READ):
 
 ## Streaming
 
+Evidence for this section: READ, `__imx462_start_stream`, `__imx462_stop_stream`, `imx462_hrtimer`, `run_work`, `imx462_probe` (PWM setup).
+
 **Start**, in both modes:
 1. Write the mode table, then the crop table.
 2. Set *0x3009* bit 4 (HCG) from the current conversion-gain choice (read,
@@ -167,7 +169,7 @@ duty 100 ns, and briefly toggled to check it. The unit shows 29,625 ns and
 | `V4L2_CID_EXPOSURE` (lines) | range 2 … VTS default − 4; SHS1 = VTS − exposure − 1 | range 2 … **66,666,666**. Behaviour below |
 | `V4L2_CID_ANALOGUE_GAIN` | `0x3014` | the same |
 | `V4L2_CID_VBLANK` | VTS = height + vblank (halved in HDR) | the same; range 0 … 0x3FFFF − height |
-| `V4L2_CID_TEST_PATTERN` | menu n: `0x308c` = ((n − 1) << 4) \| 1, black level 0; off clears bit 0 | 15 menu entries; `0x308c` = (n << 4) \| 1 as decompiled (the off-by-one against public is **unresolved**), black level 0; off clears bit 0 and **restores the `cam_s_off` black level** |
+| `V4L2_CID_TEST_PATTERN` | menu n: `0x308c` = ((n − 1) << 4) \| 1, black level 0; off clears bit 0 | 15 menu entries; `0x308c` = (n << 4) \| 1 (READ, `imx462_set_ctrl`; whether this off-by-one against public is real or a mis-read is **unresolved**), black level 0; off clears bit 0 and **restores the `cam_s_off` black level** |
 | `V4L2_CID_HFLIP` / `VFLIP` | `0x3007` bits 0/1 | the same |
 | `V4L2_CID_LINK_FREQ`, `PIXEL_RATE`, `HBLANK` | read-only | the same values for mode 0; the pixel rate is 148.5 MHz |
 
@@ -238,6 +240,12 @@ Consumer: `zwoair_imager` (`img_cam_mipi::SetCamOffset`) runs `sudo sh -c
   `/dev/v4l-subdev*` (READ, strings and decompiled callers).
 - ZWO's `video_rkcif`: the sensor-offset ioctl (READ, its messages).
 - `librkaiq`: the standard `RKMODULE_*` ioctls (as public; not re-analysed).
+
+## Model variants
+
+Only the S50 ships `imx462.ko` (READ, `drivers_index.json`). Other models use
+other sensors, not compared: the S30 uses `imx662` (plus `gc2083`); the 32-bit
+`S30P` uses `imx585`/`imx586`; the 32-bit `S50P` uses `imx585`.
 
 ## Version history
 
