@@ -49,6 +49,14 @@ def parse_system_map(text: str, *, text_only: bool = False) -> set[str]:
     return _symbols(text, skip_modules=False, text_only=text_only)
 
 
+def stock_has_data_symbols(kallsyms_text: str) -> bool:
+    """True if the kallsyms dump lists data symbols (d/D/b/B), meaning the stock
+    kernel was built with CONFIG_KALLSYMS_ALL. A heuristic: a kernel with
+    KALLSYMS_ALL always has some, one without has none."""
+    return any(len(p) >= 3 and p[1] in "dDbB"
+               for p in (line.split() for line in kallsyms_text.splitlines()))
+
+
 def parse_builtin(text: str) -> set[str]:
     """modules.builtin lines ('kernel/<path>.ko') → '<path>'."""
     out = set()
@@ -84,8 +92,8 @@ def config_actions(src: Path, missing: set[str], extra: set[str],
     """
     out = []
     for path, want in [(p, "y") for p in sorted(missing)] + [(p, None) for p in sorted(extra)]:
-        d, name = path.rsplit("/", 1)
-        mk = src / d / "Makefile"
+        d, _, name = path.rpartition("/")
+        mk = src / d / "Makefile" if d else src / "Makefile"
         sym = config_symbol_for(mk.read_text(errors="replace"), name) if mk.is_file() else None
         if want is None:
             want = "m" if path in stock_modules else "n"
@@ -122,11 +130,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="max symbols listed per section (0 = all)")
     ap.add_argument("--src", help="kernel tree: print config actions for built-in differences")
     ap.add_argument("--stock-modules", help="list of stock .ko paths (as in modules.builtin) for --src")
+    ap.add_argument("--stock-kallsyms-all", choices=("auto", "yes", "no"), default="auto",
+                    help="whether stock was built with CONFIG_KALLSYMS_ALL (auto: guess from "
+                         "data symbols in the dump)")
     a = ap.parse_args(argv)
     rd = lambda p: Path(p).read_text(errors="replace")  # noqa: E731
     stock_text = rd(a.stock_kallsyms)
     # Without CONFIG_KALLSYMS_ALL, /proc/kallsyms has code symbols only: compare like with like.
-    stock_has_data = any(len(p) >= 3 and p[1] in "dDbB" for p in (l.split() for l in stock_text.splitlines()))
+    stock_has_data = (stock_has_data_symbols(stock_text) if a.stock_kallsyms_all == "auto"
+                      else a.stock_kallsyms_all == "yes")
     r = compare(parse_builtin(rd(a.stock_builtin)), parse_builtin(rd(a.ours_builtin)),
                 parse_kallsyms(stock_text),
                 parse_system_map(rd(a.ours_map), text_only=not stock_has_data))

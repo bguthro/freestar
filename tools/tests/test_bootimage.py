@@ -14,8 +14,15 @@ def _dtb(bootargs=OLD + b" console=ttyFIQ0 ro rootwait"):
     return build_fdt({"model": b"test\0", "chosen": {"bootargs": bootargs + b"\0"}})
 
 
-def _img(kernel=b"K" * 3000, dtb=None):
-    return make_boot_image(dtb or _dtb(), kernel, b"L" * 700)
+def _zimage(n: int, fill: bytes = b"Z") -> bytes:
+    """n bytes that look like an ARM zImage (magic 0x016F2818 at 0x24)."""
+    b = bytearray(fill * n)
+    b[0x24:0x28] = (0x016F2818).to_bytes(4, "little")
+    return bytes(b)
+
+
+def _img(kernel=None, dtb=None, **kw):
+    return make_boot_image(dtb or _dtb(), kernel or _zimage(3000, b"K"), b"L" * 700, **kw)
 
 
 def _flip(img: bytes, at: int) -> bytes:
@@ -29,9 +36,9 @@ def test_fit_images_reads_positions_and_hashes():
     imgs = fit_images(img)
     assert set(imgs) == {"fdt", "kernel", "resource"}
     k = imgs["kernel"]
-    assert img[k.data_position:k.data_position + k.data_size] == b"K" * 3000
+    assert img[k.data_position:k.data_position + k.data_size] == _zimage(3000, b"K")
     assert all(i.hash_algo == "sha256" for i in imgs.values())
-    assert img[k.hash_value_offset:k.hash_value_offset + 32] == hashlib.sha256(b"K" * 3000).digest()
+    assert img[k.hash_value_offset:k.hash_value_offset + 32] == hashlib.sha256(_zimage(3000, b"K")).digest()
 
 
 def test_rsce_entries_layout():
@@ -151,7 +158,7 @@ def _payload(img, name):
 
 def test_replace_same_size():
     img = _img()
-    new_k = b"Z" * 3000
+    new_k = _zimage(3000)
     out = replace_image(img, "kernel", new_k)
     assert verify_boot_image(out) == [] and len(out) == len(img)
     assert _payload(out, "kernel") == new_k
@@ -163,10 +170,10 @@ def test_replace_same_size():
 
 def test_replace_larger_moves_following_images():
     img = _img()
-    out = replace_image(img, "kernel", b"Z" * 8000)
+    out = replace_image(img, "kernel", _zimage(8000))
     assert verify_boot_image(out) == []
     imgs = fit_images(out)
-    assert _payload(out, "kernel") == b"Z" * 8000
+    assert _payload(out, "kernel") == _zimage(8000)
     assert _payload(out, "resource") == _payload(img, "resource")
     assert _payload(out, "fdt") == _payload(img, "fdt")
     assert imgs["resource"].data_position >= imgs["kernel"].data_position + 8000
@@ -175,7 +182,7 @@ def test_replace_larger_moves_following_images():
 
 def test_replace_smaller():
     img = _img()
-    out = replace_image(img, "kernel", b"Z" * 100)
+    out = replace_image(img, "kernel", _zimage(100))
     assert verify_boot_image(out) == []
     assert fit_images(out)["resource"].data_position < fit_images(img)["resource"].data_position
     assert _payload(out, "resource") == _payload(img, "resource")
@@ -194,19 +201,76 @@ def test_replace_refuses_unverified_input():
 
 def test_replace_exceeds_total_size():
     with pytest.raises(ValueError, match="exceeds"):
-        replace_image(_img(), "kernel", b"Z" * 100000, total_size=20000)
+        replace_image(_img(), "kernel", _zimage(100000), total_size=20000)
 
 
 def test_replace_pads_to_total_size():
-    out = replace_image(_img(), "kernel", b"Z" * 4000, total_size=65536)
+    out = replace_image(_img(), "kernel", _zimage(4000), total_size=65536)
     assert len(out) == 65536 and verify_boot_image(out) == []
 
 
 def test_cli_replace(tmp_path):
     src, dst, k = tmp_path / "in.img", tmp_path / "out.img", tmp_path / "zImage"
     src.write_bytes(_img())
-    k.write_bytes(b"Q" * 5000)
+    k.write_bytes(_zimage(5000, b"Q"))
     assert main(["replace", str(src), str(dst), "--image", "kernel", "--data", str(k),
                  "--total-size", "65536"]) == 0
     out = dst.read_bytes()
-    assert len(out) == 65536 and _payload(out, "kernel") == b"Q" * 5000
+    assert len(out) == 65536 and _payload(out, "kernel") == _zimage(5000, b"Q")
+
+
+# --- boot-probe review minors ---------------------------------------------
+
+def test_replace_kernel_requires_zimage_magic():  # M1
+    with pytest.raises(ValueError, match="zImage"):
+        replace_image(_img(), "kernel", b"Z" * 3000)
+
+
+def test_replace_kernel_format_check_can_be_skipped():  # M1
+    out = replace_image(_img(), "kernel", b"Z" * 3000, check_format=False)
+    assert verify_boot_image(out) == []
+
+
+def test_replace_non_kernel_image_is_not_format_checked():  # M1
+    out = replace_image(_img(), "fdt", _dtb())
+    assert verify_boot_image(out) == []
+
+
+def test_cli_replace_defaults_total_size_to_input_length(tmp_path):  # M2
+    src, dst, k = tmp_path / "in.img", tmp_path / "out.img", tmp_path / "zImage"
+    src.write_bytes(_img().ljust(65536, b"\0"))  # a partition-sized dump
+    k.write_bytes(_zimage(5000, b"Q"))
+    assert main(["replace", str(src), str(dst), "--image", "kernel", "--data", str(k)]) == 0
+    assert len(dst.read_bytes()) == 65536
+
+
+def test_cli_replace_refuses_growth_past_input_length(tmp_path, capsys):  # M2
+    src, dst, k = tmp_path / "in.img", tmp_path / "out.img", tmp_path / "zImage"
+    src.write_bytes(_img().ljust(65536, b"\0"))
+    k.write_bytes(_zimage(70000))
+    assert main(["replace", str(src), str(dst), "--image", "kernel", "--data", str(k)]) == 1
+    assert "exceeds" in capsys.readouterr().err and not dst.exists()
+
+
+def test_replace_refuses_data_after_last_payload():  # M3
+    img = _img() + b"TRAILER"
+    with pytest.raises(ValueError, match="after the last payload"):
+        replace_image(img, "kernel", _zimage(3000))
+
+
+def test_replace_allows_zero_padding_after_last_payload():  # M3
+    out = replace_image(_img().ljust(65536, b"\0"), "kernel", _zimage(3000), total_size=65536)
+    assert verify_boot_image(out) == []
+
+
+def test_replace_refuses_embedded_data_images():  # M4
+    img = _img(extra_images={"ramdisk": {"data": b"R" * 64, "type": b"ramdisk\0"}})
+    with pytest.raises(ValueError, match="ramdisk"):
+        replace_image(img, "kernel", _zimage(3000))
+
+
+def test_cli_verify_reports_64bit_cells_cleanly(tmp_path, capsys):  # M5
+    img = _img(extra_images={"wide": {"data-position": b"\0" * 8, "data-size": b"\0" * 8}})
+    (tmp_path / "w.img").write_bytes(img)
+    assert main(["verify", str(tmp_path / "w.img")]) == 1
+    assert "not 32-bit" in capsys.readouterr().err

@@ -29,6 +29,11 @@ docker build -t seestar-kernel-build:modern tools/kernel
 tools/kernel/prepare-source.sh   # Firefly rv1126_rv1109/linux_release_v2.2.5e → volume seestar-kernel-src:/v2.2.5e
 ```
 
+The tag is pinned to commit `d2d63fe6d34c` (a moved tag fails the script; pass
+`any` as the second argument to skip the pin). Re-running resets the tree and
+re-applies the patches. The patch commits are dated from the base commit, so
+their IDs are reproducible: v2.2.5e plus 0001 and 0002 gives `aa6349bb3`.
+
 The tree lives in a Docker volume, because it has file names that differ only
 in case (a default macOS filesystem can't hold them). The script applies and
 commits `patches/*.patch`:
@@ -51,9 +56,13 @@ commits `patches/*.patch`:
 ```sh
 docker volume create seestar-kernel-obj-gcc6
 docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
-  -v "$PWD/out":/out seestar-kernel-build:gcc6 \
-  seestar-kernel-build /src/v2.2.5e defconfig:rv1126_defconfig /out
+  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/out":/out seestar-kernel-build:gcc6 \
+  /cfg/build.sh /src/v2.2.5e /cfg/seestar-s50.config /out
 ```
+
+That builds the S50 kernel (`seestar-s50.config`, which matches stock; see
+below). `defconfig:rv1126_defconfig` instead starts from Rockchip's defconfig,
+which is how that config was derived.
 
 The second argument is either `defconfig:<name>` or a `.config` file
 (for example `/cfg/seestar-s50.config` from a bind mount). `build.sh`
@@ -68,6 +77,26 @@ forces:
 Outputs in `/out`: `zImage`, `System.map`, `config`, `modules.builtin`,
 `kernel.release`, and `build-info.txt` (tree commit, compiler, date). The
 build fails unless the release is exactly `4.19.111`.
+
+## Making a bootable image
+
+The S50 boots a FIT image from `boot` (p3). Start from the stock partition
+(for example `boot.img` from a `seestar-backup` bundle) and replace only the
+kernel payload. The DTB and resource stay ZWO's:
+
+```sh
+cd tools && python -m seestar_recovery.bootimage replace stock/boot.img ../out/boot-ours.img \
+  --image kernel --data ../out/zImage
+python -m seestar_recovery.bootimage verify ../out/boot-ours.img
+```
+
+`replace` re-lays out the payloads and rewrites every position, size and
+sha256. It refuses a kernel payload that isn't an ARM zImage
+(`--no-format-check` overrides). It refuses FIT images with embedded data,
+and data after the last payload. The result is padded to the input's length,
+so it stays partition-sized (`--total-size` sets another size; `0` means no
+padding). Flashing p3 and restoring stock are covered in
+`docs/validation/kernel-source.md` and the recovery tool README.
 
 ## Matching the stock config
 

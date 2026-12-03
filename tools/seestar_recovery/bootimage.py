@@ -23,6 +23,7 @@ _BEGIN, _END, _PROP, _NOP, _FDT_END = 1, 2, 3, 4, 9
 _ENTR_SIZE = 512
 _SHA1_AT, _BLOCK_AT, _SIZE_AT = 224, 260, 264
 _DTB_ENTRY = "rk-kernel.dtb"
+_ZIMAGE_MAGIC_AT, _ZIMAGE_MAGIC = 0x24, 0x016F2818  # ARM zImage header (little-endian)
 
 
 @dataclass
@@ -96,7 +97,15 @@ def _walk_unchecked(img: bytes):
             raise ValueError(f"bad FDT token {tok} at {p - 4:#x}")
 
 
+def _image_nodes(img: bytes) -> set[str]:
+    """Names of every /images/<name> node, whatever form its data takes."""
+    return {path.split("/")[2] for path, _, _, _ in _walk(img)
+            if len(path.split("/")) == 3 and path.split("/")[1] == "images"}
+
+
 def fit_images(img: bytes) -> dict[str, FitImage]:
+    """External-data images (data-position + data-size) by name. Images with
+    embedded `data` or `data-offset` are not listed; see _image_nodes."""
     props: dict[str, dict[str, tuple[int, int]]] = {}
     for path, name, off, ln in _walk(img):
         props.setdefault(path, {})[name] = (off, ln)
@@ -217,16 +226,35 @@ def patch_bootargs(img: bytes, old: bytes, new: bytes) -> bytes:
     return result
 
 
-def replace_image(img: bytes, name: str, data: bytes, *, total_size: int | None = None) -> bytes:
+def replace_image(img: bytes, name: str, data: bytes, *, total_size: int | None = None,
+                  check_format: bool = True) -> bytes:
     """Replace one FIT image's payload, re-laying out the payloads (in their
     original order, 512-byte aligned) and rewriting every data-position,
-    data-size and sha256 in place. Pads with zeros to `total_size` if given."""
+    data-size and sha256 in place. Pads with zeros to `total_size` if given.
+
+    Refuses: a `kernel` payload that isn't an ARM zImage (unless check_format
+    is False); images with embedded or data-offset data, which the re-layout
+    would not move; and non-zero bytes after the last payload, which the
+    re-layout would drop."""
     bad = verify_boot_image(img)
     if bad:
         raise ValueError("input image does not verify: " + "; ".join(bad))
     imgs = fit_images(img)
     if name not in imgs:
         raise ValueError(f"FIT has no image named {name!r} (has: {', '.join(sorted(imgs))})")
+    other = _image_nodes(img) - set(imgs)
+    if other:
+        raise ValueError("FIT has images without external data (data-position), which a "
+                         f"re-layout could overwrite: {', '.join(sorted(other))}")
+    if check_format and name == "kernel":
+        magic = (struct.unpack_from("<I", data, _ZIMAGE_MAGIC_AT)[0]
+                 if len(data) >= _ZIMAGE_MAGIC_AT + 4 else None)
+        if magic != _ZIMAGE_MAGIC:
+            raise ValueError("kernel payload is not an ARM zImage (no magic 0x016F2818 at 0x24)")
+    last_end = max(i.data_position + i.data_size for i in imgs.values())
+    if img[last_end:].strip(b"\0"):
+        raise ValueError(f"non-zero data after the last payload (from {last_end:#x}); "
+                         "a re-layout would drop it")
     order = sorted(imgs.values(), key=lambda i: i.data_position)
     start = order[0].data_position
     out = bytearray(img[:start])
@@ -264,7 +292,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("dst")
     r.add_argument("--image", required=True)
     r.add_argument("--data", required=True)
-    r.add_argument("--total-size", type=int)
+    r.add_argument("--total-size", type=int,
+                   help="pad the result to this many bytes, and refuse to exceed it "
+                        "(default: the input's length; 0 = no padding or limit)")
+    r.add_argument("--no-format-check", action="store_true",
+                   help="accept a kernel payload that isn't an ARM zImage")
     a = ap.parse_args(argv)
     try:
         if a.cmd == "verify":
@@ -274,8 +306,10 @@ def main(argv: list[str] | None = None) -> int:
             print("OK" if not problems else f"{len(problems)} problem(s)")
             return 0 if not problems else 1
         if a.cmd == "replace":
-            out = replace_image(Path(a.src).read_bytes(), a.image, Path(a.data).read_bytes(),
-                                total_size=a.total_size)
+            src = Path(a.src).read_bytes()
+            total = len(src) if a.total_size is None else (a.total_size or None)
+            out = replace_image(src, a.image, Path(a.data).read_bytes(), total_size=total,
+                                check_format=not a.no_format_check)
         else:
             out = patch_bootargs(Path(a.src).read_bytes(), a.old.encode(), a.new.encode())
         Path(a.dst).write_bytes(out)

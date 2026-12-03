@@ -1,5 +1,6 @@
-from seestar_kernel.configdiff import (Report, compare, main, parse_builtin, parse_kallsyms,
-                                      parse_system_map)
+from seestar_kernel.configdiff import (Report, compare, config_actions, config_symbol_for, main,
+                                       parse_builtin, parse_kallsyms, stock_has_data_symbols,
+                                       parse_system_map)
 
 KALLSYMS = """\
 c0008000 T stext
@@ -67,8 +68,6 @@ def test_cli(tmp_path, capsys):
     assert rc == 0 and "fs/a" in out and "local_helper" in out
 
 
-from seestar_kernel.configdiff import config_symbol_for  # noqa: E402
-
 MAKEFILE = """\
 obj-$(CONFIG_USB_SERIAL_CP210X)\t\t+= cp210x.o
 obj-$(CONFIG_VIDEO_ROCKCHIP_CIF) += video_rkcif.o
@@ -93,7 +92,6 @@ def test_config_symbol_unconditional_or_unknown():
 
 
 def test_config_actions(tmp_path):
-    from seestar_kernel.configdiff import config_actions
     d = tmp_path / "drivers" / "x"
     d.mkdir(parents=True)
     (d / "Makefile").write_text("obj-$(CONFIG_A) += a.o\nobj-$(CONFIG_B) += b.o\nobj-$(CONFIG_C) += c.o\n")
@@ -114,3 +112,25 @@ def test_cli_text_only_when_stock_has_no_data_symbols(tmp_path, capsys):
     main(["--stock-builtin", str(tmp_path / "b"), "--stock-kallsyms", str(tmp_path / "ks"),
           "--ours-builtin", str(tmp_path / "b"), "--ours-map", str(tmp_path / "map")])
     assert "extra symbols: 0" in capsys.readouterr().out
+
+
+# --- boot-probe review minors ---------------------------------------------
+
+def test_config_actions_top_level_path(tmp_path):  # M8
+    (tmp_path / "Makefile").write_text("obj-$(CONFIG_TOP) += top.o\n")
+    assert config_actions(tmp_path, {"top"}, set(), set()) == [("top", "TOP", "y")]
+
+
+def test_stock_has_data_symbols():  # M8
+    assert stock_has_data_symbols("c0300000 D jiffies\n")
+    assert not stock_has_data_symbols("c0008000 T stext\nc0009000 R __start_rodata_ro\n")
+
+
+def test_cli_kallsyms_all_override(tmp_path, capsys):  # M8
+    (tmp_path / "b").write_text("")
+    (tmp_path / "ks").write_text("c0008000 T stext\n")
+    (tmp_path / "map").write_text("c0008000 T stext\nc0300000 D jiffies\n")
+    main(["--stock-builtin", str(tmp_path / "b"), "--stock-kallsyms", str(tmp_path / "ks"),
+          "--ours-builtin", str(tmp_path / "b"), "--ours-map", str(tmp_path / "map"),
+          "--stock-kallsyms-all", "yes"])
+    assert "extra symbols: 1" in capsys.readouterr().out

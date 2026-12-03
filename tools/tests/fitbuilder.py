@@ -76,7 +76,10 @@ def build_rsce(entries: list[tuple[str, bytes]]) -> bytes:
     return bytes(out)
 
 
-def make_boot_image(dtb: bytes, kernel: bytes, logo: bytes, *, header_size: int = 0x600) -> bytes:
+def make_boot_image(dtb: bytes, kernel: bytes, logo: bytes, *, header_size: int = 0x600,
+                    extra_images: dict | None = None) -> bytes:
+    """extra_images: additional /images/<name> nodes, added to the header as given
+    (for example an embedded-data image with a `data` property)."""
     resource = build_rsce([("rk-kernel.dtb", dtb), ("logo.bmp", logo)])
     payloads = [("fdt", dtb), ("kernel", kernel), ("resource", resource)]
     pos, layout = _align(header_size), []
@@ -92,6 +95,7 @@ def make_boot_image(dtb: bytes, kernel: bytes, logo: bytes, *, header_size: int 
         }
         for name, data, p in layout
     }
+    images.update(extra_images or {})
     tree = {
         "timestamp": struct.pack(">I", 0x650ACFF2),
         "images": images,

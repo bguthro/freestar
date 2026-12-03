@@ -26,6 +26,14 @@ esac
 mk olddefconfig
 mk zImage modules
 rel=$(cat "$obj/include/config/kernel.release")
+# Check before copying anything, so a wrong release never leaves outputs behind.
+[ "$rel" = 4.19.111 ] || { echo "ERROR: kernel.release is '$rel', expected 4.19.111" >&2; exit 1; }
+# The vermagic every module carries (what the stock modules must match).
+ko=$(find "$obj" -name '*.ko' -print -quit) vermagic=
+if [ -n "$ko" ]; then
+  vermagic=$(strings -a "$ko" | sed -n 's/^vermagic=//p')
+  vermagic=${vermagic%%$'\n'*}
+fi
 cp "$obj/arch/arm/boot/zImage" "$obj/System.map" "$obj/.config" "$out/"
 mv "$out/.config" "$out/config"
 cp "$obj/modules.builtin" "$out/" 2>/dev/null || true
@@ -35,7 +43,6 @@ echo "$rel" > "$out/kernel.release"
   echo "tree: $(git -C "$src" rev-parse HEAD 2>/dev/null || echo unknown) $(git -C "$src" describe --tags --always 2>/dev/null || true)"
   echo "compiler: $(if [ -n "${LLVM:-}" ]; then clang --version | head -1; else arm-linux-gnueabihf-gcc --version | head -1; fi)"
   echo "built: $(date -u +%FT%TZ)"
-  echo "vermagic: $(grep -h 'VERMAGIC_STRING\|UTS_RELEASE' "$obj/include/generated/utsrelease.h")"
+  echo "vermagic: ${vermagic:-unknown (no modules built)}"
 } > "$out/build-info.txt"
 cat "$out/build-info.txt"
-[ "$rel" = 4.19.111 ] || { echo "ERROR: kernel.release is '$rel', expected 4.19.111" >&2; exit 1; }
