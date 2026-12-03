@@ -12,6 +12,7 @@ skipped with Skip. run() prints one line per case
 and exits with the number of failures. Copy this file next to the *_conf.py
 scripts on the scope.
 """
+import os
 import re
 import sys
 
@@ -85,3 +86,26 @@ def gpio_levels(text, lines):
 def read_gpio_levels(lines):
     with open("/sys/kernel/debug/gpio") as f:
         return gpio_levels(f.read(), lines)
+
+
+def proc_state(stat_text):
+    """The state letter of a /proc/PID/stat text (the field after the last ')',
+    so a comm with spaces or parens is safe), e.g. "Z" for a zombie."""
+    return stat_text.rsplit(")", 1)[1].split()[0]
+
+
+def process_running(comm):
+    """True if a live (non-zombie) process named COMM exists. OBSERVED 2026-12-02:
+    with zwoair_daemon.sh SIGSTOPped, the stopped imager stays a zombie."""
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open("/proc/%s/stat" % pid) as f:
+                stat = f.read()
+        except OSError:
+            continue
+        name = stat[stat.find("(") + 1:stat.rfind(")")]
+        if name == comm and proc_state(stat) != "Z":
+            return True
+    return False

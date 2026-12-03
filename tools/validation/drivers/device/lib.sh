@@ -11,12 +11,24 @@ find_daemon() {
   daemon=$(pgrep -f zwoair_daemon.sh | head -1)
 }
 
+# True if a zwoair_imager process is alive. A zombie does not count: with the
+# daemon (its parent) SIGSTOPped, the dead imager stays a zombie until resume
+# (OBSERVED 2026-12-02), and pgrep alone still lists it. The state is the
+# first field after the last ')' of /proc/PID/stat.
+imager_running() {
+  for p in $(pgrep -x zwoair_imager); do
+    st=$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f1)
+    [ -n "$st" ] && [ "$st" != Z ] && return 0
+  done
+  return 1
+}
+
 # Pauses the daemon, then stops zwoair_imager (TERM, then KILL after 10 s).
 stop_imager() {
   [ -n "$daemon" ] && kill -STOP "$daemon"
   pkill -TERM -x zwoair_imager
-  for i in $(seq 20); do pgrep -x zwoair_imager >/dev/null || break; sleep 0.5; done
-  pgrep -x zwoair_imager >/dev/null && { pkill -KILL -x zwoair_imager; sleep 1; }
+  for i in $(seq 20); do imager_running || break; sleep 0.5; done
+  imager_running && { pkill -KILL -x zwoair_imager; sleep 1; }
   echo "imager stopped (daemon $daemon paused)"
 }
 

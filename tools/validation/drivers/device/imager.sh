@@ -18,6 +18,6 @@ case ${1:-} in
     find_daemon
     [ -n "$daemon" ] || echo "WARNING: zwoair_daemon.sh not found; nothing will relaunch the imager"
     resume
-    pgrep -x zwoair_imager >/dev/null || exit 1 ;;
+    imager_running || exit 1 ;;
   *) echo "usage: imager.sh stop|start" >&2; exit 2 ;;
 esac

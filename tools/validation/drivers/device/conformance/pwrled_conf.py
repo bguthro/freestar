@@ -21,7 +21,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Skip, case, check, read_gpio_levels, run  # noqa: E402
+from conf import CASES, Skip, case, check, process_running, read_gpio_levels, run  # noqa: E402
 
 NODE = "/dev/pwrled-misc"
 MODULE = "pwrled_gpio"
@@ -194,7 +194,7 @@ def preconditions():
         return "run as root (debugfs, rmmod)"
     if not os.path.exists(NODE):
         return "%s missing; is %s loaded?" % (NODE, MODULE)
-    if subprocess.run(["pgrep", "-x", "zwoair_imager"], stdout=subprocess.DEVNULL).returncode == 0:
+    if process_running("zwoair_imager"):
         return "zwoair_imager is running; run imager.sh stop first"
     return None
 

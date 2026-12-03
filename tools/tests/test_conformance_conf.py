@@ -75,3 +75,12 @@ def test_case_decorator_registers_in_order():
 
     assert [n for n, _ in conf.CASES[before:]] == ["first", "second"]
     del conf.CASES[before:]
+
+
+def test_proc_state_zombie_and_live():
+    assert conf.proc_state("2866 (zwoair_imager) Z 962 2866 962 0 -1 4227084 0 0") == "Z"
+    assert conf.proc_state("1234 (zwoair_imager) S 962 1234 962 0 -1") == "S"
+
+
+def test_proc_state_comm_with_parens_and_spaces():
+    assert conf.proc_state("77 (odd) name)) R 1 77 77") == "R"
