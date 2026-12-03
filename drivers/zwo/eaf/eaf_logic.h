@@ -5,7 +5,8 @@
  * they can be tested on the host. Safe for hardirq context: no allocation,
  * u32 arithmetic only, divisions only by constants.
  * Written from docs/specs/drivers/eaf.md ("ioctls" and "Pulse train"),
- * seestar-os commit cc9bedd.
+ * seestar-os commit cc9bedd; ramp restart corrected to the stock
+ * measurement at seestar-os commit 52ae858.
  */
 #ifndef EAF_LOGIC_H
 #define EAF_LOGIC_H
@@ -77,11 +78,13 @@ static inline u32 eaf_phase_ns(const struct eaf_train *t, bool high)
  * Ramp (item 6), at each rising edge: while the working period is above
  * the requested one, once (pulses started since the last change) x
  * (working period) exceeds 1 ms, shrink the working period by 1 us
- * (never below period_ns) and restart the pulse count. The pulse that
- * begins on the changing edge counts as started since the change, as the
- * pulse START begins does. So above 0.5 ms every pulse shrinks the period
- * by 1 us: at 1 ms that is the spec's "about one 1 us decrement per
- * millisecond of motion" (about 0.38 s in all from 1 ms down to 0.5 ms).
+ * (never below period_ns) and restart the pulse count at 0: the pulse
+ * that begins on the changing edge belongs to the old window. (The pulse
+ * START begins does count.) So from 1 ms down to 0.5 ms every second
+ * pulse shrinks the period by 1 us: 400 pulses at 0.5 ms take about
+ * 360 ms, matching stock (OBSERVED 2026-12-02: 359.0 and 359.9 ms from the
+ * first decrement to remaining 0; this model gives 359.0 ms). Counting the
+ * changing edge's pulse instead (restart at 1) would give 319 ms.
  * The product stays below 2^32: ramp_pulses resets as soon as it passes
  * 1e6 / working_ns, so it is at most about 2e6.
  */
@@ -96,7 +99,7 @@ static inline void eaf_ramp(struct eaf_train *t)
 		t->working_ns -= EAF_RAMP_STEP_NS;
 	else
 		t->working_ns = t->period_ns;
-	t->ramp_pulses = 1;	/* the pulse starting on this edge */
+	t->ramp_pulses = 0;	/* restart; this edge's pulse is not counted */
 }
 
 /*

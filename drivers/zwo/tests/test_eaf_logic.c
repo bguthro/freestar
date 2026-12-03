@@ -92,27 +92,61 @@ static void test_ramp_500us(void)
 	CHECK(t.working_ns == 500000 && !d);	/* never below period */
 }
 
-/* At 1 ms the ramp takes one 1 us step per pulse, i.e. per millisecond. */
+/* From 1 ms the ramp takes one 1 us step every second pulse. */
 static void test_ramp_rate(void)
 {
 	struct eaf_train t;
 	bool d = false;
-	u32 ns = 0;
+	u64 ns;
+	int edges;
 
 	eaf_train_start(&t, 500000, 50, 0, 0);
-	ns += eaf_train_step(&t, &d);		/* low */
-	ns += eaf_train_step(&t, &d);		/* 2nd rising edge */
+	eaf_train_step(&t, &d);			/* low */
+	eaf_train_step(&t, &d);			/* 2nd rising edge */
 	CHECK(t.working_ns == 999000);
-	ns += eaf_train_step(&t, &d);
-	ns += eaf_train_step(&t, &d);		/* 3rd rising edge */
+	eaf_train_step(&t, &d);
+	eaf_train_step(&t, &d);			/* 3rd: no change */
+	CHECK(t.working_ns == 999000);
+	eaf_train_step(&t, &d);
+	eaf_train_step(&t, &d);			/* 4th */
 	CHECK(t.working_ns == 998000);
 
-	/* Whole ramp, 1 ms -> 0.5 ms: 500 steps of about 0.75 ms each. */
+	/* Whole ramp, 1 ms -> 0.5 ms: 500 steps, each two pulses long. */
 	eaf_train_start(&t, 500000, 50, 0, 0);
 	ns = 500000;				/* first high phase */
-	while (t.working_ns > 500000)
+	edges = 1;
+	while (t.working_ns > 500000) {
 		ns += eaf_train_step(&t, &d);
-	CHECK(ns > 350000000 && ns < 400000000);
+		if (t.high)
+			edges++;
+	}
+	CHECK(edges == 1000);	/* change k on edge 2k */
+	CHECK(ns > 745000000 && ns < 755000000);
+}
+
+/*
+ * Stock's ramp_500us_duration (OBSERVED 2026-12-02): 400 pulses at 0.5 ms
+ * took 359.0 and 359.9 ms from the first decrement to remaining 0.
+ */
+static void test_ramp_400_matches_stock(void)
+{
+	struct eaf_train t;
+	bool d = false;
+	u64 ns = 0, first = 0;
+
+	eaf_train_start(&t, 500000, 50, 400, 0);
+	ns = eaf_phase_ns(&t, true);
+	for (;;) {
+		u32 next = eaf_train_step(&t, &d);
+
+		if (!first && t.remaining < 400)
+			first = ns;
+		if (d)
+			break;
+		ns += next;
+	}
+	ns -= first;
+	CHECK(ns > 355000000 && ns < 363000000);	/* stock 359.0-359.9 ms */
 }
 
 static void test_ramp_clamps(void)
@@ -147,6 +181,7 @@ int main(void)
 	test_checks();
 	test_ramp_500us();
 	test_ramp_rate();
+	test_ramp_400_matches_stock();
 	test_ramp_clamps();
 	test_no_ramp_above_1ms();
 	printf("test_eaf_logic: %d failures\n", check_failures);
