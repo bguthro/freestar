@@ -180,7 +180,7 @@ Extra options:
 | `errno_start_period_0` | ENABLE high: START after SET_PWM with period 0 gives `EINVAL` |
 | `errno_start_twice` | net-zero pair of 20 at 1.5 ms; a second START during the first leg gives `EINVAL` |
 | `set_pwm_returns_to_input` | ENABLE high: STEP SET_MODE 1, then SET_PWM; GET_MODE reports 0 |
-| `count_and_remaining` | net-zero pair of 20 at 1.5 ms; each leg ends in mode 2 with remaining 0, and STOP then returns 0 |
+| `count_and_remaining` | net-zero pair of 20 at 1.5 ms; each leg ends in mode 2 with remaining 0, and STOP then returns the configured count, 20 (stock, OBSERVED 2026-12-02) |
 | `stop_returns_completed` | 400 at 1.5 ms, STOP after 0.1 s: the return value is > 0 and lies between the count completed before STOP and 400. The reverse leg is the return value + 1 (the partial pulse has risen). PASS prints the values |
 | `backlash_excluded` | net-zero pair, count 10 and backlash 5; remaining never exceeds 10 |
 | `ramp_500us_duration` | net-zero pair of 400 at 500,000 ns, polled every ~1 ms; each train takes < 2 s. PASS prints both durations (compare stock and ours within 5 %) |

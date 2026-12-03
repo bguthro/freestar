@@ -421,8 +421,10 @@ def count_and_remaining():
             got.append((d, mode, rem, E.stop(STEP)))
     finally:
         enable(False)
-    bad = ["dir %d: mode %d remaining %d, STOP returned %d" % g for g in got if g[1:] != (2, 0, 0)]
-    check(not bad, "want mode 2, remaining 0, STOP 0: " + "; ".join(bad))
+    # STOP returns configured - remaining also after a train ended by itself
+    # (OBSERVED stock 2026-12-02: 20; Ruling 9).
+    bad = ["dir %d: mode %d remaining %d, STOP returned %d" % g for g in got if g[1:] != (2, 0, 20)]
+    check(not bad, "want mode 2, remaining 0, STOP 20: " + "; ".join(bad))
 
 
 @case("stop_returns_completed")

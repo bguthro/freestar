@@ -157,6 +157,8 @@ class FakeEaf(ec.Eaf):
         if self.mode[ch] == 2:
             if self.t0[ch] is not None:  # still running: a stop
                 done = self._end(ch, True)
+            else:  # ended by itself: configured - remaining (Ruling 9)
+                done = self.pwm[ch][2] - getattr(self, "final_rem", 0)
         self.mode[ch] = 0
         return done
 
