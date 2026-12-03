@@ -1,0 +1,678 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+# Written from docs/specs/drivers/eaf.md, seestar-os commit c6a2e77.
+"""On the scope, as root, with the imager stopped (imager.sh stop): conformance
+test of the loaded eaf module against docs/specs/drivers/eaf.md.
+
+    eaf_conf.py --which stock|ours [--case NAME] [--ko PATH]
+                [--gating confirmed|unconfirmed] [--gating-wait SECONDS]
+                [--first-dir 0|1]
+
+Needs conf.py in the same directory. THE FOCUSER MOVES: channel 3 is STEP,
+6 is DIR (0 = towards higher positions), 10 is ENABLE (active-low). Every
+train sent with ENABLE low is paired with an equal train in the other
+direction (net zero); --first-dir picks the direction of the first leg. A
+ledger of the steps believed emitted is kept, and a non-zero balance is
+driven back at exit (unless a train timed out). At start it saves the level
+of every static output (mode 1) and writes them back at exit, ENABLE always
+high (the imager's idle state); channel 3 is left stopped (STOP).
+
+enable_gating_check runs only when named with --case; it pulses STEP with
+ENABLE high while the owner watches the focuser. Exit status: the number of
+failed cases; 64 if a precondition is not met.
+"""
+import argparse
+import errno
+import fcntl
+import os
+import random
+import re
+import struct
+import subprocess
+import sys
+import time
+
+sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from conf import CASES, Fail, Skip, case, check, gpio_states, process_running, run  # noqa: E402
+
+NODE = "/dev/eaf-misc"
+MODULE = "eaf"
+NCHAN = 13                      # S50 DT: channels 0-12
+STEP, DIR, ENABLE = 3, 6, 10    # ENABLE is active-low
+# Linux GPIO numbers of channels 0-12: GPIO3 (base 96) A4 A5 A6 A7 B0 B1 B2
+# B3 B4 C0 C1 C2 C3 (spec channel table; 103/106/113 as in eaf_sample.py).
+CHAN_GPIO = (100, 101, 102, 103, 104, 105, 106, 107, 108, 112, 113, 114, 115)
+P1500US = 1500000
+DUTY = 50
+EXPLICIT_ONLY = ("enable_gating_check",)
+MAX_COMPENSATE = 500            # larger balances are reported, not driven
+
+# --- pure helpers (unit-tested in tools/tests/test_eaf_conf.py) --------------
+
+IOC_WRITE, IOC_READ = 1, 2
+
+
+def ioc(direction, magic, nr, size):
+    """Linux _IOC(): dir in bits 30-31, size 16-29, type 8-15, number 0-7."""
+    return (direction << 30) | (size << 16) | (ord(magic) << 8) | nr
+
+
+def ior(magic, nr, size):
+    return ioc(IOC_READ, magic, nr, size)
+
+
+def iow(magic, nr, size):
+    return ioc(IOC_WRITE, magic, nr, size)
+
+
+# Spec "ioctls" table (eaf.md); tools/tests checks these against its hex values.
+GET_MODE = ior("E", 1, 12)
+SET_MODE = iow("E", 2, 12)
+GET_PWM = ior("E", 3, 20)
+SET_PWM = iow("E", 4, 20)
+START = iow("E", 5, 4)
+STOP = iow("E", 6, 4)
+GET_LEVEL = iow("E", 7, 8)
+SET_LEVEL = iow("E", 8, 8)
+IOCTLS = {"GET_MODE": GET_MODE, "SET_MODE": SET_MODE, "GET_PWM": GET_PWM, "SET_PWM": SET_PWM,
+          "START": START, "STOP": STOP, "GET_LEVEL": GET_LEVEL, "SET_LEVEL": SET_LEVEL}
+
+
+def pack_index(index):
+    return bytearray(struct.pack("<I", index))
+
+
+def pack_work_mode(index, mode=0, cntr=0):
+    return bytearray(struct.pack("<3I", index, mode, cntr))
+
+
+def unpack_work_mode(buf):
+    """(index, mode, cntr) of a 12-byte work_mode."""
+    return struct.unpack("<3I", bytes(buf))
+
+
+def pack_gpio_level(index, level=0):
+    return bytearray(struct.pack("<2I", index, level))
+
+
+def unpack_gpio_level(buf):
+    return struct.unpack("<2I", bytes(buf))
+
+
+def pack_pwm(index, period_ns=0, duty=0, cntr=0, backlash=0):
+    return bytearray(struct.pack("<5I", index, period_ns, duty, cntr, backlash))
+
+
+def unpack_pwm(buf):
+    """(index, period_ns, duty, cntr, backlash) of a 20-byte pwm_param."""
+    return struct.unpack("<5I", bytes(buf))
+
+
+def train_duration(trace, count):
+    """Seconds from the first sample with remaining < COUNT to the first later
+    (or same) sample with remaining == 0. TRACE is [(monotonic_t, remaining)]
+    in time order. None if the train never started or never finished."""
+    t0 = None
+    for t, rem in trace:
+        if t0 is None and rem < count:
+            t0 = t
+        if t0 is not None and rem == 0:
+            return t - t0
+    return None
+
+
+def stopped_emitted(count, completed):
+    """Rising edges emitted by a backlash-free train of COUNT stopped after
+    COMPLETED counted pulses. The line rises at START and each count happens at
+    the end of a low phase (spec, Pulse train 1 and 4), so unless all COUNT
+    completed, a partial pulse has already risen."""
+    completed = max(0, min(completed, count))
+    return completed if completed >= count else completed + 1
+
+
+def kernel_problems(lines):
+    """The dmesg LINES that report a kernel problem."""
+    return [l for l in lines if re.search(r"Oops|BUG|WARNING", l)]
+
+
+# --- device access ----------------------------------------------------------
+
+class Eaf:
+    """/dev/eaf-misc with the spec's ioctls. fcntl.ioctl with a bytearray
+    passes a pointer, copies the result back into it and returns the ioctl's
+    return value (STOP's completed count). Errors raise OSError."""
+
+    def __init__(self):
+        self.fd = None
+
+    def open(self):
+        if self.fd is None:
+            self.fd = os.open(NODE, os.O_RDWR)
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+    def ioctl(self, req, buf):
+        self.open()
+        return fcntl.ioctl(self.fd, req, buf)
+
+    def errno_of(self, req, buf):
+        try:
+            self.ioctl(req, buf)
+        except OSError as e:
+            return e.errno
+        return None
+
+    def get_mode(self, ch):
+        b = pack_work_mode(ch)
+        self.ioctl(GET_MODE, b)
+        return unpack_work_mode(b)[1:]          # (mode, remaining)
+
+    def set_mode(self, ch, mode):
+        self.ioctl(SET_MODE, pack_work_mode(ch, mode))
+
+    def get_pwm(self, ch):
+        b = pack_pwm(ch)
+        self.ioctl(GET_PWM, b)
+        return unpack_pwm(b)[1:]                # (period_ns, duty, cntr, backlash)
+
+    def set_pwm(self, ch, period_ns, duty, cntr, backlash=0):
+        self.ioctl(SET_PWM, pack_pwm(ch, period_ns, duty, cntr, backlash))
+
+    def start(self, ch):
+        return self.ioctl(START, pack_index(ch))
+
+    def stop(self, ch):
+        return self.ioctl(STOP, pack_index(ch))
+
+    def get_level(self, ch):
+        b = pack_gpio_level(ch)
+        self.ioctl(GET_LEVEL, b)
+        return unpack_gpio_level(b)[1]
+
+    def set_level(self, ch, level):
+        self.ioctl(SET_LEVEL, pack_gpio_level(ch, level))
+
+
+E = Eaf()
+ARGS = None        # set by main()
+ENABLED = False    # True while ENABLE (ch 10) is driven low by us
+CUR_DIR = 0
+NET = 0            # steps believed emitted: + towards higher (DIR 0), - lower
+SUSPECT = False    # a train timed out: the ledger is not trusted
+
+
+def gated():
+    return ARGS.gating == "confirmed"
+
+
+def enable(on):
+    global ENABLED
+    E.set_level(ENABLE, 0 if on else 1)
+    ENABLED = on
+
+
+def set_dir(d):
+    global CUR_DIR
+    E.set_level(DIR, d)
+    CUR_DIR = d
+
+
+def account(direction, pulses):
+    """Record PULSES steps in DIRECTION if they can have moved the motor:
+    ENABLE low, or ENABLE high while gating is not confirmed."""
+    global NET
+    if ENABLED or not gated():
+        NET += pulses if direction == 0 else -pulses
+
+
+def legs():
+    """The two directions of a net-zero pair, --first-dir first."""
+    return (ARGS.first_dir, 1 - ARGS.first_dir)
+
+
+def wait_done(direction, count, backlash=0, timeout=2.0, trace=None):
+    """Poll GET_MODE on STEP about every 1 ms until mode 2 with remaining 0;
+    then account COUNT + BACKLASH pulses. On timeout or a mode change: STOP,
+    account the estimate, mark the ledger suspect and fail."""
+    global SUSPECT
+    t_end = time.monotonic() + timeout
+    while True:
+        mode, rem = E.get_mode(STEP)
+        if trace is not None:
+            trace.append((time.monotonic(), rem))
+        if mode == 2 and rem == 0:
+            account(direction, count + backlash)
+            return
+        if mode != 2 or time.monotonic() > t_end:
+            done = E.stop(STEP)
+            account(direction, stopped_emitted(count, done) + backlash)
+            SUSPECT = True
+            raise Fail("train of %d (dir %d) did not end: mode %d remaining %d after %.1f s; STOP returned %d"
+                       % (count, direction, mode, rem, timeout, done))
+        time.sleep(0.001)
+
+
+def train(direction, count, period=P1500US, backlash=0, timeout=2.0, trace=None, after_start=None):
+    """SET_PWM + START on STEP in DIRECTION, then wait until it ends. The
+    count is never 0 (unlimited). AFTER_START() runs right after START."""
+    assert count > 0
+    set_dir(direction)
+    E.set_pwm(STEP, period, DUTY, count, backlash)
+    E.start(STEP)
+    try:
+        if after_start is not None:
+            after_start()
+    finally:
+        wait_done(direction, count, backlash, timeout, trace)
+
+
+def pair(count, period=P1500US, backlash=0, timeout=2.0, traces=None):
+    """Net-zero pair: ENABLE low, COUNT pulses one way, COUNT back, ENABLE high."""
+    enable(True)
+    try:
+        for i, d in enumerate(legs()):
+            train(d, count, period, backlash, timeout, None if traces is None else traces[i])
+    finally:
+        enable(False)
+
+
+def fresh():
+    """Each case starts with STEP stopped (input, mode 0) and ENABLE high."""
+    E.stop(STEP)
+    enable(False)
+
+
+def dmesg_lines():
+    out = subprocess.run(["dmesg"], stdout=subprocess.PIPE, universal_newlines=True, check=True).stdout
+    return out.splitlines()
+
+
+def module_loaded():
+    with open("/proc/modules") as f:
+        return any(line.split(" ", 1)[0] == MODULE for line in f)
+
+
+def wait_node(secs=2.0):
+    t0 = time.monotonic()
+    while time.monotonic() - t0 < secs:
+        if os.path.exists(NODE):
+            return True
+        time.sleep(0.1)
+    return os.path.exists(NODE)
+
+
+def other_holders():
+    """["PID COMM", ...] of other processes holding NODE open (they pin the module)."""
+    me, out = str(os.getpid()), []
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit() or pid == me:
+            continue
+        try:
+            fds = os.listdir("/proc/%s/fd" % pid)
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                if os.readlink("/proc/%s/fd/%s" % (pid, fd)) == NODE:
+                    with open("/proc/%s/comm" % pid) as f:
+                        out.append("%s %s" % (pid, f.read().strip()))
+                    break
+            except OSError:
+                pass
+    return out
+
+
+# --- cases ------------------------------------------------------------------
+
+@case("open_ioctl_numbers")
+def open_ioctl_numbers():
+    fresh()
+    for ch in range(NCHAN):
+        E.get_mode(ch)
+        E.get_pwm(ch)
+    bad = []
+    for name, buf in (("GET_MODE", pack_work_mode(NCHAN)), ("GET_PWM", pack_pwm(NCHAN))):
+        e = E.errno_of(IOCTLS[name], buf)
+        if e != errno.EINVAL:
+            bad.append("%s on channel %d gave errno %r, want EINVAL" % (name, NCHAN, e))
+    check(not bad, "; ".join(bad))
+
+
+@case("errno_bad_magic")
+def errno_bad_magic():
+    fresh()
+    e = E.errno_of(ior("Z", 1, 12), pack_work_mode(STEP))
+    check(e == errno.EINVAL, "magic 'Z' gave errno %r, want EINVAL" % e)
+
+
+@case("errno_number_0")
+def errno_number_0():
+    fresh()
+    e = E.errno_of(ior("E", 0, 12), pack_work_mode(STEP))
+    check(e == errno.EINVAL, "number 0 gave errno %r, want EINVAL" % e)
+
+
+@case("errno_number_9")
+def errno_number_9():
+    fresh()
+    e = E.errno_of(ior("E", 9, 12), pack_work_mode(STEP))
+    check(e == errno.EINVAL, "number 9 gave errno %r, want EINVAL" % e)
+
+
+@case("errno_duty_101")
+def errno_duty_101():
+    fresh()
+    before = E.get_pwm(STEP)
+    e = E.errno_of(SET_PWM, pack_pwm(STEP, P1500US, 101, 7, 0))
+    after = E.get_pwm(STEP)
+    check(e == errno.EINVAL, "SET_PWM duty 101 gave errno %r, want EINVAL" % e)
+    check(after == before, "GET_PWM changed: %r -> %r" % (before, after))
+
+
+@case("errno_start_period_0")
+def errno_start_period_0():
+    fresh()  # ENABLE high
+    set_dir(ARGS.first_dir)
+    E.set_pwm(STEP, 0, DUTY, 1)
+    e = E.errno_of(START, pack_index(STEP))
+    if e is None:  # it started: stop it and book the pulse it may have made
+        account(CUR_DIR, stopped_emitted(1, E.stop(STEP)))
+    check(e == errno.EINVAL, "START with period 0 gave errno %r, want EINVAL" % e)
+
+
+@case("errno_start_twice")
+def errno_start_twice():
+    fresh()
+    got = []
+    enable(True)
+    try:
+        d0, d1 = legs()
+        train(d0, 20, after_start=lambda: got.append(E.errno_of(START, pack_index(STEP))))
+        train(d1, 20)
+    finally:
+        enable(False)
+    check(got == [errno.EINVAL], "second START gave errno %r, want EINVAL" % got)
+
+
+@case("set_pwm_returns_to_input")
+def set_pwm_returns_to_input():
+    fresh()  # ENABLE high; STEP as an output low is its idle level after a train
+    E.set_mode(STEP, 1)
+    m1 = E.get_mode(STEP)[0]
+    E.set_pwm(STEP, P1500US, DUTY, 1)
+    m2 = E.get_mode(STEP)[0]
+    check(m1 == 1, "after SET_MODE 1, mode %d" % m1)
+    check(m2 == 0, "after SET_PWM, mode %d, want 0" % m2)
+
+
+@case("count_and_remaining")
+def count_and_remaining():
+    fresh()
+    got = []
+    enable(True)
+    try:
+        for d in legs():
+            train(d, 20)
+            mode, rem = E.get_mode(STEP)
+            got.append((d, mode, rem, E.stop(STEP)))
+    finally:
+        enable(False)
+    bad = ["dir %d: mode %d remaining %d, STOP returned %d" % g for g in got if g[1:] != (2, 0, 0)]
+    check(not bad, "want mode 2, remaining 0, STOP 0: " + "; ".join(bad))
+
+
+@case("stop_returns_completed")
+def stop_returns_completed():
+    fresh()
+    d0, d1 = legs()
+    enable(True)
+    try:
+        set_dir(d0)
+        E.set_pwm(STEP, P1500US, DUTY, 400)
+        E.start(STEP)
+        try:
+            time.sleep(0.1)
+            pre_rem = E.get_mode(STEP)[1]
+        finally:
+            ret = E.stop(STEP)
+            account(d0, stopped_emitted(400, ret))
+        post = E.get_mode(STEP)
+        back = stopped_emitted(400, ret)
+        train(d1, back)  # the rising edges the stopped leg made
+    finally:
+        enable(False)
+    pre_done = 400 - pre_rem
+    check(ret > 0, "STOP returned %d, want > 0" % ret)
+    check(pre_done <= ret <= 400, "STOP returned %d, want %d..400 (completed before STOP)" % (ret, pre_done))
+    return ("STOP returned %d; completed before STOP %d; after STOP mode %d remaining %d (400-remaining=%d); "
+            "reverse leg %d" % (ret, pre_done, post[0], post[1], 400 - post[1], back))
+
+
+@case("backlash_excluded")
+def backlash_excluded():
+    fresh()
+    traces = ([], [])
+    pair(10, backlash=5, traces=traces)
+    worst = max(rem for tr in traces for _, rem in tr)
+    check(worst <= 10, "remaining reached %d with count 10, backlash 5" % worst)
+
+
+@case("ramp_500us_duration")
+def ramp_500us_duration():
+    fresh()
+    traces = ([], [])
+    pair(400, period=500000, timeout=3.0, traces=traces)
+    durs = [train_duration(tr, 400) for tr in traces]
+    check(None not in durs, "could not measure a train: %r" % durs)
+    check(all(d < 2.0 for d in durs), "a train took over 2 s: %r" % durs)
+    return "%.1f ms / %.1f ms" % (durs[0] * 1000, durs[1] * 1000)
+
+
+@case("start_stop_storm")
+def start_stop_storm():
+    fresh()
+    before = dmesg_lines()
+    if gated():
+        # ENABLE high blocks steps: STOP after a random 0-2 ms, so some STOPs
+        # land near the timer's expiries (0.75 ms edge, 1.5 ms end of train).
+        set_dir(ARGS.first_dir)
+        for _ in range(1000):
+            E.set_pwm(STEP, P1500US, DUTY, 1)
+            E.start(STEP)
+            time.sleep(random.uniform(0, 0.002))
+            account(CUR_DIR, stopped_emitted(1, E.stop(STEP)))  # books nothing while gated
+        detail = "ENABLE high, STOP 0-2 ms after START"
+    else:
+        # One real pulse per cycle, DIR flipped each cycle: net zero over 1000.
+        enable(True)
+        try:
+            for i in range(1000):
+                d = (ARGS.first_dir + i) % 2
+                train(d, 1, timeout=0.5)
+                E.stop(STEP)
+        finally:
+            enable(False)
+        detail = "ENABLE low, one pulse per cycle, DIR flipped; STOP-versus-expiry race not covered"
+    mode = E.get_mode(STEP)[0]
+    bad = kernel_problems(dmesg_lines()[len(before):])
+    check(mode == 0, "mode %d after the storm, want 0" % mode)
+    check(not bad, "dmesg: %s" % " | ".join(bad[:5]))
+    return detail
+
+
+@case("rmmod_during_train")
+def rmmod_during_train():
+    if ARGS.which != "ours":
+        raise Skip("ours only")
+    if not gated():
+        raise Skip("needs --gating confirmed (ENABLE high must block steps)")
+    check(os.path.isfile(ARGS.ko), "missing %s; refusing to rmmod without a module to reload" % ARGS.ko)
+    held = other_holders()
+    check(not held, "%s held by %s; rmmod would fail (stop the holders first)" % (NODE, ", ".join(held)))
+    fresh()
+    before = dmesg_lines()
+    set_dir(ARGS.first_dir)
+    E.set_pwm(STEP, P1500US, DUTY, 200)
+    E.start(STEP)
+    E.close()  # release does not stop the train; an open fd would pin the module
+    problems = []
+    try:
+        time.sleep(0.1)
+        r = subprocess.run(["rmmod", MODULE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           universal_newlines=True)
+        if r.returncode:
+            problems.append("rmmod failed: %s" % r.stdout.strip())
+        else:
+            time.sleep(0.5)  # a late timer callback would fire by now
+            with open("/sys/kernel/debug/gpio") as f:
+                st = gpio_states(f.read())
+            outs = [n for n in CHAN_GPIO if n in st and st[n][0] == "out"]
+            if outs:
+                problems.append("after rmmod, gpio %s still outputs" % ",".join(map(str, outs)))
+            bad = kernel_problems(dmesg_lines()[len(before):])
+            if bad:
+                problems.append("dmesg after rmmod: %s" % " | ".join(bad[:5]))
+    finally:
+        if not module_loaded():
+            r = subprocess.run(["insmod", ARGS.ko], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               universal_newlines=True)
+            if r.returncode:
+                problems.append("insmod %s failed: %s" % (ARGS.ko, r.stdout.strip()))
+        if wait_node():
+            with open("/sys/kernel/debug/gpio") as f:
+                st = gpio_states(f.read())
+            notin = [n for n in CHAN_GPIO if st.get(n, ("?",))[0] != "in"]
+            if notin:
+                problems.append("after insmod, gpio %s not inputs" % ",".join(map(str, notin)))
+            restore_outputs(SAVED)
+        else:
+            problems.append("%s missing after insmod" % NODE)
+    check(not problems, "; ".join(problems))
+
+
+@case("enable_gating_check")
+def enable_gating_check():
+    fresh()  # ENABLE high
+    print("# ENABLE GATING CHECK: in %d s, 20 pulses at 1.5 ms on STEP with ENABLE HIGH (dir %d),"
+          " then 20 with DIR flipped. Watch and listen at the focuser." % (ARGS.gating_wait, ARGS.first_dir),
+          flush=True)
+    time.sleep(ARGS.gating_wait)
+    d0, d1 = legs()
+    print("# sending now", flush=True)
+    train(d0, 20)
+    train(d1, 20)
+    print("# done; did the focuser move or make a sound?", flush=True)
+    return "sent 20 + 20 pulses with ENABLE high; ask the owner what they saw"
+
+
+# --- setup and teardown -----------------------------------------------------
+
+SAVED = {}
+
+
+def save_outputs():
+    """{channel: level} for every channel in mode 1 except STEP. GET_LEVEL only
+    in mode 1 (in mode 0 it logs a line)."""
+    saved = {}
+    for ch in range(NCHAN):
+        if ch != STEP and E.get_mode(ch)[0] == 1:
+            saved[ch] = E.get_level(ch)
+    return saved
+
+
+def restore_outputs(saved):
+    """ENABLE high first, then every other saved output to its level; DIR is
+    an output even if it was not saved."""
+    global ENABLED
+    E.set_mode(ENABLE, 1)
+    E.set_level(ENABLE, 1)
+    ENABLED = False
+    for ch in sorted(saved):
+        if ch != ENABLE:
+            E.set_mode(ch, 1)
+            E.set_level(ch, saved[ch])
+    E.set_mode(DIR, 1)
+
+
+def compensate():
+    """Drive the ledger's balance back to zero (bounded, never after a timeout)."""
+    if NET == 0:
+        return
+    if SUSPECT or abs(NET) > MAX_COMPENSATE:
+        print("# NOT compensating a balance of %+d steps (%s); the focuser position may be off"
+              % (NET, "a train timed out" if SUSPECT else "too large"), flush=True)
+        return
+    n, d = abs(NET), (1 if NET > 0 else 0)
+    print("# compensating %+d steps (%d pulses, dir %d)" % (NET, n, d), flush=True)
+    enable(True)
+    try:
+        train(d, n)
+    finally:
+        enable(False)
+
+
+def teardown():
+    for what, fn in (("stop STEP", lambda: E.stop(STEP)),
+                     ("restore outputs", lambda: restore_outputs(SAVED)),  # DIR/ENABLE usable
+                     ("compensate", compensate),
+                     ("restore outputs", lambda: restore_outputs(SAVED)),
+                     ("stop STEP", lambda: E.stop(STEP))):
+        try:
+            fn()
+        except Exception as e:  # keep going: the remaining steps matter more
+            print("# teardown %s failed: %r" % (what, e), flush=True)
+    try:
+        print("# end: outputs %s, STEP mode/remaining %r, step ledger %+d"
+              % (sorted((ch, E.get_level(ch)) for ch in range(NCHAN) if ch != STEP and E.get_mode(ch)[0] == 1),
+                 E.get_mode(STEP), NET), flush=True)
+    except Exception as e:
+        print("# end state unreadable: %r" % e, flush=True)
+    E.close()
+
+
+def preconditions():
+    if os.geteuid() != 0:
+        return "run as root (debugfs, rmmod)"
+    if not os.path.exists(NODE):
+        return "%s missing; is %s loaded?" % (NODE, MODULE)
+    if process_running("zwoair_imager"):
+        return "zwoair_imager is running; run imager.sh stop first"
+    return None
+
+
+def main():
+    global ARGS, SAVED
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--which", choices=("stock", "ours"), required=True)
+    p.add_argument("--case", dest="only", metavar="NAME")
+    p.add_argument("--ko", default="/tmp/ours/eaf.ko", help="our module, re-inserted by rmmod_during_train")
+    p.add_argument("--gating", choices=("confirmed", "unconfirmed"), default="unconfirmed",
+                   help="whether enable_gating_check showed that ENABLE high blocks steps")
+    p.add_argument("--gating-wait", type=float, default=10.0, metavar="SECONDS",
+                   help="lead-in before enable_gating_check pulses")
+    p.add_argument("--first-dir", type=int, choices=(0, 1), default=0,
+                   help="direction of each pair's first leg (0 = towards higher positions)")
+    ARGS = p.parse_args()
+    why = preconditions()
+    if why:
+        print("ABORT: " + why, flush=True)
+        sys.exit(64)
+    SAVED = save_outputs()
+    print("# eaf conformance, which=%s gating=%s first_dir=%d; saved outputs %s"
+          % (ARGS.which, ARGS.gating, ARGS.first_dir, sorted(SAVED.items())), flush=True)
+    if SAVED.get(ENABLE, 1) != 1:
+        print("# ENABLE was low at start; it will be restored HIGH", flush=True)
+    cases = CASES if ARGS.only else [c for c in CASES if c[0] not in EXPLICIT_ONLY]
+    try:
+        restore_outputs(SAVED)  # ENABLE high, DIR an output
+        run(cases, ARGS.only)
+    finally:
+        teardown()
+
+
+if __name__ == "__main__":
+    main()

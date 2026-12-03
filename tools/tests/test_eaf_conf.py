@@ -1,0 +1,281 @@
+# SPDX-License-Identifier: GPL-2.0
+# Written from docs/specs/drivers/eaf.md, seestar-os commit c6a2e77.
+"""Pure helpers of eaf_conf.py, and its cases run against a fake driver that
+follows docs/specs/drivers/eaf.md (ioctls, Pulse train), on the host."""
+import argparse
+import errno
+import struct
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "validation" / "drivers" / "device" / "conformance"))
+import conf  # noqa: E402
+import eaf_conf as ec  # noqa: E402
+
+# The spec's ioctls table, verbatim.
+SPEC_HEX = {"GET_MODE": 0x800C4501, "SET_MODE": 0x400C4502, "GET_PWM": 0x80144503, "SET_PWM": 0x40144504,
+            "START": 0x40044505, "STOP": 0x40044506, "GET_LEVEL": 0x40084507, "SET_LEVEL": 0x40084508}
+
+
+def test_ioctl_numbers_match_spec_table():
+    assert ec.IOCTLS == SPEC_HEX
+
+
+def test_bad_numbers_keep_magic_and_size():
+    assert ec.ior("E", 0, 12) == 0x800C4500
+    assert ec.ior("E", 9, 12) == 0x800C4509
+    assert ec.ior("Z", 1, 12) == 0x800C5A01
+
+
+def test_struct_packing_sizes_and_order():
+    assert ec.pack_index(3) == bytearray(b"\x03\0\0\0")
+    assert len(ec.pack_work_mode(3)) == 12 and len(ec.pack_gpio_level(3)) == 8 and len(ec.pack_pwm(3)) == 20
+    assert ec.unpack_work_mode(struct.pack("<3I", 3, 2, 17)) == (3, 2, 17)
+    assert ec.unpack_pwm(ec.pack_pwm(3, 1500000, 50, 100, 5)) == (3, 1500000, 50, 100, 5)
+    assert ec.unpack_gpio_level(ec.pack_gpio_level(10, 1)) == (10, 1)
+
+
+def test_train_duration_from_first_decrement_to_zero():
+    trace = [(0.000, 400), (0.001, 400), (0.002, 399), (0.150, 10), (0.243, 0), (0.244, 0)]
+    assert ec.train_duration(trace, 400) == pytest.approx(0.241)
+
+
+def test_train_duration_unfinished_or_unstarted():
+    assert ec.train_duration([(0.0, 400), (0.1, 5)], 400) is None
+    assert ec.train_duration([(0.0, 400), (0.1, 400)], 400) is None
+    assert ec.train_duration([], 400) is None
+
+
+def test_stopped_emitted_counts_the_partial_pulse():
+    assert ec.stopped_emitted(400, 66) == 67
+    assert ec.stopped_emitted(400, 0) == 1
+    assert ec.stopped_emitted(400, 400) == 400
+    assert ec.stopped_emitted(400, 999) == 400
+
+
+def test_kernel_problems():
+    lines = ["[1.0] eaf: exit.", "[2.0] Unable to handle ... Oops: 17", "[3.0] WARNING: CPU: 0", "[4] BUG: x"]
+    assert ec.kernel_problems(lines) == lines[1:]
+
+
+# --- fake driver -------------------------------------------------------------
+
+SPEED = 10  # the fake runs 10x fast; the fixture shortens sleeps to match
+
+
+class FakeEaf(ec.Eaf):
+    """The spec's ioctl semantics on 13 channels; a train's remaining count
+    falls by one per period of wall time (no ramp) and the train ends when
+    GET_MODE sees remaining 0. Records every STEP train as (DIR level, ENABLE
+    level, both at START; pulses emitted)."""
+
+    def __init__(self, n=13):
+        super().__init__()
+        self.mode = [0] * n
+        self.level = [0] * n
+        self.pwm = [[0, 0, 0, 0] for _ in range(n)]  # period, duty, cntr, backlash
+        self.t0 = [None] * n
+        self.trains = []
+
+    def open(self):
+        pass
+
+    def close(self):
+        pass
+
+    def _remaining(self, ch):
+        period, _, cntr, backlash = self.pwm[ch]
+        if self.t0[ch] is None:
+            return 0
+        done = int(SPEED * (time.monotonic() - self.t0[ch]) / (max(period, 1) / 1e9)) - backlash
+        return max(0, cntr - max(done, 0))
+
+    def _end(self, ch, stopped):
+        if self.t0[ch] is None:
+            return 0
+        rem = self._remaining(ch)
+        cntr = self.pwm[ch][2]
+        done = cntr - rem
+        edges = ec.stopped_emitted(cntr, done) + self.pwm[ch][3] if stopped else cntr + self.pwm[ch][3]
+        self.trains.append(self.started + (edges,))
+        self.t0[ch] = None
+        self.final_rem = rem
+        return done
+
+    def ioctl(self, req, buf):
+        if (req >> 8) & 0xFF != ord("E") or not 1 <= req & 0xFF <= 8:
+            raise OSError(errno.EINVAL, "bad cmd")
+        nr = req & 0xFF
+        ch = struct.unpack_from("<I", buf)[0]
+        if ch >= len(self.mode):
+            raise OSError(errno.EINVAL, "index")
+        if nr == 1:
+            if self.t0[ch] is not None and self._remaining(ch) == 0:
+                self._end(ch, False)  # ended by itself: mode 2, remaining 0
+            rem = self._remaining(ch) if self.t0[ch] is not None else getattr(self, "final_rem", 0)
+            struct.pack_into("<3I", buf, 0, ch, self.mode[ch], rem)
+        elif nr == 2:
+            mode = struct.unpack_from("<3I", buf)[1]
+            if mode != self.mode[ch] and mode in (0, 1):
+                if self.mode[ch] == 2:
+                    self._end(ch, True)
+                self.mode[ch] = mode
+                self.level[ch] = 0
+        elif nr == 3:
+            struct.pack_into("<5I", buf, 0, ch, *self.pwm[ch])
+        elif nr == 4:
+            _, period, duty, cntr, backlash = struct.unpack_from("<5I", buf)
+            self._stop(ch)
+            if duty > 100:
+                raise OSError(errno.EINVAL, "duty")
+            self.pwm[ch] = [period, duty, cntr or 0xFFFFFFFF, backlash]
+        elif nr == 5:
+            period, duty = self.pwm[ch][:2]
+            if self.mode[ch] == 2 or period == 0 or not 1 <= duty <= 100:
+                raise OSError(errno.EINVAL, "start")
+            assert self.pwm[ch][2] != 0xFFFFFFFF, "unlimited train started"
+            self.mode[ch] = 2
+            self.started = (self.level[6], self.level[10])  # DIR, ENABLE at START
+            self.t0[ch] = time.monotonic()
+        elif nr == 6:
+            return self._stop(ch)
+        elif nr == 7:
+            if self.mode[ch] == 2:
+                raise OSError(errno.EINVAL, "pwm mode")
+            struct.pack_into("<I", buf, 4, self.level[ch])
+        elif nr == 8:
+            if self.mode[ch] != 1:
+                raise OSError(errno.EINVAL, "not output")
+            self.level[ch] = 1 if struct.unpack_from("<2I", buf)[1] else 0
+        return 0
+
+    def _stop(self, ch):
+        done = 0
+        if self.mode[ch] == 2:
+            if self.t0[ch] is not None:  # still running: a stop
+                done = self._end(ch, True)
+        self.mode[ch] = 0
+        return done
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    f = FakeEaf()
+    # The imager's idle state: 2 4 5 6 7 9 10 11 12 outputs; 9 10 12 high.
+    for ch in (2, 4, 5, 6, 7, 9, 10, 11, 12):
+        f.mode[ch] = 1
+    for ch in (9, 10, 12):
+        f.level[ch] = 1
+    monkeypatch.setattr(ec, "E", f)
+    monkeypatch.setattr(ec, "NET", 0)
+    monkeypatch.setattr(ec, "SUSPECT", False)
+    monkeypatch.setattr(ec, "ENABLED", False)
+    monkeypatch.setattr(ec, "dmesg_lines", lambda: [])
+    real_sleep = time.sleep
+    monkeypatch.setattr(ec.time, "sleep", lambda s: real_sleep(s / SPEED))
+    return f
+
+
+def run_cases(monkeypatch, capsys, names, **args):
+    a = dict(which="stock", only=None, ko="/nonexistent", gating="unconfirmed", gating_wait=0.0, first_dir=0)
+    a.update(args)
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(**a))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    cases = [c for c in conf.CASES if c[0] in names]
+    with pytest.raises(SystemExit) as e:
+        conf.run(cases)
+    ec.teardown()
+    return e.value.code, capsys.readouterr().out
+
+
+DEFAULT = [n for n, _ in conf.CASES if n not in ec.EXPLICIT_ONLY]
+
+
+def net_steps(trains, enable_only=False):
+    """Signed steps of the recorded trains (DIR 0 = +)."""
+    return sum((e if d == 0 else -e) for d, en, e in trains if not enable_only or en == 0)
+
+
+def test_all_default_cases_pass_on_spec_fake_and_net_zero(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, DEFAULT)
+    assert code == 0, out
+    assert "PASS ramp_500us_duration: " in out and " ms / " in out
+    assert "SKIP rmmod_during_train: ours only" in out
+    assert "enable_gating_check" not in out
+    assert ec.NET == 0 and "compensating" not in out
+    assert net_steps(fake.trains) == 0
+    assert all(e > 0 for _, _, e in fake.trains)
+    # end state: ENABLE high, saved outputs back, STEP stopped (mode 0)
+    assert fake.level[10] == 1 and fake.mode[10] == 1 and fake.mode[3] == 0
+    assert [fake.level[c] for c in (2, 4, 5, 7, 9, 11, 12)] == [0, 0, 0, 0, 1, 0, 1]
+
+
+def test_first_dir_1_is_also_net_zero(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, ["count_and_remaining", "stop_returns_completed"], first_dir=1)
+    assert code == 0, out
+    assert fake.trains[0][0] == 1 and net_steps(fake.trains) == 0
+
+
+def test_every_enable_low_train_is_bounded_and_paired(fake, monkeypatch, capsys):
+    run_cases(monkeypatch, capsys, DEFAULT)
+    low = [t for t in fake.trains if t[1] == 0]
+    assert low and net_steps(low) == 0
+
+
+def test_gating_confirmed_storm_keeps_enable_high(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, ["start_stop_storm"], gating="confirmed")
+    assert code == 0, out
+    assert "ENABLE high, STOP 0-2 ms after START" in out
+    assert all(en == 1 for _, en, _ in fake.trains)
+
+
+def test_gating_unconfirmed_storm_one_pulse_per_cycle(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, ["start_stop_storm"])
+    assert code == 0, out
+    assert len(fake.trains) == 1000 and all(e == 1 and en == 0 for _, en, e in fake.trains)
+    assert net_steps(fake.trains) == 0
+
+
+def test_rmmod_skips_without_confirmed_gating(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, ["rmmod_during_train"], which="ours")
+    assert code == 0 and "SKIP rmmod_during_train: needs --gating confirmed" in out
+
+
+def test_gating_check_runs_only_by_name_and_is_net_zero(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, ["enable_gating_check"])
+    assert code == 0, out
+    assert "PASS enable_gating_check" in out
+    assert [(en, e) for _, en, e in fake.trains] == [(1, 20), (1, 20)]
+    assert net_steps(fake.trains) == 0
+
+
+def test_stop_return_is_checked_and_reported(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, ["stop_returns_completed"])
+    assert code == 0, out
+    assert "PASS stop_returns_completed: STOP returned " in out
+
+
+def test_imbalance_is_compensated_at_teardown(fake, monkeypatch, capsys):
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="unconfirmed"))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    ec.enable(True)
+    ec.train(0, 7)
+    ec.enable(False)
+    ec.teardown()
+    assert "compensating +7 steps" in capsys.readouterr().out
+    assert ec.NET == 0 and net_steps(fake.trains) == 0
+
+
+def test_suspect_ledger_is_not_compensated(fake, monkeypatch, capsys):
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="unconfirmed"))
+    monkeypatch.setattr(ec, "NET", 5)
+    monkeypatch.setattr(ec, "SUSPECT", True)
+    ec.SAVED = ec.save_outputs()
+    ec.teardown()
+    assert "NOT compensating a balance of +5" in capsys.readouterr().out
+    assert fake.trains == []

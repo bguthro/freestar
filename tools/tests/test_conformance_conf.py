@@ -84,3 +84,11 @@ def test_proc_state_zombie_and_live():
 
 def test_proc_state_comm_with_parens_and_spaces():
     assert conf.proc_state("77 (odd) name)) R 1 77 77") == "R"
+
+
+def test_run_prints_returned_detail_after_pass(capsys):
+    with pytest.raises(SystemExit) as e:
+        conf.run([("plain", lambda: None), ("measured", lambda: "241.3 ms / 240.9 ms")])
+    assert e.value.code == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "PASS plain", "PASS measured: 241.3 ms / 240.9 ms"]

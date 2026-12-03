@@ -5,9 +5,10 @@
 
 A *_conf.py script registers cases with @case(name) and calls run(CASES, only).
 Each case passes by returning, fails with Fail (or any other exception) and is
-skipped with Skip. run() prints one line per case
+skipped with Skip. A case may return a string, printed after its PASS (e.g.
+measured values). run() prints one line per case
 
-    PASS name | FAIL name: why | SKIP name: why
+    PASS name | PASS name: detail | FAIL name: why | SKIP name: why
 
 and exits with the number of failures. Copy this file next to the *_conf.py
 scripts on the scope.
@@ -51,7 +52,7 @@ def run(cases, only=None):
         if only is not None and name != only:
             continue
         try:
-            fn()
+            detail = fn()
         except Skip as e:
             print("SKIP %s: %s" % (name, e), flush=True)
         except Fail as e:
@@ -61,7 +62,10 @@ def run(cases, only=None):
             failures += 1
             print("FAIL %s: %r" % (name, e), flush=True)
         else:
-            print("PASS %s" % name, flush=True)
+            if detail is None:
+                print("PASS %s" % name, flush=True)
+            else:
+                print("PASS %s: %s" % (name, detail), flush=True)
     sys.exit(failures)
 
 

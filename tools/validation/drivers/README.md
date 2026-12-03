@@ -36,11 +36,12 @@ The stock results below are the baselines (OBSERVED 2026-12-02, firmware 7.75).
 | `device/led_cycle.py`, `device/led_style.py` | scope | LED commands with line sampling; read the current style |
 | `device/gpio_duty.sh` | scope (root) | fraction of samples a GPIO reads high |
 | `device/cam_sync_sample.sh` | scope (root) | `master-gpios`, `xvs-gpios`, XHS PWM, `imx462_hrtimer` expiry |
-| `device/swap.sh` | scope (root) | swap `eaf`, `pwrled_gpio` or `pwm_gpio` between stock and ours |
+| `device/swap.sh` | scope (root) | swap `eaf`, `pwrled_gpio` or `pwm_gpio` between stock and ours (`--stop-holders` for `eaf`, `pwm_gpio`) |
 | `device/imager.sh` | scope (root) | `stop`/`start` the imager (daemon paused/resumed) around a conformance test |
 | `device/lib.sh` | scope | shared daemon/imager helpers, sourced by `swap.sh` and `imager.sh` |
 | `device/conformance/conf.py` | scope | conformance runner: `@case`, `PASS`/`FAIL`/`SKIP` lines, exit code = failures |
 | `device/conformance/pwrled_conf.py` | scope (root) | `pwrled_gpio` conformance cases |
+| `device/conformance/eaf_conf.py` | scope (root) | `eaf` conformance cases (the focuser moves, net zero) |
 
 Host scripts copy what they need to `/tmp/seestar-validation` on the scope
 and delete it afterwards. Run them as:
@@ -56,11 +57,12 @@ unit-tested in `tools/tests/test_validation_summaries.py`.
     ssh pi@seestar.local 'mkdir -p /tmp/ours /tmp/seestar-validation'
     scp device/swap.sh device/lib.sh pi@seestar.local:/tmp/seestar-validation/
     scp our.ko pi@seestar.local:/tmp/ours/eaf.ko
-    ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf ours'
+    ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf ours --stop-holders'
     ... run the checks ...
-    ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf stock'
+    ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf stock --stop-holders'
 
-(`swap.sh` needs `lib.sh` in the same directory). Our module must keep the stock module
+(`swap.sh` needs `lib.sh` in the same directory; `--stop-holders` may go
+anywhere after the script name). Our module must keep the stock module
 name and device node, so the app and `rc.local` find it.
 
 Holders (OBSERVED 2026-12-02):
@@ -74,14 +76,32 @@ Holders (OBSERVED 2026-12-02):
 
 The imager launches `sudo zwoair_file_server`, and the `sudo` wrapper
 inherits the imager's open descriptors. It survives an imager restart, so
-stopping the imager does **not** free `eaf` or `pwm_gpio`. Whether a new imager
-relaunches the file server if it is gone is not yet known. `air_ble` is
-restarted with `/home/pi/ASIAIR/bin/bluetooth.sh start`. `swap.sh` stops only
-the imager and aborts while other holders remain; so today it can swap only
-`pwrled_gpio`. Swapping `eaf` or `pwm_gpio` needs a holder procedure (planned
-in `docs/superpowers/plans/2026-12-02-open-misc-drivers.md`, Task 4).
-The camera modules are also held by the media pipeline and need their own
-procedure.
+stopping the imager does **not** free `eaf` or `pwm_gpio`. Without a flag,
+`swap.sh` stops only the imager and aborts while other holders remain, so it
+can swap only `pwrled_gpio`.
+
+`swap.sh … --stop-holders` is the holder procedure:
+
+1. After stopping the imager, it prints and stops (TERM, then KILL after 5 s)
+   the file server, both the `sudo` wrapper and its child, and for `pwm_gpio`
+   also `air_ble`. It records each one's cwd and user. `bsa_server` is left
+   running.
+2. If the node is still held, it aborts: it resumes the daemon, restarts the
+   holders and exits 1.
+3. It swaps the module, resumes the daemon and waits for the imager.
+4. It waits up to 30 s for the imager to relaunch the file server. The
+   imager's strings contain a launch command for it (INFERRED that a fresh
+   imager runs it; when is unknown). If it doesn't come back, the script
+   starts it detached (`setsid sudo …/zwoair_file_server`) from its recorded
+   cwd, without the imager's `killall -2 nginx`.
+5. For `pwm_gpio`, it restarts `air_ble` detached, as its recorded user
+   (`pi`) from its recorded cwd (`/tmp/bsa_server/config`).
+6. It prints `state:` lines for the imager, each holder and the node's
+   holders. It exits 1 if one of them is not running.
+
+It needs `setsid`, `su` and `sudo`, and checks for them before stopping
+anything. The camera modules are also held by the media pipeline and need
+their own procedure.
 
 ## Conformance tests
 
@@ -128,7 +148,49 @@ back at exit, also after a failure.
 | `invalid_keeps_lines` | after `2` then `x` (`EFAULT`), line 86 is still high |
 | `rmmod_during_breathe` | ours only: `9`, `rmmod pwrled_gpio`, no new `Oops`/`BUG`/`WARNING` in `dmesg`, `insmod --ko` again, `/dev/pwrled-misc` back |
 
-The runner's helpers are unit-tested in `tools/tests/test_conformance_conf.py`.
+`eaf_conf.py` (`docs/specs/drivers/eaf.md`) **moves the focuser**. Channel 3
+is STEP, 6 is DIR (0 = towards higher positions) and 10 is ENABLE
+(active-low). Every train sent with ENABLE low is paired with an equal one in
+the other direction, so the net motion is zero. The largest excursion is 400
+steps (`ramp_500us_duration`, `stop_returns_completed`). Before a run, check
+that the focuser is at least 400 steps from the end it moves towards first
+(positions 0–2600), or pick the other end with `--first-dir 1`.
+
+Safety net and restore:
+- The script keeps a ledger of the steps it believes it emitted. At exit it
+  drives any non-zero balance back (up to 500 steps), except after a train
+  timed out, when it only prints the balance.
+- At start it saves every static output (mode 1). At exit it writes them back
+  with ENABLE high, and leaves STEP stopped (an input).
+
+Extra options:
+- `--gating confirmed|unconfirmed` (default `unconfirmed`): whether
+  `enable_gating_check` showed that ENABLE high blocks steps.
+- `--gating-wait SECONDS` (default 10): the lead-in before
+  `enable_gating_check` pulses.
+- `--first-dir 0|1`: the direction of each pair's first leg.
+- `--ko PATH` (default `/tmp/ours/eaf.ko`): our module, used by
+  `rmmod_during_train`.
+
+| case | checks |
+|---|---|
+| `open_ioctl_numbers` | GET_MODE and GET_PWM succeed on channels 0–12; channel 13 gives `EINVAL` |
+| `errno_bad_magic`, `errno_number_0`, `errno_number_9` | magic `'Z'`, number 0 and number 9 give `EINVAL` |
+| `errno_duty_101` | SET_PWM with duty 101 gives `EINVAL`; GET_PWM is unchanged |
+| `errno_start_period_0` | ENABLE high: START after SET_PWM with period 0 gives `EINVAL` |
+| `errno_start_twice` | net-zero pair of 20 at 1.5 ms; a second START during the first leg gives `EINVAL` |
+| `set_pwm_returns_to_input` | ENABLE high: STEP SET_MODE 1, then SET_PWM; GET_MODE reports 0 |
+| `count_and_remaining` | net-zero pair of 20 at 1.5 ms; each leg ends in mode 2 with remaining 0, and STOP then returns 0 |
+| `stop_returns_completed` | 400 at 1.5 ms, STOP after 0.1 s: the return value is > 0 and lies between the count completed before STOP and 400. The reverse leg is the return value + 1 (the partial pulse has risen). PASS prints the values |
+| `backlash_excluded` | net-zero pair, count 10 and backlash 5; remaining never exceeds 10 |
+| `ramp_500us_duration` | net-zero pair of 400 at 500,000 ns, polled every ~1 ms; each train takes < 2 s. PASS prints both durations (compare stock and ours within 5 %) |
+| `start_stop_storm` | 1000 START/STOP cycles of count 1; then mode 0 and no new `Oops`/`BUG`/`WARNING`. `--gating confirmed`: ENABLE high and STOP a random 0–2 ms after START (near the timer's expiries). Otherwise: ENABLE low, DIR flipped every cycle, and STOP after remaining 0 (the STOP-versus-expiry race is not covered) |
+| `rmmod_during_train` | ours and `--gating confirmed` only: ENABLE high, a train of 200 at 1.5 ms, `rmmod eaf` after 0.1 s. Then no oops, no channel line left an output, `insmod --ko` works, and all 13 lines are inputs. Fails first if another process holds `/dev/eaf-misc` (rmmod would be refused) |
+| `enable_gating_check` | **only with `--case enable_gating_check`**, while the owner watches: after `--gating-wait` s, ENABLE high, 20 pulses at 1.5 ms with DIR 0, then 20 with DIR 1 |
+
+The runner's helpers are unit-tested in `tools/tests/test_conformance_conf.py`;
+`eaf_conf.py`'s helpers, and its cases against a fake driver that follows the
+spec, in `tools/tests/test_eaf_conf.py`.
 
 ## Stock baselines (OBSERVED 2026-12-02)
 
