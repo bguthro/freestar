@@ -17,6 +17,10 @@ class PartitionImage:
     sha256: str
     partuuid: str
     start_sector: int
+    # With --compress: "zstd", and the sha256 of the stored (compressed) file.
+    # sha256/size_bytes always describe the raw partition content.
+    compression: str | None = None
+    stored_sha256: str | None = None
 
 
 @dataclass
@@ -78,8 +82,12 @@ def _sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def verify_images(manifest: BackupManifest, bundle_dir) -> list[str]:
-    """Return mismatch descriptions (empty list = all images verified)."""
+def verify_images(manifest: BackupManifest, bundle_dir, *, deep: bool = False) -> list[str]:
+    """Return mismatch descriptions (empty list = all images verified).
+
+    A compressed image is checked against its stored_sha256 (no decompression).
+    With deep=True it is also decompressed and checked against the raw sha256
+    and size."""
     bundle = Path(bundle_dir)
     images = list(manifest.partitions)
     for extra in (manifest.preamble, manifest.backup_gpt):
@@ -91,7 +99,26 @@ def verify_images(manifest: BackupManifest, bundle_dir) -> list[str]:
         if not path.is_file():
             problems.append(f"{im.filename}: missing")
             continue
+        if im.compression is None:
+            actual = _sha256_file(path)
+            if actual != im.sha256:
+                problems.append(f"{im.filename}: sha256 mismatch (expected {im.sha256}, got {actual})")
+            continue
+        if im.compression != "zstd":
+            problems.append(f"{im.filename}: unknown compression {im.compression!r}")
+            continue
         actual = _sha256_file(path)
-        if actual != im.sha256:
-            problems.append(f"{im.filename}: sha256 mismatch (expected {im.sha256}, got {actual})")
+        if actual != im.stored_sha256:
+            problems.append(f"{im.filename}: sha256 mismatch (expected {im.stored_sha256}, got {actual})")
+            continue
+        if deep:
+            from .compress import CompressError, _hash_decompressed
+            try:
+                sha, size = _hash_decompressed(path)
+            except CompressError as e:
+                problems.append(str(e))
+                continue
+            if sha != im.sha256 or size != im.size_bytes:
+                problems.append(f"{im.filename}: decompressed content mismatch (expected "
+                                f"{im.size_bytes} bytes {im.sha256}, got {size} bytes {sha})")
     return problems

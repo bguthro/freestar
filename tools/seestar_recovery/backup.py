@@ -6,6 +6,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .compress import compress_image
 from .discover import DeviceProfile
 from .manifest import (
     DATA_PARTITION_LABEL,
@@ -96,8 +97,12 @@ def _image(
 
 
 def run_backup(
-    runner: CommandRunner, profile: DeviceProfile, out_dir: Path, *, include_data: bool = False
+    runner: CommandRunner, profile: DeviceProfile, out_dir: Path, *, include_data: bool = False,
+    compress: bool = False,
 ) -> BackupManifest:
+    """SSH backup. With compress, each image is zstd-compressed (and round-trip
+    checked) right after it is read and verified, so the bundle never holds
+    more than one raw image at a time."""
     if not profile.root_is_ro:
         raise BackupError("root not read-only; refusing inconsistent backup")
     out_dir = Path(out_dir)
@@ -121,21 +126,22 @@ def run_backup(
     if sz.returncode != 0 or total_sectors <= GPT_BACKUP_SECTORS:
         raise BackupError(f"cannot determine size of {profile.emmc_dev}")
 
-    preamble = _image(
+    done = (lambda im: compress_image(out_dir, im)) if compress else (lambda im: im)
+    preamble = done(_image(
         runner, out_dir, "preamble", profile.emmc_dev,
         sector_size=ss, count=profile.first_part_start_sector,
-    )
-    backup_gpt = _image(
+    ))
+    backup_gpt = done(_image(
         runner, out_dir, "backup_gpt", profile.emmc_dev,
         sector_size=ss, skip=total_sectors - GPT_BACKUP_SECTORS, count=GPT_BACKUP_SECTORS,
         start_sector=total_sectors - GPT_BACKUP_SECTORS,
-    )
+    ))
     images = [
-        _image(
+        done(_image(
             runner, out_dir, p.partlabel, p.dev,
             sector_size=ss, partuuid=p.partuuid, start_sector=p.start_sector,
             expected_size=p.size_bytes,
-        )
+        ))
         for p in wanted
     ]
 
@@ -204,8 +210,10 @@ def run_backup_usb(
     loader: Path,
     profile: DeviceProfile | None = None,
     include_data: bool = False,
+    compress: bool = False,
 ) -> BackupManifest:
     """Read-only USB backup in Maskrom (`loader` downloaded); same bundle format as run_backup."""
+    done = (lambda im: compress_image(out_dir, im)) if compress else (lambda im: im)
     flash_sectors = tool.prepare_maskrom(loader)
     gpt = tool.read_gpt()  # read once: reused for the profile and the device size
     if profile is None:
@@ -250,12 +258,13 @@ def run_backup_usb(
                 "The primary GPT in preamble.img is authoritative.",
                 file=sys.stderr,
             )
+    preamble, backup_gpt = done(preamble), done(backup_gpt)
     images = [
-        _image_usb(
+        done(_image_usb(
             tool, out_dir, p.partlabel, start_sector=p.start_sector,
             sector_len=p.size_bytes // ss, sector_size=ss,
             source_dev=p.dev, partuuid=p.partuuid,
-        )
+        ))
         for p in wanted
     ]
     return BackupManifest(

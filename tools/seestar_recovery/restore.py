@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import dataclasses
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -30,6 +32,8 @@ def plan_restore(
     bundle_dir,
     allow_bootloader: bool = False,
     allow_foreign: bool = False,
+    scratch_dir=None,
+    decompress: bool = True,
 ) -> list[RestoreAction]:
     """Validate every target and return write actions; raises before any write.
 
@@ -42,6 +46,14 @@ def plan_restore(
       5. the device must expose a recognizable bootloader partition (fail
          closed on unknown models) unless allow_bootloader
     `bundle_dir` is required so the SHA guard cannot be skipped.
+
+    Compressed images (`compression = "zstd"`): the stored file must match
+    stored_sha256. Then, after every target has passed the checks above and
+    `scratch_dir` has room for all of them, each is decompressed into
+    `scratch_dir` and must reproduce the raw sha256 and size; the action points
+    at that raw file, so `scratch_dir` must outlive the write. With
+    decompress=False (a dry run) actions point at the `.zst` files and the raw
+    check is left to the real run.
     """
     bundle = Path(bundle_dir)
     images = {p.name: p for p in manifest.partitions}
@@ -106,6 +118,18 @@ def plan_restore(
         path = bundle / img.filename
         if not path.is_file():
             raise RestoreError(f"{name}: image file {img.filename} missing from bundle")
+        if img.compression is not None:
+            if img.compression != "zstd":
+                raise RestoreError(f"{name}: unknown compression {img.compression!r}")
+            if decompress and scratch_dir is None:
+                raise RestoreError(f"{name}: compressed image needs a scratch directory to "
+                                   "decompress into")
+            actual = _sha256_file(path)
+            if actual != (img.stored_sha256 or "").lower():
+                raise RestoreError(f"{name}: sha256 mismatch of {img.filename} (expected "
+                                   f"{img.stored_sha256}, got {actual})")
+            actions.append(RestoreAction(name, path, part.dev, img.size_bytes))
+            continue
         real_size = path.stat().st_size
         if real_size != img.size_bytes:
             raise RestoreError(
@@ -123,7 +147,40 @@ def plan_restore(
                 f"{name}: sha256 mismatch (expected {img.sha256}, got {actual})"
             )
         actions.append(RestoreAction(name, path, part.dev, img.size_bytes))
+    if decompress:
+        actions = _decompress_actions(actions, images, Path(scratch_dir) if scratch_dir else None)
     return actions
+
+
+def _decompress_actions(actions: list[RestoreAction], images: dict,
+                        scratch: Path | None) -> list[RestoreAction]:
+    pending = [a for a in actions if images[a.name].compression is not None]
+    if not pending:
+        return actions
+    from .compress import CompressError, decompress_image
+    need = sum(images[a.name].size_bytes for a in pending)
+    free = shutil.disk_usage(scratch).free
+    if free < need:
+        raise RestoreError(f"scratch directory {scratch} has {free} bytes free but the "
+                           f"compressed images need {need} bytes decompressed "
+                           "(use --scratch-dir)")
+    out = []
+    for a in actions:
+        img = images[a.name]
+        if img.compression is None:
+            out.append(a)
+            continue
+        dest = scratch / f"{a.name}.img"
+        try:
+            sha, size = decompress_image(a.image_path, dest)
+        except CompressError as e:
+            raise RestoreError(f"{a.name}: {e}") from None
+        if sha != img.sha256.lower() or size != img.size_bytes:
+            raise RestoreError(f"{a.name}: decompressed image does not match the manifest "
+                               f"(expected {img.size_bytes} bytes {img.sha256}, got {size} "
+                               f"bytes {sha})")
+        out.append(dataclasses.replace(a, image_path=dest))
+    return out
 
 
 def _mounts(runner: CommandRunner) -> dict[str, str]:

@@ -293,7 +293,7 @@ def test_backup_cli_via_usb(tmp_path, monkeypatch):
     seen = {}
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: tool)
 
-    def fake_usb(t, out, *, loader, profile=None, include_data=False):
+    def fake_usb(t, out, *, loader, profile=None, include_data=False, compress=False):
         seen["usb"] = (t, Path(out), include_data, loader)
         return BackupManifest("0.1", "2026-11-13T00:00:00Z", "", "", 512,
                               None, None, [], [])

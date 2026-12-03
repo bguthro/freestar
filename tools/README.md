@@ -61,22 +61,36 @@ Notes:
   that are absent on this unit (e.g. ASIAIR-specific files) are skipped with a
   warning rather than aborting the backup.
 
-### Compressing a bundle
+### Compressing a bundle (`--compress`)
 
-Bundles are written **uncompressed** (one raw `.img` per partition), so they are
-directly restorable and `--verify-only`-able — but they are large (an S50 system
-bundle is ~6 GB) and slow to move over a network. The images compress well
-(rootfs ~40%, zero/boot regions ~9%): a full bundle packs to **~2.4× smaller**.
-For now, compress a finished bundle by hand before archiving it:
+By default each partition is one raw `.img`. An S50 system bundle is about
+6 GB, which is slow to move over a network. With `--compress` (needs the
+`zstd` command on `PATH`), each image is stored as `<name>.img.zst` instead.
+That's about 2.4× smaller overall: rootfs to about 40 %, zero and boot regions
+to about 9 %. It works with `--via ssh` and `--via usb`:
+
+    seestar-backup --user <user> --out ~/seestar-backup --compress
+
+- Each image is read and checked against the device's hash as usual, then
+  compressed. The `.zst` is decompressed again and must reproduce that hash
+  before the raw `.img` is deleted. At most one raw image exists at a time.
+- In `manifest.json`, `sha256` and `size_bytes` still describe the **raw**
+  partition content. `compression` (`"zstd"`) and `stored_sha256` (the `.zst`
+  file) are added. Manifests without these fields are uncompressed bundles.
+- `seestar-backup --verify-only DIR` checks each `.zst` against
+  `stored_sha256` without decompressing. Add `--deep` to also decompress and
+  check the raw content.
+- `seestar-restore` decompresses each target into a scratch directory, with
+  the free space checked first, and checks the raw sha256 and size **before
+  any write**. Then it writes and removes the scratch copy. Use `--scratch-dir`
+  when the system temp directory is small, or when the bundle is on a network
+  mount. `--dry-run` checks `stored_sha256` only.
+- For manual `rkdeveloptool wl`, decompress first: `zstd -d <name>.img.zst`.
+
+An existing uncompressed bundle can still be archived by hand:
 
     tar -C ~ -cf - seestar-backup | zstd -3 -T0 -o seestar-backup.tar.zst
     shasum -a 256 seestar-backup.tar.zst > seestar-backup.tar.zst.sha256
-    # restore/verify later:
-    zstd -d -c seestar-backup.tar.zst | tar -x -C ~    # then seestar-backup --verify-only
-
-> **Planned:** a native `--compress` (zstd) option that writes `<name>.img.zst`
-> and records the compressed-file sha256 in the manifest, so compressed bundles
-> stay directly verifiable and restorable. Not yet implemented.
 
 ### Backup over USB-C (Maskrom)
 
@@ -270,7 +284,9 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 1. Put the scope in Maskrom with the loader downloaded
    ([Entering Maskrom](#entering-maskrom-required-for-any-usb-read-or-write)).
    Confirm `rkdeveloptool ld` says `Maskrom` and `rkdeveloptool rfi` succeeds.
-2. For each backup image, take its `start_sector` from `manifest.json` and run:
+2. For each backup image, take its `start_sector` from `manifest.json` and run
+   (for a compressed bundle, `zstd -d <name>.img.zst` first and check the
+   result's sha256 against `sha256` in the manifest):
 
        rkdeveloptool wl <start_sector> <image>
 
