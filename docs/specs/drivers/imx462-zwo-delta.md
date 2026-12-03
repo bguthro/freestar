@@ -192,6 +192,48 @@ not by the sensor's frame counter. A replacement must keep this, or it loses
 the long-exposure capability. `zwoair_imager` reports "Camera set long
 exposure ctrl failed." when it fails (READ).
 
+### Observed on the unit (2026-12-02)
+
+Firmware 7.75. The app's continuous (preview) exposure was set to 5000 ms and
+a star-mode view was started with no target (the arm stayed closed, nothing
+moved), run for about 40 s, stopped, and the setting restored to 500 ms.
+Meanwhile `master-gpios` (79), `xvs-gpios` (71), the `ff440010` PWM state
+(`/sys/kernel/debug/pwm`) and `imx462_hrtimer` in `/proc/timer_list` were
+sampled every 0.25 s. (OBSERVED)
+
+| time from view start | master (79) | XHS PWM | `imx462_hrtimer` |
+|---|---|---|---|
+| idle before | 0 | requested, **not enabled** (29,625 ns, 83 ns, inverse) | absent |
+| +0 s | **1** (slave) | not enabled | absent |
+| +0.3 s | 1 | **enabled**, same period and duty | **armed**, period exactly **4.833000 s** (8 intervals) |
+| view stopped (+40 s) | 1 | not enabled | **cancelled** |
+| idle later | 0 | not enabled | absent |
+
+This confirms, on the hardware:
+
+- a long preview exposure switches the sensor to **slave mode**
+  (`master-gpios` 1) and the SoC then times frames with the hrtimer while the
+  PWM supplies XHS, as in [Streaming](#streaming);
+- on stop, the PWM is disabled and the timer cancelled with XVS left high;
+  `master-gpios` stays 1 until the next exposure change, which fits it being
+  set by the exposure control rather than by stop.
+
+Not confirmed: the single-line-time XVS low pulses (about 30 µs, far below the
+sampling interval), and why a 5000 ms request gives a 4833 ms period
+(**unresolved**: the imager's ms-to-lines conversion, or the driver's
+lines-to-ms arithmetic).
+
+Consumer notes (OBSERVED, same session): scenery view runs auto-exposure
+(about 2.1 s here, so master mode) and caps manual exposure at 1 s
+(`isp_range_exp_us_scenery` = 30 µs – 1 s), so it never reaches slave mode.
+Star-mode continuous exposure does.
+
+Method caution: `v4l2-ctl --get-ctrl` on the sensor subdev is **not**
+read-only. Each open runs the subdev open handler, which resets HFLIP, VFLIP,
+the test pattern and VBLANK ([Window crop](#window-crop-set_selection)). An earlier attempt
+polled it during a view; `zwoair_imager` was restarted afterwards to re-apply
+its settings. Use debugfs and `/proc/timer_list` instead.
+
 ## ioctls
 
 The public `RKMODULE_*` set is kept, with these changes (READ):
@@ -262,3 +304,5 @@ stock module (READ, sha256 index).
 - The accepted range of `cam_s_off`.
 - The meaning of `0x309c` and the reserved registers `0x300e` and `0x3013`.
 - Whether HDR×2 is used by any ZWO consumer.
+- Why a 5000 ms continuous exposure gives a 4833 ms slave period (OBSERVED
+  2026-12-02): the imager's conversion or the driver's arithmetic.
