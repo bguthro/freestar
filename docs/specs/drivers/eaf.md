@@ -274,12 +274,12 @@ open at idle, OBSERVED 2026-12-02):
     **unresolved** (to be specified from its decompilation);
   - its consumer uses more channels (13, 14 and 15 appear in the S30 open
     sequence), so the S30 DT has more `gpios`.
-- **32-bit `S30P`** (v2.6.1–v3.3.1): no `eaf.ko`. It ships `dw9800-vcm.ko`,
+- **32-bit `S30P` folder** (v2.6.1–v3.3.1, likely pre-release hardware; see the naming note below): no `eaf.ko`. It ships `dw9800-vcm.ko`,
   and `zwoair_imager` has a `dw9800` (I²C voice-coil) focuser back end for
   camera id 1 and an S30P path (READ). Out of scope here.
 - **64-bit `S30 Pro` / `S50 Pro`** (v3.4.0+): no `eaf.ko` either; their focuser
   path is not analysed.
-- Naming: **`S30P` / `S50P`** are 32-bit (RV1126, Linux 4.19) model folders in packages v2.6.1–v3.3.1; **`S30 Pro` / `S50 Pro`** are the 64-bit (`iscope_64`, Linux 6.1 aarch64) folders from v3.4.0. Whether they are the same products on new hardware is **unresolved** (READ, `drivers_index.json`).
+- Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 aarch64; owner's statement, consistent with the packages). The 32-bit packages v2.6.1–v3.3.1 also carry **`S30P` / `S50P`** folders (imx585/imx586 sensors, `dw9800` focus motor), and the 32-bit update script handles a unit reporting itself as `S30P` (READ, `update_package.sh`). These folders disappear in v3.4.0, when the 64-bit Pro packages appear, so they most likely served pre-release 32-bit Pro hardware (INFERRED); no shipping 32-bit Pro model is known.
 
 ## Version history
 

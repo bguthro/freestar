@@ -244,8 +244,9 @@ Consumer: `zwoair_imager` (`img_cam_mipi::SetCamOffset`) runs `sudo sh -c
 ## Model variants
 
 Only the S50 ships `imx462.ko` (READ, `drivers_index.json`). Other models use
-other sensors, not compared: the S30 uses `imx662` (plus `gc2083`); the 32-bit
-`S30P` uses `imx585`/`imx586`; the 32-bit `S50P` uses `imx585`.
+other sensors, not compared: the S30 uses `imx662` (plus `gc2083`); the `S30P` and `S50P`
+folders of the 32-bit packages up to v3.3.1 (likely pre-release Pro hardware,
+INFERRED) carry `imx585`/`imx586` and `imx585`.
 
 ## Version history
 

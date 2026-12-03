@@ -97,8 +97,8 @@ written by `rc.local`, the media and V4L2 node layout, and `.modinfo`
 
 ## Model variants
 
-The S30 and `S50N` share a different ZWO build (`684d5363…`), and the 32-bit
-`S30P` has its own (`e70012ac…`). Neither is compared here (READ,
+The S30 and `S50N` share a different ZWO build (`684d5363…`), and the `S30P`
+folder of the 32-bit packages up to v3.3.1 has its own (`e70012ac…`). Neither is compared here (READ,
 `drivers_index.json`).
 
 ## Version history
