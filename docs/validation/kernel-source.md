@@ -17,6 +17,11 @@ modules and software unchanged.**
   driver probe succeeds or fails exactly as on stock. The build recipe and
   config are in `tools/kernel/`.
 - **No public ZWO kernel source** was found.
+- **Modules:** every stock in-tree module, and `exfat` (arter97
+  `5.8-2arter97`, out of tree), now builds from source with the same
+  functions as stock's (not yet loaded on the unit). Binary-only, besides
+  ZWO's: `ak09915` (magnetometer, no public source found) and `galcore_puma`
+  (Rockchip NPU prebuilt).
 - **ZWO-only drivers** (no public source): `eaf` (focuser), `pwm_gpio`,
   `pwrled_gpio`, `zwo-beeper`, and ZWO's revisions of `imx462` and
   `video_rkcif`. The `video_rkcif` revision has the same version string as
@@ -128,9 +133,10 @@ hosts, and the unpacked firmware update packages in `~/dev/firmware/unpacked/`.
 | `pwm_gpio` | GPL | JerryCui (ZWO); "PWM-GPIO Driver" | **no** |
 | `pwrled_gpio` | GPL | wpf (ZWO); "GPIO_TEST Driver" | **no** |
 | `bcmdhd` (WiFi) | GPL and additional rights | Broadcom/AMPAK; version 101.10.361.29, built 2025-10-17 | the SDK has an older release (100.10.545.9); the matching vendor release is not located |
-| `galcore` (`galcore_puma.ko`, NPU) | Dual MIT/GPL | Rockchip/Vivante, out-of-tree, version 6.4.6.5.351518 | not in the kernel tree; not yet looked for |
-| `ak09915` (magnetometer) | GPL | Invensense out-of-tree driver | not in the kernel tree; not yet looked for |
-| `inv_mpu6050(_i2c)`, `industrialio_triggered_buffer`, `videobuf2_*`, `v4l2_fwnode`, `exfat`, USB gadget | GPL | upstream / in-tree | yes |
+| `galcore` (`galcore_puma.ko`, NPU) | Dual MIT/GPL | Rockchip/Vivante, out-of-tree, version 6.4.6.5.351518 | not in the kernel tree; a Rockchip prebuilt |
+| `ak09915` (magnetometer) | GPL | InvenSense (Jean-Baptiste Maneyrol); built in ZWO's tree (`intree=Y`) | **no**: not in Firefly v2.2.5e or Rockchip develop-4.19; GitHub code search found nothing (2026-12-02) |
+| `exfat` | GPL | Samsung; **arter97/exfat-linux `5.8-2arter97`**, built in ZWO's tree | **yes**: commit `034f47d607`; `tools/kernel/build-exfat.sh` reproduces its 122 functions |
+| `inv_mpu6050(_i2c)`, `industrialio_triggered_buffer`, `videobuf2_*`, `v4l2_fwnode`, USB gadget | GPL | upstream / in-tree | yes: built by `seestar-s50.config`; functions identical to stock's (2026-12-02) |
 
 `zwo-beeper.ko` is not installed on this unit (firmware 7.75). S50 update
 packages ship it from app v3.3.1.

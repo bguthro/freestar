@@ -91,6 +91,48 @@ applied (`--src`, `--stock-modules`), then a few parent options set by hand:
 - cgroups (cpu, cpuset, cpuacct, freezer, devices), with cgroup namespaces
   only;
 - `HIDRAW`, `USB_HIDDEV`, `UNICODE`, `USB_SERIAL_CONSOLE`, `USB_OTG`.
+- **Stock's in-tree modules** (2026-12-02):
+  - USB gadget: `USB_ETH=m` with RNDIS (no EEM), `USB_FUNCTIONFS=m` with the
+    generic function only, `USB_MASS_STORAGE=m`;
+  - IMU: `INV_MPU6050_I2C=m`.
+
+  These match the dependencies of stock's `g_ether`, `g_ffs` and
+  `g_mass_storage`. `RTL8188EU`/`RTL8188FU` are off, since stock doesn't
+  ship them.
+
+### Modules
+
+The config builds every in-tree module stock ships (28). Each one's defined
+functions match stock's copy exactly:
+- `libcomposite`, `g_ether`, `g_ffs`, `g_mass_storage`, `u_ether`;
+- `usb_f_fs`, `usb_f_ecm`, `usb_f_ecm_subset`, `usb_f_rndis`,
+  `usb_f_mass_storage`;
+- `inv-mpu6050`, `inv-mpu6050-i2c`, `industrialio-triggered-buffer`.
+
+To get the `.ko` files, add
+`make -C /src/v2.2.5e O=/obj ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf-
+INSTALL_MOD_PATH=/out/mods modules_install` after `build.sh`.
+
+**exFAT** is out of tree. Stock's is arter97/exfat-linux **`5.8-2arter97`**,
+built in ZWO's tree. `rc.local` loads it; it mounts the `seestar` partition
+(p8, the saved images), and `g_mass_storage` exports that partition over USB.
+`build-exfat.sh` builds it from commit `034f47d607`, with virtual xattrs
+enabled as in stock. The result has the same 122 functions as stock's.
+
+```sh
+git clone https://github.com/arter97/exfat-linux && git -C exfat-linux checkout 034f47d607
+docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
+  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/exfat-linux":/m:ro -v "$PWD/out":/out \
+  seestar-kernel-build:gcc6 /cfg/build-exfat.sh /m /out
+```
+
+Still binary-only: ZWO's `eaf`, `pwm_gpio`, `pwrled_gpio` and `zwo-beeper`
+(clean-room specs in `docs/specs/drivers/`), `ak09915` and `galcore_puma`.
+- `ak09915` is the magnetometer: GPL, by InvenSense, built in ZWO's tree. It
+  isn't in Firefly's or Rockchip's trees, and no public source was found.
+- `galcore_puma` is Rockchip's NPU driver, an out-of-tree prebuilt.
+
+Both load unchanged on our kernel (boot probe).
 
 Result against stock (2026-12-02, unit on firmware 7.75):
 
