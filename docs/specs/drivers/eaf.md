@@ -41,7 +41,7 @@ chip is **unresolved**):
 |---|---|---|
 | 3 | GPIO3_A7 | **STEP**: pulse train, mode 2 (READ) |
 | 6 | GPIO3_B2 | **DIR**: 0 = towards higher positions, 1 = towards lower (READ) |
-| 10 | GPIO3_C1 | **ENABLE, active-low**: 0 while moving, 1 when idle (READ) |
+| 10 | GPIO3_C1 | **ENABLE, active-low**: 0 while moving, 1 when idle (READ). ENABLE high blocks steps: with it high, 20 + 20 STEP pulses at 1.5 ms produced no motion or sound; a normal move with ENABLE low was clearly noticed (OBSERVED 2026-12-03) |
 | 8 | GPIO3_B4 | input; never read by the S50 code path (READ). Probably a reference or home sensor (INFERRED, by comparison with the S30) |
 | 2, 4, 5, 7, 11 | GPIO3_A6, B0, B1, B3, C2 | static outputs, set to 0 at open (READ); purpose **unresolved** (likely driver-chip mode or microstep pins) |
 | 9, 12 | GPIO3_C0, GPIO3_C3 | static outputs, set to 1 at open (READ); purpose **unresolved** |
