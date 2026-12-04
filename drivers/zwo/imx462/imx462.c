@@ -16,6 +16,7 @@
 #include <linux/device.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
+#include <linux/hrtimer.h>
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
@@ -24,6 +25,7 @@
 #include <linux/sysfs.h>
 #include <linux/slab.h>
 #include <linux/version.h>
+#include <linux/workqueue.h>
 #include <linux/rk-camera-module.h>
 #include <linux/of_graph.h>
 #include <media/media-entity.h>
@@ -64,6 +66,14 @@
 #define IMX462_REG_CTRL_MODE		0x3000
 #define IMX462_MODE_SW_STANDBY		0x1
 #define IMX462_MODE_STREAMING		0x0
+
+/* Spec "Streaming": XMSTA, the XVS/XHS output select, the settle time */
+#define IMX462_REG_MASTER_START		0x3002
+#define IMX462_REG_XVS_XHS_OUT		0x304b
+#define IMX462_XVS_XHS_OUT_MASTER	0x0a
+#define IMX462_XVS_XHS_OUT_SLAVE	0x00
+#define IMX462_STANDBY_SETTLE_MS	30
+#define IMX462_HCG_BIT			BIT(4)	/* 0x3009 */
 
 #define IMX462_REG_SHS1_H		0x3022
 #define IMX462_REG_SHS1_M		0x3021
@@ -204,6 +214,16 @@ struct imx462 {
 	struct preisp_hdrae_exp_s init_hdrae_exp;
 	struct v4l2_fwnode_endpoint bus_cfg;
 	u8			flip;
+	/*
+	 * Slave mode (spec "Streaming"): set by the exposure control;
+	 * running_slave is the mode the current stream was started in.
+	 */
+	bool			slave;
+	bool			running_slave;
+	u32			vsync_ms;	/* slave frame period */
+	u32			f1h_ns;		/* line time of the stream */
+	struct hrtimer		timer;
+	struct work_struct	xvs_work;
 };
 
 #define to_imx462(sd) container_of(sd, struct imx462, subdev)
@@ -1183,7 +1203,11 @@ static long imx462_compat_ioctl32(struct v4l2_subdev *sd,
 }
 #endif
 
-static int imx462_init_conversion_gain(struct imx462 *imx462)
+/*
+ * Spec "Streaming", start step 2: 0x3009 bit 4 (HCG) from the current
+ * conversion-gain choice, read-modify-write, so HCG survives a restart.
+ */
+static int imx462_apply_conversion_gain(struct imx462 *imx462)
 {
 	int ret = 0;
 	struct i2c_client *client = imx462->client;
@@ -1193,13 +1217,129 @@ static int imx462_init_conversion_gain(struct imx462 *imx462)
 		IMX462_GAIN_SWITCH_REG,
 		IMX462_REG_VALUE_08BIT,
 		&val);
-	val &= 0xef;
-	ret |= imx462_write_reg(client,
+	if (ret)
+		return ret;
+	if (g_isHCG)
+		val |= IMX462_HCG_BIT;
+	else
+		val &= ~IMX462_HCG_BIT;
+	return imx462_write_reg(client,
 		IMX462_GAIN_SWITCH_REG,
 		IMX462_REG_VALUE_08BIT,
-		val);
-	if (!ret)
-		g_isHCG = false;
+		val & 0xff);
+}
+
+/* The line time of the current mode, from its uncropped VTS (ruling). */
+static u32 imx462_mode_f1h_ns(struct imx462 *imx462)
+{
+	return imx462_f1h_ns(
+		lvds_supported_modes[imx462->cur_mode -
+				     imx462->support_modes].vts_def);
+}
+
+/* One XVS low pulse of one line time; XVS idles high. */
+static void imx462_xvs_pulse(struct imx462 *imx462)
+{
+	if (!imx462->xvs_gpio)
+		return;
+	gpiod_set_value_cansleep(imx462->xvs_gpio, 0);
+	udelay(DIV_ROUND_UP(imx462->f1h_ns, 1000));
+	gpiod_set_value_cansleep(imx462->xvs_gpio, 1);
+}
+
+static void imx462_xvs_work(struct work_struct *work)
+{
+	struct imx462 *imx462 = container_of(work, struct imx462, xvs_work);
+
+	imx462_xvs_pulse(imx462);
+}
+
+/* Every vsync_ms in slave mode: queue an XVS pulse (hardirq context). */
+static enum hrtimer_restart imx462_hrtimer(struct hrtimer *timer)
+{
+	struct imx462 *imx462 = container_of(timer, struct imx462, timer);
+
+	schedule_work(&imx462->xvs_work);
+	hrtimer_forward_now(timer, ms_to_ktime(READ_ONCE(imx462->vsync_ms)));
+	return HRTIMER_RESTART;
+}
+
+static int imx462_xhs_enable(struct imx462 *imx462, bool on)
+{
+	struct pwm_state state;
+
+	pwm_get_state(imx462->pwm, &state);
+	state.enabled = on;
+	return pwm_apply_state(imx462->pwm, &state);
+}
+
+/*
+ * Leave standby in the mode the exposure control chose (spec
+ * "Streaming"). Master: the sensor drives sync. Slave: the master is held,
+ * the hrtimer paces XVS every vsync_ms and the PWM supplies XHS.
+ */
+static int __imx462_go(struct imx462 *imx462)
+{
+	struct i2c_client *client = imx462->client;
+	int ret;
+
+	imx462->f1h_ns = imx462_mode_f1h_ns(imx462);
+	if (!imx462->slave) {
+		ret = imx462_write_reg(client, IMX462_REG_XVS_XHS_OUT,
+			IMX462_REG_VALUE_08BIT, IMX462_XVS_XHS_OUT_MASTER);
+		ret |= imx462_write_reg(client, IMX462_REG_CTRL_MODE,
+			IMX462_REG_VALUE_08BIT, IMX462_MODE_STREAMING);
+		if (ret)
+			return ret;
+		msleep(IMX462_STANDBY_SETTLE_MS);
+		imx462->running_slave = false;
+		return imx462_write_reg(client, IMX462_REG_MASTER_START,
+			IMX462_REG_VALUE_08BIT, 0);
+	}
+
+	ret = imx462_write_reg(client, IMX462_REG_MASTER_START,
+		IMX462_REG_VALUE_08BIT, 1);
+	ret |= imx462_write_reg(client, IMX462_REG_XVS_XHS_OUT,
+		IMX462_REG_VALUE_08BIT, IMX462_XVS_XHS_OUT_SLAVE);
+	ret |= imx462_write_reg(client, IMX462_REG_CTRL_MODE,
+		IMX462_REG_VALUE_08BIT, IMX462_MODE_STREAMING);
+	if (ret)
+		return ret;
+	msleep(IMX462_STANDBY_SETTLE_MS);
+	imx462->running_slave = true;
+	hrtimer_start(&imx462->timer,
+		      ms_to_ktime(max_t(u32, imx462->vsync_ms, 1)),
+		      HRTIMER_MODE_REL);
+	ret = imx462_xhs_enable(imx462, true);
+	if (ret)
+		dev_err(&client->dev, "Failed to enable the XHS pwm (%d)\n",
+			ret);
+	imx462_xvs_pulse(imx462);
+	return ret;
+}
+
+/*
+ * Enter standby and wait 30 ms; then in master mode hold the master, in
+ * slave mode stop the PWM, the timer and the work, leaving XVS high.
+ */
+static int __imx462_halt(struct imx462 *imx462)
+{
+	struct i2c_client *client = imx462->client;
+	int ret;
+
+	ret = imx462_write_reg(client, IMX462_REG_CTRL_MODE,
+		IMX462_REG_VALUE_08BIT, IMX462_MODE_SW_STANDBY);
+	msleep(IMX462_STANDBY_SETTLE_MS);
+	if (!imx462->running_slave)
+		return ret | imx462_write_reg(client, IMX462_REG_MASTER_START,
+			IMX462_REG_VALUE_08BIT, 1);
+
+	imx462_xhs_enable(imx462, false);
+	hrtimer_cancel(&imx462->timer);
+	cancel_work_sync(&imx462->xvs_work);
+	if (imx462->xvs_gpio)
+		gpiod_set_value_cansleep(imx462->xvs_gpio, 1);
+	imx462->running_slave = false;
 	return ret;
 }
 
@@ -1214,7 +1354,7 @@ static int __imx462_start_stream(struct imx462 *imx462)
 				 imx462->cur_mode->crop_reg_list);
 	if (ret)
 		return ret;
-	ret = imx462_init_conversion_gain(imx462);
+	ret = imx462_apply_conversion_gain(imx462);
 	if (ret)
 		return ret;
 	/* In case these controls are set before streaming */
@@ -1231,19 +1371,12 @@ static int __imx462_start_stream(struct imx462 *imx462)
 		}
 	}
 
-	ret = imx462_write_reg(imx462->client,
-		IMX462_REG_CTRL_MODE,
-		IMX462_REG_VALUE_08BIT,
-		0);
-	return ret;
+	return __imx462_go(imx462);
 }
 
 static int __imx462_stop_stream(struct imx462 *imx462)
 {
-	return imx462_write_reg(imx462->client,
-		IMX462_REG_CTRL_MODE,
-		IMX462_REG_VALUE_08BIT,
-		1);
+	return __imx462_halt(imx462);
 }
 
 static int imx462_s_stream(struct v4l2_subdev *sd, int on)
@@ -2079,6 +2212,9 @@ static int imx462_probe(struct i2c_client *client,
 	}
 
 	mutex_init(&imx462->mutex);
+	hrtimer_init(&imx462->timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+	imx462->timer.function = imx462_hrtimer;
+	INIT_WORK(&imx462->xvs_work, imx462_xvs_work);
 
 	sd = &imx462->subdev;
 	v4l2_i2c_subdev_init(sd, client, &imx462_subdev_ops);
@@ -2154,6 +2290,10 @@ static int imx462_remove(struct i2c_client *client)
 	struct imx462 *imx462 = to_imx462(sd);
 
 	v4l2_async_unregister_subdev(sd);
+	/* a slave-mode stream may still be pacing XVS and XHS */
+	hrtimer_cancel(&imx462->timer);
+	cancel_work_sync(&imx462->xvs_work);
+	imx462_xhs_enable(imx462, false);
 #if defined(CONFIG_MEDIA_CONTROLLER)
 	media_entity_cleanup(&sd->entity);
 #endif
