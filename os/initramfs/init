@@ -100,11 +100,8 @@ mount -t proc proc "$S/proc"
 mount -t sysfs sysfs "$S/sys"
 mount -t devtmpfs devtmpfs "$S/dev"
 
-# rootwait: the eMMC may take a moment to appear.
-i=0
+# rootwait: wait for the eMMC as long as it takes, as the kernel would.
 until p6=$(part_dev rootfs); do
-  i=$((i + 1))
-  [ $i -gt 100 ] && break
   sleep 0.1
 done
 

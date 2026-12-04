@@ -62,6 +62,7 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       rm -f "$1"/etc/ssh/ssh_host_*
       chmod 0755 "$1"/usr/lib/freestar/*.sh
       chroot "$1" systemctl unmask hostapd.service
+      chroot "$1" systemctl disable hostapd.service
       chroot "$1" systemctl enable home-pi.mount boot-Image.mount freestar-stock-identity.service \
         freestar-early-modules.service freestar-wifi.service' \
   "$SUITE" "$root" \

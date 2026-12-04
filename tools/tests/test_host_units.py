@@ -127,3 +127,11 @@ def test_units_are_enabled_by_the_build():
               "freestar-early-modules.service", "freestar-wifi.service"):
         assert u in t, u
     assert "rm -f \"$1\"/etc/ssh/ssh_host_" in t  # stock's keys are used instead
+
+
+def test_hostapd_waits_for_zwo():
+    # Stock runs hostapd only after asiair.sh creates uap0 and restarts it;
+    # Debian would enable it at boot, before uap0 exists.
+    t = (OVERLAY.parent / "build.sh").read_text()
+    assert "systemctl unmask hostapd.service" in t
+    assert "systemctl disable hostapd.service" in t
