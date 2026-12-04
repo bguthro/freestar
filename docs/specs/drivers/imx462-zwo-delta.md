@@ -340,7 +340,7 @@ duty 100 ns, and briefly toggled to check it. The unit shows 29,625 ns and
 | control | public | ZWO |
 |---|---|---|
 | `V4L2_CID_EXPOSURE` (lines) | range 2 … VTS default − 4; SHS1 = VTS − exposure − 1 | range 2 … **66,666,666**. Behaviour below |
-| `V4L2_CID_ANALOGUE_GAIN` | `0x3014` | the same |
+| `V4L2_CID_ANALOGUE_GAIN` | `0x3014`, range 0 … 0xee (238) | `0x3014`, range **0 … 0xf0 (240)**, step 1, default 0 (OBSERVED 2026-12-04, `v4l2-ctl -l` on the stock module; the open build, with the public 238, differed only here). Not yet confirmed by READ |
 | `V4L2_CID_VBLANK` | VTS = height + vblank (halved in HDR); writes `0x301a`, `0x3019`, `0x3018` | the same VTS, but writes only `0x301a` (bits 17:16) and `0x3018` (bits 7:0); **`0x3019` is not written** (READ, `imx462_set_ctrl`, `.text`+0x1c14–0x1c58). Range after `set_fmt`: VTS default − height … 0x3FFFF − height |
 | `V4L2_CID_TEST_PATTERN` | menu n: `0x308c` = ((n − 1) << 4) \| 1, `0x300a` = 0, `0x300e` = 0; off: clear bit 0, `0x300a` = 0x3c, `0x300e` = 0x01 | the same 16-entry menu; **`0x300e` is never written**, the pattern number is not decremented, and off restores the `cam_s_off` black level. See [Test pattern](#test-pattern) |
 | `V4L2_CID_HFLIP` / `VFLIP` | `0x3007` bits 0/1 | the same |
