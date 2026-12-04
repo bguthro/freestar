@@ -3207,6 +3207,26 @@ static void rkcif_set_fmt(struct rkcif_stream *stream,
 		stream->cif_fmt_in = cif_fmt_in;
 	}
 
+	/*
+	 * ZWO (delta spec section 5, S_FMT/TRY_FMT): send the requested size
+	 * to the terminal sensor, with the V4L2 fourcc in the code field.
+	 * The clamp and raw size below still use the format read above.
+	 */
+	if (dev->terminal_sensor.sd) {
+		struct v4l2_subdev_format sensor_fmt;
+
+		memset(&sensor_fmt, 0, sizeof(sensor_fmt));
+		sensor_fmt.which = V4L2_SUBDEV_FORMAT_ACTIVE;
+		sensor_fmt.pad = stream->id;
+		sensor_fmt.format.width = pixm->width;
+		sensor_fmt.format.height = pixm->height;
+		sensor_fmt.format.code = pixm->pixelformat;
+		ret = v4l2_subdev_call(dev->terminal_sensor.sd, pad, set_fmt,
+				       NULL, &sensor_fmt);
+		if (ret)
+			v4l2_warn(&dev->v4l2_dev, ">>> sensor fmt invalid.\n");
+	}
+
 	if (dev->terminal_sensor.sd) {
 		ret = v4l2_subdev_call(dev->terminal_sensor.sd,
 				       core, ioctl,
@@ -3641,10 +3661,36 @@ static int rkcif_s_crop(struct file *file, void *fh, const struct v4l2_crop *a)
 {
 	struct rkcif_stream *stream = video_drvdata(file);
 	struct rkcif_device *dev = stream->cifdev;
-	const struct v4l2_rect *rect = &a->c;
-	struct v4l2_rect sensor_crop;
+	struct v4l2_rect crop, sensor_crop;
 	struct v4l2_rect *raw_rect = &dev->terminal_sensor.raw_rect;
-	int ret;
+	struct v4l2_subdev_selection input_sel;
+	const struct v4l2_rect *rect = &crop;
+	int ret, sel_ret;
+
+	/*
+	 * ZWO (delta spec section 5, S_CROP): the requested left and top
+	 * are ignored; the crop is placed at 0, 0.
+	 */
+	crop.left = 0;
+	crop.top = 0;
+	crop.width = a->c.width;
+	crop.height = a->c.height;
+
+	/*
+	 * ZWO: ask the sensor for CROP_BOUNDS again before checking; an
+	 * answer becomes the stream's sensor crop. If the query fails the
+	 * crop is still applied, but that error is returned.
+	 */
+	memset(&input_sel, 0, sizeof(input_sel));
+	input_sel.which = V4L2_SUBDEV_FORMAT_ACTIVE;
+	input_sel.target = V4L2_SEL_TGT_CROP_BOUNDS;
+	sel_ret = v4l2_subdev_call(dev->terminal_sensor.sd, pad, get_selection,
+				   NULL, &input_sel);
+	if (!sel_ret) {
+		stream->crop[CROP_SRC_SENSOR] = input_sel.r;
+		stream->crop_enable = true;
+		stream->crop_mask |= CROP_SRC_SENSOR_MASK;
+	}
 
 	ret = rkcif_sanity_check_fmt(stream, rect);
 	if (ret) {
@@ -3671,14 +3717,15 @@ static int rkcif_s_crop(struct file *file, void *fh, const struct v4l2_crop *a)
 		}
 	}
 
+	/*
+	 * ZWO: the active crop is the user crop as is, without the sensor
+	 * crop's origin or the section 1 offset.
+	 */
 	stream->crop[CROP_SRC_USR] = *rect;
 	stream->crop_enable = true;
 	stream->crop_mask |= CROP_SRC_USR_MASK;
 	stream->crop[CROP_SRC_ACT] = stream->crop[CROP_SRC_USR];
-	if (stream->crop_mask & CROP_SRC_SENSOR) {
-		stream->crop[CROP_SRC_ACT].left = sensor_crop.left + stream->crop[CROP_SRC_USR].left;
-		stream->crop[CROP_SRC_ACT].top = sensor_crop.top + stream->crop[CROP_SRC_USR].top;
-	}
+	ret = sel_ret;
 
 	if (stream->state == RKCIF_STATE_STREAMING) {
 		stream->crop_dyn_en = true;
@@ -3697,7 +3744,11 @@ static int rkcif_g_crop(struct file *file, void *fh, struct v4l2_crop *a)
 {
 	struct rkcif_stream *stream = video_drvdata(file);
 
-	a->c = stream->crop[CROP_SRC_ACT];
+	/* ZWO (section 5): the sensor crop when one is recorded */
+	if (stream->crop_mask & CROP_SRC_SENSOR_MASK)
+		a->c = stream->crop[CROP_SRC_SENSOR];
+	else
+		a->c = stream->crop[CROP_SRC_ACT];
 
 	return 0;
 }
@@ -3808,7 +3859,10 @@ static int rkcif_g_selection(struct file *file, void *fh,
 	}
 
 	if (s->target == V4L2_SEL_TGT_CROP) {
-		if (stream->crop_mask & (CROP_SRC_USR_MASK | CROP_SRC_SENSOR_MASK)) {
+		/* ZWO (section 5): the sensor crop when one is recorded */
+		if (stream->crop_mask & CROP_SRC_SENSOR_MASK) {
+			s->r = stream->crop[CROP_SRC_SENSOR];
+		} else if (stream->crop_mask & CROP_SRC_USR_MASK) {
 			s->r = stream->crop[CROP_SRC_ACT];
 		} else {
 			s->r.left = 0;
@@ -4125,6 +4179,8 @@ static int rkcif_lvds_sd_set_selection(struct v4l2_subdev *sd,
 
 	ret = v4l2_subdev_call(sensor, pad, set_selection,
 			       cfg, sel);
+	/* ZWO (delta spec section 5): -ENOIOCTLCMD counts as success */
+	ret = rkcif_zwo_sel_ret(ret);
 	if (!ret)
 		subdev->crop = sel->r;
 
