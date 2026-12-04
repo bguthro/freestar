@@ -40,7 +40,8 @@
 #include "imx462_logic.h"
 #include "zwo_rkmodule.h"
 
-#define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x00)
+/* ZWO's version (spec "Sources"); this is the open build of it */
+#define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x09)
 #ifndef V4L2_CID_DIGITAL_GAIN
 #define V4L2_CID_DIGITAL_GAIN		V4L2_CID_GAIN
 #endif
@@ -2231,7 +2232,7 @@ static int imx462_probe(struct i2c_client *client,
 	int i;
 	struct device_node *endpoint;
 
-	dev_info(dev, "driver version: %02x.%02x.%02x",
+	dev_info(dev, "driver version: %02x.%02x.%02x (open seestar-os build)\n",
 		DRIVER_VERSION >> 16,
 		(DRIVER_VERSION & 0xff00) >> 8,
 		DRIVER_VERSION & 0x00ff);
