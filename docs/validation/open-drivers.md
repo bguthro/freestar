@@ -44,7 +44,7 @@ Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 | `eaf` | [`eaf.md`](../specs/drivers/eaf.md) (`5584ff2`) | `cc9bedd` (logic), `4208978` (module), ramp corrected at `52ae858` | `c6a2e77`, `52ae858`, `d557160`, `7ea23b6` |
 | `pwm_gpio` | [`pwm_gpio.md`](../specs/drivers/pwm_gpio.md) (`b48412b`) | `d557160` (logic), `169f579` (module) | `169f579`, `3c936e8`, `f45733b` |
 | `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e`, `eb174fe`, `a7e9b58` (module) |
-| `imx462` | [`imx462-zwo-delta.md`](../specs/drivers/imx462-zwo-delta.md) (`437b979`) | `437b979` (logic and module) | `b8f806b` (public base), `d3394e3` (logic), `ed90def` (build), `15df734`, `a042338`, `c01b776`, `e17bcd1`, `9b8eca1`, `bf84028`, `4312f5c`, `13fec39` (delta), `b1e81e0` (review fixes), `9fc1011` (spec `fbfdfeb`) |
+| `imx462` | [`imx462-zwo-delta.md`](../specs/drivers/imx462-zwo-delta.md) (`437b979`) | `437b979` (logic and module) | `b8f806b` (public base), `d3394e3` (logic), `ed90def` (build), `15df734`, `a042338`, `c01b776`, `e17bcd1`, `9b8eca1`, `bf84028`, `4312f5c`, `13fec39` (delta), `b1e81e0` (review fixes), `9fc1011` (spec `fbfdfeb`), `c61185d` (spec `e592a4e`) |
 | `video_rkcif` | [`video_rkcif-zwo-delta.md`](../specs/drivers/video_rkcif-zwo-delta.md) (`de7ced1`, then `bcf60b3`) | `de7ced1` (§1–§3), `bcf60b3` (§2 second forward, §4, §5) | `6cc86d4` (public base), `cb76549` (build), `5cc88b2` (§1, with the logic header), `6d9546d` (§2), `2a5e556` (§3); round 2 from `bcf60b3`: `77be032` (§4, with tests), `404e5a7` (§2 second forward), `9542067` (§5) |
 
 The first three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
@@ -378,7 +378,7 @@ be exercised on a board with the v3.3.1+ beeper DT node.
 
 ### `imx462` (built, not run on the unit)
 
-Built at `9fc1011` (matching the spec as of `fbfdfeb`) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
+Built at `c61185d` (matching the spec as of `e592a4e`) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
 builds gave the same sha256 for every module; no compiler warnings;
 vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8`. `modinfo`: `license:
 GPL v2`, `description: Sony imx462 sensor driver`, `alias:
@@ -388,10 +388,12 @@ as the spec's "Sources". Every undefined symbol is a kernel export (no
 
 | driver | sha256 |
 |---|---|
-| `imx462` | `810230dc2ca44030308971edf43ad0c2bb05a0fcbe82c35915177321260e2ef6` |
+| `imx462` | `3db99e4d203da8d68063f1843c8f035d0f4bccdd0e0df83013367e0335697197` |
 
-Host checks at `9fc1011`: `make -C drivers/zwo/tests` gives 0 failures for
-all six host tests, and the tools suite 415 passed. The `fbfdfeb` round
+Host checks at `c61185d`: `make -C drivers/zwo/tests` gives 0 failures for
+all six host tests, and the tools suite 415 passed. The `e592a4e` round
+added the `set_fmt` mode-choice tests (fourcc, size, ties, no match), which
+gave 17 failures against a stub first. The `fbfdfeb` round
 changed the tests first (slave period, LVDS codes, test-pattern maximum,
 `cam_s_off` byte), which gave 22 failures before the header changed. `test_imx462_logic`
 gave 57 CHECK failures against a stub header first (`d3394e3`). The review
@@ -679,25 +681,26 @@ unit):
    16-entry menu (maximum 15), `0x308c` = `(n << 4) | 1` with `0x300a` = 0;
    off writes the stored `cam_s_off` low byte to `0x300a`, then clears bit 0
    of `0x308c`. `0x300e` and `0x300b` are never written. Matches stock.
-3. **`cam_s_off`:** as the spec (`fbfdfeb`, "sysfs"), matches stock: 0…511
+3. **`cam_s_off`:** as the spec (`e592a4e`, "sysfs"), matches stock: 0…511
    (base-10 `kstrtoint`, below 512 as unsigned); one module-wide value, 30
    after probe; only the low 8 bits are written, to `0x300a`, at once and
    whatever the power state (the error is ignored); `0x300b` is never
    written; a bad value logs "wrong offset, %d"; every write returns the
    byte count. This replaces both earlier rulings (0…0xFFF, then 0…0x1FF
-   with `0x300b` bit 0). **Not re-applied at stream start** (spec): to keep
-   that while the public control set-up still runs at start, the
-   test-pattern-off path skips the `0x300a` write during start (ruling:
-   the mechanism is ours). The exposure restart doesn't reload the table,
-   so it writes the table's `0x300a` value (0x1e, or 0x3c in HDR), so
-   after any (re)start the sensor holds the table value, as the spec says.
+   with `0x300b` bit 0). **Re-applied at an `s_stream` start** through the
+   control replay (test-pattern off), **not at a long-exposure restart**,
+   which runs the start routine without the replay, so the table value
+   (0x1e, or 0x3c in HDR) stays until the next write, pattern off or
+   `s_stream` start. The earlier guard against re-applying it is removed.
 4. **Register tables:** the trailing `{0x3002, 0x00}` entry is dropped from
    both tables. This gives exactly the spec's 78 and 81 entries (the spec's
    lists applied literally give 79 and 82), and `0x3002` stays 1 until the
    master start, as the spec describes. The added registers are placed in
    address order (ZWO's order is not in the spec).
-5. **Mode 1 pixel rate** 178.2 MHz (222.75 MHz × 2 × 4 / 10); the spec
-   gives only mode 0's 148.5 MHz. LVDS sync codes as the spec (`fbfdfeb`,
+5. **Pixel rate** 148.5 MHz and link-frequency index 0 in both modes, as
+   the spec (`e592a4e`); the earlier ruling of 178.2 MHz for mode 1 is
+   withdrawn. `RKMODULE_SET_HDR_CFG` does the same, with public's VBLANK
+   range (the spec doesn't describe it). LVDS sync codes as the spec (`fbfdfeb`,
    "LVDS configuration"): mode 0 `0x800`/`0x9d0`/`0xab0`/`0xb60`
    (public's << 2), mode 1 public's. Resolved; matches stock.
 6. **Chip id:** up to 5 reads, 1–2 ms apart (the spec says "with retries"
@@ -714,25 +717,30 @@ unit):
    mode height; the period is computed in both modes and kept as the last
    period (`vsync_ms` 1,000,000 in master, no timer); a restart happens on a
    mode change or a slave period different from the last.
-9. **Restart on a mode or period change:** standby, the stop steps of the
-   running mode, `master-gpios`, the table's `0x300a`, the SHS1/VMAX
-   writes, then the start steps of the new mode. The mode and crop tables are not rewritten and the
-   controls are not re-applied (re-entering the control handler from a
-   control would replay the old value).
+9. **Restart on a mode or period change:** as the spec (`e592a4e`,
+   "Long-exposure restart"): the stop steps of the running mode,
+   `master-gpios`, the SHS1/VMAX writes, then the start routine **without**
+   the control replay (mode table, crop table, HCG, start). The tables then
+   overwrite part of the writes (`0x3020` = 0x02, VMAX = crop height + 45,
+   `0x3007` = 0x40, `0x300a` the table value), as stock.
 10. **HDR×2:** the exposure control keeps public's behaviour (SHS1 from the
     current VTS, clamped at 2 so it can't wrap, no slave mode); a stream in
     HDR always starts in master mode with `master-gpios` 0, whatever slave
-    choice linear mode left; a crop in HDR keeps the mode's doubled VTS
-    convention, 2 × (height + 45), while the VMAX register is height + 45.
+    choice linear mode left. A crop sets the current mode's VTS default to
+    height + 45 in HDR too, and the crop table is shared by both modes, so
+    a crop made in mode 0 reaches an HDR stream's window and VMAX (spec
+    `e592a4e`, "Window crop"; the earlier doubled-VTS ruling is withdrawn).
     Whether any ZWO consumer uses HDR×2 is unresolved.
 11. **Crop:** negative offsets and an empty rectangle are rejected too;
     `V4L2_SUBDEV_FORMAT_TRY` only validates. CROP_BOUNDS returns the
     current mode size, which a crop shrinks (as READ).
 12. **VBLANK** no longer narrows the exposure range (public did; the
-    range must stay 2…66,666,666, and open sets VBLANK to 2). A VBLANK
-    change alone still writes VMAX = height + VBLANK, as public; in linear
-    mode the next exposure write sets VMAX from the mode VTS default
-    instead (spec), so VBLANK has no lasting effect there.
+    range must stay 2…66,666,666, and open sets VBLANK to 2). It writes
+    `0x301a` and `0x3018` only, not `0x3019` (spec `e592a4e`). After
+    `set_fmt` its range is VTS default − height … 0x3FFFF − height (spec);
+    at probe the minimum stays 0 (the earlier spec's range; ruling), so
+    open's VBLANK = 2 is not clamped until a `set_fmt`. In linear mode the
+    next exposure write sets VMAX from the mode VTS default (spec).
 13. **`0x300e`:** written only by the mode tables (0x00), never by the
     test pattern (spec `fbfdfeb`). Resolved; matches stock.
 14. **XVS pulse:** `udelay` of `f1h_ns` rounded up to whole µs (30 µs). The
@@ -746,6 +754,14 @@ unit):
     `drivers/zwo/include/zwo_rkmodule.h`; ZWO's name is not known. The
     number (`0x800856D4`) and layout are the spec's, checked at build time.
 16. **A non-LVDS endpoint** is warned about and run as LVDS.
+17. **`set_fmt`/`get_fmt`:** as the spec (`e592a4e`, "Format
+    negotiation"): the mode is chosen by fourcc (`pix_fmt` = the request's
+    `code`), then the nearest current size, a tie to the later mode, mode 0
+    when nothing matches; the reply carries `bus_fmt`, the mode's current
+    size and FIELD_NONE, always 0. ACTIVE sets the mode, the blanking
+    ranges, 148.5 MHz, link index 0 and the current VTS, leaves the crop
+    alone and writes no registers. `get_fmt` ACTIVE reports 1920×1080 and
+    the current `bus_fmt`. Matches stock.
 
 **Other differences from the public driver**, not from the spec:
 
@@ -833,9 +849,12 @@ unit):
 16. **§5 set_fmt forward:** sent only when a terminal sensor is known; the
     format struct is zeroed apart from which, pad, width, height and the
     fourcc in `code`. It is sent before the clamp, with the requested
-    size, on S_FMT, TRY_FMT and the probe defaults. With the open
-    `imx462` the fourcc matches no media-bus code; what the sensor does
-    with it is the sensor's business (as READ for ZWO's pair).
+    size, on S_FMT, TRY_FMT and the probe defaults. Resolved by the
+    `imx462` spec (`e592a4e`, "Format negotiation"): the open `imx462`
+    matches the fourcc against its modes' `pix_fmt`, so `RG12` selects the
+    linear mode and `RG10` HDR×2, and anything else gives mode 0, as ZWO's
+    pair. Because the forward is ACTIVE even for TRY_FMT, a TRY on the
+    video node changes the sensor's mode too (spec, INFERRED).
 17. **§5 LVDS `set_selection`:** on `-ENOIOCTLCMD` the requested
     rectangle is also stored as the LVDS subdev's crop (the spec says only
     that 0 is returned).
