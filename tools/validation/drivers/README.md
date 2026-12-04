@@ -138,6 +138,15 @@ can swap only `pwrled_gpio`.
      line. Channel 5 (the heater) is left to the imager; channel 0 and lines
      that were inputs are only reported.
    - It exits 1 if a difference remains.
+   - **Channel 7 is the mount controller's enable** (OBSERVED 2026-12-03, see
+     the `pwm_gpio` spec). Every `pwm_gpio` reload therefore power-cycles the
+     mount controller until the restore. If anything queried the mount while
+     channel 7 was released, the guider times out against it and stays
+     disconnected after the restore. Check with a mount query
+     (`scope_get_horiz_coord`). If it returns nothing, restart the guider:
+     `sudo kill $(pgrep -x zwoair_guider)`. The daemon relaunches it without
+     `-H`, so there is no homing move. Only swap `pwm_gpio` with the arm closed
+     and the mount idle.
    - `swap.sh pwm_gpio` needs `pwm_restore.py` next to it.
 7. It prints `state:` lines for the imager, each holder and the node's
    holders. It exits 1 if one of them is not running.

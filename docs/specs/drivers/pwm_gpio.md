@@ -36,7 +36,7 @@ S50 channel roles (pins from [observations](observations-2026-12.md#seestar-gpio
 |---|---|---|---|
 | 1–4 | GPIO3_B6, B7, C4, C5 | user "ports" (`setting2/imager/gpio/port%d`, with `is_pwm` and `value`) | READ (consumer settings) and INFERRED (the only channels the global PWM gates) |
 | 5 | GPIO2_C2 (DT active-low) | **dew heater** | READ: `Heater_Init` sets channel 5 to mode 2, then STOP |
-| 7 | GPIO2_C4 (Linux GPIO 84) | named `esp` by the imager; probably the enable or boot-mode line of the ESP32-S3 **mount controller** (INFERRED, see [Open questions](#open-questions)); `out hi` at boot, not re-driven after a module reload | READ (name table), OBSERVED 2026-12-02; role INFERRED 2026-12-03 |
+| 7 | GPIO2_C4 (Linux GPIO 84) | named `esp` by the imager; **ESP32-S3 mount controller enable**: released, the controller stops answering (see [Open questions](#open-questions)); `out hi` at boot, not re-driven after a module reload | READ (name table), OBSERVED 2026-12-02 and 2026-12-03 |
 | 10 | GPIO3_A0 | named `reset` by the imager; an input, high at idle | READ (name), OBSERVED; probably the reset button (INFERRED) |
 | 0, 6, 8, 9, 11, 12, 13 | see observations | **unresolved** | |
 
@@ -271,8 +271,8 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
   **unresolved**; it may be a first-boot or one-time path. The validation
   harness restores it automatically after a reload
   (`tools/validation/drivers/device/pwm_restore.py`).
-  - **Probable role (INFERRED 2026-12-03, from strings of the binaries on the
-    unit).** The imager flashes an ESP32-S3 (`esptool.py -p /dev/ttyS5 -c
+  - **Role, first inferred from strings of the binaries on the unit
+    (2026-12-03).** The imager flashes an ESP32-S3 (`esptool.py -p /dev/ttyS5 -c
     esp32s3 write_flash …`, firmware under `/etc/zwo/esptool/espfirmware/`),
     with "MountBootMode … retrying" and "open mount" / `:GV#` messages around
     that step. The guider (`zwoair_guider`, started at boot, holding
@@ -283,9 +283,29 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
     restarts of `zwoair_imager` and `air_ble`. The guider does not reference
     the node. The remaining candidate is a one-time imager path at first start
     after boot, for example the mount firmware version check or flash.
-  - **Consequence:** while channel 7 is released, the mount controller may be
-    held off or in reset. Any `pwm_gpio` reload must restore it, and an open
-    driver that becomes the default must not release it.
+  - **Function test (OBSERVED 2026-12-03, arm closed, stock `pwm_gpio`).**
+    The guider was traced on `/dev/ttyS3` while the mount was queried
+    (`scope_get_horiz_coord`):
+    - channel 7 `out hi`: `:GU#` answered `nNHG010404000#`, `:GDd#` answered
+      `-90.0000#` (replies within about 60 ms);
+    - channel 7 released (SET_MODE 0, `in lo`): the guider's `:GR#` / `:GA#`
+      got no reply, and after the timeouts it sent `:TO0#`; the query
+      returned nothing;
+    - channel 7 driven `out hi` again: still no answer, even after an imager
+      restart. The imager reported the mount as `{'equ_mode': False}` only;
+    - restarting `zwoair_guider` (the daemon relaunches it, without `-H` after
+      the first start, so no homing move): the mount answered again, with the
+      same status word.
+
+    So the line enables the ESP32-S3 mount controller: released, the
+    controller is off or in reset. Once the guider has timed out against it,
+    restoring the line is not enough; the guider must be restarted. After the
+    guider restart the imager reported `equ_mode: True` where it had reported
+    `False` before the test (unexplained).
+  - **Consequence:** every `pwm_gpio` reload, stock or open, power-cycles the
+    mount controller. The swap tooling restores channel 7; if anything queried
+    the mount while it was released, restart the guider too. An open driver
+    that becomes the default must never release this line.
 - Whether GET_PWM's default (1,000,000,000, 0) holds for channels other
   than 5, and in the package build.
 - SET_MODE to the current mode (see the ioctl table): confirm that it does
