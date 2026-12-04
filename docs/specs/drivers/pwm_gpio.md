@@ -283,8 +283,26 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
   - **Ruled out as the boot-time setter** (OBSERVED 2026-12-03): the udev rule
     (`asi.rules` only sets mode 0666); `zwoasi_factory` (not started at boot);
     restarts of `zwoair_imager` and `air_ble`. The guider does not reference
-    the node. The remaining candidate is a one-time imager path at first start
-    after boot, for example the mount firmware version check or flash.
+    the node.
+  - **Boot timeline** (OBSERVED 2026-12-03, a temporary early-boot sampler
+    polling debugfs every 0.1 s; seconds of uptime):
+
+    | uptime | GPIO 84 | started by then |
+    |---|---|---|
+    | 4.46 | `in lo` (module probed) | `rc.local` |
+    | 12.33 | `in lo` | `zwoair_guider` |
+    | 12.57 | `in lo` | `zwoair_imager` |
+    | 15.82 | `in lo` | `air_ble` |
+    | 18.58 | `out lo` | |
+    | 18.75 | `out hi` | `zwoair_file_server` follows at 22.2 |
+
+    The `out lo` → `out hi` pair is SET_MODE 1 followed by SET_LEVEL 1. So
+    one of the two node holders running by then sets channel 7 about 6 s after
+    the imager starts, once per boot: a later restart of either does not
+    repeat it. The imager is the likely one (INFERRED): it names the channel
+    `esp` and contains the mount-controller flash and connect code, while
+    `air_ble` has no `esp` string. The once-per-boot condition is
+    **unresolved**.
   - **Function test (OBSERVED 2026-12-03, arm closed, stock `pwm_gpio`).**
     The guider was traced on `/dev/ttyS3` while the mount was queried
     (`scope_get_horiz_coord`):
