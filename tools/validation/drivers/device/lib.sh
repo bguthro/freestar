@@ -11,16 +11,21 @@ find_daemon() {
   daemon=$(pgrep -f zwoair_daemon.sh | head -1)
 }
 
-# True if a zwoair_imager process is alive. A zombie does not count: with the
-# daemon (its parent) SIGSTOPped, the dead imager stays a zombie until resume
-# (OBSERVED 2026-12-02), and pgrep alone still lists it. The state is the
-# first field after the last ')' of /proc/PID/stat.
-imager_running() {
+# Prints the pids (one per line) of live zwoair_imager processes. A zombie
+# does not count: with the daemon (its parent) SIGSTOPped, the dead imager
+# stays a zombie until resume (OBSERVED 2026-12-02), and pgrep alone still
+# lists it. The state is the first field after the last ')' of
+# $PROC/PID/stat ($PROC is /proc; the host tests point it elsewhere).
+imager_pids() {
   for p in $(pgrep -x zwoair_imager); do
-    st=$(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null | cut -d' ' -f1)
-    [ -n "$st" ] && [ "$st" != Z ] && return 0
+    st=$(sed 's/.*) //' "${PROC:-/proc}/$p/stat" 2>/dev/null | cut -d' ' -f1)
+    [ -n "$st" ] && [ "$st" != Z ] && echo "$p"
   done
-  return 1
+}
+
+# True if a zwoair_imager process is alive (not a zombie).
+imager_running() {
+  [ -n "$(imager_pids)" ]
 }
 
 # Pauses the daemon, then stops zwoair_imager (TERM, then KILL after 10 s).
@@ -37,7 +42,8 @@ stop_imager() {
 resume() {
   [ -n "$daemon" ] && kill -CONT "$daemon"
   for i in $(seq 30); do sleep 1; imager_running && break; done
-  echo "daemon resumed; imager pid=$(pgrep -x zwoair_imager)"
+  ipids=$(imager_pids | tr "\n" " " | sed "s/ $//")
+  echo "daemon resumed; imager pid=${ipids:-none}"
 }
 
 # Prints "PID COMM" for every process holding device node $1 open.
@@ -154,7 +160,7 @@ restart_holders() {
 
 # Prints the state of the imager, each holder and node $2's holders.
 holder_states() {
-  if imager_running; then echo "state: imager running pid=$(pgrep -x zwoair_imager | tr '\n' ' ')"
+  if imager_running; then echo "state: imager running pid=$(imager_pids | tr '\n' ' ')"
   else echo "state: imager NOT running"; fi
   for p in $(fs_pids); do echo "state: file server $(proc_desc "$p")"; done
   [ -n "$(fs_pids)" ] || echo "state: file server NOT running"
