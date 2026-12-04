@@ -89,3 +89,26 @@ def test_usb_backup_is_kept():
     second = re.split(r"^## ", text, flags=re.M)
     sec = next(s for s in second if "second copy" in s.splitlines()[0].lower())
     assert "freestar-backup" in sec and "freestar-usb-backup" in sec
+
+
+def test_checksum_file_uses_a_relative_name():
+    # Final review: `shasum … ~/x > x.sha256` stores an absolute path, so the
+    # check fails on the other machine (or silently re-checks the original).
+    for line in GUIDE.read_text().splitlines():
+        if ("shasum" in line or "sha256sum" in line) and ">" in line:
+            assert "~/" not in line.split(">")[0], line
+
+
+def test_agents_only_type_safe_rkdeveloptool_commands():
+    # Final review: `ul`/`wl` "with the loader" would write flash. The only
+    # rkdeveloptool commands the guide has anyone type are ld, rd and -v.
+    text = GUIDE.read_text()
+    for b in re.findall(r"```[a-z]*\n(.*?)```", text, re.S):
+        for line in b.splitlines():
+            line = line.strip()
+            if line.startswith("rkdeveloptool "):
+                assert line.split()[1] in {"ld", "rd", "-v"}, line
+    agents = text.split("For AI agents")[-1]
+    for sub in ("wl", "wlx", "ul", "ef", "db", "rd 3"):
+        assert f"`{sub}`" in agents or f"`rkdeveloptool {sub}`" in agents, sub
+    assert "`ld`, `rd` and `-v`" in agents

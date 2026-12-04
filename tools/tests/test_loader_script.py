@@ -48,3 +48,11 @@ def test_loader_script_accepts_known_loader(tmp_path):
     r = _verify_only(tmp_path, local.read_bytes())
     assert r.returncode == 0
     assert "OK" in r.stdout
+
+
+def test_loader_script_resolves_out_dir_before_cd():
+    # Final review: a relative OUT_DIR was created inside the temp dir after
+    # the `cd`, then deleted by the EXIT trap.
+    t = text()
+    resolve = t.index('OUT=$(mkdir -p "$1" && cd "$1" && pwd)')
+    assert resolve < t.index('cd "$work/rkbin"')

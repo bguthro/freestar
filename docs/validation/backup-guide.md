@@ -26,7 +26,7 @@ then restructured (see "Changes made to the guide").
 | 4 Loader | **pass** | Output exactly as in the guide, `OK`, in 2.3 s. Identical (`cmp`) to the loader used since 2026-12-02. |
 | 5 SSH backup | **pass** | 804 s (13.4 min) over Wi-Fi; bundle 2.2 GB with `--compress`. Ended with `backup complete: …` and `backup marker written: /home/pi/freestar/backup-marker.json`. One line not in the guide: `WARNING: device file /boot/ASIAIR_Config.txt not present on this unit; skipping` (harmless on an S50; now in the guide). |
 | 6 Check | **pass** | `OK: all images verified`, `--deep`, 21 s. |
-| 7 Second copy | **pass** | Archive and `.sha256` made as written, copied to the NAS with `rsync` over SSH, and `-c` on the NAS printed `freestar-backup.tar.zst: OK`. |
+| 7 Second copy | **pass, but not as written** | The walk made the `.sha256` from inside the archive's folder (a bare file name), copied both files to the NAS with `rsync` over SSH, and `-c` on the NAS printed `freestar-backup.tar.zst: OK`. The guide's own line (`shasum -a 256 ~/freestar-backup.tar.zst > …`) stores an absolute path and would have failed on the NAS with `FAILED open or read`. That was found in the final review and fixed (below). |
 | 8 USB rehearsal | **not walked on the unit** (owner's decision) | See below. |
 | 9 Marker | **pass** | Present on the scope; contents below. |
 
@@ -117,7 +117,19 @@ Read back from the scope with `ssh pi@seestar.local cat
      unchanged. Step 8's archive command differs only by naming the second
      directory.
 
+4. **Final review fixes (2026-12-04):**
+   - Step 8's checksum file now names the archive without a folder, from
+     `~`.
+   - The AI-agent rules now allow only `rkdeveloptool ld`, `rd` and `-v`.
+     The earlier wording could be read as allowing `ul`/`wl` with the
+     loader, which writes flash.
+   - The marker now carries `unit_id`, a hash of the eMMC CID, so it
+     identifies the scope. `--write-marker` refuses a bundle from another
+     scope. The marker written during this walk predates `unit_id`;
+     rewriting it is part of P4's set-up, or can be done now with
+     `--write-marker`.
+
 ## Left on the owner's machine
 
-`~/freestar-walk/`: the clone, venv, loader, bundle and archive from this
-walk (about 4.5 GB). It's safe to delete; the archive is on the NAS.
+Nothing: `~/freestar-walk/` (about 4.4 GB) was deleted at the owner's
+request after the archive was confirmed on the NAS.

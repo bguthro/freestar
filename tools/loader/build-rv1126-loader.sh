@@ -48,6 +48,8 @@ for t in git rkdeveloptool python3; do
   command -v "$t" >/dev/null 2>&1 || { echo "error: $t not found on PATH" >&2; exit 2; }
 done
 
+# Resolve OUT_DIR now: the build below runs in a temporary directory.
+OUT=$(mkdir -p "$1" && cd "$1" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 git clone -q --filter=blob:none --no-checkout "$RKBIN_URL" "$work/rkbin"
@@ -80,7 +82,6 @@ open(p, "wb").write(d)
 EOF
 
 verify "$LOADER_NAME" || exit 1
-mkdir -p "$OUT"
 cp "$LOADER_NAME" "$OUT/$LOADER_NAME"
 echo "$LOADER_SHA256  $LOADER_NAME" > "$OUT/$LOADER_NAME.sha256"
 echo "wrote $OUT/$LOADER_NAME"

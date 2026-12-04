@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+
 import re
 import shlex
 import sys
@@ -96,6 +98,15 @@ def _image(
     )
 
 
+def read_unit_id(runner: CommandRunner, emmc_dev: str = "/dev/mmcblk0") -> str | None:
+    """sha256 of the eMMC's CID, read from sysfs over SSH (world-readable), or
+    None if it can't be read. Only the hash is ever stored."""
+    blk = emmc_dev.rsplit("/", 1)[-1]
+    r = runner.run(["cat", f"/sys/block/{blk}/device/cid"])
+    cid = r.stdout.strip() if r.returncode == 0 else b""
+    return hashlib.sha256(cid).hexdigest() if cid else None
+
+
 def run_backup(
     runner: CommandRunner, profile: DeviceProfile, out_dir: Path, *, include_data: bool = False,
     compress: bool = False,
@@ -161,6 +172,10 @@ def run_backup(
             raise BackupError(f"{fname}: capture failed ({r.returncode}): {r.stderr.decode(errors='replace').strip()}")
         device_files.append(f"{DEVICE_DIR}/{fname}")
 
+    unit_id = read_unit_id(runner, profile.emmc_dev)
+    if unit_id is None:
+        print("WARNING: could not read the eMMC ID; the backup won't record which "
+              "scope it came from", file=sys.stderr)
     return BackupManifest(
         tool_version=TOOL_VERSION,
         created_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -171,6 +186,7 @@ def run_backup(
         backup_gpt=backup_gpt,
         partitions=images,
         device_files=device_files,
+        unit_id=unit_id,
     )
 
 

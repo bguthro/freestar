@@ -146,12 +146,12 @@ def backup_main(argv: list[str] | None = None) -> int:
     return _send_marker(runner, out, after_backup=True)
 
 
-def _send_marker(runner, bundle: Path, *, after_backup: bool) -> int:
+def _send_marker(runner, bundle: Path, *, after_backup: bool, unit_id: str | None = None) -> int:
     """Build the marker from the manifest bytes on disk and write it to the scope."""
     from .marker import MARKER_PATH, MarkerError, build_marker, marker_json, write_marker
 
     raw = (bundle / MANIFEST_NAME).read_bytes()
-    marker = build_marker(BackupManifest.from_json(raw.decode()), raw)
+    marker = build_marker(BackupManifest.from_json(raw.decode()), raw, unit_id=unit_id)
     try:
         write_marker(runner, marker_json(marker))
     except MarkerError as e:
@@ -168,8 +168,23 @@ def _write_marker_for(bundle: Path, host: str, user: str) -> int:
     rc = _verify(bundle, deep=True)
     if rc != 0:
         return rc
+    from .backup import read_unit_id
     from .ssh import SSHRunner
-    return _send_marker(SSHRunner(host, user), bundle, after_backup=False)
+    runner = SSHRunner(host, user)
+    here = read_unit_id(runner)
+    if here is None:
+        print(f"error: couldn't read the eMMC ID of {host}; no marker written", file=sys.stderr)
+        return 1
+    theirs = BackupManifest.from_json((bundle / MANIFEST_NAME).read_text()).unit_id
+    if theirs is not None and theirs != here:
+        print(f"error: this backup was taken from a different scope than {host}; "
+              "no marker written", file=sys.stderr)
+        return 1
+    if theirs is None:
+        print("note: this backup has no scope ID (a USB backup, or an older one), so "
+              f"freestar-backup can't confirm it came from {host}. The marker records "
+              f"{host}'s ID.", file=sys.stderr)
+    return _send_marker(runner, bundle, after_backup=False, unit_id=here)
 
 
 def _connect(host: str, user: str | None):

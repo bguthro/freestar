@@ -35,6 +35,9 @@ class BackupManifest:
     partitions: list[PartitionImage] = field(default_factory=list)
     device_files: list[str] = field(default_factory=list)
     acquisition: str = "ssh"  # "ssh" | "usb-loader"
+    # sha256 of the eMMC CID (never the CID itself): identifies the scope the
+    # bundle came from. SSH backups record it; USB bundles and older manifests have None.
+    unit_id: str | None = None
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=2, sort_keys=True)

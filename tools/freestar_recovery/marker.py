@@ -25,9 +25,12 @@ class MarkerError(RuntimeError):
     pass
 
 
-def build_marker(manifest: BackupManifest, manifest_bytes: bytes) -> dict:
-    """The marker for a bundle whose manifest.json holds exactly manifest_bytes."""
+def build_marker(manifest: BackupManifest, manifest_bytes: bytes,
+                 unit_id: str | None = None) -> dict:
+    """The marker for a bundle whose manifest.json holds exactly manifest_bytes.
+    unit_id (sha256 of the scope's eMMC CID) defaults to the manifest's."""
     return {
+        "unit_id": unit_id or manifest.unit_id,
         "format": MARKER_FORMAT,
         "tool_version": TOOL_VERSION,
         "created_at": manifest.created_at,

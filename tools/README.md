@@ -67,7 +67,10 @@ After an SSH backup whose every image verified, `freestar-backup` writes
 `/home/pi/freestar/backup-marker.json` to the scope (on the `pi` partition,
 which survives updates). It records the format (1), the tool version, when
 the backup was made, how it was acquired, the sha256 of the bundle's
-`manifest.json`, and the sha256 of every partition image. Freestar's first
+`manifest.json`, the sha256 of every partition image, and `unit_id`: the
+sha256 of the scope's eMMC CID (`/sys/block/mmcblk0/device/cid`), which
+identifies the scope. Only the hash is stored, never the CID. SSH backups
+also record `unit_id` in `manifest.json`. Freestar's first
 install will refuse to run unless the marker matches the unit, so nobody
 installs without a backup of that exact scope.
 
@@ -81,7 +84,9 @@ installs without a backup of that exact scope.
       freestar-backup --write-marker ~/freestar-backup --user pi --host seestar.local
 
   That checks the whole bundle first (`--deep`), and writes nothing if any
-  image is wrong.
+  image is wrong, if the scope's ID can't be read, or if the bundle records a
+  different scope's ID. A bundle with no ID (USB, or older) is accepted with
+  a note, and the marker records the scope's ID.
 
 ### Compressing a bundle (`--compress`)
 

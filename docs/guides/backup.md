@@ -299,10 +299,13 @@ different disk or machine, and check it there.
 
 **Do:**
 
-1. Make the archive and its checksum:
+1. Make the archive and its checksum, from your home folder (the checksum
+   file must name the archive without a folder, or the check on the other
+   machine fails):
    ```sh
-   tar -C ~ -cf - freestar-backup freestar-usb-backup | zstd -T0 -o ~/freestar-backup.tar.zst
-   shasum -a 256 ~/freestar-backup.tar.zst > ~/freestar-backup.tar.zst.sha256
+   cd ~
+   tar -cf - freestar-backup freestar-usb-backup | zstd -T0 -o freestar-backup.tar.zst
+   shasum -a 256 freestar-backup.tar.zst > freestar-backup.tar.zst.sha256
    ```
    (On Linux, `sha256sum` works the same as `shasum -a 256`.)
 2. Copy both files to the other disk or machine, by whatever means you
@@ -314,7 +317,11 @@ different disk or machine, and check it there.
 
 **You should see:** `freestar-backup.tar.zst: OK`.
 
-**If not:** copy it again. If it still fails, copy it a different way.
+**If not:**
+- `FAILED open or read`: the checksum file names a folder. Make it again
+  exactly as in item 1, from `~`.
+- `FAILED`: the copy is damaged. Copy it again. If it still fails, copy it
+  a different way.
 Copies over SMB (Windows file sharing) have silently corrupted large files
 before, which is why this check exists.
 
@@ -332,8 +339,8 @@ ssh pi@<HOST> cat /home/pi/freestar/backup-marker.json
 ```
 
 **You should see:** a short JSON file with `"format": 1`, a
-`"manifest_sha256"`, and a `"partitions"` list including `"boot"` and
-`"rootfs"`.
+`"manifest_sha256"`, a `"unit_id"` (a hash identifying your scope's storage
+chip), and a `"partitions"` list including `"boot"` and `"rootfs"`.
 
 **If not:**
 - `No such file or directory`: the marker was never written (for example,
@@ -342,7 +349,8 @@ ssh pi@<HOST> cat /home/pi/freestar/backup-marker.json
   ```sh
   freestar-backup --write-marker ~/freestar-backup --user pi --host <HOST>
   ```
-  It checks the whole backup again first, then prints
+  It checks the whole backup again first, and refuses if the backup came
+  from a different scope. Then it prints
   `backup marker written: /home/pi/freestar/backup-marker.json`.
 - SSH fails: see step 2.
 
@@ -357,9 +365,12 @@ If you're an AI agent helping someone through this guide:
 - Compare each result with **You should see**. If it doesn't match, and the
   **If not** advice doesn't fix it, **stop** and tell the person what you
   saw. Don't improvise a fix.
-- **Never** run `freestar-restore`, `rkdeveloptool wl`, `wlx`, `ef`, `ul`, or
-  `db` with any file other than the loader that step 4 built and checked.
-  Never write to the scope's partitions, and never use `dd` on the scope.
+- **Never** run `freestar-restore`. The only `rkdeveloptool` commands you
+  may type are `ld`, `rd` and `-v`, exactly as the steps show them. Never
+  type `rkdeveloptool` `wl`, `wlx`, `ul`, `ef`, `db` or `rd 3` yourself, with
+  any file, including the loader: `freestar-backup --via usb` does the only
+  `db` needed, and `ul`/`wl` write the scope's storage. Never write to the
+  scope's partitions, and never use `dd` on the scope.
 - Every physical action is the person's: the battery, the reset button, the
   cable, the power button. Tell them exactly what to do, then wait for them
   to say it's done.

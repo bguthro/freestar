@@ -131,7 +131,7 @@ def test_write_marker_refuses_corrupt_bundle(monkeypatch, tmp_path, capsys):
 
 def test_write_marker_from_good_bundle(monkeypatch, tmp_path):
     b = _bundle(tmp_path)
-    fake = MarkerFake()
+    fake = CidFake()  # defined below; --write-marker reads the scope's ID
     monkeypatch.setattr(ssh, "SSHRunner", lambda host, user: fake)
     assert backup_main(["--write-marker", str(b), "--user", "pi"]) == 0
     mk = json.loads(fake.marker_writes[0][1])
@@ -141,3 +141,81 @@ def test_write_marker_from_good_bundle(monkeypatch, tmp_path):
 def test_write_marker_requires_user(tmp_path, capsys):
     assert backup_main(["--write-marker", str(tmp_path)]) == 2
     assert "--user" in capsys.readouterr().err
+
+
+# --- unit identity (final review: the marker must identify the scope) -------
+CID = "150100444a5444423405ab12cd34ef00\n"
+UNIT = hashlib.sha256(CID.strip().encode()).hexdigest()
+
+
+class CidFake(MarkerFake):
+    def __init__(self, cid=CID, **kw):
+        super().__init__(**kw)
+        self.cid = cid
+
+    def run(self, argv, *, capture=True, binary_out=None, stdin_file=None):
+        if " ".join(argv) == "cat /sys/block/mmcblk0/device/cid":
+            self.calls.append(list(argv))
+            if self.cid is None:
+                return RunResult(1, b"", b"No such file\n")
+            return RunResult(0, self.cid.encode(), b"")
+        return super().run(argv, capture=capture, binary_out=binary_out, stdin_file=stdin_file)
+
+
+def test_manifest_unit_id_round_trips_and_defaults_to_none():
+    m = _manifest()
+    assert m.unit_id is None
+    m.unit_id = UNIT
+    assert BackupManifest.from_json(m.to_json()).unit_id == UNIT
+    legacy = json.loads(_manifest().to_json())
+    legacy.pop("unit_id", None)
+    assert BackupManifest.from_json(json.dumps(legacy)).unit_id is None
+
+
+def test_ssh_backup_records_unit_id_in_manifest_and_marker(monkeypatch, tmp_path):
+    fake = CidFake()
+    assert _run_backup(monkeypatch, tmp_path, fake) == 0
+    man = json.loads((tmp_path / "b" / cli.MANIFEST_NAME).read_text())
+    assert man["unit_id"] == UNIT
+    assert json.loads(fake.marker_writes[0][1])["unit_id"] == UNIT
+    assert CID.strip() not in (tmp_path / "b" / cli.MANIFEST_NAME).read_text()  # hash only
+
+
+def test_write_marker_refuses_another_scope(monkeypatch, tmp_path, capsys):
+    b = _bundle(tmp_path)
+    m = json.loads((b / "manifest.json").read_text())
+    m["unit_id"] = "f" * 64
+    (b / "manifest.json").write_text(json.dumps(m))
+    fake = CidFake()
+    monkeypatch.setattr(ssh, "SSHRunner", lambda host, user: fake)
+    assert backup_main(["--write-marker", str(b), "--user", "pi"]) == 1
+    assert "different scope" in capsys.readouterr().err
+    assert fake.marker_writes == []
+
+
+def test_write_marker_same_scope(monkeypatch, tmp_path):
+    b = _bundle(tmp_path)
+    m = json.loads((b / "manifest.json").read_text())
+    m["unit_id"] = UNIT
+    (b / "manifest.json").write_text(json.dumps(m))
+    fake = CidFake()
+    monkeypatch.setattr(ssh, "SSHRunner", lambda host, user: fake)
+    assert backup_main(["--write-marker", str(b), "--user", "pi"]) == 0
+    assert json.loads(fake.marker_writes[0][1])["unit_id"] == UNIT
+
+
+def test_write_marker_usb_bundle_takes_unit_id_from_scope(monkeypatch, tmp_path, capsys):
+    b = _bundle(tmp_path)  # no unit_id, like a USB bundle
+    fake = CidFake()
+    monkeypatch.setattr(ssh, "SSHRunner", lambda host, user: fake)
+    assert backup_main(["--write-marker", str(b), "--user", "pi"]) == 0
+    assert json.loads(fake.marker_writes[0][1])["unit_id"] == UNIT
+    assert "can't confirm" in capsys.readouterr().err
+
+
+def test_write_marker_refuses_when_scope_id_unreadable(monkeypatch, tmp_path, capsys):
+    b = _bundle(tmp_path)
+    fake = CidFake(cid=None)
+    monkeypatch.setattr(ssh, "SSHRunner", lambda host, user: fake)
+    assert backup_main(["--write-marker", str(b), "--user", "pi"]) == 1
+    assert fake.marker_writes == []
