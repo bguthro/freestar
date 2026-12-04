@@ -187,6 +187,21 @@ static void zb_stop(struct zb *b)
 	pwm_disable(b->pwm);
 }
 
+/*
+ * Before the sysfs group or the device goes (remove, or a failed probe after
+ * the group exists): no ring can start any more, any ring is stopped, and the
+ * work item has returned. A ring that ended by itself is already Unused, so
+ * zb_stop skips the wait, but its work item may still be returning.
+ */
+static void zb_quiesce(struct zb *b)
+{
+	mutex_lock(&b->mutex);
+	b->dying = true;
+	zb_stop(b);
+	mutex_unlock(&b->mutex);
+	cancel_work_sync(&b->work);
+}
+
 static u32 zb_status(struct zb *b)
 {
 	unsigned long flags;
@@ -460,6 +475,8 @@ static int zb_probe(struct platform_device *pdev)
 	return 0;
 
 err_group:
+	/* A "start" written to the group may have queued a ring. */
+	zb_quiesce(b);
 	sysfs_remove_group(&dev->kobj, &zb_group);
 err_mutex:
 	mutex_destroy(&b->mutex);
@@ -471,16 +488,7 @@ static int zb_remove(struct platform_device *pdev)
 {
 	struct zb *b = platform_get_drvdata(pdev);
 
-	mutex_lock(&b->mutex);
-	b->dying = true;	/* no ring can start after this */
-	zb_stop(b);
-	mutex_unlock(&b->mutex);
-	/*
-	 * A ring that ended by itself is Unused, so zb_stop skips the wait,
-	 * but its work item may still be returning: wait for it before b and
-	 * the module go away.
-	 */
-	cancel_work_sync(&b->work);
+	zb_quiesce(b);
 	sysfs_remove_group(&pdev->dev.kobj, &zb_group);
 	misc_deregister(&b->misc);
 	mutex_destroy(&b->mutex);
