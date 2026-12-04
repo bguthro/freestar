@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Host tests for imx462_logic.h.
+ * Written from docs/specs/drivers/imx462-zwo-delta.md ("Device-tree
+ * binding", "Window crop", "Streaming", "Controls" and "sysfs"), seestar-os
+ * commit 437b979, and the plan
+ * docs/superpowers/plans/2026-12-03-open-imx462.md.
+ */
+#include "check.h"
+#include "../imx462/imx462_logic.h"
+
+/* f1h_ns = 33,333,333 / VTS default (spec "Streaming"). */
+static void test_f1h(void)
+{
+	CHECK(imx462_f1h_ns(1125) == 29629);	/* mode 0 */
+	CHECK(imx462_f1h_ns(2250) == 14814);	/* mode 1 */
+	CHECK(imx462_f1h_ns(0) == 0);		/* never divides by 0 */
+}
+
+/* L3 = 3,000,000,000 / f1h_ns, about 101,250 for mode 0 (spec "Controls"). */
+static void test_l3(void)
+{
+	u32 l3 = imx462_l3_lines(29629);
+
+	CHECK(l3 == 101252);
+	CHECK(l3 > 101000 && l3 < 101500);
+	CHECK(imx462_l3_lines(0) == 0);
+}
+
+/* exposure < L3: master; VMAX = max(VTS, exp + 2), SHS1 = VMAX - exp - 1. */
+static void test_exposure_master(void)
+{
+	struct imx462_exp e;
+
+	imx462_exp_decide(1000, 1125, 1125, 29629, &e);
+	CHECK(!e.slave);
+	CHECK(e.vmax == 1125);			/* max(1125, 1002) */
+	CHECK(e.shs1 == 1125 - 1001);
+	CHECK(e.vsync_ms == 0);
+
+	imx462_exp_decide(2, 1125, 1125, 29629, &e);	/* mode 0 default */
+	CHECK(!e.slave);
+	CHECK(e.vmax == 1125);
+	CHECK(e.shs1 == 1122);
+
+	imx462_exp_decide(5000, 1125, 1125, 29629, &e);	/* past the frame */
+	CHECK(!e.slave);
+	CHECK(e.vmax == 5002);
+	CHECK(e.shs1 == 1);			/* 5002 - 5000 - 1 */
+
+	imx462_exp_decide(1123, 1125, 1125, 29629, &e);	/* exp + 2 == VTS */
+	CHECK(e.vmax == 1125);
+	CHECK(e.shs1 == 1);
+
+	imx462_exp_decide(100, 1082, 1125, 29629, &e);	/* VBLANK 2 */
+	CHECK(e.vmax == 1082);
+	CHECK(e.shs1 == 981);
+}
+
+/* The threshold: L3 - 1 is master, L3 is slave. */
+static void test_exposure_threshold(void)
+{
+	struct imx462_exp e;
+	u32 l3 = imx462_l3_lines(29629);
+
+	imx462_exp_decide(l3 - 1, 1125, 1125, 29629, &e);
+	CHECK(!e.slave);
+	CHECK(e.vmax == l3 + 1);
+	CHECK(e.shs1 == 1);
+
+	imx462_exp_decide(l3, 1125, 1125, 29629, &e);
+	CHECK(e.slave);
+	CHECK(e.shs1 == 2);
+	CHECK(e.vmax == 1125);			/* the mode default */
+	CHECK(e.vsync_ms == imx462_vsync_ms(l3, 29629));
+	CHECK(e.vsync_ms == 2999);		/* 101252 x 29629 ns */
+
+	/* slave VMAX is the mode default, not the VBLANK-adjusted VTS */
+	imx462_exp_decide(l3, 1082, 1125, 29629, &e);
+	CHECK(e.slave);
+	CHECK(e.vmax == 1125);
+}
+
+/*
+ * vsync_ms = exposure x line time, in ms, truncated (ruling). 5 s is
+ * 168,750 lines. The unit showed 4833 ms for a 5000 ms request; that is
+ * unresolved and deliberately not modelled here.
+ */
+static void test_vsync_ms(void)
+{
+	CHECK(imx462_vsync_ms(168750, 29629) == 4999);	/* 4999.89 ms */
+	CHECK(imx462_vsync_ms(0, 29629) == 0);
+	CHECK(imx462_vsync_ms(1000000, 1000) == 1000);
+	/* the control's maximum: needs 64-bit intermediate arithmetic */
+	CHECK(imx462_vsync_ms(66666666, 29629) == 1975266);
+	/* saturates rather than wrapping */
+	CHECK(imx462_vsync_ms(0xFFFFFFFFu, 0xFFFFFFFFu) == 0xFFFFFFFFu);
+}
+
+static struct imx462_rect rect(int l, int t, u32 w, u32 h)
+{
+	struct imx462_rect r = { .left = l, .top = t, .width = w, .height = h };
+
+	return r;
+}
+
+/* Crop bounds (spec "Window crop"). */
+static void test_crop_valid(void)
+{
+	struct imx462_rect r;
+
+	r = rect(0, 0, 1920, 1080);
+	CHECK(imx462_crop_valid(&r));		/* default */
+	r = rect(24, 16, 1920, 1080);
+	CHECK(imx462_crop_valid(&r));		/* both sums at the limit */
+	r = rect(25, 0, 1920, 1080);
+	CHECK(!imx462_crop_valid(&r));		/* left + width 1945 */
+	r = rect(0, 17, 1920, 1080);
+	CHECK(!imx462_crop_valid(&r));		/* top + height 1097 */
+	r = rect(0, 0, 1921, 100);
+	CHECK(!imx462_crop_valid(&r));		/* width > 1920 */
+	r = rect(0, 0, 100, 1081);
+	CHECK(!imx462_crop_valid(&r));		/* height > 1080 */
+	r = rect(1920, 0, 24, 100);
+	CHECK(imx462_crop_valid(&r));		/* left at its limit */
+	r = rect(1921, 0, 23, 100);
+	CHECK(!imx462_crop_valid(&r));		/* left > 1920 */
+	r = rect(0, 1080, 100, 16);
+	CHECK(imx462_crop_valid(&r));		/* top at its limit */
+	r = rect(0, 1081, 100, 15);
+	CHECK(!imx462_crop_valid(&r));		/* top > 1080 */
+	r = rect(-1, 0, 100, 100);
+	CHECK(!imx462_crop_valid(&r));		/* negative (ruling) */
+	r = rect(0, -1, 100, 100);
+	CHECK(!imx462_crop_valid(&r));
+	r = rect(0, 0, 0, 100);
+	CHECK(!imx462_crop_valid(&r));		/* empty (ruling) */
+	r = rect(0, 0, 100, 0);
+	CHECK(!imx462_crop_valid(&r));
+	r = rect(0, 0, 0xFFFFFFFFu, 1);
+	CHECK(!imx462_crop_valid(&r));		/* no wrap in the sums */
+	r = rect(0x7FFFFFFF, 0, 0x80000002u, 1);
+	CHECK(!imx462_crop_valid(&r));
+}
+
+static void test_crop_vts(void)
+{
+	CHECK(imx462_crop_vts(1080) == 1125);
+	CHECK(imx462_crop_vts(720) == 765);
+	CHECK(imx462_crop_vts(1) == 46);
+}
+
+static const struct regval crop_default[IMX462_CROP_TABLE_LEN] = {
+	{0x3018, 0x65}, {0x3019, 0x04}, {0x301a, 0x00},	/* VMAX 1125 */
+	{0x3040, 0x00}, {0x3041, 0x00},			/* WINPH 0 */
+	{0x3042, 0x80}, {0x3043, 0x07},			/* WINWH 1920 */
+	{0x303c, 0x00}, {0x303d, 0x00},			/* WINPV 0 */
+	{0x303e, 0x38}, {0x303f, 0x04},			/* WINWV 1080 */
+	{0xffff, 0x00},
+};
+
+static const struct regval crop_sample[IMX462_CROP_TABLE_LEN] = {
+	{0x3018, 0xfd}, {0x3019, 0x02}, {0x301a, 0x00},	/* VMAX 765 */
+	{0x3040, 0x40}, {0x3041, 0x01},			/* WINPH 320 */
+	{0x3042, 0x00}, {0x3043, 0x05},			/* WINWH 1280 */
+	{0x303c, 0xb4}, {0x303d, 0x00},			/* WINPV 180 */
+	{0x303e, 0xd0}, {0x303f, 0x02},			/* WINWV 720 */
+	{0xffff, 0x00},
+};
+
+static int table_eq(const struct regval *a, const struct regval *b)
+{
+	int i;
+
+	for (i = 0; i < IMX462_CROP_TABLE_LEN; i++)
+		if (a[i].addr != b[i].addr || a[i].val != b[i].val)
+			return 0;
+	return 1;
+}
+
+static void test_crop_fill(void)
+{
+	struct regval t[IMX462_CROP_TABLE_LEN];
+	struct imx462_rect r;
+
+	CHECK(IMX462_CROP_TABLE_LEN == 12);
+
+	r = rect(0, 0, 1920, 1080);
+	imx462_crop_fill(t, &r);
+	CHECK(table_eq(t, crop_default));
+
+	r = rect(320, 180, 1280, 720);
+	imx462_crop_fill(t, &r);
+	CHECK(table_eq(t, crop_sample));
+	CHECK(t[IMX462_CROP_TABLE_LEN - 1].addr == IMX462_REG_END);
+}
+
+/* HWID = 2 x id0 + id1; probe needs 3 (spec "Device-tree binding"). */
+static void test_hwid(void)
+{
+	CHECK(imx462_hwid(0, 0) == 0);
+	CHECK(imx462_hwid(0, 1) == 1);
+	CHECK(imx462_hwid(1, 0) == 2);
+	CHECK(imx462_hwid(1, 1) == 3);
+	CHECK(imx462_hwid(5, 7) == 3);		/* any non-zero level is 1 */
+	CHECK(IMX462_HWID_REQUIRED == 3);
+}
+
+static void test_chip_id(void)
+{
+	CHECK(imx462_chip_id_ok(0xb2));
+	CHECK(imx462_chip_id_ok(0xf4));
+	CHECK(!imx462_chip_id_ok(0x00));
+	CHECK(!imx462_chip_id_ok(0xb3));
+	CHECK(!imx462_chip_id_ok(0x1b2));
+}
+
+/*
+ * 0x308c: (n << 4) | 1 for menu entry n (READ; the off-by-one against
+ * public's (n - 1) << 4 is unresolved, ruling: follow READ). Off clears
+ * bit 0 and keeps the rest.
+ */
+static void test_test_pattern(void)
+{
+	CHECK(IMX462_TEST_PATTERN_ENTRIES == 15);
+	CHECK(imx462_test_pattern_reg(1, 0x00) == 0x11);
+	CHECK(imx462_test_pattern_reg(2, 0x00) == 0x21);
+	CHECK(imx462_test_pattern_reg(14, 0x00) == 0xe1);
+	CHECK(imx462_test_pattern_reg(5, 0xff) == 0x51);	/* ignores cur */
+	CHECK(imx462_test_pattern_reg(0, 0x51) == 0x50);	/* off */
+	CHECK(imx462_test_pattern_reg(0, 0x00) == 0x00);
+}
+
+/* PWM (XHS) at probe: period max(f1h_ns, DT), duty 100 ns. */
+static void test_pwm(void)
+{
+	CHECK(imx462_pwm_period_ns(29629, 29000) == 29629);	/* S50 DT */
+	CHECK(imx462_pwm_period_ns(29629, 40000) == 40000);
+	CHECK(imx462_pwm_period_ns(29629, 0) == 29629);
+	CHECK(IMX462_XHS_DUTY_NS == 100);
+}
+
+/* cam_s_off: 0..0xFFF accepted (ruling), default 30. */
+static void test_black_level(void)
+{
+	CHECK(IMX462_BLKLEVEL_DEFAULT == 30);
+	CHECK(imx462_blklevel_valid(0));
+	CHECK(imx462_blklevel_valid(30));
+	CHECK(imx462_blklevel_valid(0xfff));
+	CHECK(!imx462_blklevel_valid(0x1000));
+	CHECK(!imx462_blklevel_valid(-1));
+}
+
+int main(void)
+{
+	test_f1h();
+	test_l3();
+	test_exposure_master();
+	test_exposure_threshold();
+	test_vsync_ms();
+	test_crop_valid();
+	test_crop_vts();
+	test_crop_fill();
+	test_hwid();
+	test_chip_id();
+	test_test_pattern();
+	test_pwm();
+	test_black_level();
+	printf("test_imx462_logic: %d failures\n", check_failures);
+	return check_exit();
+}
