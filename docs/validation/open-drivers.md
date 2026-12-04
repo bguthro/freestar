@@ -1,10 +1,11 @@
 # Open ZWO misc drivers: provenance and results
 
-Open GPL-2.0 replacements for six ZWO kernel modules on the Seestar S50:
+Open GPL-2.0 replacements for seven ZWO kernel modules on the Seestar S50:
 `pwrled_gpio` (power LED), `eaf` (focuser pulse generator), `pwm_gpio`
 (GPIO and software-PWM channels, including the dew heater), `zwo-beeper`
 (PWM buzzer, not installed on firmware 7.75), `imx462` (the camera
-sensor) and `video_rkcif` (the CIF capture driver). The sources are in
+sensor), `video_rkcif` (the CIF capture driver) and `ak09915` (the
+magnetometer, an IIO driver). The sources are in
 `drivers/zwo/`. They build out of tree against the gcc6 4.19.111 object tree
 (`tools/kernel/build-zwo-drivers.sh`), and `modinfo -F vermagic` gives stock's
 exact `4.19.111 SMP preempt mod_unload ARMv7 p2v8`.
@@ -30,6 +31,11 @@ changes applied. It had the same boot-time test on 2026-12-04, together
 with `imx462`. See
 [`video_rkcif`](#video_rkcif-boot-time-test-2026-12-04).
 
+`ak09915` (the compass magnetometer, `ak09915.ko`) has no public source;
+it was written from a full behavioural spec. It is built and host-tested
+only: **not run on the unit**. See
+[`ak09915`](#ak09915-built-not-run-on-the-unit).
+
 Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 `docs/superpowers/plans/2026-12-03-open-zwo-beeper.md`. Harness:
 [`tools/validation/drivers/`](../../tools/validation/drivers/README.md).
@@ -46,6 +52,7 @@ Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 | `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e`, `eb174fe`, `a7e9b58` (module) |
 | `imx462` | [`imx462-zwo-delta.md`](../specs/drivers/imx462-zwo-delta.md) (`437b979`) | `437b979` (logic and module) | `b8f806b` (public base), `d3394e3` (logic), `ed90def` (build), `15df734`, `a042338`, `c01b776`, `e17bcd1`, `9b8eca1`, `bf84028`, `4312f5c`, `13fec39` (delta), `b1e81e0` (review fixes), `9fc1011` (spec `fbfdfeb`), `c61185d` (spec `e592a4e`) |
 | `video_rkcif` | [`video_rkcif-zwo-delta.md`](../specs/drivers/video_rkcif-zwo-delta.md) (`de7ced1`, then `bcf60b3`) | `de7ced1` (§1–§3), `bcf60b3` (§2 second forward, §4, §5) | `6cc86d4` (public base), `cb76549` (build), `5cc88b2` (§1, with the logic header), `6d9546d` (§2), `2a5e556` (§3); round 2 from `bcf60b3`: `77be032` (§4, with tests), `404e5a7` (§2 second forward), `9542067` (§5) |
+| `ak09915` | [`ak09915.md`](../specs/drivers/ak09915.md) (`e33e2ea`) | `e33e2ea` (logic and module) | `882f164` (logic, with tests), `5dc321b` (module) |
 
 The first three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
 (`68783cc`, pin and channel tables) and the spec rules in
@@ -132,6 +139,20 @@ copied verbatim as the base, driver version v00.01.0a; `capture.c` sha256
 NULL subdev and `-ENOIOCTLCMD` for a missing op) and `scripts/Makefile.lib`
 (the composite-module rules). No observed stock results were used. The
 session did not connect to the unit.
+
+**`ak09915`** (2026-12-04) was written by one implementer session from
+`ak09915.md` as of `e33e2ea` (a full behavioural spec: there is no public
+source to apply a delta to), the plan
+`docs/superpowers/plans/2026-12-04-open-ak09915.md`, this repository's other
+open drivers (structure only) and the public 4.19 tree:
+`include/linux/iio/{iio,trigger,trigger_consumer,triggered_buffer,sysfs}.h`,
+`drivers/iio/industrialio-core.c` (`of_iio_read_mount_matrix` and its
+identity message, and `iio_dev_release` dropping the current-trigger
+reference), `drivers/iio/industrialio-trigger.c`,
+`include/linux/timekeeping.h` (`ktime_get_boot_ns`), `include/linux/pm.h`
+(`UNIVERSAL_DEV_PM_OPS`) and `lib/vsprintf.c` (how `%#x` prints zero).
+Mainline `ak8975.c` was not opened. No observed stock results were used
+beyond those already in the spec. The session did not connect to the unit.
 
 ### Statement
 
@@ -544,6 +565,55 @@ through 11 start/stop cycles, with the sensor-offset query succeeding and no
 S_SELECTION from the imager. Not tested: ROI/S_SELECTION, HDR mode, and a
 stack on stars.
 
+### `ak09915` (built; not run on the unit)
+
+Built at `5dc321b` with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
+builds gave the same sha256 for every module; no compiler warnings;
+vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8`. Every undefined
+symbol is in the object tree's `Module.symvers` (no `__aeabi_uldivmod`;
+the period arithmetic is u32). The other six modules' hashes are
+unchanged (`e91fc672…`, `d85f77d4…`, `98f2d529…`, `16332af8…`,
+`0b5569d7…`, `9e6854c6…`).
+
+| driver | sha256 |
+|---|---|
+| `ak09915` | `be57c2a22259b2ed7fd56cfc168b58e37c9c3c821ba3475d682dbc5d71c0e1e6` |
+
+`modinfo`:
+
+```
+license:        GPL
+author:         seestar-os
+description:    AK09915 Compass driver
+alias:          i2c:ak09915
+alias:          of:N*T*Casahi-kasei,ak09915C*
+alias:          of:N*T*Casahi-kasei,ak09915
+depends:        industrialio-triggered-buffer
+name:           ak09915
+vermagic:       4.19.111 SMP preempt mod_unload ARMv7 p2v8
+```
+
+As the spec's "Sources", except `author` (ruling 3 below) and no
+`intree: Y` (an out-of-tree build, like the other open drivers). IIO core
+is built in (`CONFIG_IIO=y`) and the triggered buffer is a module
+(`CONFIG_IIO_TRIGGERED_BUFFER=m`), so `depends` is exactly stock's.
+
+Host checks at `5dc321b`: `make -C drivers/zwo/tests` gives 0 failures for
+all seven host tests, and the tools suite 424 passed. `test_ak09915_logic`
+(chip ID, CNTL2 byte, ST1/ST2 bits, raw decode and clamp, scale and its
+`0.001500` text, the period for every rate 1–100 Hz and its round trip,
+rejection of 0 and 101, the 16-byte record from distinct bytes, the
+timestamp offset, the dump register list and format) gave 271 CHECK
+failures against a stub header first, then 0 (`882f164`).
+
+**Not run on the unit.** The controller's test is an IIO runtime swap
+with the imager stopped. Like stock, the module pins itself: probe makes
+its own trigger the current trigger and takes a reference on it (and so
+on the module), so `rmmod ak09915` needs `buffer/enable` = 0 and
+`trigger/current_trigger` cleared first; that applies to ours and to
+stock alike. A stock-matching boot log is two lines: `WIA 48 0e` (err)
+and the IIO core's `mounting matrix not found: using identity...` (info).
+
 ### Unit state after the runs
 
 Stock restored (2026-12-03): `lsmod` shows `pwrled_gpio`, `eaf` and
@@ -955,8 +1025,85 @@ Rulings 2 and 4 are superseded in part: S_CROP no longer adds the sensor
 crop's origin either (§5), and S_SELECTION without a terminal sensor now
 runs the second forward (ruling 11).
 
+### `ak09915`
+
+**Rulings** where the spec is unresolved or silent, or where the plan and
+the spec disagree. None has run on the unit.
+
+1. **Active scan mask ignored** (spec "Buffered sample"): the 16-byte
+   record is always pushed as is, and `available_scan_masks` is not
+   declared. The spec suggests packing by the mask or declaring {XYZ}; the
+   plan requires stock's behaviour, and the spec's channel list says there
+   is no `available_scan_masks`, so the plan wins. *Cost if wrong:* a
+   consumer enabling only some axes gets wrong data in the lower slots, as
+   with stock; the imager always enables all three.
+2. **Byte order (open question 2):** the six axis bytes are pushed as read
+   from `0x11`–`0x16`, labelled `le`, and `read_raw` decodes the SMBus word
+   little-endian, both as the spec. Nothing is "fixed". *Cost if wrong:*
+   none relative to stock; whichever side is wrong stays wrong in the same
+   way, and the imager's calibration keeps matching.
+3. **`MODULE_AUTHOR("seestar-os")`**, not the stock author string the
+   plan lists. The description (`AK09915 Compass driver`), licence and
+   aliases are stock's. *Why:* this is new code; naming a person who did
+   not write it would misattribute it, and the other open drivers use
+   `seestar-os`. *Cost if wrong:* one `modinfo` field differs; nothing
+   reads it.
+4. **Short I²C block reads are errors.** A block read returning fewer bytes
+   than asked (the 2-byte WIA read, the 8-byte data read, a 1-byte dump
+   read) is treated as a failure: the same message as a failed read, with
+   `-EIO` (probe fails; the sample is dropped; the dump returns `-EIO`).
+   The spec covers only failed reads. *Cost if wrong:* none expected; an
+   I²C adapter returns the full count or an error.
+5. **Timer restart keyed on our trigger being on.** `sampling_frequency`
+   writes, suspend and resume cancel or restart the hrtimer only when the
+   buffer is enabled **and** our trigger's set-state last turned it on.
+   The spec says "if the buffer is enabled". With the stock consumer (the
+   buffer always runs on our trigger) the two are identical. *Why:* if a
+   buffer ran on another trigger, starting our timer would leave it
+   running after the buffer stopped, and remove doesn't cancel it.
+   *Cost if wrong:* none for the imager.
+6. **`debug_reg_dump` format:** the spec's `"%#2x: %#2x\n"` is used through
+   the kernel's `sprintf`, so the text is whatever stock's produced. The
+   spec says zero prints without the `0x` prefix (glibc's rule); the 4.19
+   kernel `vsprintf` prints `0x0` (DOC, `lib/vsprintf.c` `number()`). The
+   host test checks only the format string. *Cost if wrong:* none; the
+   format string is stock's.
+7. **No `INDIO_DIRECT_MODE`**: the driver sets no `modes` flag, as stock;
+   the triggered-buffer helper adds `INDIO_BUFFER_TRIGGERED`.
+8. **IIO device name** is the I²C id's name (`ak09915`); if probe ever
+   ran without an id entry it would fall back to the client name. On the
+   S50 the OF match yields the id `ak09915`.
+9. **The period is a u32 of ns** under the spinlock (the spec says
+   64-bit). It is at most 10⁹ (1 Hz), so nothing changes but the type, and
+   `sampling_frequency` needs no 64-bit division.
+10. **The IIO device lock is held for the whole raw read** (≥ 5 ms, at
+    most about 55 ms), not only for the buffer check. The spec doesn't say
+    when it is released. *Cost if wrong:* a `sampling_frequency` write or a
+    dump waits for a raw read in progress.
+11. **`debug_reg_dump` takes only the IIO device lock**, not the driver
+    mutex (the spec's mutex list doesn't include it). With the buffer off
+    and raw reads excluded by the same lock, nothing else touches the chip.
+12. **"sensor overflow" is not rate-limited** (once per sample, as the
+    spec).
+13. **Bind/unbind through sysfs is allowed** (no `.suppress_bind_attrs`),
+    unlike the other open drivers: the spec doesn't say stock suppresses
+    it, and the IIO core handles an unbind.
+
+Matching stock on purpose (the plan's list): the trigger made current at
+probe, the device and trigger names (`ak09915`, `ak09915-hrtimer<id>`),
+the `CLOCK_BOOTTIME` timestamp plus 4.5 ms (not `iio_get_time_ns`, so
+`current_timestamp_clock` has no effect), every log text and level
+(including the error-level `WIA` line), the identity mount matrix (the
+`axis_map_*`/`negate_*` properties are not read), the silent drop when
+DRDY is clear, and remove's order (no power-down, no timer cancel, no put
+of the current-trigger reference; `iio_device_free` drops it).
+
 ## Not verified
 
+- **`ak09915` on the unit:** nothing has run on hardware: not the probe
+  log, the trigger name, the buffered records against stock's, raw reads,
+  `sampling_frequency`, `debug_reg_dump` or PM. Open questions 1–3 of the
+  spec (fitted part, byte order, dropped samples) are untouched by it.
 - **`imx462` beyond the 2026-12-04 tests:** ROI/S_SELECTION, HDR mode and
   a stack in the app are untested, and the `cam_s_pwr` log fix
   (`d9d07a5`) has not run on the unit. The
