@@ -24,7 +24,6 @@ precondition is not met.
 import argparse
 import errno
 import fcntl
-import json
 import os
 import random
 import re
@@ -48,6 +47,7 @@ try:
 except ImportError:  # the rmmod cases then print no line diff
     PR = None
 SNAP = "/tmp/pwm_gpio_lines.json"  # the file swap.sh's restore also uses
+SNAP_WRITTEN = False               # save_lines wrote SNAP in this run
 
 NODE = "/dev/pwm-gpio-misc"
 MODULE = "pwm_gpio"
@@ -508,12 +508,18 @@ def save_lines():
     if PR is None:
         print("# pwm_restore.py missing: no seestar-gpios line diff", flush=True)
         return None
+    global SNAP_WRITTEN
     lines = PR.parse_lines(read_gpio_text())
     try:
-        with open(SNAP, "w") as f:
-            json.dump({str(ch): list(v) for ch, v in lines.items()}, f)
+        PR.write_snapshot(SNAP, lines)  # stamped with this boot's id
+        SNAP_WRITTEN = True
     except OSError as e:
+        SNAP_WRITTEN = False
         print("# could not write %s: %r" % (SNAP, e), flush=True)
+        try:  # a file from an earlier session must not be restored from
+            os.remove(SNAP)
+        except OSError:
+            pass
     return lines
 
 
@@ -528,7 +534,11 @@ def report_lines(before):
         return
     print("# WARNING: the reload changed %d seestar-gpios lines: %s" % (len(d), "; ".join(map(PR.describe, d))),
           flush=True)
-    print("# after imager.sh start: python3 %s restore %s --wait 30" % (os.path.abspath(PR.__file__), SNAP), flush=True)
+    if SNAP_WRITTEN:
+        print("# after imager.sh start: python3 %s restore %s --wait 30" % (os.path.abspath(PR.__file__), SNAP),
+              flush=True)
+    else:
+        print("# no snapshot was saved: restore channel 7 (esp) to out hi by hand, or reboot", flush=True)
 
 
 def rmmod_detail(st):

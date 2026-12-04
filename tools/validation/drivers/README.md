@@ -144,6 +144,14 @@ can swap only `pwrled_gpio`.
      was high in 201 of 400 samples (OBSERVED 2026-12-03). Channel 5 (the heater) is left to the imager; channel 0 and lines
      that were inputs are only reported.
    - It exits 1 if a difference remains.
+   - The snapshot records the boot it was taken in (`boot_id`, and `btime`
+     from `/proc/stat` as a fallback). A snapshot from an earlier boot, or in
+     the old format, is **refused**, so a stale file from an earlier session
+     is never used if a later snapshot write failed. Then only channel 7 is
+     restored, and the tool exits 1.
+   - Channel 7's expected state is always `out hi`. If the snapshot shows it
+     as an input (an earlier restore failed), the tool prints a `WARNING` and
+     restores it to `out hi` anyway.
    - **Channel 7 is the mount controller's enable** (OBSERVED 2026-12-03, see
      the `pwm_gpio` spec). Every `pwm_gpio` reload therefore power-cycles the
      mount controller until the restore. If anything queried the mount while

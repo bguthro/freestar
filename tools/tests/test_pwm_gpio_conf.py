@@ -413,3 +413,24 @@ def test_storm_sees_an_oops_after_the_ring_buffer_wrapped(fake, monkeypatch, cap
     monkeypatch.setattr(pc, "dmesg_lines", lambda: next(reads))
     code, out = run_cases(monkeypatch, capsys, ["start_stop_storm"])
     assert code == 1 and "FAIL start_stop_storm: dmesg: [9.0] Internal error: Oops: 17" in out
+
+
+def test_save_lines_writes_a_boot_stamped_snapshot(fake, monkeypatch):
+    monkeypatch.setattr(pc.PR, "boot_id", lambda: "boot-A")
+    monkeypatch.setattr(pc.PR, "boot_time", lambda: 1000)
+    pc.save_lines()
+    assert pc.PR.load(pc.SNAP)[1] is None and 5 in pc.PR.load(pc.SNAP)[0]
+
+
+def test_failed_snapshot_write_removes_the_stale_file(fake, monkeypatch, capsys):
+    Path(pc.SNAP).write_text('{"7": ["out", "hi"]}')  # from an earlier session
+
+    def fail(path, lines):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(pc.PR, "write_snapshot", fail)
+    pc.save_lines()
+    assert not Path(pc.SNAP).exists()
+    pc.report_lines({7: ("out", "hi")})  # a diff, but no hint pointing at a missing file
+    out = capsys.readouterr().out
+    assert "could not write" in out and "pwm_restore.py restore" not in out

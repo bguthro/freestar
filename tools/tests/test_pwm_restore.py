@@ -4,6 +4,7 @@
 """Pure parts of device/pwm_restore.py: the debugfs parse, the diff and the
 restore plan (channels 1-5 are never restored)."""
 import itertools
+import json
 import sys
 from pathlib import Path
 
@@ -16,6 +17,13 @@ import pwm_restore as pr  # noqa: E402
 IDLE = {0: ("in", "hi"), 1: ("out", "hi"), 2: ("out", "hi"), 3: ("out", "hi"), 4: ("out", "hi"),
         5: ("in", "lo"), 6: ("in", "hi"), 7: ("out", "hi"), 8: ("out", "lo"), 9: ("out", "lo"),
         10: ("in", "hi"), 11: ("out", "lo"), 12: ("out", "hi"), 13: ("out", "lo")}
+
+
+@pytest.fixture(autouse=True)
+def this_boot(monkeypatch):
+    """The host has no /proc: every snapshot and restore runs in boot A."""
+    monkeypatch.setattr(pr, "boot_id", lambda: "boot-A")
+    monkeypatch.setattr(pr, "boot_time", lambda: 1000)
 
 
 def debugfs(states, extra=True):
@@ -302,3 +310,87 @@ def test_restore_no_warning_for_a_pwm_power_port(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(pr, "read_text", lambda: debugfs(cur))
     rc = pr.restore(str(snap), 0)
     assert rc == 0 and "WARNING" not in capsys.readouterr().out
+
+
+# --- stale snapshots ---------------------------------------------------------------
+
+def _snap(monkeypatch, tmp_path, states=IDLE):
+    snap = tmp_path / "s.json"
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(states))
+    pr.snapshot(str(snap))
+    return snap
+
+
+def test_snapshot_records_the_boot(monkeypatch, tmp_path):
+    snap = _snap(monkeypatch, tmp_path)
+    d = json.loads(snap.read_text())
+    assert d["boot_id"] == "boot-A" and d["btime"] == 1000 and d["taken"] >= 1000
+    assert pr.load(str(snap)) == (IDLE, None)
+
+
+def test_load_refuses_an_old_format_snapshot(tmp_path):
+    snap = tmp_path / "s.json"
+    snap.write_text(json.dumps({str(ch): list(st) for ch, st in IDLE.items()}))
+    lines, why = pr.load(str(snap))
+    assert lines is None and "no boot id" in why
+
+
+def test_load_refuses_a_snapshot_from_an_earlier_boot(monkeypatch, tmp_path):
+    snap = _snap(monkeypatch, tmp_path)
+    monkeypatch.setattr(pr, "boot_id", lambda: "boot-B")
+    lines, why = pr.load(str(snap))
+    assert lines is None and "earlier boot" in why
+
+
+def test_load_without_boot_id_compares_with_btime(monkeypatch, tmp_path):
+    monkeypatch.setattr(pr, "boot_id", lambda: None)
+    snap = _snap(monkeypatch, tmp_path)
+    assert pr.load(str(snap))[1] is None
+    monkeypatch.setattr(pr, "boot_time", lambda: 10 ** 12)  # booted after it was taken
+    lines, why = pr.load(str(snap))
+    assert lines is None and "older than the current boot" in why
+
+
+def test_restore_from_a_stale_snapshot_restores_only_channel_7(monkeypatch, tmp_path, capsys):
+    snap = _snap(monkeypatch, tmp_path)
+    monkeypatch.setattr(pr, "boot_id", lambda: "boot-B")
+    cur = lost_after_reprobe()
+    driven = []
+
+    def drive(fd, ch, level):
+        driven.append((ch, level))
+        cur[ch] = ("out", "hi" if level else "lo")
+
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(cur))
+    monkeypatch.setattr(pr, "drive", drive)
+    monkeypatch.setattr(pr.os, "open", lambda *a: -1)
+    monkeypatch.setattr(pr.os, "close", lambda fd: None)
+    for argv in (["restore", str(snap), "--early"], ["restore", str(snap), "--wait", "0"]):
+        rc = pr.main(argv)
+        assert rc == 1
+    out = capsys.readouterr().out
+    assert driven == [(7, 1)]  # once: the second run finds it out hi
+    assert "REFUSING" in out and "earlier boot" in out
+
+
+def test_channel_7_recorded_as_input_is_restored_out_hi(monkeypatch, tmp_path, capsys):
+    # An earlier failed restore left ch7 an input before this snapshot.
+    snap = _snap(monkeypatch, tmp_path, {**IDLE, 7: ("in", "lo")})
+    cur = {**IDLE, 7: ("in", "lo")}
+    driven = []
+
+    def drive(fd, ch, level):
+        driven.append((ch, level))
+        cur[ch] = ("out", "hi" if level else "lo")
+
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(cur))
+    monkeypatch.setattr(pr, "drive", drive)
+    monkeypatch.setattr(pr.os, "open", lambda *a: -1)
+    monkeypatch.setattr(pr.os, "close", lambda fd: None)
+    rc = pr.main(["restore", str(snap), "--early"])
+    out = capsys.readouterr().out
+    assert driven == [(7, 1)] and rc == 0
+    assert "WARNING: the snapshot shows channel 7" in out
+    rc = pr.main(["restore", str(snap), "--wait", "0"])
+    out = capsys.readouterr().out
+    assert rc == 0 and driven == [(7, 1)] and "all 14 lines as before" in out

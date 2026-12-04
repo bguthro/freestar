@@ -23,6 +23,17 @@ restore:  compare with FILE about every 2 s for up to SECONDS (default 30,
           to the imager, and channel 0 and former inputs are reported only.
           Exit 1, with a WARNING line, if a difference remains on 1-4 or on
           a restorable channel (also when the node cannot be opened).
+
+The snapshot records the boot it was taken in (/proc/sys/kernel/random/
+boot_id, and /proc/stat btime). A snapshot from an earlier boot, or in the
+old format without a boot id, is REFUSED: a stale file left by an earlier
+session must not be used if a later snapshot write failed. Then only
+channel 7 is restored (to out hi) and the exit status is 1.
+
+Channel 7 ('esp') is the mount controller enable (OBSERVED 2026-12-03,
+pwm_gpio.md): its expected state is out hi whatever the snapshot says. A
+snapshot that shows it as an input (an earlier failed restore) gives a loud
+WARNING and is treated as out hi.
 """
 import argparse
 import fcntl
@@ -42,6 +53,9 @@ CHAN_GPIO = (109, 110, 111, 116, 117, 82, 83, 84, 72, 73, 96, 78, 74, 88)
 POWER_CHANNELS = (1, 2, 3, 4)   # never driven
 HEATER = 5                      # the imager owns it
 RESTORABLE = tuple(range(6, 14))
+ESP = 7                         # mount controller enable: always out hi
+ESP_STATE = ("out", "hi")
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
 
 # pwm_gpio.md "ioctls": _IOW('C', 2, 8) SET_MODE, _IOW('C', 8, 8) SET_LEVEL.
 SET_MODE = 0x40084302
@@ -88,6 +102,35 @@ def plan(diffs):
     return out
 
 
+def expected_esp(before):
+    """(BEFORE with channel 7 as out hi, True if the snapshot had it
+    otherwise). Channel 7's expected state does not depend on the snapshot."""
+    if before.get(ESP) == ESP_STATE:
+        return before, False
+    fixed = dict(before)
+    fixed[ESP] = ESP_STATE
+    return fixed, True
+
+
+def stale_reason(snap, boot, btime):
+    """Why the snapshot dict SNAP cannot be used in the boot with id BOOT and
+    boot time BTIME (either may be None if unreadable), or None if it can.
+    The boot id decides; without it, btime: a snapshot taken before the
+    current boot is stale. (btime moves if the clock is set after boot, on a
+    unit without an RTC, so it is only the fallback.)"""
+    if not isinstance(snap, dict) or "lines" not in snap or "boot_id" not in snap:
+        return "old-format snapshot (no boot id); take a new one"
+    if boot is not None and snap["boot_id"] is not None:
+        if snap["boot_id"] != boot:
+            return "snapshot from an earlier boot (boot id %s, now %s)" % (snap["boot_id"], boot)
+        return None
+    if btime is None or snap.get("taken") is None:
+        return "cannot tell which boot the snapshot is from"
+    if snap["taken"] < btime:
+        return "snapshot taken at %d, older than the current boot (btime %d)" % (snap["taken"], btime)
+    return None
+
+
 def describe(d):
     ch, b, a = d
     fmt = lambda s: "not listed" if s is None else "%s %s" % tuple(s)  # noqa: E731
@@ -102,6 +145,27 @@ def read_text():
         return f.read()
 
 
+def boot_id():
+    """This boot's random id, or None if unreadable."""
+    try:
+        with open(BOOT_ID) as f:
+            return f.read().strip() or None
+    except OSError:
+        return None
+
+
+def boot_time():
+    """The boot time (seconds since the epoch) from /proc/stat, or None."""
+    try:
+        with open("/proc/stat") as f:
+            for line in f:
+                if line.startswith("btime "):
+                    return int(line.split()[1])
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def drive(fd, ch, level):
     """SET_MODE 1 (output, driven low), then SET_LEVEL LEVEL on channel CH."""
     if ch not in RESTORABLE:  # the guard: never 0-5
@@ -110,17 +174,55 @@ def drive(fd, ch, level):
     fcntl.ioctl(fd, SET_LEVEL, bytearray(struct.pack("<2I", ch, level)))
 
 
+def write_snapshot(path, lines):
+    """Write LINES ({channel: (direction, level)}) to PATH with this boot's id,
+    boot time and the time taken. Raises OSError."""
+    with open(path, "w") as f:
+        json.dump({"boot_id": boot_id(), "btime": boot_time(), "taken": time.time(),
+                   "lines": {str(ch): list(st) for ch, st in lines.items()}}, f)
+
+
 def snapshot(path):
     lines = parse_lines(read_text())
-    with open(path, "w") as f:
-        json.dump({str(ch): list(st) for ch, st in lines.items()}, f)
+    write_snapshot(path, lines)
     print("pwm_restore: saved %d seestar-gpios lines to %s" % (len(lines), path))
     return 0
 
 
 def load(path):
-    with open(path) as f:
-        return {int(ch): tuple(st) for ch, st in json.load(f).items()}
+    """(lines, None), or (None, why) if the snapshot at PATH is stale or
+    unreadable (see stale_reason)."""
+    try:
+        with open(path) as f:
+            snap = json.load(f)
+    except (OSError, ValueError) as e:
+        return None, "cannot read %s: %s" % (path, e)
+    why = stale_reason(snap, boot_id(), boot_time())
+    if why:
+        return None, why
+    return {int(ch): tuple(st) for ch, st in snap["lines"].items()}, None
+
+
+def load_expected(path):
+    """The snapshot's lines with channel 7 as out hi (loud WARNING if it was
+    not), or None if the snapshot is refused (printed)."""
+    before, why = load(path)
+    if before is None:
+        print("pwm_restore: REFUSING %s: %s" % (path, why), flush=True)
+        return None
+    before, changed = expected_esp(before)
+    if changed:
+        print("WARNING: the snapshot shows channel 7 (esp, gpio-%d, the mount controller enable) as not out hi; "
+              "an earlier restore may have failed. Restoring it to out hi anyway (its expected state)."
+              % CHAN_GPIO[ESP], flush=True)
+    return before
+
+
+def restore_esp_only():
+    """A refused snapshot: put only channel 7 back to out hi (if it is not)."""
+    if parse_lines(read_text()).get(ESP) != ESP_STATE:
+        drive_all([(ESP, 1)])
+    return 1
 
 
 def current_diff(before):
@@ -177,11 +279,16 @@ def restore_early(path):
     at once (the imager never re-drives them; channel 7 enables the mount
     controller, so it should be off as briefly as possible). Channels 1-5
     are expected to differ at this point and are not reported."""
-    return 0 if drive_all(plan(current_diff(load(path)))["restore"]) else 1
+    before = load_expected(path)
+    if before is None:
+        return restore_esp_only()
+    return 0 if drive_all(plan(current_diff(before))["restore"]) else 1
 
 
 def restore(path, wait, interval=POLL_S, clock=time.monotonic, sleep=time.sleep):
-    before = load(path)
+    before = load_expected(path)
+    if before is None:
+        return restore_esp_only()
     if wait > 0:
         print("pwm_restore: re-checking every %g s for up to %g s while the imager re-drives its lines"
               % (interval, wait), flush=True)
