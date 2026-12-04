@@ -38,6 +38,7 @@
 #include <linux/rk-preisp.h>
 
 #include "imx462_logic.h"
+#include "zwo_rkmodule.h"
 
 #define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x00)
 #ifndef V4L2_CID_DIGITAL_GAIN
@@ -136,6 +137,10 @@
 static bool g_isHCG;
 
 #define IMX462_NAME			"imx462"
+
+/* RKMODULE_GET_SENSOR_OFFSET: left 0, top 13 (spec "ioctls") */
+#define IMX462_SENSOR_OFFSET_LEFT	0
+#define IMX462_SENSOR_OFFSET_TOP	13
 
 #define OF_CAMERA_PINCTRL_STATE_DEFAULT	"rockchip,camera_default"
 #define OF_CAMERA_PINCTRL_STATE_SLEEP	"rockchip,camera_sleep"
@@ -1048,11 +1053,14 @@ static long imx462_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 	struct imx462 *imx462 = to_imx462(sd);
 	struct rkmodule_hdr_cfg *hdr;
 	struct rkmodule_lvds_cfg *lvds_cfg;
+	struct rkmodule_sensor_offset *offset;
 	u32 i, h, w;
 	long ret = 0;
 	s64 dst_pixel_rate = 0;
 	s32 dst_link_freq = 0;
-	u32 stream = 0;
+
+	BUILD_BUG_ON(RKMODULE_GET_SENSOR_OFFSET != 0x800856D4);
+	BUILD_BUG_ON(RKMODULE_SET_QUICK_STREAM != 0x400456CA);
 
 	switch (cmd) {
 	case RKMODULE_GET_MODULE_INFO:
@@ -1110,19 +1118,15 @@ static long imx462_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 			sizeof(struct rkmodule_lvds_cfg));
 		break;
 	case RKMODULE_SET_QUICK_STREAM:
-
-		stream = *((u32 *)arg);
-
-		if (stream)
-			ret = imx462_write_reg(imx462->client,
-					       IMX462_REG_CTRL_MODE,
-					       IMX462_REG_VALUE_08BIT,
-					       0);
-		else
-			ret = imx462_write_reg(imx462->client,
-					       IMX462_REG_CTRL_MODE,
-					       IMX462_REG_VALUE_08BIT,
-					       1);
+		/* rejected (spec "ioctls") */
+		dev_warn(&imx462->client->dev, "not quick stream.\n");
+		ret = -EINVAL;
+		break;
+	case RKMODULE_GET_SENSOR_OFFSET:
+		/* the active-area offset (spec "ioctls") */
+		offset = (struct rkmodule_sensor_offset *)arg;
+		offset->left = IMX462_SENSOR_OFFSET_LEFT;
+		offset->top = IMX462_SENSOR_OFFSET_TOP;
 		break;
 	default:
 		ret = -ENOIOCTLCMD;
@@ -1139,6 +1143,7 @@ static long imx462_compat_ioctl32(struct v4l2_subdev *sd,
 	struct rkmodule_inf *inf;
 	struct rkmodule_hdr_cfg *hdr;
 	struct preisp_hdrae_exp_s *hdrae;
+	struct rkmodule_sensor_offset offset;
 	long ret;
 	u32 cg = 0;
 	u32 stream = 0;
@@ -1211,6 +1216,11 @@ static long imx462_compat_ioctl32(struct v4l2_subdev *sd,
 			return -EFAULT;
 
 		ret = imx462_ioctl(sd, cmd, &stream);
+		break;
+	case RKMODULE_GET_SENSOR_OFFSET:
+		ret = imx462_ioctl(sd, cmd, &offset);
+		if (!ret && copy_to_user(up, &offset, sizeof(offset)))
+			ret = -EFAULT;
 		break;
 	default:
 		ret = -ENOIOCTLCMD;
