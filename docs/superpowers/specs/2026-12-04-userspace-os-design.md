@@ -55,6 +55,36 @@ is later, and out of scope here.
   only when an owner deliberately allows it (§7.5).
 - **U6: the partition table stays exactly as ZWO's** (owner, 2026-12-04):
   same partitions, same sizes, same names, same uses for p5 and p8.
+- **U7: a step-by-step backup guide** (owner, 2026-12-04), written so that
+  a tester, or the tester's AI agent, can follow it from a stock scope to a
+  verified backup with no other help. The tools exist and are proven
+  (`tools/README.md`, `docs/validation/backup-recovery-validation.md`), but
+  the README is a reference that assumes everything is already set up. The
+  guide (`docs/guides/backup.md`, or wherever the plan puts it) covers, in
+  order:
+  1. what you need: a computer (macOS/Linux; Windows if the tools work
+     there, else say so), a USB-C data cable, about 8 GB free (more with
+     the images partition);
+  2. getting SSH access on a stock scope (`setup_ssh_key.py` from
+     seestar-api-research, or whatever replaces it), and checking it;
+  3. installing the tools (`seestar-backup`, `seestar-restore`, `zstd`) and
+     `rkdeveloptool`;
+  4. getting the RV1126 loader file from a public source, pinned by
+     sha256 in the guide;
+  5. taking the backup over SSH (`--compress`), with the exact command;
+  6. checking it (`--verify-only --deep`) and what a good result looks
+     like;
+  7. keeping a second copy somewhere else, verified by hash;
+  8. **rehearsing USB recovery mode** before it's needed: reaching Maskrom
+     with the reset button and reading one partition back, so a tester
+     knows the floor works on their unit before first install;
+  9. what the backup marker is, which first install requires (§7.3), and
+     how the backup tool writes it.
+
+  Each step says what you should see, and what to do if you don't. Commands
+  are copy-pasteable, with placeholders marked. The guide is tested by
+  following it literally on the owner's unit, and its result is recorded in
+  `docs/validation/`.
 
 **Non-goals (for now)**
 
@@ -523,7 +553,9 @@ byte for byte, or the tool reports which files differ.
 - The initramfs implementation (busybox scripts or dracut), LED progress,
   and N for rollback.
 - The backup marker's form (§7.3).
-- The order of milestones. A sensible one: the image boots by hand-flashing
+- The order of milestones. The backup guide (U7) comes first, because it's
+  a precondition for any tester's first install. After it, a sensible
+  order: the image boots by hand-flashing
   → the stock world runs and images through `seestar_alp` → updates and
   rollback → first install from stock → the override → a second tester's
   unit.
