@@ -86,9 +86,11 @@ in advance. The 2026-12-02 `eaf` and `pwm_gpio` runs happened overnight, so nobo
 `pwrled_gpio` A/B had the owner watching. Hashes are sha256 prefixes. Those
 in the "ours tested on the unit" column are of the `.ko` actually copied to
 the unit; those in the last column are local builds that were never copied
-there. The builds are **not bit-reproducible**:
-the random build directory is embedded in the object. A hash therefore
-identifies the file that was tested, not the source.
+there. The builds up to and including the 2026-12-03 retest were **not
+bit-reproducible**: the random build directory was embedded in the object, so
+those hashes identify the file that was tested, not the source. Since
+`cadb25f` the build uses a fixed path and is reproducible: two builds of the
+same source give identical hashes.
 
 | driver | stock `.ko` | ours tested on the unit | later builds (**not run on the unit**) |
 |---|---|---|---|
@@ -122,6 +124,27 @@ was rebuilt after the final review. The rebuild (`tools/kernel/build-zwo-drivers
   it during the run, and the tool only warned. Its final state, `out hi`, is the
   boot state in the observations table. Swapped back to stock `88ff9a7788fc`,
   and the other 13 lines match the pre-run snapshot.
+
+**Deferred minors (built, not yet run on the unit).** Rebuilt at `331e839`
+with the deferred-minor fixes (`pwrled_gpio`: probe writes the initial mode
+under the lock; `eaf`: SET_MODE keeps the stored level when the direction
+change fails; `pwm_gpio`: a floored high phase no longer stretches the
+period). Two consecutive builds gave identical full sha256s; vermagic
+`4.19.111 SMP preempt mod_unload ARMv7 p2v8` for all three:
+
+| driver | sha256 |
+|---|---|
+| `pwrled_gpio` | `16332af8ff893c6c7a327623ae42bc7ca132d7fec99a69641eb00d926edf0467` |
+| `eaf` | `e91fc6723cd675d02b334837803c55e464892334911f32075af982a6377c8351` |
+| `pwm_gpio` | `98f2d529b47baff06e5875c3f0bf3cc7836d485081a68fc8709d82f617efb725` |
+
+New conformance cases, not yet run: `eaf` `get_level_mode2_einval`,
+`set_level_outside_mode1_einval`, `set_mode_leaving_2_halts`,
+`efault_bad_pointer`, `unlimited_train_counts_down`; `pwrled_gpio`
+`previous_group_off`; `pwm_gpio` `set_mode_same_mode` (the last two take the
+stock run's value with `--stock-ref`).
+
+Retest after deferred minors: <controller fills>
 
 ### `pwrled_gpio`
 
@@ -223,6 +246,9 @@ Conformance drives channel 5 (the heater, GPIO 82) only.
   `test_pwrled_logic` each report 0 failures.
 - `cd tools && uv run --python 3.13 --with pytest python -m pytest -q`:
   362 passed.
+- After the deferred minors (`331e839`): the three host tests 0 failures
+  (more cases, and an exit status that no longer wraps at 256 failures);
+  the tools suite 404 passed.
 
 ### Unit state after the runs
 
@@ -322,7 +348,7 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   stock does and the spec documents (kept from Task 1's review).
 - **"Previous group off" switches all three lines off** before the new
   pattern starts. The case of an invalid write followed by a valid one was not
-  A/B'd.
+  A/B'd; `previous_group_off` (not yet run) records it on stock.
 - **A payload with an embedded NUL** (for example `1\0`, 2 bytes) gives
   `EFAULT`: the whole payload must be the command. Parity with stock is
   unspecified.
@@ -368,7 +394,8 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   it, as ours does.
 - **SET_MODE to the current mode does nothing.** So SET_MODE 1 on a channel
   already in mode 1 doesn't drive it low again. This is INFERRED from `eaf`'s
-  READ rule and is unverified for `pwm_gpio`. SET_MODE ≥ 3 while in mode 2 is
+  READ rule and is unverified for `pwm_gpio`; `set_mode_same_mode` (not yet
+  run) records stock's behaviour. SET_MODE ≥ 3 while in mode 2 is
   unspecified.
 - **Remove** cancels every timer, returns running PWM channels to input, and
   leaves inputs and static outputs as they are (the power ports stay
@@ -399,10 +426,14 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   inserts the modules. `air_ble` and `zwoair_imager` open the node, but neither
   re-drove channel 7 when restarted. Possibly a first-boot or one-time path.
   This is for the owner to find.
-- Conformance gaps, deferred:
+- Conformance gaps:
   - `eaf`: GET_LEVEL in mode 2, SET_LEVEL outside mode 1, SET_MODE leaving
-    mode 2, `EFAULT`, count 0;
+    mode 2, `EFAULT` and count 0 now have cases (see Results, deferred
+    minors), written and host-tested but **not yet run on the unit**;
+  - "previous group off" after an invalid write (`pwrled_gpio`) and SET_MODE
+    to the current mode (`pwm_gpio`): cases written, to be settled by the
+    stock run;
   - `pwm_gpio`: `rmmod_during_pwm_running` can't tell a released line from one
     still driven low;
-  - all three: the dmesg check slices by line count, so a wrapped ring buffer
-    could hide an Oops.
+  - the dmesg check now compares kernel timestamps, so a wrapped ring buffer
+    no longer hides a new line.
