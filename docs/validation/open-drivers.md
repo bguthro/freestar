@@ -16,7 +16,7 @@ is out of scope here.
 
 `zwo-beeper` has no stock counterpart on the unit to swap with: the 7.75 S50
 has no beeper DT node and no `zwo-beeper` module. It is built and host-tested
-only; see [`zwo-beeper`](#zwo-beeper-built-not-run-on-the-unit) under Results.
+only; see [`zwo-beeper`](#zwo-beeper-built-load-only-check-on-the-unit) under Results.
 
 `imx462` (the camera sensor) is the public Firefly driver with ZWO's
 documented changes applied. It is built and host-tested only, **not run on
@@ -327,7 +327,7 @@ After `zwo-beeper` (`a7e9b58`): `make -C drivers/zwo/tests` gives 0
 failures for all four host tests (`test_beeper_logic` included), and the
 tools suite 415 passed.
 
-### `zwo-beeper` (built, not run on the unit)
+### `zwo-beeper` (built; load-only check on the unit)
 
 Built at `a7e9b58` (remove, and a probe failing after the sysfs group exists, stop the ring and wait for the work item; interruptible waits) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
 builds gave the same sha256 for every module; vermagic
@@ -347,8 +347,12 @@ the PWM `ff430020` still unrequested) and that dmesg has no new lines, then
 `rmmod`. The module is out of tree, so if no out-of-tree module has been
 loaded since boot (taint flag `O`, 4096, clear) the kernel prints one
 "loading out-of-tree module taints kernel" line; that line is expected, and
-nothing else is. Not yet run. The ring, ioctls and sysfs can only be exercised on a
-board with the v3.3.1+ beeper DT node.
+nothing else is. Run 2026-12-03 (OBSERVED): the hash on the unit was
+`9e6854c6ccad`. The taint was already 4096, because ZWO's own modules are out
+of tree, so no taint line was expected. `insmod` and `rmmod` both returned 0,
+and the driver was listed with no device bound. There was no
+`/dev/zwo-beeper` and no new dmesg lines. The ring, ioctls and sysfs can only
+be exercised on a board with the v3.3.1+ beeper DT node.
 
 ### `imx462` (built, not run on the unit)
 
@@ -671,8 +675,8 @@ unit):
   sequence, the HWID and chip-id checks, the tables, the crop, master and
   slave streaming, XVS/XHS timing and the ioctls are untested. The
   `CONFIG_COMPAT` ioctl path is not compiled for this 32-bit kernel.
-- **`zwo-beeper` on the unit:** not loaded yet (the load-only check above is
-  pending). Its ring, ioctls and sysfs have never run on hardware, since no
+- **`zwo-beeper` on the unit:** only the load-only check has run (it passed,
+  2026-12-03). Its ring, ioctls and sysfs have never run on hardware, since no
   available unit has the beeper DT node.
 - Ruling 10's gaps (gating, `rmmod eaf` during a train, the STOP-versus-expiry
   race) and Ruling 13's untested build were closed by the 2026-12-03 retest
