@@ -454,3 +454,92 @@ def test_all_default_cases_pass_with_gating_confirmed(fake, monkeypatch, capsys)
     assert ec.NET == 0 and ec.NET_GATED == 0 and "compensating" not in out
     low = [t for t in fake.trains if t[1] == 0]
     assert low and net_steps(low) == 0
+
+
+# --- a signal during a normal teardown (fix round 1) -----------------------------
+
+import os  # noqa: E402
+import signal  # noqa: E402
+
+
+@pytest.fixture
+def armed():
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
+    conf.exit_on_signals()
+    yield
+    for s, h in saved.items():
+        signal.signal(s, h)
+
+
+def test_sigterm_during_compensate_lets_teardown_finish(fake, monkeypatch, capsys, armed):
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="confirmed"))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    ec.enable(True)
+    ec.train(0, 7)  # an unpaired ENABLE-low leg: teardown must drive it back
+    ec.enable(False)
+    steps = []
+    real_train, real_restore, real_stop = ec.train, ec.restore_outputs, fake.stop
+
+    def train(*a, **k):
+        os.kill(os.getpid(), signal.SIGTERM)  # a late `timeout` hits the compensation
+        for _ in range(1000):
+            pass
+        steps.append("compensate")
+        return real_train(*a, **k)
+
+    monkeypatch.setattr(ec, "train", train)
+    monkeypatch.setattr(ec, "restore_outputs", lambda s: steps.append("restore") or real_restore(s))
+    monkeypatch.setattr(fake, "stop", lambda ch: steps.append("stop") or real_stop(ch))
+    ec.teardown()  # must neither raise nor stop early
+    out = capsys.readouterr().out
+    assert steps[:2] == ["stop", "restore"] and steps[2:] [:1] == ["compensate"]
+    assert "restore" in steps[3:] and steps.count("stop") >= 2
+    assert "# end: " in out
+    assert net_steps(fake.trains) == 0 and ec.NET == 0
+    assert fake.mode[3] == 0 and fake.level[10] == 1
+
+
+def test_wait_done_books_a_signal_right_after_start(fake, monkeypatch, capsys):
+    """A signal at wait_done's first line (right after START): still booked."""
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="confirmed"))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    real_wait = ec.wait_done
+    real_mono = time.monotonic
+    state = {"armed": False}
+
+    def mono():
+        if state["armed"]:
+            state["armed"] = False
+            raise SystemExit(143)
+        return real_mono()
+
+    def wait_done(*a, **k):
+        state["armed"] = True  # the next clock read, wait_done's first line, is hit
+        return real_wait(*a, **k)
+
+    monkeypatch.setattr(ec, "wait_done", wait_done)
+    monkeypatch.setattr(ec.time, "monotonic", mono)
+    ec.enable(True)
+    with pytest.raises(SystemExit):
+        ec.train(0, 50)
+    monkeypatch.setattr(ec.time, "monotonic", real_mono)
+    assert fake.trains and ec.NET == fake.trains[0][2] >= 1
+
+
+def test_unlimited_with_no_samples_fails_cleanly(fake, monkeypatch, capsys):
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="confirmed", which="stock"))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    real_mono, n = time.monotonic, [0]
+
+    def mono():  # START and the window start at 0; every later read is 100 s on
+        n[0] += 1
+        return 0.0 if n[0] <= 2 else 100.0
+
+    monkeypatch.setattr(ec.time, "monotonic", mono)
+    with pytest.raises(conf.Fail, match="no GET_MODE sample"):
+        ec.unlimited_train_counts_down()
+    monkeypatch.setattr(ec.time, "monotonic", real_mono)
+    assert fake.mode[3] == 0

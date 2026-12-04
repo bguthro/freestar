@@ -35,7 +35,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, run, stock_ref  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, exit_on_signals, ignore_signals, kernel_problems, process_running, run, stock_ref  # noqa: E402
 
 # pwm_restore.py: next to this script on the scope (already on sys.path), one
 # directory up in the repo. The parent goes at the END of sys.path, after the
@@ -620,6 +620,7 @@ def save_state():
 
 
 def apply_plan(plan):
+    ignore_signals()  # teardown only: it must run to the end
     for op in plan:
         try:
             if op[0] == "STOP":
@@ -635,6 +636,7 @@ def apply_plan(plan):
 
 
 def teardown():
+    ignore_signals()  # a signal now must not cut the restore short
     if SAVED is None:  # nothing saved: just stop
         apply_plan([("STOP",)])
     else:

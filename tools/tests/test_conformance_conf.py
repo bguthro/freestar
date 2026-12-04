@@ -197,3 +197,21 @@ def test_sighup_points_stdout_at_devnull(restore_signals, monkeypatch):
         conf._exit_on_signal(signal.SIGHUP, None)
     assert sys.stdout.name == os.devnull and sys.stderr.name == os.devnull
     print("not an error")  # a dropped ssh tty would raise EIO here
+
+
+def test_ignore_signals_disarms_and_makes_prints_safe(restore_signals, monkeypatch):
+    class Dead:
+        def write(self, s):
+            raise OSError(5, "EIO")
+
+        def flush(self):
+            raise OSError(5, "EIO")
+
+    monkeypatch.setattr(sys, "stdout", Dead())
+    monkeypatch.setattr(sys, "stderr", Dead())
+    conf.exit_on_signals()
+    conf.ignore_signals()
+    os.kill(os.getpid(), signal.SIGTERM)  # ignored: no SystemExit
+    print("after an ssh drop", flush=True)  # no EIO
+    assert signal.getsignal(signal.SIGTERM) == signal.SIG_IGN
+    assert signal.getsignal(signal.SIGHUP) == signal.SIG_IGN

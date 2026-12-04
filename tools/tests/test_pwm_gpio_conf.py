@@ -478,3 +478,33 @@ def test_set_mode_same_mode_turns_the_heater_off_on_error(fake, monkeypatch, cap
         pc.set_mode_same_mode()
     assert states and states[0][2] == 1          # it was on at the error
     assert (fake.mode[5], fake.out[5]) == (0, False)  # STOPped: input, off
+
+
+def test_sigterm_during_teardown_lets_it_finish(fake, monkeypatch, capsys):
+    import os
+    import signal
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
+    conf.exit_on_signals()
+    try:
+        monkeypatch.setattr(pc, "ARGS", argparse.Namespace(which="stock", stock_ref=None))
+        pc.SAVED = pc.save_state()                    # mode 1, low, PWM 100000/90000
+        fake.mode[5], fake.out[5] = 2, True           # left running by a failing case
+        real_stop = fake._sys_ioctl
+        sent = []
+
+        def ioctl(req, buf):
+            if req == pc.STOP and not sent:
+                sent.append(1)
+                os.kill(os.getpid(), signal.SIGTERM)  # an ssh drop / timeout mid-teardown
+                for _ in range(1000):
+                    pass
+            return real_stop(req, buf)
+
+        monkeypatch.setattr(fake, "_sys_ioctl", ioctl)
+        pc.teardown()
+    finally:
+        for s, h in saved.items():
+            signal.signal(s, h)
+    assert sent
+    assert (fake.mode[5], fake.out[5], fake.level[5], fake.pwm[5]) == (1, True, 0, [100000, 90000])
+    assert "# end: channel 5 mode 1" in capsys.readouterr().out

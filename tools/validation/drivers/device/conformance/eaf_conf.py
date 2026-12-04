@@ -36,7 +36,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, run  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, exit_on_signals, ignore_signals, kernel_problems, process_running, run  # noqa: E402
 
 NODE = "/dev/eaf-misc"
 MODULE = "eaf"
@@ -257,9 +257,9 @@ def wait_done(direction, count, backlash=0, timeout=2.0, trace=None):
     then account COUNT + BACKLASH pulses. On timeout or a mode change: STOP,
     account the estimate, mark the ledger suspect and fail."""
     global SUSPECT
-    t_end = time.monotonic() + timeout
     booked = False
-    try:
+    try:  # first: a signal from here on still books the train below
+        t_end = time.monotonic() + timeout
         while True:
             mode, rem = E.get_mode(STEP)
             if trace is not None:
@@ -640,6 +640,7 @@ def unlimited_train_counts_down():
         ret = E.stop(STEP)
     post = E.get_mode(STEP)
     account(CUR_DIR, stopped_emitted(UNLIMITED, ret))  # ENABLE high: books nothing (gated)
+    check(trace, "no GET_MODE sample in the 50 ms window; STOP returned %d" % ret)
     first, last = trace[0], trace[-1]
     check(stored == UNLIMITED, "GET_PWM count %d after SET_PWM count 0, want %d" % (stored, UNLIMITED))
     check(UNLIMITED - first <= 10, "first remaining %d, want about %d" % (first, UNLIMITED))
@@ -775,6 +776,7 @@ def compensate():
 
 
 def teardown():
+    ignore_signals()  # a signal now must not cut the compensation short
     for what, fn in (("stop STEP", lambda: E.stop(STEP)),
                      ("restore outputs", lambda: restore_outputs(SAVED)),  # DIR/ENABLE usable
                      ("compensate", compensate),

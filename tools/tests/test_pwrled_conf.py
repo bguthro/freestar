@@ -75,3 +75,28 @@ def test_ours_compares_with_stock_ref(led):
 
 def test_stock_ref_option_parses():
     assert plc.parse_args(["--which", "ours", "--stock-ref", "85=hi,86=lo,87=lo"]).stock_ref == "85=hi,86=lo,87=lo"
+
+
+def test_sigterm_during_style_restore_still_restores(monkeypatch, capsys):
+    import os
+    import signal
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
+    conf.exit_on_signals()
+    written = []
+
+    def write(payload):
+        if not written:
+            os.kill(os.getpid(), signal.SIGTERM)
+            for _ in range(1000):
+                pass
+        written.append(payload)
+        return len(payload)
+
+    monkeypatch.setattr(plc, "write", write)
+    monkeypatch.setattr(plc, "read_cmd", lambda: (1, "2"))
+    try:
+        plc.restore("2")
+    finally:
+        for s, h in saved.items():
+            signal.signal(s, h)
+    assert written == [b"2"] and "# restored style '2'" in capsys.readouterr().out

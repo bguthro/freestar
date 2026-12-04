@@ -50,6 +50,42 @@ def _exit_on_signal(signum, frame):
     raise SystemExit(128 + signum)
 
 
+class _SafeStream:
+    """A stdout/stderr whose writes never raise (an ssh drop leaves a dead
+    tty, and a print would then raise EIO in the middle of a teardown)."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def write(self, text):
+        try:
+            return self._stream.write(text)
+        except Exception:
+            return len(text)
+
+    def flush(self):
+        try:
+            self._stream.flush()
+        except Exception:
+            pass
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
+
+
+def ignore_signals():
+    """Call first in every teardown: SIGTERM and SIGHUP are ignored from now
+    on, so a late timeout or an ssh drop cannot cut the teardown short, and
+    stdout/stderr can no longer raise. The teardown then runs to the end,
+    once."""
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.SIG_IGN)
+    if not isinstance(sys.stdout, _SafeStream):
+        sys.stdout = _SafeStream(sys.stdout)
+    if not isinstance(sys.stderr, _SafeStream):
+        sys.stderr = _SafeStream(sys.stderr)
+
+
 def exit_on_signals():
     """SIGTERM (kill, timeout) and SIGHUP (the ssh session dropped) raise
     SystemExit(128 + signal), so a *_conf.py script's finally teardown runs
