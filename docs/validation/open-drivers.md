@@ -328,8 +328,8 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   Ours `pwm_gpio` remove differs: it leaves static outputs as they are. Stock's
   removal is not specified.
 - **SET_MODE when the GPIO direction change fails** returns that error and
-  leaves the mode unchanged (the spec says stock returns 0). A failed switch
-  to mode 1 still resets the stored level to 0. Not seen on the unit.
+  leaves the mode and the stored level unchanged (the spec says stock returns
+  0). Not seen on the unit.
 
 ### `pwm_gpio`
 

@@ -152,6 +152,7 @@ static ssize_t pwrled_write(struct file *f, const char __user *ubuf,
  * The current command as decimal text, without a newline. Unlike the stock
  * driver (which fills the buffer but returns 0) this returns the length, as
  * the spec recommends, and honours the file position so `cat` terminates.
+ * So each open fd gets one read; a consumer reopens to read again (kept).
  */
 static ssize_t pwrled_read(struct file *f, char __user *ubuf, size_t len,
 			   loff_t *ppos)
@@ -179,8 +180,9 @@ static const struct file_operations pwrled_fops = {
 static int pwrled_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
+	unsigned long flags;
 	struct pwrled *p;
-	int i, ret;
+	int i, ret, mode = 0;
 
 	p = devm_kzalloc(dev, sizeof(*p), GFP_KERNEL);
 	if (!p)
@@ -226,11 +228,20 @@ static int pwrled_probe(struct platform_device *pdev)
 			goto err;
 		}
 	}
-	/* Initial mode, as stock: from the last active-high line of A, B. */
+	/*
+	 * Initial mode, as stock: from the last active-high line of A, B.
+	 * The node is already registered, so read() and write() may run now:
+	 * mode is written under p->lock, as they access it.
+	 */
 	if (!gpiod_is_active_low(p->gpio[1]))
-		p->mode = 2;
+		mode = 2;
 	else if (!gpiod_is_active_low(p->gpio[0]))
-		p->mode = 1;
+		mode = 1;
+	if (mode) {
+		spin_lock_irqsave(&p->lock, flags);
+		p->mode = mode;
+		spin_unlock_irqrestore(&p->lock, flags);
+	}
 
 	return 0;
 

@@ -179,14 +179,14 @@ static int eaf_set_mode(struct eaf_chan *c, u32 mode)
 		return 0;
 	if (c->mode == EAF_MODE_PWM)
 		eaf_halt(c);	/* leaving mode 2 stops the train first */
-	if (mode == EAF_MODE_INPUT) {
+	if (mode == EAF_MODE_INPUT)
 		ret = gpiod_direction_input(c->gpio);
-	} else {
+	else
 		ret = gpiod_direction_output_raw(c->gpio, 0);	/* starts low */
-		c->level = 0;
-	}
 	if (ret)
-		return ret;
+		return ret;	/* the stored level is unchanged */
+	if (mode == EAF_MODE_OUTPUT)
+		c->level = 0;
 	spin_lock_irqsave(&c->lock, flags);
 	c->mode = mode;
 	spin_unlock_irqrestore(&c->lock, flags);
