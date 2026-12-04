@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-2.0
+"""docs/guides/backup.md is followed literally by testers and their agents, so
+its commands must match the tools, and its sections must stay in order."""
+import contextlib
+import io
+import re
+from pathlib import Path
+
+import pytest
+
+from freestar_recovery.cli import backup_main, restore_main
+
+GUIDE = Path(__file__).resolve().parents[2] / "docs" / "guides" / "backup.md"
+
+
+def _options(main):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), pytest.raises(SystemExit):
+        main(["--help"])
+    return set(re.findall(r"--[a-z][a-z0-9-]*", out.getvalue()))
+
+
+def _commands(tool):
+    text = GUIDE.read_text()
+    blocks = re.findall(r"```[a-z]*\n(.*?)```", text, re.S)
+    cmds = []
+    for b in blocks:
+        for line in b.replace("\\\n", " ").splitlines():
+            line = line.strip()
+            if line.startswith(tool + " "):
+                cmds.append(line)
+    return cmds
+
+
+def test_guide_flags_exist():
+    known = {"freestar-backup": _options(backup_main), "freestar-restore": _options(restore_main)}
+    seen = 0
+    for tool, opts in known.items():
+        for cmd in _commands(tool):
+            for flag in re.findall(r"(?<!\S)(--[a-z][a-z0-9-]*)", cmd):
+                assert flag in opts, f"{flag} in `{cmd}` is not an option of {tool}"
+                seen += 1
+    assert seen >= 5  # the guide really does give commands
+
+
+def test_guide_never_tells_you_to_restore():
+    assert _commands("freestar-restore") == []
+
+
+def test_guide_has_every_section():
+    text = GUIDE.read_text()
+    heads = [h.lower() for h in re.findall(r"^## (.+)$", text, re.M)]
+    want = ["before you start", "ssh", "install", "loader", "take the backup", "check",
+            "second copy", "rehearse", "marker", "ai agents"]
+    pos = []
+    for w in want:
+        idx = next((i for i, h in enumerate(heads) if w in h), None)
+        assert idx is not None, f"no section heading containing {w!r}"
+        pos.append(idx)
+    assert pos == sorted(pos), "sections out of order"
+
+
+def test_every_step_says_what_you_should_see():
+    text = GUIDE.read_text()
+    steps = re.split(r"^## ", text, flags=re.M)[1:]
+    for s in steps:
+        title = s.splitlines()[0]
+        if re.sub(r"^\d+\.\s*", "", title).lower().startswith(("before you start", "for ai agents")):
+            continue
+        assert "You should see" in s, f"step {title!r} has no 'You should see'"
+        assert "If not" in s, f"step {title!r} has no 'If not'"
+
+
+def test_guide_has_no_home_paths():
+    text = GUIDE.read_text()
+    assert "/Users/" not in text
+    assert not re.search(r"/home/(?!pi\b)[a-z]", text)
