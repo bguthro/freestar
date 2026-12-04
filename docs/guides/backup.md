@@ -86,10 +86,18 @@ The first line is something like `Seestar_v1.6 20230920`; the second is
    python3 --version
    ```
 2. Install `zstd`, `git` and `rkdeveloptool`.
-   - macOS, with [Homebrew](https://brew.sh):
+   - macOS, with [Homebrew](https://brew.sh). Homebrew has no
+     `rkdeveloptool`, so it's built from Rockchip's source:
      ```sh
-     brew install zstd git rkdeveloptool
+     brew install zstd git libusb pkgconf automake autoconf
+     git clone https://github.com/rockchip-linux/rkdeveloptool.git ~/rkdeveloptool-src
+     cd ~/rkdeveloptool-src && autoreconf -i && ./configure
+     make CXXFLAGS="-g -O2 -Wno-vla-cxx-extension"
+     sudo install -m 755 rkdeveloptool /usr/local/bin/
+     cd ~
      ```
+     (The extra `CXXFLAGS` are needed because current macOS compilers treat
+     one construct in its source as an error.)
    - Debian or Ubuntu:
      ```sh
      sudo apt install zstd git rkdeveloptool python3-venv
@@ -118,6 +126,9 @@ The first line is something like `Seestar_v1.6 20230920`; the second is
 (or another version number), then a `zstd` version line.
 
 **If not:**
+- The `rkdeveloptool` build stops with `error:`: check that every Homebrew
+  package above installed, then run the `make` line again. Report the first
+  `error:` line if it still fails.
 - `python3 --version` is older than 3.11: install a newer Python
   (Homebrew `python@3.13`, or your distribution's), then repeat item 3.
 - `freestar-backup: command not found`: you skipped the `source …`
