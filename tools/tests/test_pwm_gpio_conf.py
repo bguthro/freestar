@@ -234,6 +234,7 @@ def fake(monkeypatch, tmp_path):
     monkeypatch.setattr(pc, "dmesg_lines", lambda: [])
     monkeypatch.setattr(pc, "HEATER_SECONDS", 0.05)
     monkeypatch.setattr(pc, "SNAP", str(tmp_path / "pwm_gpio_lines.json"))
+    monkeypatch.setattr(pc, "SNAP_LINES", None, raising=False)  # one snapshot per run
     monkeypatch.setattr(pc.time, "sleep", lambda s: None)
     return f
 
@@ -508,3 +509,19 @@ def test_sigterm_during_teardown_lets_it_finish(fake, monkeypatch, capsys):
     assert sent
     assert (fake.mode[5], fake.out[5], fake.level[5], fake.pwm[5]) == (1, True, 0, [100000, 90000])
     assert "# end: channel 5 mode 1" in capsys.readouterr().out
+
+
+def test_second_reload_keeps_the_first_snapshot(fake, monkeypatch):
+    # OBSERVED 2026-12-03: rmmod_during_pwm_running saved a new snapshot after
+    # rmmod_during_pwm's reload had left channels 7-13 inputs, so the restore
+    # file no longer held the good state (channel 11 stayed an input). The
+    # snapshot is taken once per run, before the first reload.
+    line = " gpio-84  (                    |seestar-gpios       ) %s\n"
+    texts = iter([line % "out hi", line % "in lo"])
+    monkeypatch.setattr(pc, "read_gpio_text", lambda: next(texts))
+    monkeypatch.setattr(pc.PR, "boot_id", lambda: "boot-A")
+    monkeypatch.setattr(pc.PR, "boot_time", lambda: 1000)
+    first = pc.save_lines()
+    second = pc.save_lines()
+    assert first[7] == ("out", "hi") and second == first
+    assert pc.PR.load(pc.SNAP)[0][7] == ("out", "hi")

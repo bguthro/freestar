@@ -49,6 +49,7 @@ except ImportError:  # the rmmod cases then print no line diff
     PR = None
 SNAP = "/tmp/pwm_gpio_lines.json"  # the file swap.sh's restore also uses
 SNAP_WRITTEN = False               # save_lines wrote SNAP in this run
+SNAP_LINES = None                  # the lines before this run's first reload
 
 NODE = "/dev/pwm-gpio-misc"
 MODULE = "pwm_gpio"
@@ -532,13 +533,18 @@ def rmmod_and_reinsert(before):
 
 
 def save_lines():
-    """The seestar-gpios lines before an rmmod, also written to SNAP for
-    pwm_restore.py restore. None without pwm_restore.py."""
+    """The seestar-gpios lines before this run's first rmmod, also written to
+    SNAP for pwm_restore.py restore. Saved once: nothing restores the lines
+    between the rmmod cases, so a later save would record the earlier
+    reload's inputs over the good state (OBSERVED 2026-12-03: channel 11 was
+    left an input). None without pwm_restore.py."""
     if PR is None:
         print("# pwm_restore.py missing: no seestar-gpios line diff", flush=True)
         return None
-    global SNAP_WRITTEN
-    lines = PR.parse_lines(read_gpio_text())
+    global SNAP_WRITTEN, SNAP_LINES
+    if SNAP_LINES is not None:
+        return SNAP_LINES
+    lines = SNAP_LINES = PR.parse_lines(read_gpio_text())
     try:
         PR.write_snapshot(SNAP, lines)  # stamped with this boot's id
         SNAP_WRITTEN = True
