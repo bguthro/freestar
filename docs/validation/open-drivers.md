@@ -30,9 +30,9 @@ Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 | `pwrled_gpio` | [`pwrled_gpio.md`](../specs/drivers/pwrled_gpio.md) (`5584ff2`) | `98194cd` (logic), `460123a` (module) | `460123a`, `cc9bedd`, `7ea23b6` |
 | `eaf` | [`eaf.md`](../specs/drivers/eaf.md) (`5584ff2`) | `cc9bedd` (logic), `4208978` (module), ramp corrected at `52ae858` | `c6a2e77`, `52ae858`, `d557160`, `7ea23b6` |
 | `pwm_gpio` | [`pwm_gpio.md`](../specs/drivers/pwm_gpio.md) (`b48412b`) | `d557160` (logic), `169f579` (module) | `169f579`, `3c936e8`, `f45733b` |
-| `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e`, `eb174fe` (module) |
+| `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e`, `eb174fe`, `a7e9b58` (module) |
 
-All three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
+The first three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
 (`68783cc`, pin and channel tables) and the spec rules in
 [`README.md`](../specs/drivers/README.md) (`9b59a93`). The specs did not change
 during implementation: `git diff 98194cd 3503d41^ -- docs/specs/drivers/` is
@@ -301,13 +301,13 @@ Conformance drives channel 5 (the heater, GPIO 82) only.
   (more cases, and an exit status that no longer wraps at 256 failures);
   the tools suite 414 passed (after fix round 1).
 
-After `zwo-beeper` (`eb174fe`): `make -C drivers/zwo/tests` gives 0
+After `zwo-beeper` (`a7e9b58`): `make -C drivers/zwo/tests` gives 0
 failures for all four host tests (`test_beeper_logic` included), and the
 tools suite 415 passed.
 
 ### `zwo-beeper` (built, not run on the unit)
 
-Built at `eb174fe` (remove waits for the work item; interruptible waits) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
+Built at `a7e9b58` (remove, and a probe failing after the sysfs group exists, stop the ring and wait for the work item; interruptible waits) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
 builds gave the same sha256 for every module; vermagic
 `4.19.111 SMP preempt mod_unload ARMv7 p2v8`; `modinfo` shows `name:
 zwo_beeper` and `alias: platform:zwo-beeper`, as stock (spec "Sources"). The
@@ -316,7 +316,7 @@ The other three modules' hashes are unchanged (the table above).
 
 | driver | sha256 |
 |---|---|
-| `zwo-beeper` | `585fdcab3096550c0125f4f3cea2291453f9bec177273d55d0536eb2408f347e` |
+| `zwo-beeper` | `9e6854c6ccad59fb94eb6ee2306021f7ba6723948f6c70cadeecaa3d99bda48a` |
 
 On the unit, without a beeper node, only a load-only check is possible:
 `insmod`, confirm that nothing probed (no `/dev/zwo-beeper`, the driver
