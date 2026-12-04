@@ -36,7 +36,7 @@ S50 channel roles (pins from [observations](observations-2026-12.md#seestar-gpio
 |---|---|---|---|
 | 1–4 | GPIO3_B6, B7, C4, C5 | user "ports" (`setting2/imager/gpio/port%d`, with `is_pwm` and `value`) | READ (consumer settings) and INFERRED (the only channels the global PWM gates) |
 | 5 | GPIO2_C2 (DT active-low) | **dew heater** | READ: `Heater_Init` sets channel 5 to mode 2, then STOP |
-| 7 | GPIO2_C4 (Linux GPIO 84) | named `esp` by the imager; `out hi` at boot, not re-driven after a module reload (see [Open questions](#open-questions)) | READ (name table), OBSERVED 2026-12-02; function **unresolved** |
+| 7 | GPIO2_C4 (Linux GPIO 84) | named `esp` by the imager; probably the enable or boot-mode line of the ESP32-S3 **mount controller** (INFERRED, see [Open questions](#open-questions)); `out hi` at boot, not re-driven after a module reload | READ (name table), OBSERVED 2026-12-02; role INFERRED 2026-12-03 |
 | 10 | GPIO3_A0 | named `reset` by the imager; an input, high at idle | READ (name), OBSERVED; probably the reset button (INFERRED) |
 | 0, 6, 8, 9, 11, 12, 13 | see observations | **unresolved** | |
 
@@ -268,9 +268,24 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
   an input (`in lo`). Neither `zwoair_imager` nor `air_ble` re-drives it when
   restarted, and it was still an input 60 s later (OBSERVED 2026-12-02).
   `rc.local` only inserts the modules. Its boot-time setter is
-  **unresolved**; it may be a first-boot or one-time path. Until it is found,
-  the validation harness restores channel 7 by hand after a reload
+  **unresolved**; it may be a first-boot or one-time path. The validation
+  harness restores it automatically after a reload
   (`tools/validation/drivers/device/pwm_restore.py`).
+  - **Probable role (INFERRED 2026-12-03, from strings of the binaries on the
+    unit).** The imager flashes an ESP32-S3 (`esptool.py -p /dev/ttyS5 -c
+    esp32s3 write_flash …`, firmware under `/etc/zwo/esptool/espfirmware/`),
+    with "MountBootMode … retrying" and "open mount" / `:GV#` messages around
+    that step. The guider (`zwoair_guider`, started at boot, holding
+    `/dev/ttyS3`) queries the mount with `:GV#`. So the ESP32-S3 is the mount
+    controller, and `esp` is most likely its enable or boot-mode line.
+  - **Ruled out as the boot-time setter** (OBSERVED 2026-12-03): the udev rule
+    (`asi.rules` only sets mode 0666); `zwoasi_factory` (not started at boot);
+    restarts of `zwoair_imager` and `air_ble`. The guider does not reference
+    the node. The remaining candidate is a one-time imager path at first start
+    after boot, for example the mount firmware version check or flash.
+  - **Consequence:** while channel 7 is released, the mount controller may be
+    held off or in reset. Any `pwm_gpio` reload must restore it, and an open
+    driver that becomes the default must not release it.
 - Whether GET_PWM's default (1,000,000,000, 0) holds for channels other
   than 5, and in the package build.
 - SET_MODE to the current mode (see the ioctl table): confirm that it does
