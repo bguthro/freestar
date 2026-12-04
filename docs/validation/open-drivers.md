@@ -424,9 +424,27 @@ unit with the same script (`tools/validation/drivers/boot/camtest.sh`):
   active during the exposure and released afterwards;
 - the imager resumed and reopened both nodes; no Oops or WARNING.
 
-Not tested: ROI/S_SELECTION, the sensor-offset path through the imager's
-own capture, HDR mode, the `cam_s_*` sysfs attributes, and a stack in the
-app.
+**Imager path through seestar_alp, 2026-12-04** (OBSERVED; `2b695c44…` and
+`0b5569d7…`, indoors with the arm open,
+`tools/validation/drivers/host/imager_path.py`, not the app, which can
+upgrade the firmware). `zwoair_imager` itself drove the drivers:
+- star-mode view at 1000 ms: master mode (master GPIO low, no hrtimer);
+- `set_control_value gain` 0, 240 and 80 accepted and read back;
+- star-mode view at 5000 ms: slave mode, master high, the XHS PWM and the
+  hrtimer on, hrtimer period **4.833 s**, as stock (2026-12-02); the state
+  sequence matched stock's, and both were released on stop;
+- a stack at 10 s: the imager reached its `Stack` stage and processed one
+  frame every 10 s (all dropped: no stars indoors), slave mode throughout;
+- the kernel log (with `video_rkcif` `debug=1`), across 11 stream
+  start/stop cycles: the remote format SRGGB12 (`0x3012`) 1920×1080, no
+  "get sensor offset config failed", **no `S_SELECTION` from the imager**
+  (so it sets no ROI in these modes), no Oops or WARNING. Each start logs
+  `write reg[53]:0x70012 failed, maybe useless!!!`, a public-driver message;
+  whether stock logs it too was not checked.
+
+Not tested: ROI/S_SELECTION (the imager did not use it here), HDR mode
+(the imager stayed in SRGGB12), the `cam_s_*` sysfs attributes, and a stack
+on stars.
 
 ### `video_rkcif` (boot-time test 2026-12-04)
 
@@ -470,9 +488,11 @@ then 0 (`77be032`).
 [`imx462`](#imx462-boot-time-test-2026-12-04) for the method and results.
 `0b5569d7…` probed clean, the media graph was identical to stock, captures
 and the 110,000-line slave exposure matched stock, and the imager resumed
-and reopened both nodes with no Oops or WARNING. Not tested: ROI/
-S_SELECTION, the sensor-offset path through the imager's own capture, HDR
-mode, and a stack in the app.
+and reopened both nodes with no Oops or WARNING. The imager-path run
+through seestar_alp (see the `imx462` section) streamed SRGGB12 1920×1080
+through 11 start/stop cycles, with the sensor-offset query succeeding and no
+S_SELECTION from the imager. Not tested: ROI/S_SELECTION, HDR mode, and a
+stack on stars.
 
 ### Unit state after the runs
 
