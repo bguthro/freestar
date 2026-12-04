@@ -82,11 +82,16 @@ static bool zb_stopped(struct zb *b)
 	return stopped;
 }
 
-/* Wait ms, or until stopped. 0 ms means no wait (ruling). */
+/*
+ * Wait ms, or until stopped. 0 ms means no wait (ruling). Interruptible, as
+ * stock's waits (spec): a kworker gets no signals, so only stop ends it
+ * early, but the sleep doesn't count as uninterruptible (load average).
+ */
 static void zb_wait(struct zb *b, u32 ms)
 {
 	if (ms)
-		wait_event_timeout(b->wq, zb_stopped(b), msecs_to_jiffies(ms));
+		wait_event_interruptible_timeout(b->wq, zb_stopped(b),
+						 msecs_to_jiffies(ms));
 }
 
 /*
@@ -470,6 +475,12 @@ static int zb_remove(struct platform_device *pdev)
 	b->dying = true;	/* no ring can start after this */
 	zb_stop(b);
 	mutex_unlock(&b->mutex);
+	/*
+	 * A ring that ended by itself is Unused, so zb_stop skips the wait,
+	 * but its work item may still be returning: wait for it before b and
+	 * the module go away.
+	 */
+	cancel_work_sync(&b->work);
 	sysfs_remove_group(&pdev->dev.kobj, &zb_group);
 	misc_deregister(&b->misc);
 	mutex_destroy(&b->mutex);
