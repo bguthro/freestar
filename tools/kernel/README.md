@@ -75,7 +75,18 @@ forces:
   `/proc/version` shows the kernel is ours.
 
 Outputs in `/out`: `zImage`, `System.map`, `config`, `modules.builtin`,
-`kernel.release`, and `build-info.txt` (tree commit, compiler, date). The
+`kernel.release`, and `build-info.txt` (tree commit, compiler, date).
+`/out/modules/lib/modules/4.19.111/` holds the stripped in-tree modules
+(`modules_install`), for the Freestar root image (`os/`).
+
+**Freestar initramfs.** With `-e INITRAMFS_CPIO=/path/initramfs.cpio` (a path
+inside the container, for example in a bind mount), the build embeds that
+cpio archive in the zImage (`CONFIG_INITRAMFS_SOURCE`). Without it, the
+zImage has no initramfs, as before. The committed config never names one.
+
+The config enables `BLK_DEV_LOOP` and `SQUASHFS_ZSTD` for the Freestar root
+(P2, 2026-12-04). Both are leaf options: the open driver modules rebuilt
+against it are byte-identical to the ones built before the change. The
 build fails unless the release is exactly `4.19.111`.
 
 ## Making a bootable image

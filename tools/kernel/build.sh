@@ -23,6 +23,14 @@ esac
 "$src/scripts/config" --file "$obj/.config" \
     --disable LOCALVERSION_AUTO --set-str LOCALVERSION "" --disable MODVERSIONS \
     --enable SMP --enable PREEMPT --enable MODULE_UNLOAD
+# Freestar: an initramfs embedded in the zImage, only when asked for
+# (docs/superpowers/plans/2026-12-04-freestar-p2-first-boot.md, Task 2).
+if [ -n "${INITRAMFS_CPIO:-}" ]; then
+  [ -f "$INITRAMFS_CPIO" ] || { echo "ERROR: INITRAMFS_CPIO=$INITRAMFS_CPIO not found" >&2; exit 1; }
+  "$src/scripts/config" --file "$obj/.config" --set-str INITRAMFS_SOURCE "$INITRAMFS_CPIO"
+else
+  "$src/scripts/config" --file "$obj/.config" --set-str INITRAMFS_SOURCE ""
+fi
 mk olddefconfig
 mk zImage modules
 rel=$(cat "$obj/include/config/kernel.release")
@@ -37,6 +45,9 @@ fi
 cp "$obj/arch/arm/boot/zImage" "$obj/System.map" "$obj/.config" "$out/"
 mv "$out/.config" "$out/config"
 cp "$obj/modules.builtin" "$out/" 2>/dev/null || true
+# The modules tree for the Freestar root image (stripped; depmod runs there).
+rm -rf "$out/modules"
+mk INSTALL_MOD_PATH="$out/modules" INSTALL_MOD_STRIP=1 DEPMOD=true modules_install
 echo "$rel" > "$out/kernel.release"
 {
   echo "kernel.release: $rel"
