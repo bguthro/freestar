@@ -4,7 +4,7 @@
 # Written for docs/specs/drivers/ (pwrled_gpio.md, eaf.md, pwm_gpio.md),
 # seestar-os commit 98194cd; zwo-beeper.md, commit 24e6237;
 # imx462-zwo-delta.md, commit 437b979; video_rkcif-zwo-delta.md, commit
-# de7ced1.
+# de7ced1; ak09915.md, commit e33e2ea.
 #
 # Every test_*.c here is built and run; a non-zero exit fails make.
 
