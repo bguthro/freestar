@@ -107,5 +107,5 @@ int main(void)
 	test_floor();
 	test_floor_keeps_period();
 	printf("test_pwm_logic: %d failures\n", check_failures);
-	return check_failures;
+	return check_exit();
 }

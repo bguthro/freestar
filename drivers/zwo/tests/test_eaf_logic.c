@@ -257,5 +257,5 @@ int main(void)
 	test_duty_100_zero_low_phase();
 	test_ramp_edge_uses_new_period();
 	printf("test_eaf_logic: %d failures\n", check_failures);
-	return check_failures;
+	return check_exit();
 }

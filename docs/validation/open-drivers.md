@@ -307,7 +307,9 @@ Behaviour left different on purpose, or chosen where the spec is silent.
 - **"Previous group off" switches all three lines off** before the new
   pattern starts. The case of an invalid write followed by a valid one was not
   A/B'd.
-- A payload with an embedded NUL: parity with stock is unspecified.
+- **A payload with an embedded NUL** (for example `1\0`, 2 bytes) gives
+  `EFAULT`: the whole payload must be the command. Parity with stock is
+  unspecified.
 
 ### `eaf`
 

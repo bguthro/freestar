@@ -6,7 +6,7 @@
 #
 # Every test_*.c here is built and run; a non-zero exit fails make.
 
-CC      ?= cc
+# CC is make's built-in variable (default cc); override with make CC=clang.
 CFLAGS  := -std=c99 -Wall -Wextra -Werror -I../include
 TESTS   := $(patsubst %.c,%,$(wildcard test_*.c))
 HEADERS := check.h $(wildcard ../include/*.h ../*/*_logic.h)

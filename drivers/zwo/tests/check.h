@@ -20,4 +20,13 @@ static int check_failures;
 		}                                                       \
 	} while (0)
 
+/*
+ * main's exit status: 1 if any CHECK failed, else 0. Returning the count
+ * itself would wrap: 256 failures would exit 0 and pass make.
+ */
+static inline int check_exit(void)
+{
+	return check_failures ? 1 : 0;
+}
+
 #endif /* ZWO_TESTS_CHECK_H */
