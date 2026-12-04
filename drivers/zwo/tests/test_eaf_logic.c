@@ -132,7 +132,7 @@ static void test_ramp_400_matches_stock(void)
 {
 	struct eaf_train t;
 	bool d = false;
-	u64 ns = 0, first = 0;
+	u64 ns, first = 0;
 
 	eaf_train_start(&t, 500000, 50, 400, 0);
 	ns = eaf_phase_ns(&t, true);
@@ -162,15 +162,84 @@ static void test_ramp_clamps(void)
 	CHECK(t.working_ns == 999500);
 }
 
+/*
+ * At or above 1 ms the working period is the requested one throughout. The
+ * control (999,000 ns) must ramp, so an implementation that never touches
+ * working_ns fails here too.
+ */
 static void test_no_ramp_above_1ms(void)
 {
 	struct eaf_train t;
 	bool d = false;
+	u32 ns;
+	int bad = 0;
 
 	eaf_train_start(&t, 1500000, 50, 50, 0);
+	while (!d) {
+		ns = eaf_train_step(&t, &d);
+		if (!d && ns != 750000)
+			bad++;
+	}
+	CHECK(bad == 0 && t.working_ns == 1500000);
+
+	d = false;
+	eaf_train_start(&t, 1000000, 50, 50, 0);
 	while (!d)
 		eaf_train_step(&t, &d);
-	CHECK(t.working_ns == 1500000);
+	CHECK(t.working_ns == 1000000);
+
+	/* Control: just below 1 ms, the second rising edge steps to 999 us. */
+	d = false;
+	eaf_train_start(&t, 999000, 50, 50, 0);
+	CHECK(t.working_ns == 1000000);
+	eaf_train_step(&t, &d);
+	eaf_train_step(&t, &d);
+	CHECK(t.working_ns == 999000);
+}
+
+/* Count 0 is unlimited: remaining starts at 0xFFFFFFFF and counts down. */
+static void test_unlimited_counts_down(void)
+{
+	struct eaf_train t;
+	bool d = false;
+	int i;
+
+	eaf_train_start(&t, 1500000, 50, 0, 0);
+	CHECK(t.remaining == 0xFFFFFFFFu);
+	for (i = 0; i < 3; i++) {
+		eaf_train_step(&t, &d);		/* high ends */
+		eaf_train_step(&t, &d);		/* low ends: one counted */
+	}
+	CHECK(!d && t.remaining == 0xFFFFFFFFu - 3);
+}
+
+/* Duty 100: the low phase is 0 ns (the module floors the re-arm, Ruling 8). */
+static void test_duty_100_zero_low_phase(void)
+{
+	struct eaf_train t;
+	bool d = false;
+	u32 lo, hi;
+
+	eaf_train_start(&t, 1500000, 100, 2, 0);
+	CHECK(eaf_phase_ns(&t, true) == 1500000);
+	lo = eaf_train_step(&t, &d);
+	CHECK(lo == 0 && !d && !t.high);	/* 0 ns, but not done */
+	hi = eaf_train_step(&t, &d);
+	CHECK(hi == 1500000 && !d && t.high);
+}
+
+/* The high phase returned on a ramping edge is at the new working period. */
+static void test_ramp_edge_uses_new_period(void)
+{
+	struct eaf_train t;
+	bool d = false;
+	u32 lo, hi;
+
+	eaf_train_start(&t, 500000, 50, 0, 0);
+	lo = eaf_train_step(&t, &d);		/* low, still at 1 ms */
+	hi = eaf_train_step(&t, &d);		/* 2nd rising edge: 999 us */
+	CHECK(lo == 500000);
+	CHECK(t.working_ns == 999000 && hi == 50 * (999000 / 100));
 }
 
 int main(void)
@@ -184,6 +253,9 @@ int main(void)
 	test_ramp_400_matches_stock();
 	test_ramp_clamps();
 	test_no_ramp_above_1ms();
+	test_unlimited_counts_down();
+	test_duty_100_zero_low_phase();
+	test_ramp_edge_uses_new_period();
 	printf("test_eaf_logic: %d failures\n", check_failures);
 	return check_failures;
 }

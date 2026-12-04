@@ -52,6 +52,9 @@ static inline u32 eaf_stored_count(u32 cntr)
  * Begin a train. The caller drives the line high now (spec item 1); the
  * first timer expiry should be after eaf_phase_ns(t, true).
  * count is taken through eaf_stored_count, so 0 means unlimited.
+ * Precondition: eaf_check_start(period_ns, duty) returned 0 (the module
+ * calls this only after it passed). Nothing is checked again here: a duty
+ * above 100 would make the low phase's (100 - duty) wrap.
  */
 static inline void eaf_train_start(struct eaf_train *t, u32 period_ns,
 				   u32 duty, u32 count, u32 backlash)
@@ -107,6 +110,10 @@ static inline void eaf_ramp(struct eaf_train *t)
  * the new phase in ns. At the end of a low phase (item 4) it consumes a
  * backlash pulse if any remain, otherwise a counted pulse; when no counted
  * pulses remain it sets *done, leaves the line low and returns 0.
+ * A return of 0 does not by itself mean done: a phase can be 0 ns long
+ * (the low phase at duty 100, or a phase of a working period below 100 ns).
+ * Test *done, which is set only at the end; the caller floors a 0-ns
+ * re-arm (Ruling 8).
  */
 static inline u32 eaf_train_step(struct eaf_train *t, bool *done)
 {
