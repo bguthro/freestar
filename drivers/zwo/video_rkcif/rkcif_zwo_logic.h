@@ -4,8 +4,8 @@
  * free of kernel calls so they can be tested on the host
  * (drivers/zwo/tests/test_rkcif_zwo_logic.c).
  *
- * Written from docs/specs/drivers/video_rkcif-zwo-delta.md (sections 1
- * and 2), seestar-os commit de7ced1, and the plan
+ * Written from docs/specs/drivers/video_rkcif-zwo-delta.md (sections 1,
+ * 2 and 4), seestar-os commits de7ced1 and bcf60b3, and the plan
  * docs/superpowers/plans/2026-12-03-open-video-rkcif.md. Clean room: no
  * ZWO code.
  */
@@ -40,6 +40,22 @@ static inline s32 rkcif_zwo_offset_pos(s32 pos, int ret, u32 offset)
 static inline int rkcif_zwo_sel_ret(int ret)
 {
 	return ret == -ENOIOCTLCMD ? 0 : ret;
+}
+
+/* Spec section 4: the sanity check's slack beyond the input size. */
+#define RKCIF_ZWO_CROP_SLACK_W	4
+#define RKCIF_ZWO_CROP_SLACK_H	17
+
+/*
+ * Spec section 4: does a crop fit the input (the sensor's get_fmt size)?
+ * Rejected only if left + width > input width + 4 or top + height > input
+ * height + 17. Unsigned, as the spec says.
+ */
+static inline bool rkcif_zwo_crop_fits(u32 left, u32 width, u32 top,
+				       u32 height, u32 in_w, u32 in_h)
+{
+	return left + width <= in_w + RKCIF_ZWO_CROP_SLACK_W &&
+	       top + height <= in_h + RKCIF_ZWO_CROP_SLACK_H;
 }
 
 #endif /* RKCIF_ZWO_LOGIC_H */

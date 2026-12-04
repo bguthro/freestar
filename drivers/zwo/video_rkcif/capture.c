@@ -2664,9 +2664,16 @@ static int rkcif_sanity_check_fmt(struct rkcif_stream *stream,
 	else
 		crop = &stream->crop[CROP_SRC_ACT];
 
-	if (crop->width + crop->left > input.width ||
-	    crop->height + crop->top > input.height) {
-		v4l2_err(v4l2_dev, "crop size is bigger than input\n");
+	/*
+	 * ZWO (delta spec section 4): 4 columns and 17 lines of slack, which
+	 * absorbs the section 1 sensor offset.
+	 */
+	if (!rkcif_zwo_crop_fits(crop->left, crop->width, crop->top,
+				 crop->height, input.width, input.height)) {
+		v4l2_err(v4l2_dev,
+			 "crop size is bigger than input, crop %d + %d, %d + %d, width %d, height %d\n",
+			 crop->width, crop->left, crop->height, crop->top,
+			 input.width, input.height);
 		return -EINVAL;
 	}
 
