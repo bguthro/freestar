@@ -15,7 +15,16 @@
 OPEN_DIR=${OPEN_DIR:-/home/pi/seestar-open}
 MEDIA_DIR=${MEDIA_DIR:-/lib/modules/$(uname -r)/kernel/drivers/media}
 BOOT_ID_FILE=${BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}
+WAIT_S=${WAIT_S:-20}
 boot=$(cat "$BOOT_ID_FILE" 2>/dev/null)
+
+# /home/pi is mounted from fstab with nofail, so rc.local can run before it is
+# (OBSERVED 2026-12-04: mounted at 4.3 s, loader at about 3.3 s). Wait for it.
+i=0
+while [ ! -d "$OPEN_DIR" ] && [ $i -lt $((WAIT_S * 10)) ]; do
+  sleep 0.1
+  i=$((i + 1))
+done
 
 log() {
   echo "seestar-open-camera: $*"

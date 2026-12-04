@@ -7,8 +7,11 @@ O=/home/pi/seestar-open
 [ $# -eq 2 ] || { echo "usage: arm.sh IMX462_KO VIDEO_RKCIF_KO" >&2; exit 2; }
 [ -x /usr/local/sbin/seestar-open-camera.sh ] || { echo "ABORT: run install.sh first" >&2; exit 1; }
 mkdir -p $O
-install -m 644 "$1" $O/imx462.ko
-install -m 644 "$2" $O/video_rkcif.ko
+put() {  # SRC DEST: copy unless SRC already is DEST
+  [ "$(readlink -f "$1")" = "$(readlink -f "$2")" ] || install -m 644 "$1" "$2"
+}
+put "$1" $O/imx462.ko
+put "$2" $O/video_rkcif.ko
 touch $O/armed
 sync
 sha256sum $O/imx462.ko $O/video_rkcif.ko | cut -c1-12,65-

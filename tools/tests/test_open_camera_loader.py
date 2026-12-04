@@ -103,6 +103,7 @@ def test_armed_without_our_modules_loads_stock(env):
 
 def test_missing_open_dir_still_loads_stock(env, tmp_path):
     env["env"]["OPEN_DIR"] = str(tmp_path / "absent")
+    env["env"]["WAIT_S"] = "0"
     rc, calls, _ = run_nolog(env)
     assert rc == 0
     assert insmods(calls) == [str(env["k"] / "i2c" / "imx462.ko"),
@@ -112,3 +113,29 @@ def test_missing_open_dir_still_loads_stock(env, tmp_path):
 def run_nolog(env):
     r = subprocess.run(["sh", str(SCRIPT)], env=env["env"], capture_output=True, text=True)
     return r.returncode, env["calls"].read_text().splitlines(), r.stdout
+
+
+def test_waits_for_the_open_dir_to_appear(env, tmp_path):
+    # OBSERVED 2026-12-04: /home/pi (fstab, nofail) was mounted at 4.3 s, after
+    # rc.local had already run the loader at about 3.3 s, so the arm was missed.
+    # The loader waits up to WAIT_S for the directory.
+    import shutil
+    import threading
+    import time
+    real = env["dir"]
+    ours(env)
+    (real / "armed").write_text("")
+    hidden = tmp_path / "hidden"
+    shutil.move(str(real), str(hidden))
+    env["env"]["WAIT_S"] = "10"
+
+    def mount_later():
+        time.sleep(1.5)
+        shutil.move(str(hidden), str(real))
+
+    t = threading.Thread(target=mount_later)
+    t.start()
+    rc, calls, log = run(env)
+    t.join()
+    assert insmods(calls) == [str(real / "imx462.ko"), str(real / "video_rkcif.ko")]
+    assert "ours" in log
