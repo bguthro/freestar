@@ -1,9 +1,10 @@
 # Open ZWO misc drivers: provenance and results
 
-Open GPL-2.0 replacements for four ZWO kernel modules on the Seestar S50:
+Open GPL-2.0 replacements for five ZWO kernel modules on the Seestar S50:
 `pwrled_gpio` (power LED), `eaf` (focuser pulse generator), `pwm_gpio`
-(GPIO and software-PWM channels, including the dew heater) and `zwo-beeper`
-(PWM buzzer, not installed on firmware 7.75). The sources are in
+(GPIO and software-PWM channels, including the dew heater), `zwo-beeper`
+(PWM buzzer, not installed on firmware 7.75) and `imx462` (the camera
+sensor). The sources are in
 `drivers/zwo/`. They build out of tree against the gcc6 4.19.111 object tree
 (`tools/kernel/build-zwo-drivers.sh`), and `modinfo -F vermagic` gives stock's
 exact `4.19.111 SMP preempt mod_unload ARMv7 p2v8`.
@@ -16,6 +17,12 @@ is out of scope here.
 `zwo-beeper` has no stock counterpart on the unit to swap with: the 7.75 S50
 has no beeper DT node and no `zwo-beeper` module. It is built and host-tested
 only; see [`zwo-beeper`](#zwo-beeper-built-not-run-on-the-unit) under Results.
+
+`imx462` (the camera sensor) is the public Firefly driver with ZWO's
+documented changes applied. It is built and host-tested only, **not run on
+the unit**: a runtime reload of the camera stack took the unit offline on
+2026-12-03 (`kernel-source.md`), so a test needs a boot-time load, which is
+the owner's decision. See [`imx462`](#imx462-built-not-run-on-the-unit).
 
 Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 `docs/superpowers/plans/2026-12-03-open-zwo-beeper.md`. Harness:
@@ -31,6 +38,7 @@ Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 | `eaf` | [`eaf.md`](../specs/drivers/eaf.md) (`5584ff2`) | `cc9bedd` (logic), `4208978` (module), ramp corrected at `52ae858` | `c6a2e77`, `52ae858`, `d557160`, `7ea23b6` |
 | `pwm_gpio` | [`pwm_gpio.md`](../specs/drivers/pwm_gpio.md) (`b48412b`) | `d557160` (logic), `169f579` (module) | `169f579`, `3c936e8`, `f45733b` |
 | `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e`, `eb174fe`, `a7e9b58` (module) |
+| `imx462` | [`imx462-zwo-delta.md`](../specs/drivers/imx462-zwo-delta.md) (`437b979`) | `437b979` (logic and module) | `b8f806b` (public base), `d3394e3` (logic), `ed90def` (build), `15df734`, `a042338`, `c01b776`, `e17bcd1`, `9b8eca1`, `bf84028`, `4312f5c`, `13fec39` (delta) |
 
 The first three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
 (`68783cc`, pin and channel tables) and the spec rules in
@@ -88,6 +96,20 @@ open drivers (structure only) and the public 4.19 tree:
 `drivers/pwm/core.c` (the PWM state API, and that `pwm_apply_state` rejects a
 duty above the period). No observed stock results were used: there is no
 stock beeper on the unit to observe. The session did not connect to the unit.
+
+**`imx462`** (2026-12-03/04) was written by one implementer session from
+`imx462-zwo-delta.md` as of `437b979` (a delta against the public driver),
+[`observations-2026-12.md`](../specs/drivers/observations-2026-12.md) (the
+S50 DT), the plan `docs/superpowers/plans/2026-12-03-open-imx462.md`, this
+repository's other open drivers (structure only) and the public 4.19 tree:
+`drivers/media/i2c/imx462.c` (copied verbatim as the base, sha256
+`4ea7956a3141f6f21ffa16662964de7bf71f6829b30242a29897f6cb4fc467e9`,
+version 00.01.00), `include/uapi/linux/rk-camera-module.h` (the plan named
+`rkmodule.h`, which this tree doesn't have; the RKMODULE ioctls are in
+`rk-camera-module.h` and end at `BASE_VIDIOC_PRIVATE + 19`), and the
+hrtimer, PWM, gpiod and regulator headers. No observed stock results were
+used beyond those already in the spec. The session did not connect to the
+unit.
 
 ### Statement
 
@@ -328,6 +350,30 @@ loaded since boot (taint flag `O`, 4096, clear) the kernel prints one
 nothing else is. Not yet run. The ring, ioctls and sysfs can only be exercised on a
 board with the v3.3.1+ beeper DT node.
 
+### `imx462` (built, not run on the unit)
+
+Built at `13fec39` with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
+builds gave the same sha256 for every module; no compiler warnings;
+vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8`. `modinfo`: `license:
+GPL v2`, `description: Sony imx462 sensor driver`, `alias:
+of:N*T*Csony,imx462` (and `…C*`), `depends: v4l2-fwnode`, `name: imx462`,
+as the spec's "Sources". Every undefined symbol is a kernel export (no
+`__aeabi_uldivmod`). The other four modules' hashes are unchanged.
+
+| driver | sha256 |
+|---|---|
+| `imx462` | `345c8ff03abdb02960092d6fe821bc318aa18dbe4d0a41c6ec5e63685d924b00` |
+
+Host checks at `13fec39`: `make -C drivers/zwo/tests` gives 0 failures for
+all five host tests (`test_imx462_logic` included; it gave 57 CHECK
+failures against a stub header first), and the tools suite 415 passed.
+
+**Not run on the unit.** The module replaces the camera sensor driver,
+which `zwoair_imager` and ZWO's `video_rkcif` depend on; it loads from
+`modules.alias` at boot. A runtime reload of that stack took the unit
+offline on 2026-12-03, so any test needs a boot-time load, approved by the
+owner.
+
 ### Unit state after the runs
 
 Stock restored (2026-12-03): `lsmod` shows `pwrled_gpio`, `eaf` and
@@ -540,8 +586,91 @@ The plan's rulings first, then choices where the spec is silent.
   (READ, spec), so the DT's inverted flag has no effect while ringing
   (INFERRED, spec). Not a difference; noted because the DT says inverted.
 
+### `imx462`
+
+**Rulings** where the spec is unresolved or silent (all not run on the
+unit):
+
+1. **Regulators:** the public three names (`avdd`, `dovdd`, `dvdd`) are
+   kept and each is requested optionally; only those present are enabled,
+   in order, and disabled in reverse. Which supply ZWO's two-supply list
+   drops is unresolved. On the S50 the DT names its supplies `vdddo`,
+   `vdda` and `vddd`, so none of the three is found and none is switched
+   (the public driver gets dummy regulators there, so its effect is the
+   same). *Cost if wrong:* if ZWO's driver switches real supplies, ours
+   leaves them as the bootloader set them.
+2. **Test pattern:** 15 menu entries ("Disabled" and 14 bars), `0x308c` =
+   `(n << 4) | 1` as READ, not public's `(n − 1) << 4`; whether the
+   off-by-one is real is unresolved.
+3. **`cam_s_off` range:** 0…0xFFF (12-bit output); other values log
+   "wrong offset" and change nothing. The low byte goes to `0x300a` (spec)
+   and bits 8–11 to `0x300b` (INFERRED from mainline `imx290`'s two-byte
+   BLKLEVEL; the spec names `0x300a` only). So the default path also
+   writes `0x300b = 0`. Written at once only if the sensor is powered;
+   otherwise stored, and applied at the next stream start, because the
+   control set-up turns the test pattern off, which restores it. That
+   also re-applies it after every table write.
+4. **Register tables:** the trailing `{0x3002, 0x00}` entry is dropped from
+   both tables. This gives exactly the spec's 78 and 81 entries (the spec's
+   lists applied literally give 79 and 82), and `0x3002` stays 1 until the
+   master start, as the spec describes. The added registers are placed in
+   address order (ZWO's order is not in the spec).
+5. **Mode 1 pixel rate** 178.2 MHz (222.75 MHz × 2 × 4 / 10); the spec
+   gives only mode 0's 148.5 MHz. The LVDS sync codes of both modes are
+   public's; the spec gives none, despite mode 0 moving to 12-bit
+   (unresolved).
+6. **Chip id:** up to 5 reads, 1–2 ms apart (the spec says "with retries"
+   only).
+7. **HWID** is read after `power-gpios` goes high, before the regulators
+   and the PWM. A failure to set up the PWM at probe fails probe.
+   `master-gpios` and `xvs-gpios` are optional, but a lookup error other
+   than "absent" fails probe.
+8. **`vsync_ms`** = exposure × `f1h_ns` / 10⁶, truncated (5 s = 168,750
+   lines gives 4999 ms). Not tuned toward the unresolved 4833 ms
+   observation. The line time comes from the mode's uncropped VTS (29,629
+   ns for mode 0), since the line time is set by HMAX; ZWO's choice after a
+   crop is not in the spec.
+9. **Restart on a mode or period change:** standby, the stop steps of the
+   running mode, `master-gpios`, the SHS1/VMAX writes, then the start steps
+   of the new mode. The mode and crop tables are not rewritten and the
+   controls are not re-applied (re-entering the control handler from a
+   control would replay the old value).
+10. **HDR×2:** the exposure control keeps public's behaviour (SHS1 from the
+    current VTS, no slave mode); a crop in HDR keeps the mode's doubled VTS
+    convention, 2 × (height + 45), while the VMAX register is height + 45.
+    Whether any ZWO consumer uses HDR×2 is unresolved.
+11. **Crop:** negative offsets and an empty rectangle are rejected too;
+    `V4L2_SUBDEV_FORMAT_TRY` only validates. CROP_BOUNDS returns the
+    current mode size, which a crop shrinks (as READ).
+12. **VBLANK** no longer narrows the exposure range (public did; the
+    range must stay 2…66,666,666, and open sets VBLANK to 2). A VBLANK
+    change alone still writes VMAX = height + VBLANK, as public, even in
+    master mode with an exposure longer than that frame; the next exposure
+    write corrects it.
+13. **`0x300e`:** public's test-pattern writes (`0x00` on, `0x01` off) are
+    kept. Since every stream start turns the pattern off, `0x300e` ends at
+    1, not the table's 0. ZWO's behaviour is not in the spec.
+14. **XVS pulse:** `udelay` of `f1h_ns` rounded up to whole µs (30 µs). The
+    hrtimer callback only queues the work; the work never takes the driver
+    mutex, so stop can cancel it.
+15. **Sensor-offset ioctl name:** `RKMODULE_GET_SENSOR_OFFSET`, in
+    `drivers/zwo/include/zwo_rkmodule.h`; ZWO's name is not known. The
+    number (`0x800856D4`) and layout are the spec's, checked at build time.
+16. **A non-LVDS endpoint** is warned about and run as LVDS.
+
+**Other differences from the public driver**, not from the spec:
+
+- The sysfs attributes are removed again on remove (public leaves them).
+- Remove cancels the slave-mode timer and work and disables the PWM.
+- The probe log line says "driver version: 00.01.09 (open seestar-os
+  build)".
+
 ## Not verified
 
+- **`imx462`: nothing has run on hardware.** Not loaded, so the power
+  sequence, the HWID and chip-id checks, the tables, the crop, master and
+  slave streaming, XVS/XHS timing and the ioctls are untested. The
+  `CONFIG_COMPAT` ioctl path is not compiled for this 32-bit kernel.
 - **`zwo-beeper` on the unit:** not loaded yet (the load-only check above is
   pending). Its ring, ioctls and sysfs have never run on hardware, since no
   available unit has the beeper DT node.
