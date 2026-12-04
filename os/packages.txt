@@ -1,0 +1,29 @@
+# The Freestar host (spec §5.1; docs/research/stock-host-contract.md, "Stand-ins").
+systemd
+systemd-sysv
+systemd-timesyncd
+udev
+kmod
+dbus
+openssh-server
+sudo
+avahi-daemon
+# Network, named as ZWO's scripts call it
+wpasupplicant
+hostapd
+dnsmasq
+dhcpcd
+iw
+iproute2
+iptables
+# Samba: asiair.sh starts nmbd and smbd
+samba
+# Experimenting (U4)
+apt
+ca-certificates
+less
+nano
+procps
+iputils-ping
+# For the initramfs (copied out by build.sh)
+busybox-static

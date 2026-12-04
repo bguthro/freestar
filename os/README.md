@@ -1,0 +1,83 @@
+# Freestar OS image
+
+The Freestar root: Debian 13 (trixie) armhf, systemd, built as a zstd
+squashfs. Design: [`docs/superpowers/specs/2026-12-04-userspace-os-design.md`](../docs/superpowers/specs/2026-12-04-userspace-os-design.md).
+Current plan: [`docs/superpowers/plans/2026-12-04-freestar-p2-first-boot.md`](../docs/superpowers/plans/2026-12-04-freestar-p2-first-boot.md).
+
+Docker Desktop must be running. Everything is built from public sources: no
+ZWO file is in this directory or in the images it builds. At run time the
+host takes the Wi-Fi driver and firmware, the NPU driver and ZWO's daemons
+from the unit's own stock root (p6).
+
+## Layout
+
+| path | what |
+|---|---|
+| `build.conf` | the pinned inputs: Debian snapshot, suite, architecture |
+| `packages.txt` | the host's packages ([`docs/research/stock-host-contract.md`](../docs/research/stock-host-contract.md), "Stand-ins") |
+| `overlay/` | files copied into the root: units, scripts, configs |
+| `build.sh`, `lib.sh`, `Dockerfile` | the root image build |
+| `initramfs/` | the initramfs `init`, and the script that packages it for the kernel build |
+| `dev/` | the P2 development install, over SSH |
+
+## Build
+
+1. **Kernel and modules** (`tools/kernel/README.md`): `build.sh` into
+   `out/p2`, then `build-exfat.sh` and `build-zwo-drivers.sh` into
+   `out/p2/extra`.
+2. **Root image:**
+   ```sh
+   os/build.sh out/p2 out/os
+   ```
+   This writes `out/os/root-<version>.sqfs` with its `.sha256`, and
+   `out/os/busybox`.
+   - It fails above 400 MiB (spec §7.1). The first build was 97 MiB.
+   - Two builds from the same commit give the same bytes. The version
+     includes the build date, so builds on the same day match.
+3. **Initramfs, then a kernel with it embedded:**
+   ```sh
+   os/initramfs/build.sh out/os/busybox out/initramfs
+   docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
+     -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/out/initramfs":/initramfs:ro \
+     -v "$PWD/out/p2i":/out -e INITRAMFS_CPIO=/initramfs/initramfs.list \
+     seestar-kernel-build:gcc6 /cfg/build.sh /src/v2.2.5e /cfg/seestar-s50.config /out
+   ```
+4. **Boot image:** the unit's own stock `boot.img`, with only the kernel
+   replaced (`tools/kernel/README.md`, "Making a bootable image"):
+   ```sh
+   cd tools && python -m freestar_recovery.bootimage replace ../out/stock/boot.img \
+     ../out/boot-freestar.img --image kernel --data ../out/p2i/zImage
+   ```
+
+## How it boots (P2 development layout)
+
+- **Stock p6 stays the stock root.** A folder, `p6:/freestar/`, holds
+  `roots/<version>.sqfs`, `current` (one line, the version) and `overlay/`
+  (the root's writable layer, so `apt install` persists).
+- **The initramfs boots stock unless armed.** Arming means
+  `/home/pi/freestar/boot-freestar` exists on p5. The initramfs deletes the
+  flag and syncs **before** trying Freestar, so a hang is never retried: the
+  next power-up boots stock. Anything it sees fail also falls back to stock.
+  Each armed boot appends to `/home/pi/freestar/boot.log`. An ordinary
+  boot only reads p5 (stock `rc.local` reformats p5 if it fails to mount).
+- **Inside Freestar:**
+  - `/run/freestar/stock-p6` is stock p6, read-only;
+  - `/run/freestar/system` is `p6:/freestar`, read-write;
+  - Wi-Fi (the unit's `bcmdhd`) and SSH come up first, with stock's host
+    keys and hostname.
+
+## Development install (owner present)
+
+```sh
+os/dev/install-dev.sh seestar.local out/os/root-<version>.sqfs --flash-boot out/boot-freestar.img
+ssh pi@seestar.local 'mkdir -p ~/freestar && touch ~/freestar/boot-freestar'   # arm ONE boot
+ssh pi@seestar.local sudo reboot
+```
+
+- `install-dev.sh` remounts stock `/` read-write only for the copy, and
+  checks sha256 on the scope.
+- `--flash-boot` writes p3, after checking it is the `boot` partition, and
+  reads it back.
+- **Back to stock:** power-cycle, or reboot without arming. To restore stock
+  p3 as well: `os/dev/install-dev.sh seestar.local - --flash-boot out/stock/boot.img`
+  (stock sha256 `b61262ba…`), or `freestar-restore`.
