@@ -19,6 +19,7 @@
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
+#include <linux/pwm.h>
 #include <linux/regulator/consumer.h>
 #include <linux/sysfs.h>
 #include <linux/slab.h>
@@ -53,8 +54,12 @@
 
 #define IMX462_XVCLK_FREQ		37125000
 
-#define CHIP_ID				0xb2
 #define IMX462_REG_CHIP_ID		0x301e
+/* Chip id read attempts and the pause between them (ruling). */
+#define IMX462_CHIP_ID_TRIES		5
+/* The id lines: up to 99 attempts, 3 ms apart, while busy (spec). */
+#define IMX462_ID_GPIO_TRIES		99
+#define IMX462_ID_GPIO_WAIT_MS		3
 
 #define IMX462_REG_CTRL_MODE		0x3000
 #define IMX462_MODE_SW_STANDBY		0x1
@@ -150,6 +155,11 @@ struct imx462 {
 	struct i2c_client	*client;
 	struct gpio_desc	*reset_gpio;
 	struct gpio_desc	*pwdn_gpio;
+	struct gpio_desc	*power_gpio;	/* required, on first */
+	struct gpio_desc	*master_gpio;	/* optional: 0 master, 1 slave */
+	struct gpio_desc	*xvs_gpio;	/* optional: XVS in slave mode */
+	struct pwm_device	*pwm;		/* XHS in slave mode */
+	/* each optional: .consumer NULL when the DT has no such supply */
 	struct regulator_bulk_data supplies[IMX462_NUM_SUPPLIES];
 
 	struct pinctrl		*pinctrl;
@@ -1303,6 +1313,40 @@ static inline u32 imx462_cal_delay(u32 cycles)
 	return DIV_ROUND_UP(cycles, IMX462_XVCLK_FREQ / 1000 / 1000);
 }
 
+/*
+ * The supplies are optional (ruling): the spec has ZWO enabling two, which
+ * two is unresolved, and the S50 DT names its supplies differently from
+ * the public driver. Each one present is enabled in order and disabled in
+ * reverse.
+ */
+static int imx462_regulators_enable(struct imx462 *imx462)
+{
+	int i, ret;
+
+	for (i = 0; i < IMX462_NUM_SUPPLIES; i++) {
+		if (!imx462->supplies[i].consumer)
+			continue;
+		ret = regulator_enable(imx462->supplies[i].consumer);
+		if (ret)
+			goto undo;
+	}
+	return 0;
+undo:
+	while (--i >= 0)
+		if (imx462->supplies[i].consumer)
+			regulator_disable(imx462->supplies[i].consumer);
+	return ret;
+}
+
+static void imx462_regulators_disable(struct imx462 *imx462)
+{
+	int i;
+
+	for (i = IMX462_NUM_SUPPLIES - 1; i >= 0; i--)
+		if (imx462->supplies[i].consumer)
+			regulator_disable(imx462->supplies[i].consumer);
+}
+
 static int __imx462_power_on(struct imx462 *imx462)
 {
 	int ret;
@@ -1317,11 +1361,13 @@ static int __imx462_power_on(struct imx462 *imx462)
 	}
 
 	/* No clock: the module has its own oscillator (spec, INFERRED). */
-	ret = regulator_bulk_enable(IMX462_NUM_SUPPLIES, imx462->supplies);
+	ret = imx462_regulators_enable(imx462);
 	if (ret < 0) {
 		dev_err(dev, "Failed to enable regulators\n");
 		return ret;
 	}
+
+	gpiod_set_value_cansleep(imx462->power_gpio, 1);
 
 	if (!IS_ERR(imx462->reset_gpio))
 		gpiod_set_value_cansleep(imx462->reset_gpio, 0);
@@ -1354,7 +1400,8 @@ static void __imx462_power_off(struct imx462 *imx462)
 		if (ret < 0)
 			dev_dbg(dev, "could not set pins\n");
 	}
-	regulator_bulk_disable(IMX462_NUM_SUPPLIES, imx462->supplies);
+	imx462_regulators_disable(imx462);
+	gpiod_set_value_cansleep(imx462->power_gpio, 0);
 }
 
 static int imx462_runtime_resume(struct device *dev)
@@ -1704,28 +1751,114 @@ static int imx462_check_sensor_id(struct imx462 *imx462,
 {
 	struct device *dev = &imx462->client->dev;
 	u32 id = 0;
+	int ret = 0;
+	int i;
+
+	/* 0xb2 or 0xf4, with retries (spec "Summary of changes") */
+	for (i = 0; i < IMX462_CHIP_ID_TRIES; i++) {
+		if (i)
+			usleep_range(1000, 2000);
+		id = 0;
+		ret = imx462_read_reg(client, IMX462_REG_CHIP_ID,
+				      IMX462_REG_VALUE_08BIT, &id);
+		if (!ret && imx462_chip_id_ok(id))
+			return 0;
+	}
+	dev_err(dev, "Unexpected sensor id(%06x), ret(%d)\n", id, ret);
+	return -EINVAL;
+}
+
+/*
+ * One id line's level: requested as an input, read and released, retrying
+ * while it is busy (spec "Device-tree binding"). Returns 0/1 or an error.
+ */
+static int imx462_read_id_gpio(struct device *dev, const char *con_id)
+{
+	struct gpio_desc *gpio;
+	int i, val;
+
+	for (i = 0; i < IMX462_ID_GPIO_TRIES; i++) {
+		gpio = gpiod_get(dev, con_id, GPIOD_IN);
+		if (!IS_ERR(gpio))
+			break;
+		if (PTR_ERR(gpio) != -EBUSY)
+			return PTR_ERR(gpio);
+		msleep(IMX462_ID_GPIO_WAIT_MS);
+	}
+	if (IS_ERR(gpio))
+		return PTR_ERR(gpio);
+	val = gpiod_get_value_cansleep(gpio);
+	gpiod_put(gpio);
+	return val;
+}
+
+/* The module HWID, 2 x id0 + id1, must be 3 (spec "Device-tree binding"). */
+static int imx462_check_hwid(struct device *dev)
+{
+	int id0, id1;
+	u32 hwid;
+
+	id0 = imx462_read_id_gpio(dev, "id0");
+	if (id0 < 0) {
+		dev_err(dev, "Failed to read id0-gpios (%d)\n", id0);
+		return id0;
+	}
+	id1 = imx462_read_id_gpio(dev, "id1");
+	if (id1 < 0) {
+		dev_err(dev, "Failed to read id1-gpios (%d)\n", id1);
+		return id1;
+	}
+	hwid = imx462_hwid(id0, id1);
+	if (hwid != IMX462_HWID_REQUIRED) {
+		dev_err(dev, "Module HWID error! (%u)\n", hwid);
+		return -ENODEV;
+	}
+	return 0;
+}
+
+/*
+ * XHS PWM at probe (spec "Streaming"): period max(f1h_ns, the DT period),
+ * duty 100 ns, the DT polarity; enabled and disabled once to check it.
+ */
+static int imx462_init_pwm(struct imx462 *imx462)
+{
+	struct device *dev = &imx462->client->dev;
+	struct pwm_state state;
+	u32 f1h_ns = imx462_f1h_ns(imx462->support_modes[0].vts_def);
 	int ret;
 
-	ret = imx462_read_reg(client, IMX462_REG_CHIP_ID,
-			      IMX462_REG_VALUE_08BIT, &id);
-
-	if (id != CHIP_ID) {
-		dev_err(dev, "Unexpected sensor id(%06x), ret(%d)\n", id, ret);
-		return -EINVAL;
+	pwm_init_state(imx462->pwm, &state);
+	state.period = imx462_pwm_period_ns(f1h_ns, state.period);
+	state.duty_cycle = IMX462_XHS_DUTY_NS;
+	state.enabled = true;
+	ret = pwm_apply_state(imx462->pwm, &state);
+	if (!ret) {
+		state.enabled = false;
+		ret = pwm_apply_state(imx462->pwm, &state);
 	}
+	if (ret)
+		dev_err(dev, "Failed to set up the XHS pwm (%d)\n", ret);
 	return ret;
 }
 
 static int imx462_configure_regulators(struct imx462 *imx462)
 {
+	struct device *dev = &imx462->client->dev;
+	struct regulator *reg;
 	unsigned int i;
 
-	for (i = 0; i < IMX462_NUM_SUPPLIES; i++)
+	for (i = 0; i < IMX462_NUM_SUPPLIES; i++) {
 		imx462->supplies[i].supply = imx462_supply_names[i];
-
-	return devm_regulator_bulk_get(&imx462->client->dev,
-				       IMX462_NUM_SUPPLIES,
-				       imx462->supplies);
+		reg = devm_regulator_get_optional(dev, imx462_supply_names[i]);
+		if (IS_ERR(reg)) {
+			if (PTR_ERR(reg) != -ENODEV)
+				return PTR_ERR(reg);
+			dev_dbg(dev, "no %s supply\n", imx462_supply_names[i]);
+			reg = NULL;
+		}
+		imx462->supplies[i].consumer = reg;
+	}
+	return 0;
 }
 
 static int imx462_probe(struct i2c_client *client,
@@ -1786,6 +1919,38 @@ static int imx462_probe(struct i2c_client *client,
 	imx462->pwdn_gpio = devm_gpiod_get(dev, "pwdn", GPIOD_OUT_LOW);
 	if (IS_ERR(imx462->pwdn_gpio))
 		dev_warn(dev, "Failed to get pwdn-gpios\n");
+
+	imx462->power_gpio = devm_gpiod_get(dev, "power", GPIOD_OUT_HIGH);
+	if (IS_ERR(imx462->power_gpio)) {
+		dev_err(dev, "Failed to get power-gpios\n");
+		return PTR_ERR(imx462->power_gpio);
+	}
+
+	imx462->master_gpio = devm_gpiod_get_optional(dev, "master",
+						      GPIOD_OUT_LOW);
+	if (IS_ERR(imx462->master_gpio)) {
+		dev_err(dev, "Failed to get master-gpios\n");
+		return PTR_ERR(imx462->master_gpio);
+	}
+
+	imx462->xvs_gpio = devm_gpiod_get_optional(dev, "xvs", GPIOD_OUT_HIGH);
+	if (IS_ERR(imx462->xvs_gpio)) {
+		dev_err(dev, "Failed to get xvs-gpios\n");
+		return PTR_ERR(imx462->xvs_gpio);
+	}
+
+	ret = imx462_check_hwid(dev);
+	if (ret)
+		return ret;
+
+	imx462->pwm = devm_pwm_get(dev, NULL);
+	if (IS_ERR(imx462->pwm)) {
+		dev_err(dev, "Failed to get pwm\n");
+		return PTR_ERR(imx462->pwm);
+	}
+	ret = imx462_init_pwm(imx462);
+	if (ret)
+		return ret;
 
 	ret = imx462_configure_regulators(imx462);
 	if (ret) {
