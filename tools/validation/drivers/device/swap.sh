@@ -25,9 +25,11 @@
 # Without the flag, behaviour is unchanged.
 # pwm_gpio: any reload probes all 14 seestar-gpios lines as inputs, and the
 # imager re-drives channels 1-4 but not 7 ('esp') (Ruling 12, OBSERVED
-# 2026-12-02). So the lines are saved before rmmod (pwm_restore.py snapshot),
-# and after the imager is back, channels 6-13 that were outputs are restored
-# (pwm_restore.py restore: re-checks every 2 s for up to 30 s, stopping early
+# 2026-12-02). Channel 7 enables the mount controller (OBSERVED 2026-12-03).
+# So the lines are saved before rmmod (pwm_restore.py snapshot), channels 6-13
+# that were outputs are restored right after insmod (restore --early), and
+# after the imager is back everything is checked again (pwm_restore.py
+# restore: re-checks every 2 s for up to 30 s, stopping early
 # once all 14 match; never drives 1-5; WARNING and exit 1 if a difference
 # remains).
 # Needs lib.sh (pause/stop/resume and holder helpers) in the same directory,
@@ -94,6 +96,11 @@ else
   grep -q "^$mod " /proc/modules && rmmod "$mod"
   insmod "$stock" && echo "stock reloaded" || echo "CRITICAL: stock reload failed; reboot restores it"
   rc=1
+fi
+# Channel 7 enables the mount controller: put 6-13 back at once, before the
+# imager restarts, so the controller is off as briefly as possible.
+if [ "$mod" = pwm_gpio ] && [ -c "$node" ]; then
+  python3 "$here/pwm_restore.py" restore "$snap" --early || rc=1
 fi
 resume
 if [ "$stop_h" = 1 ]; then

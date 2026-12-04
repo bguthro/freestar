@@ -126,6 +126,10 @@ can swap only `pwrled_gpio`.
    until a reboot (OBSERVED 2026-12-02).
    - Before `rmmod`, `swap.sh` saves the 14 lines (`pwm_restore.py snapshot
      /tmp/pwm_gpio_lines.json`).
+   - Right after `insmod`, before the imager is resumed, `pwm_restore.py
+     restore --early` sets channels 6–13 that were outputs back at once, so
+     the mount controller (channel 7) is off only for the reload itself. It
+     doesn't report channels 1–5, which the imager hasn't re-driven yet.
    - After the imager and the holders are back, `pwm_restore.py restore
      --wait 30` re-checks the diff about every 2 s for up to 30 s, and stops
      early once nothing differs (the imager may take more than 10 s to
@@ -142,7 +146,8 @@ can swap only `pwrled_gpio`.
      the `pwm_gpio` spec). Every `pwm_gpio` reload therefore power-cycles the
      mount controller until the restore. If anything queried the mount while
      channel 7 was released, the guider times out against it and stays
-     disconnected after the restore. Check with a mount query
+     disconnected after the restore. The early restore keeps that window to
+     the reload itself. Check with a mount query
      (`scope_get_horiz_coord`). If it returns nothing, restart the guider:
      `sudo kill $(pgrep -x zwoair_guider)`. The daemon relaunches it without
      `-H`, so there is no homing move. Only swap `pwm_gpio` with the arm closed

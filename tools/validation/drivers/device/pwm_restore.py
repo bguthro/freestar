@@ -135,28 +135,46 @@ def wait_for_match(before, wait, interval=POLL_S, clock=time.monotonic, sleep=ti
     return d
 
 
+def drive_all(restores):
+    """Drive each (channel, level) in RESTORES (channels 6-13 only, via
+    drive()); return True if every one succeeded."""
+    if not restores:
+        return True
+    try:
+        fd = os.open(NODE, os.O_RDWR)
+    except OSError as e:
+        print("pwm_restore: cannot open %s: %s" % (NODE, e))
+        return False
+    ok = True
+    try:
+        for ch, level in restores:
+            try:
+                drive(fd, ch, level)
+                print("pwm_restore: restored ch%d gpio-%d to out %s" % (ch, CHAN_GPIO[ch], "hi" if level else "lo"),
+                      flush=True)
+            except OSError as e:
+                print("pwm_restore: restoring ch%d failed: %s" % (ch, e))
+                ok = False
+    finally:
+        os.close(fd)
+    return ok
+
+
+def restore_early(path):
+    """Right after insmod, before the imager is back: restore channels 6-13
+    at once (the imager never re-drives them; channel 7 enables the mount
+    controller, so it should be off as briefly as possible). Channels 1-5
+    are expected to differ at this point and are not reported."""
+    return 0 if drive_all(plan(current_diff(load(path)))["restore"]) else 1
+
+
 def restore(path, wait, interval=POLL_S, clock=time.monotonic, sleep=time.sleep):
     before = load(path)
     if wait > 0:
         print("pwm_restore: re-checking every %g s for up to %g s while the imager re-drives its lines"
               % (interval, wait), flush=True)
     p = plan(wait_for_match(before, wait, interval, clock, sleep))
-    if p["restore"]:
-        try:
-            fd = os.open(NODE, os.O_RDWR)
-        except OSError as e:
-            print("pwm_restore: cannot open %s: %s" % (NODE, e))
-            fd = None
-        if fd is not None:
-            try:
-                for ch, level in p["restore"]:
-                    try:
-                        drive(fd, ch, level)
-                        print("pwm_restore: restored ch%d gpio-%d to out %s" % (ch, CHAN_GPIO[ch], "hi" if level else "lo"))
-                    except OSError as e:
-                        print("pwm_restore: restoring ch%d failed: %s" % (ch, e))
-            finally:
-                os.close(fd)
+    drive_all(p["restore"])
     final = current_diff(before)
     fp = plan(final)
     for d in final:
@@ -180,11 +198,13 @@ def main(argv=None):
     r = sub.add_parser("restore")
     r.add_argument("file")
     r.add_argument("--wait", type=float, default=30.0, metavar="SECONDS")
+    r.add_argument("--early", action="store_true",
+                   help="restore channels 6-13 now, without waiting or reporting 1-5 (run right after insmod)")
     a = ap.parse_args(argv)
     if a.cmd == "snapshot":
         return snapshot(a.file)
     if a.cmd == "restore":
-        return restore(a.file, a.wait)
+        return restore_early(a.file) if a.early else restore(a.file, a.wait)
     ap.print_usage()
     return 2
 

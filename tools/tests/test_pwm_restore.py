@@ -240,3 +240,44 @@ def test_restore_node_open_failure_still_reports(monkeypatch, tmp_path, capsys):
     assert "pwm_restore: cannot open /dev/pwm-gpio-misc" in out
     assert "pwm_restore: diff ch7 gpio-84: out hi -> in lo" in out
     assert "WARNING: channels [7] still differ after the restore" in out
+
+
+def _early_setup(monkeypatch, tmp_path):
+    snap = tmp_path / "s.json"
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(IDLE))
+    pr.snapshot(str(snap))
+    cur = lost_after_reprobe()  # right after insmod: everything an input
+    driven = []
+
+    def drive(fd, ch, level):
+        driven.append((ch, level))
+        cur[ch] = ("out", "hi" if level else "lo")
+
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(cur))
+    monkeypatch.setattr(pr, "drive", drive)
+    monkeypatch.setattr(pr.os, "open", lambda *a: -1)
+    monkeypatch.setattr(pr.os, "close", lambda fd: None)
+    return snap, driven
+
+
+def test_restore_early_drives_6_to_13_at_once_and_is_quiet_about_power_ports(monkeypatch, tmp_path, capsys):
+    snap, driven = _early_setup(monkeypatch, tmp_path)
+    sleeps = []
+    monkeypatch.setattr(pr.time, "sleep", lambda s: sleeps.append(s))
+    rc = pr.main(["restore", str(snap), "--early"])
+    out = capsys.readouterr().out
+    assert driven == [(7, 1), (8, 0), (9, 0), (11, 0), (12, 1), (13, 0)]
+    assert all(ch >= 6 for ch, _ in driven)
+    assert rc == 0 and sleeps == []
+    assert "WARNING" not in out and "power port" not in out
+    assert "restored ch7 gpio-84 to out hi" in out
+
+
+def test_restore_early_fails_when_a_restore_fails(monkeypatch, tmp_path, capsys):
+    snap, driven = _early_setup(monkeypatch, tmp_path)
+
+    def bad(fd, ch, level):
+        raise OSError("EIO")
+    monkeypatch.setattr(pr, "drive", bad)
+    rc = pr.main(["restore", str(snap), "--early"])
+    assert rc == 1 and "restoring ch7 failed" in capsys.readouterr().out
