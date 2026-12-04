@@ -5322,24 +5322,15 @@ static int rkcif_do_reset_work(struct rkcif_device *cif_dev,
 		}
 	}
 
+	/*
+	 * ZWO (delta spec section 3): no quick stream. Every subdev,
+	 * the terminal sensor included, is stopped and restarted with
+	 * s_stream, whatever the reset source.
+	 */
 	on = 0;
 	for (i = 0; i < p->num_subdevs; i++) {
 
-		if (p->subdevs[i] == terminal_sensor->sd) {
-
-			if (reset_src == RKCIF_RESET_SRC_ERR_CSI2 ||
-			    reset_src == RKCIF_RESET_SRC_ERR_HOTPLUG ||
-			    reset_src == RKICF_RESET_SRC_ERR_CUTOFF) {
-
-				ret = v4l2_subdev_call(p->subdevs[i], core, ioctl,
-						       RKMODULE_SET_QUICK_STREAM, &on);
-				if (ret)
-					v4l2_err(&cif_dev->v4l2_dev, "quick stream off subdev:%s failed\n",
-						 p->subdevs[i]->name);
-			}
-		} else {
-			ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
-		}
+		ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
 
 		if (ret)
 			v4l2_err(&cif_dev->v4l2_dev, "%s:stream %s subdev:%s failed\n",
@@ -5395,26 +5386,10 @@ static int rkcif_do_reset_work(struct rkcif_device *cif_dev,
 	on = 1;
 	for (i = 0; i < p->num_subdevs; i++) {
 
-		if (p->subdevs[i] == terminal_sensor->sd) {
-
+		if (p->subdevs[i] == terminal_sensor->sd)
 			rkcif_csi2_set_sof(resume_info->frm_sync_seq);
 
-			if (reset_src == RKCIF_RESET_SRC_ERR_CSI2 ||
-			    reset_src == RKCIF_RESET_SRC_ERR_HOTPLUG ||
-			    reset_src == RKICF_RESET_SRC_ERR_CUTOFF) {
-				ret = v4l2_subdev_call(p->subdevs[i], core, ioctl,
-						       RKMODULE_SET_QUICK_STREAM, &on);
-				if (ret)
-					v4l2_err(&cif_dev->v4l2_dev,
-						 "quick stream on subdev:%s failed\n",
-						 p->subdevs[i]->name);
-			}
-		} else {
-			if (p->subdevs[i] == terminal_sensor->sd)
-				rkcif_csi2_set_sof(resume_info->frm_sync_seq);
-
-			ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
-		}
+		ret = v4l2_subdev_call(p->subdevs[i], video, s_stream, on);
 
 		if (ret)
 			v4l2_err(&cif_dev->v4l2_dev, "reset subdev:%s failed\n",
