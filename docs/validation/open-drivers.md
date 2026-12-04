@@ -1,10 +1,10 @@
 # Open ZWO misc drivers: provenance and results
 
-Open GPL-2.0 replacements for five ZWO kernel modules on the Seestar S50:
+Open GPL-2.0 replacements for six ZWO kernel modules on the Seestar S50:
 `pwrled_gpio` (power LED), `eaf` (focuser pulse generator), `pwm_gpio`
 (GPIO and software-PWM channels, including the dew heater), `zwo-beeper`
-(PWM buzzer, not installed on firmware 7.75) and `imx462` (the camera
-sensor). The sources are in
+(PWM buzzer, not installed on firmware 7.75), `imx462` (the camera
+sensor) and `video_rkcif` (the CIF capture driver). The sources are in
 `drivers/zwo/`. They build out of tree against the gcc6 4.19.111 object tree
 (`tools/kernel/build-zwo-drivers.sh`), and `modinfo -F vermagic` gives stock's
 exact `4.19.111 SMP preempt mod_unload ARMv7 p2v8`.
@@ -24,6 +24,12 @@ the unit**: a runtime reload of the camera stack took the unit offline on
 2026-12-03 (`kernel-source.md`), so a test needs a boot-time load, which is
 the owner's decision. See [`imx462`](#imx462-built-not-run-on-the-unit).
 
+`video_rkcif` (the Rockchip CIF capture driver, `video_rkcif.ko`) is the
+public Firefly v2.2.5e `rockchip/cif` driver with ZWO's three documented
+changes applied. Like `imx462` it is built and host-tested only, **not run
+on the unit**, for the same reason. See
+[`video_rkcif`](#video_rkcif-built-not-run-on-the-unit).
+
 Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 `docs/superpowers/plans/2026-12-03-open-zwo-beeper.md`. Harness:
 [`tools/validation/drivers/`](../../tools/validation/drivers/README.md).
@@ -39,6 +45,7 @@ Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 | `pwm_gpio` | [`pwm_gpio.md`](../specs/drivers/pwm_gpio.md) (`b48412b`) | `d557160` (logic), `169f579` (module) | `169f579`, `3c936e8`, `f45733b` |
 | `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e`, `eb174fe`, `a7e9b58` (module) |
 | `imx462` | [`imx462-zwo-delta.md`](../specs/drivers/imx462-zwo-delta.md) (`437b979`) | `437b979` (logic and module) | `b8f806b` (public base), `d3394e3` (logic), `ed90def` (build), `15df734`, `a042338`, `c01b776`, `e17bcd1`, `9b8eca1`, `bf84028`, `4312f5c`, `13fec39` (delta), `b1e81e0` (review fixes) |
+| `video_rkcif` | [`video_rkcif-zwo-delta.md`](../specs/drivers/video_rkcif-zwo-delta.md) (`de7ced1`) | `de7ced1` (logic and module) | `929fc69` (public base), `b7a4144` (build), `612a4ad` (§1, with the logic header), `199517a` (§2), `d2c82d0` (§3) |
 
 The first three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
 (`68783cc`, pin and channel tables) and the spec rules in
@@ -110,6 +117,20 @@ version 00.01.00), `include/uapi/linux/rk-camera-module.h` (the plan named
 hrtimer, PWM, gpiod and regulator headers. No observed stock results were
 used beyond those already in the spec. The session did not connect to the
 unit.
+
+**`video_rkcif`** (2026-12-04) was written by one implementer session from
+`video_rkcif-zwo-delta.md` as of `de7ced1` (a delta against the public
+driver), the plan `docs/superpowers/plans/2026-12-03-open-video-rkcif.md`,
+`drivers/zwo/include/zwo_rkmodule.h` (the sensor-offset ioctl, from the
+`imx462` work), the open `imx462` (to see what it reports) and the public
+4.19 tree: `drivers/media/platform/rockchip/cif/` (its 15 `.c`/`.h` files
+copied verbatim as the base, driver version v00.01.0a; `capture.c` sha256
+`94050862802310e0da30c62ba9951319682623f3df7205bc59c6937c79aadb4f`), its
+`Makefile` and `Kconfig` (which objects make up the module),
+`include/media/v4l2-subdev.h` (`v4l2_subdev_call` returns `-ENODEV` for a
+NULL subdev and `-ENOIOCTLCMD` for a missing op) and `scripts/Makefile.lib`
+(the composite-module rules). No observed stock results were used. The
+session did not connect to the unit.
 
 ### Statement
 
@@ -381,6 +402,44 @@ which `zwoair_imager` and ZWO's `video_rkcif` depend on; it loads from
 `modules.alias` at boot. A runtime reload of that stack took the unit
 offline on 2026-12-03, so any test needs a boot-time load, approved by the
 owner.
+
+### `video_rkcif` (built, not run on the unit)
+
+Built at `d2c82d0` with `tools/kernel/build-zwo-drivers.sh`. Two
+consecutive builds gave the same sha256; no compiler warnings, and none
+from the verbatim public base either (built at `b7a4144`, sha256
+`6628086c0c7fd6cea05d773d7436f10b4dd820fb560ef4b47a4070a94c62f2ea`).
+vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8`. `modinfo`: `name:
+video_rkcif`; the stock four parameters `debug`, `debug_csi2`, `version`
+and `clr_unready_dev`; the public descriptions, authors and OF aliases
+(`rockchip,rkcif-sditf` and the four `*-mipi-csi2`). The other five
+modules' hashes are unchanged.
+
+| driver | sha256 |
+|---|---|
+| `video_rkcif` | `28b9bc932bd0ae98cd8b6df40c1a4dff9fcf1b73d4c00a65774f55745238ddee` |
+
+Diff against the public base (`git diff --stat 929fc69 d2c82d0 --
+drivers/zwo/video_rkcif`): `capture.c`, plus our `Kbuild` and
+`rkcif_zwo_logic.h`:
+
+```
+ drivers/zwo/video_rkcif/Kbuild            | 14 +++++
+ drivers/zwo/video_rkcif/capture.c         | 94 +++++++++++++++++++------------
+ drivers/zwo/video_rkcif/rkcif_zwo_logic.h | 45 +++++++++++++++
+ 3 files changed, 117 insertions(+), 36 deletions(-)
+```
+
+The other 14 public files are unchanged.
+
+Host checks at `d2c82d0`: `make -C drivers/zwo/tests` gives 0 failures
+for all six host tests (`test_rkcif_zwo_logic` is new: the offset and the
+S_SELECTION result rules), and the tools suite 415 passed.
+
+**Not run on the unit.** `video_rkcif` is the capture driver under
+`zwoair_imager`, `librkaiq` and `rkisp`. A runtime reload of the camera
+stack took the unit offline on 2026-12-03, so any test needs a boot-time
+load, approved by the owner.
 
 ### Unit state after the runs
 
@@ -682,12 +741,73 @@ unit):
 - The probe log line says "driver version: 00.01.09 (open seestar-os
   build)".
 
+### `video_rkcif`
+
+**Rulings** where the spec is unresolved or silent (all not run on the
+unit):
+
+1. **Base:** the 15 `.c`/`.h` files of the public directory, verbatim. Its
+   `Makefile` and `Kconfig` are not copied; `video_rkcif/Kbuild` (ours)
+   lists the same seven objects, and the parent `Kbuild` descends into it
+   (4.19's composite-module rules can't link one listed with a
+   subdirectory path). Nothing outside the spec's three items changes.
+2. **Sensor offset (§1), where:** only at the end of
+   `rkcif_sync_crop_info`, as the spec says. That runs at stream start and
+   in `rkcif_set_fmt` (S_FMT, TRY_FMT, and `rkcif_set_default_fmt` at
+   probe), so a sensor without the ioctl logs the error at each of those,
+   in line with the spec's compatibility note. Only `rkcif_s_crop`
+   (VIDIOC_S_CROP) builds its own active crop without the offset; the
+   next stream start adds it.
+3. **Sensor offset, when:** queried only if a terminal sensor is known; with
+   none, nothing is queried or logged (the spec covers a sensor that lacks
+   the ioctl, not a missing sensor). It is added whether or not
+   `crop_enable` is set; without it the active crop isn't used by the
+   hardware, so it has no effect. A failure logs "Err: get sensor offset
+   config failed!!" at error level on every call (spec compatibility note),
+   and the offset is 0. The ioctl is `RKMODULE_GET_SENSOR_OFFSET` from
+   `zwo_rkmodule.h` (ZWO's name is not known; the number is the spec's).
+4. **S_SELECTION (§2), sensor lookup:** the terminal sensor is found at
+   call time by the media-graph walk (`get_remote_terminal_sensor`), since
+   `terminal_sensor.sd` is only filled by `rkcif_update_sensor_info`. With
+   no sensor in the graph it returns `-EINVAL`, the handler's existing
+   error.
+5. **S_SELECTION, success:** `-ENOIOCTLCMD` (no `set_selection`, or the
+   sensor returns it) takes the success path: the requested rectangle,
+   unchanged, is copied back and stored as the sensor crop and the
+   sensor's selection. Storing doesn't depend on the target (the spec
+   doesn't make it). The active crop is not recomputed here: the next
+   `rkcif_sync_crop_info` does it, and if the sensor implements
+   CROP_BOUNDS that replaces the stored sensor crop (the open `imx462`
+   then reports the cropped mode size).
+6. **S_SELECTION, logs:** the failure message is at error level; the
+   debug line's wording for the rectangle is ours.
+7. **Reset (§3):** both loops call `s_stream` on every subdev for every
+   reset source. The CSI-2 SOF resync (`rkcif_csi2_set_sof`) before the
+   sensor's restart is kept, as resume logic rather than quick stream.
+   `reset_src` is now unused in `rkcif_do_reset_work`.
+
+**Open, for the spec:** with an offset of `{0, 13}` and a sensor whose
+CROP_BOUNDS is its full format (the open `imx462`: 0, 0, 1920×1080), the
+active crop becomes top 13, height 1080. `rkcif_sanity_check_fmt`, as in
+public, then fails stream-on with "crop size is bigger than input" (13 +
+1080 > 1080). ZWO's pair works on the unit, so ZWO's tree must differ
+somewhere the spec doesn't cover (the sanity check, or the sensor's
+format or bounds height). **Pending spec READ.** Until then this build
+streams only with a user crop (`VIDIOC_S_CROP`) whose top + height is at
+most the sensor height − 13. A region of interest set with S_SELECTION (§2) can't
+stream at all: the open `imx462` shrinks both its format and its bounds
+to the ROI height h, so the check sees 13 + h > h.
+
 ## Not verified
 
 - **`imx462`: nothing has run on hardware.** Not loaded, so the power
   sequence, the HWID and chip-id checks, the tables, the crop, master and
   slave streaming, XVS/XHS timing and the ioctls are untested. The
   `CONFIG_COMPAT` ioctl path is not compiled for this 32-bit kernel.
+- **`video_rkcif`: nothing has run on hardware.** The offset, the
+  S_SELECTION forwarding and the reset path are untested, and stream-on
+  with the open `imx462` at full size is expected to fail (see the open
+  item under Differences).
 - **`zwo-beeper` on the unit:** only the load-only check has run (it passed,
   2026-12-03). Its ring, ioctls and sysfs have never run on hardware, since no
   available unit has the beeper DT node.
