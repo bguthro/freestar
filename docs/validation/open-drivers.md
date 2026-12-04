@@ -336,9 +336,13 @@ Behaviour left different on purpose, or chosen where the spec is silent.
 - **Commands 9–11 give `-EINVAL`**, as in the factory build that the unit
   runs. The package build's global PWM is not implemented; the S50 imager uses
   commands 1–8 only.
-- **Toggle model with a 1 µs floor** (from the package build): a phase shorter
-  than 1 µs stretches that period. The package build computes the level from
-  the time since START modulo the period, which would need a 64-bit division.
+- **Toggle model with a 1 µs floor** (from the package build). A high phase
+  shorter than 1 µs is floored, and the low phase is the period minus the
+  floored high phase, so the period stays exact (for example duty 500 ns of
+  100,000 ns). Only a low phase shorter than 1 µs (duty within 1 µs of the
+  period) still stretches the period. The package build computes the level
+  from the time since START modulo the period, which would need a 64-bit
+  division.
 - **The GET_PWM default (1,000,000,000, 0) is applied to every channel.** It
   was observed on channel 5 only.
 - **SET_LEVEL stores `!!level`**, so GET_LEVEL in mode 1 returns 0 or 1. The

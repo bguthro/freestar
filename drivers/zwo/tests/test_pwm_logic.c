@@ -27,7 +27,7 @@ static void test_heater_90(void)	/* stock heater: 100,000 ns, duty% x 1,000 */
 	CHECK(c.high == false);
 	b = pwm_step(&c);
 	CHECK(c.high == true);
-	CHECK(a == 10000 && b == 90000);	/* high 90 us, then low 10 us */
+	CHECK(a == 10000 && b == 90000);	/* low 10 us, then high 90 us */
 }
 
 /* START: begin with high = false, so the first step drives high for duty. */
@@ -78,6 +78,26 @@ static void test_floor(void)
 	CHECK(pwm_step(&p0) == PWM_MIN_INTERVAL_NS);
 }
 
+/*
+ * A high phase floored to 1 us must not stretch the period: the low phase
+ * takes up the difference, so n periods last exactly n x period.
+ */
+static void test_floor_keeps_period(void)
+{
+	struct pwm_chan_t c = { 100000, 500, false };
+	u64 total = 0, high = 0;
+	u32 i, d;
+
+	for (i = 0; i < 2 * 1000; i++) {
+		d = pwm_step(&c);
+		total += d;
+		if (c.high)
+			high += d;
+	}
+	CHECK(total == 1000ull * 100000);
+	CHECK(high == 1000ull * PWM_MIN_INTERVAL_NS);	/* 500 ns floored */
+}
+
 int main(void)
 {
 	test_check();
@@ -85,6 +105,7 @@ int main(void)
 	test_start_sequence();
 	test_constants();
 	test_floor();
+	test_floor_keeps_period();
 	printf("test_pwm_logic: %d failures\n", check_failures);
 	return check_failures;
 }

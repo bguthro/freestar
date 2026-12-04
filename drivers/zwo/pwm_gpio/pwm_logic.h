@@ -53,13 +53,17 @@ static inline bool pwm_level_constant(const struct pwm_chan_t *c, bool *level)
 }
 
 /*
- * Toggle c->high and return how long the new level lasts, in ns: duty_ns
- * for high, period_ns - duty_ns for low. The caller drives c->high and
- * re-arms the timer for the returned interval.
+ * Toggle c->high and return how long the new level lasts, in ns. The caller
+ * drives c->high and re-arms the timer for the returned interval.
  *
  * The PWM is continuous, so there is no "done" result: the return value is
  * always an interval and never 0. Phases shorter than PWM_MIN_INTERVAL_NS,
  * including 0-length ones, are stretched to it, as the stock driver does.
+ * The high phase is max(duty_ns, floor); the low phase is period_ns minus
+ * that, then floored. So a floored high phase does not stretch the period:
+ * the period stays exact whenever the low phase is still at least the floor
+ * (for example duty 500 ns of 100,000 ns). Only a low phase that is itself
+ * floored (duty within 1 us of the period) still stretches it.
  * Whether the channel should toggle at all is a separate question answered
  * by pwm_level_constant() (and a zero period is rejected by pwm_check());
  * if pwm_step is called anyway for such a channel it still returns the
@@ -72,11 +76,13 @@ static inline u32 pwm_step(struct pwm_chan_t *c)
 {
 	u32 ns;
 
+	u32 high = c->duty_ns < PWM_MIN_INTERVAL_NS ?
+		   PWM_MIN_INTERVAL_NS : c->duty_ns;
+
 	c->high = !c->high;
 	if (c->high)
-		ns = c->duty_ns;
-	else
-		ns = c->duty_ns < c->period_ns ? c->period_ns - c->duty_ns : 0;
+		return high;
+	ns = high < c->period_ns ? c->period_ns - high : 0;
 	return ns < PWM_MIN_INTERVAL_NS ? PWM_MIN_INTERVAL_NS : ns;
 }
 
