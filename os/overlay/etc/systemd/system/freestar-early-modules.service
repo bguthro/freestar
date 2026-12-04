@@ -1,0 +1,14 @@
+[Unit]
+Description=Freestar: Wi-Fi driver from stock p6, exfat
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/freestar/early-modules.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

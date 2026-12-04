@@ -1,0 +1,12 @@
+[Unit]
+Description=/boot/Image (p8, the owner's images, as on stock)
+After=freestar-early-modules.service
+
+[Mount]
+What=/dev/disk/by-partlabel/seestar
+Where=/boot/Image
+Type=exfat
+Options=nofail,uid=1000,gid=1000,iocharset=utf8,rw
+
+[Install]
+WantedBy=local-fs.target

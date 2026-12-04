@@ -1,0 +1,4 @@
+# As on stock (docs/research/stock-host-contract.md §4). ZWO's asiair.sh
+# restarts hostapd.service after it creates uap0.
+DAEMON_CONF="/home/pi/wlan0.conf"
+DAEMON_OPTS="-t -f /tmp/zwo/log/hostapd.log"

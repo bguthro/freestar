@@ -1,0 +1,205 @@
+# SPDX-License-Identifier: GPL-2.0
+"""os/initramfs/init, the Freestar initramfs (P2, Task 4), run under sh with
+fake mount/umount/losetup/switch_root/sync/rm/sleep and a fake /sys.
+
+Fake devices are directories: mounting one links the target to it, so the
+script's reads and writes land in the fake partition's tree."""
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+INIT = Path(__file__).resolve().parent.parent.parent / "os" / "initramfs" / "init"
+
+FAKES = {
+    # mount [-t TYPE] [-o OPTS] SRC TARGET  |  mount --bind SRC TARGET  |  mount --move ...
+    "mount": r'''
+echo "mount $*" >> "$CALLS"
+t= o= args=
+while [ $# -gt 0 ]; do
+  case $1 in -t) t=$2; shift 2;; -o) o=$2; shift 2;; --bind|--move) o=$1; shift;; *) args="$args $1"; shift;; esac
+done
+set -- $args
+case " $FAKE_FAIL " in *" mount-$t "*|*" mount-$(basename "${1:-x}") "*) exit 1;; esac
+src=$1 dst=$2
+case $t in
+  proc|sysfs|devtmpfs) exit 0;;
+  tmpfs) mkdir -p "$dst"; exit 0;;
+  squashfs) src=$(cat "$src.map");;
+  overlay) src=$(echo "$o" | sed 's/.*lowerdir=\([^,]*\).*/\1/');;
+esac
+case $o in *remount*) exit 0;; esac
+[ -e "$src" ] || exit 1
+rmdir "$dst" 2>/dev/null || rm -f "$dst"
+ln -s "$src" "$dst"
+''',
+    "umount": 'echo "umount $*" >> "$CALLS"\n',
+    "losetup": r'''
+echo "losetup $*" >> "$CALLS"
+case " $FAKE_FAIL " in *" losetup "*) exit 1;; esac
+if [ "$1" = -f ] && [ $# -eq 1 ]; then echo "$SYSROOT/dev/loop0"; exit 0; fi
+[ "$1" = -r ] && shift
+[ "$1" = -d ] && exit 0
+echo "$2" > "$1.map"
+''',
+    "switch_root": 'echo "switch_root $*" >> "$CALLS"\n[ -e "$1$2" ] && echo "init-present" >> "$CALLS"\n',
+    "sync": 'echo "sync" >> "$CALLS"\n',
+    "sleep": "",
+    "date": 'echo 2026-12-04T00:00:00Z\n',
+}
+
+
+def make_tree(tmp_path, *, armed=False, p5=True, freestar=True, current="v1", sqfs=True):
+    s = tmp_path / "sys_root"
+    for d in ("proc", "sys/class/block", "dev", "mnt/pi", "mnt/p6", "mnt/lower", "newroot"):
+        (s / d).mkdir(parents=True, exist_ok=True)
+    (s / "proc" / "cmdline").write_text(
+        "storagemedia=emmc ro rootwait console=ttyFIQ0 root=PARTUUID=614e0000-0000 rootfstype=ext4\n")
+    parts = {"mmcblk0p6": "rootfs"}
+    if p5:
+        parts["mmcblk0p5"] = "pi"
+    for dev, name in parts.items():
+        b = s / "sys" / "class" / "block" / dev
+        b.mkdir()
+        (b / "uevent").write_text(f"MAJOR=179\nDEVNAME={dev}\nDEVTYPE=partition\nPARTNAME={name}\n")
+    # Fake partition contents.
+    p6 = s / "dev" / "mmcblk0p6"
+    (p6 / "sbin").mkdir(parents=True)
+    (p6 / "sbin" / "init").write_text("stock init\n")
+    if freestar:
+        fs = p6 / "freestar"
+        (fs / "roots").mkdir(parents=True)
+        if current is not None:
+            (fs / "current").write_text(current + "\n")
+        if sqfs:
+            root = fs / "roots" / "v1.sqfs"
+            (root / "sbin").mkdir(parents=True)
+            (root / "sbin" / "init").write_text("freestar init\n")
+    if p5:
+        pi = s / "dev" / "mmcblk0p5"
+        pi.mkdir()
+        if armed:
+            (pi / "freestar").mkdir()
+            (pi / "freestar" / "boot-freestar").write_text("")
+    return s
+
+
+def run(tmp_path, sysroot, fail=""):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir(exist_ok=True)
+    for name, body in FAKES.items():
+        (bin_ / name).write_text("#!/bin/sh\n" + body)
+        os.chmod(bin_ / name, 0o755)
+    calls = tmp_path / "calls"
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", SYSROOT=str(sysroot),
+               CALLS=str(calls), FAKE_FAIL=fail)
+    r = subprocess.run(["sh", str(INIT)], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0, r.stderr
+    log = sysroot / "dev" / "mmcblk0p5" / "freestar" / "boot.log"
+    return calls.read_text().splitlines(), (log.read_text() if log.exists() else "")
+
+
+def switch(calls):
+    sw = [c for c in calls if c.startswith("switch_root")]
+    assert len(sw) == 1, calls
+    return sw[0]
+
+
+def stock_mount_ro(calls, s):
+    return any(c.startswith("mount -t ext4 -o ro") and c.endswith(f"{s}/dev/mmcblk0p6 {s}/newroot")
+               for c in calls)
+
+
+def test_init_unarmed_boots_stock(tmp_path):
+    s = make_tree(tmp_path)
+    calls, log = run(tmp_path, s)
+    assert switch(calls) == f"switch_root {s}/newroot /sbin/init"
+    assert stock_mount_ro(calls, s)
+    assert not any("squashfs" in c or "overlay" in c for c in calls)
+    assert "init-present" in calls
+    # An unarmed boot only reads p5: stock rc.local reformats p5 if it ever
+    # fails to mount, so an ordinary boot must never risk leaving it dirty.
+    assert f"mount -t ext4 -o ro {s}/dev/mmcblk0p5 {s}/mnt/pi" in calls
+    assert not any("remount,rw" in c for c in calls)
+    assert log == ""
+
+
+def test_init_consumes_flag_before_mounting_freestar(tmp_path):
+    s = make_tree(tmp_path, armed=True)
+    calls, _ = run(tmp_path, s)
+    assert not (s / "dev" / "mmcblk0p5" / "freestar" / "boot-freestar").exists()
+    assert f"mount -o remount,rw {s}/mnt/pi" in calls
+    first_sync = calls.index("sync")
+    p6_rw = next(i for i, c in enumerate(calls)
+                 if c.startswith("mount -t ext4 -o rw") and f"{s}/dev/mmcblk0p6" in c)
+    assert first_sync < p6_rw
+
+
+def test_init_armed_boots_freestar(tmp_path):
+    s = make_tree(tmp_path, armed=True)
+    calls, log = run(tmp_path, s)
+    sys_ = f"{s}/mnt/p6/freestar"
+    assert f"losetup -r {s}/dev/loop0 {sys_}/roots/v1.sqfs" in calls
+    assert f"mount -t squashfs -o ro {s}/dev/loop0 {s}/mnt/lower" in calls
+    ov = next(c for c in calls if c.startswith("mount -t overlay"))
+    assert f"lowerdir={s}/mnt/lower" in ov
+    assert f"upperdir={sys_}/overlay/upper" in ov and f"workdir={sys_}/overlay/work" in ov
+    assert f"mount --bind {s}/mnt/p6 {s}/newroot/run/freestar/stock-p6" in calls
+    assert any(c.startswith("mount -o remount,bind,ro") and c.endswith(f"{s}/newroot/run/freestar/stock-p6")
+               for c in calls)
+    assert f"mount --bind {sys_} {s}/newroot/run/freestar/system" in calls
+    assert switch(calls) == f"switch_root {s}/newroot /sbin/init"
+    assert "FREESTAR v1" in log
+
+
+@pytest.mark.parametrize("case,tree,fail", [
+    ("no p5", dict(p5=False), ""),          # no flag can be read: unarmed, stock
+    ("no /freestar", dict(freestar=False), ""),
+    ("no current", dict(current=None), ""),
+    ("missing sqfs", dict(sqfs=False), ""),
+    ("loop fails", {}, "losetup"),
+    ("squashfs mount fails", {}, "mount-squashfs"),
+    ("overlay mount fails", {}, "mount-overlay"),
+])
+def test_init_every_failure_falls_back_to_stock(tmp_path, case, tree, fail):
+    armed = tree.get("p5", True)
+    s = make_tree(tmp_path, armed=armed, **tree)
+    calls, log = run(tmp_path, s, fail)
+    assert switch(calls) == f"switch_root {s}/newroot /sbin/init"
+    assert stock_mount_ro(calls, s), calls
+    if armed:
+        assert "FALLBACK" in log and "STOCK" in log
+
+
+def test_init_logs_armed_boots_to_p5(tmp_path):
+    s = make_tree(tmp_path, armed=True)
+    log_ = s / "dev" / "mmcblk0p5" / "freestar" / "boot.log"
+    log_.write_text("".join(f"old {i}\n" for i in range(300)))
+    _, log = run(tmp_path, s)
+    lines = log.splitlines()
+    assert len(lines) == 200
+    assert lines[-1].startswith("2026-12-04T00:00:00Z") and "FREESTAR v1" in lines[-1]
+
+
+BUILD = INIT.parent / "build.sh"
+APPLETS = ("sh", "mount", "umount", "losetup", "switch_root", "sync", "rm", "sleep", "date",
+           "cat", "grep", "sed", "tail", "mv", "mkdir")
+
+
+def test_initramfs_build_writes_a_kernel_file_list(tmp_path):
+    bb = tmp_path / "busybox"
+    bb.write_bytes(b"\x7fELF fake")
+    out = tmp_path / "out"
+    r = subprocess.run(["sh", str(BUILD), str(bb), str(out), "/ifs"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    lst = (out / "initramfs.list").read_text().splitlines()
+    assert "file /init /ifs/init 0755 0 0" in lst
+    assert "file /bin/busybox /ifs/busybox 0755 0 0" in lst
+    assert "nod /dev/console 0600 0 0 c 5 1" in lst
+    for a in APPLETS:
+        assert f"slink /bin/{a} busybox 0777 0 0" in lst, a
+    for d in ("/proc", "/sys", "/mnt/pi", "/mnt/p6", "/mnt/lower", "/newroot"):
+        assert f"dir {d} 0755 0 0" in lst, d
+    assert (out / "init").read_bytes() == INIT.read_bytes()
+    assert (out / "busybox").read_bytes() == bb.read_bytes()

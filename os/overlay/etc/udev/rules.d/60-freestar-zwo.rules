@@ -1,0 +1,11 @@
+# Device access ZWO's daemons expect (stock-host-contract.md §5). Our own
+# rules with the same effect; ZWO's files are not copied.
+ACTION=="add", SUBSYSTEM=="usb", ATTR{idVendor}=="03c3", RUN+="/bin/sh -c 'echo 200 > /sys/module/usbcore/parameters/usbfs_memory_mb'"
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="03c3", GROUP="plugdev", MODE="0666"
+SUBSYSTEM=="misc", KERNEL=="pwm-gpio-misc|eaf-misc|pwrled-misc", MODE="0666"
+SUBSYSTEM=="mpp_class", MODE="0666"
+SUBSYSTEM=="graphics_class", MODE="0666"
+SUBSYSTEM=="i2c-dev", GROUP="i2c", MODE="0660"
+SUBSYSTEM=="spidev", GROUP="spi", MODE="0660"
+SUBSYSTEM=="gpio", GROUP="gpio", MODE="0660"
+SUBSYSTEM=="input", GROUP="input", MODE="0660"

@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: GPL-2.0
+"""The Freestar host's boot-to-SSH units and scripts (P2, Task 4).
+Facts come from docs/research/stock-host-contract.md."""
+import os
+import re
+import subprocess
+from pathlib import Path
+
+OVERLAY = Path(__file__).resolve().parent.parent.parent / "os" / "overlay"
+LIB = OVERLAY / "usr" / "lib" / "freestar"
+UNITS = OVERLAY / "etc" / "systemd" / "system"
+BCMDHD = "/lib/modules/4.19.111/kernel/drivers/net/wireless/rockchip_wlan/rkwifi/bcmdhd_wifi6/bcmdhd.ko"
+CAMERA = ("imx462", "video_rkcif", "video_rkisp", "video_rkispp", "eaf", "pwm_gpio",
+          "pwrled_gpio", "galcore", "ak09915")
+WRITERS = ("cp", "mv", "rm", "ln", "touch", "mkdir", "install", "tee", "dd", "chmod", "chown")
+
+
+def overlay_files():
+    return [p for p in OVERLAY.rglob("*") if p.is_file()]
+
+
+def test_host_mounts_never_write_stock_p6():
+    for p in overlay_files():
+        t = p.read_text(errors="replace")
+        # p6 is reached only through the initramfs's views, never as a device.
+        assert "mmcblk0p6" not in t and "partlabel/rootfs" not in t, p
+        for line in t.splitlines():
+            if "stock-p6" not in line or line.lstrip().startswith("#"):
+                continue
+            assert not re.search(r">\s*\S*stock-p6", line), (p, line)
+            words = line.split()
+            for i, w in enumerate(words):
+                if w in WRITERS:
+                    args = [a for a in words[i + 1:] if not a.startswith("-")]
+                    if args:
+                        assert "stock-p6" not in args[-1], (p, line)
+            assert "remount,rw" not in line and "o rw" not in line, (p, line)
+
+
+def run_script(tmp_path, name, env_extra):
+    bin_ = tmp_path / "bin"
+    bin_.mkdir(exist_ok=True)
+    calls = tmp_path / "calls"
+    for f in ("insmod", "modprobe"):
+        (bin_ / f).write_text(f'#!/bin/sh\necho "{f} $*" >> "{calls}"\n')
+        os.chmod(bin_ / f, 0o755)
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", **env_extra)
+    r = subprocess.run(["sh", str(LIB / name)], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    return calls.read_text().splitlines() if calls.exists() else []
+
+
+def stock_tree(tmp_path):
+    st = tmp_path / "stock"
+    (st / "etc" / "ssh").mkdir(parents=True)
+    for k in ("ed25519", "rsa", "ecdsa"):
+        (st / "etc" / "ssh" / f"ssh_host_{k}_key").write_text(f"priv {k}\n")
+        os.chmod(st / "etc" / "ssh" / f"ssh_host_{k}_key", 0o600)
+        (st / "etc" / "ssh" / f"ssh_host_{k}_key.pub").write_text(f"pub {k}\n")
+    (st / "etc" / "hostname").write_text("SeeStar\n")
+    (st / "etc" / "timezone").write_text("America/New_York\n")
+    os.symlink("/usr/share/zoneinfo/America/New_York", st / "etc" / "localtime")
+    return st
+
+
+def test_stock_identity_copies_keys_and_hostname(tmp_path):
+    st = stock_tree(tmp_path)
+    dest = tmp_path / "dest"
+    (dest / "etc" / "ssh").mkdir(parents=True)
+    (dest / "etc" / "hostname").write_text("localhost\n")
+    run_script(tmp_path, "stock-identity.sh", {"STOCK": str(st), "DEST": str(dest)})
+    key = dest / "etc" / "ssh" / "ssh_host_ed25519_key"
+    assert key.read_text() == "priv ed25519\n"
+    assert oct(key.stat().st_mode & 0o777) == "0o600"
+    assert (dest / "etc" / "hostname").read_text() == "SeeStar\n"
+    assert "SeeStar" in (dest / "etc" / "hosts").read_text()
+    assert (dest / "etc" / "timezone").read_text() == "America/New_York\n"
+    assert os.readlink(dest / "etc" / "localtime") == "/usr/share/zoneinfo/America/New_York"
+    # Only when missing: a key Freestar already has is kept.
+    key.write_text("ours\n")
+    run_script(tmp_path, "stock-identity.sh", {"STOCK": str(st), "DEST": str(dest)})
+    assert key.read_text() == "ours\n"
+
+
+def test_early_modules_loads_wifi_from_stock(tmp_path):
+    calls = run_script(tmp_path, "early-modules.sh", {"STOCK": "/stockp6"})
+    assert f"insmod /stockp6{BCMDHD}" in calls
+    assert "modprobe exfat" in calls
+    for m in CAMERA:
+        assert not any(m in c for c in calls), m
+
+
+def test_camera_modules_do_not_autoload():
+    t = (OVERLAY / "etc" / "modprobe.d" / "freestar-camera.conf").read_text()
+    for m in ("imx462", "video_rkcif", "ak09915"):
+        assert re.search(rf"^blacklist {m}$", t, re.M), m
+
+
+def unit(name):
+    return (UNITS / name).read_text()
+
+
+def test_mount_units_match_stock():
+    pi = unit("home-pi.mount")
+    assert "What=/dev/disk/by-partlabel/pi" in pi and "Type=ext4" in pi
+    assert "Options=defaults,nofail,noatime,rw" in pi
+    img = unit("boot-Image.mount")
+    assert "What=/dev/disk/by-partlabel/seestar" in img and "Type=exfat" in img
+    assert "Options=nofail,uid=1000,gid=1000,iocharset=utf8,rw" in img
+
+
+def test_wifi_station_runs_from_the_host():
+    w = unit("freestar-wifi.service")
+    assert "-iwlan0" in w and "-c/home/pi/wpa_supplicant.conf" in w
+    assert "After=freestar-early-modules.service" in w
+    assert "sys-subsystem-net-devices-wlan0.device" in w
+    hostapd = (OVERLAY / "etc" / "default" / "hostapd").read_text()
+    assert 'DAEMON_CONF="/home/pi/wlan0.conf"' in hostapd
+    assert "/tmp/zwo/log/hostapd.log" in hostapd
+    tmpf = (OVERLAY / "etc" / "tmpfiles.d" / "freestar.conf").read_text()
+    assert re.search(r"^d /tmp/zwo/log 0777", tmpf, re.M)
+
+
+def test_units_are_enabled_by_the_build():
+    t = (OVERLAY.parent / "build.sh").read_text()
+    for u in ("home-pi.mount", "boot-Image.mount", "freestar-stock-identity.service",
+              "freestar-early-modules.service", "freestar-wifi.service"):
+        assert u in t, u
+    assert "rm -f \"$1\"/etc/ssh/ssh_host_" in t  # stock's keys are used instead

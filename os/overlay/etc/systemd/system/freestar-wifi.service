@@ -1,0 +1,15 @@
+[Unit]
+Description=Freestar: Wi-Fi station on wlan0 (stock's config), from the host alone
+After=freestar-early-modules.service home-pi.mount systemd-tmpfiles-setup.service
+Requires=home-pi.mount
+BindsTo=sys-subsystem-net-devices-wlan0.device
+After=sys-subsystem-net-devices-wlan0.device
+Before=network.target
+Wants=network.target
+
+[Service]
+ExecStart=/usr/sbin/wpa_supplicant -iwlan0 -c/home/pi/wpa_supplicant.conf -t -f/tmp/zwo/log/wpa_supplicant.log
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

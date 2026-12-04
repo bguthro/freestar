@@ -1,0 +1,139 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# Freestar initramfs /init, embedded in the zImage (P2 development layout:
+# docs/superpowers/plans/2026-12-04-freestar-p2-first-boot.md, Task 4).
+#
+# Boots STOCK p6 (read-only, as the kernel would) unless the one-shot flag
+# /home/pi/freestar/boot-freestar exists on p5. The flag is deleted and
+# synced before the Freestar attempt, so a hang is never retried: the next
+# power-up boots stock. Any failure seen here also falls back to stock.
+#
+# Freestar: p6:/freestar/roots/$(cat current).sqfs, loop-mounted read-only,
+# under an overlay whose upper layer is p6:/freestar/overlay. In the new root,
+# /run/freestar/stock-p6 is p6 read-only and /run/freestar/system is
+# p6:/freestar read-write. Nothing else on p6 is writable from Freestar.
+#
+# Every path takes the $SYSROOT prefix and every command comes from PATH, so
+# tools/tests/test_initramfs.py can run this script with fakes.
+S=${SYSROOT:-}
+PATH=${PATH:-/bin:/sbin}
+msgs=
+
+log() { msgs="$msgs$(date -u +%Y-%m-%dT%H:%M:%SZ) $*
+"; }
+
+# part_dev NAME: the device node of the partition named NAME (GPT label).
+part_dev() {
+  for u in "$S"/sys/class/block/*/uevent; do
+    [ -f "$u" ] || continue
+    if grep -qx "PARTNAME=$1" "$u"; then
+      echo "$S/dev/$(sed -n 's/^DEVNAME=//p' "$u")"
+      return 0
+    fi
+  done
+  return 1
+}
+
+flush_log() {
+  [ "$p5_mounted" = 1 ] || return 0
+  d=$S/mnt/pi/freestar
+  mkdir -p "$d"
+  { [ -f "$d/boot.log" ] && cat "$d/boot.log"; printf '%s' "$msgs"; } | tail -n 200 > "$d/boot.log.new"
+  mv -f "$d/boot.log.new" "$d/boot.log"
+  sync
+}
+
+cmdline_arg() {  # cmdline_arg KEY DEFAULT
+  for a in $(cat "$S/proc/cmdline"); do
+    case $a in "$1="*) echo "${a#*=}"; return;; esac
+  done
+  echo "$2"
+}
+
+undo_freestar() {
+  umount "$S/newroot/run/freestar/system" 2>/dev/null
+  umount "$S/newroot/run/freestar/stock-p6" 2>/dev/null
+  umount "$S/newroot/run" 2>/dev/null
+  umount "$S/newroot" 2>/dev/null
+  umount "$S/mnt/lower" 2>/dev/null
+  [ -n "$loopdev" ] && losetup -d "$loopdev" 2>/dev/null
+  umount "$S/mnt/p6" 2>/dev/null
+}
+
+fail() { log "FALLBACK $*"; undo_freestar; return 1; }
+
+try_freestar() {
+  mount -t ext4 -o rw,noatime "$p6" "$S/mnt/p6" || { log "FALLBACK mount p6 rw"; return 1; }
+  sys=$S/mnt/p6/freestar
+  [ -d "$sys" ] || { fail "no /freestar"; return 1; }
+  [ -f "$sys/current" ] || { fail "no current"; return 1; }
+  version=$(cat "$sys/current")
+  [ -n "$version" ] || { fail "empty current"; return 1; }
+  sq=$sys/roots/$version.sqfs
+  [ -e "$sq" ] || { fail "missing roots/$version.sqfs"; return 1; }
+  mkdir -p "$sys/overlay/upper" "$sys/overlay/work"
+  loopdev=$(losetup -f) || { fail "no free loop device"; return 1; }
+  losetup -r "$loopdev" "$sq" || { fail "losetup $version.sqfs"; return 1; }
+  mount -t squashfs -o ro "$loopdev" "$S/mnt/lower" || { fail "mount squashfs $version"; return 1; }
+  mount -t overlay -o "lowerdir=$S/mnt/lower,upperdir=$sys/overlay/upper,workdir=$sys/overlay/work" \
+    overlay "$S/newroot" || { fail "mount overlay"; return 1; }
+  # systemd keeps a /run that is already mounted, so the views below survive.
+  mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$S/newroot/run" || { fail "mount /run"; return 1; }
+  mkdir -p "$S/newroot/run/freestar/stock-p6" "$S/newroot/run/freestar/system"
+  mount --bind "$S/mnt/p6" "$S/newroot/run/freestar/stock-p6" &&
+    mount -o remount,bind,ro "$S/newroot/run/freestar/stock-p6" ||
+    { fail "stock-p6 read-only view"; return 1; }
+  mount --bind "$sys" "$S/newroot/run/freestar/system" || { fail "bind /freestar"; return 1; }
+  log "FREESTAR $version"
+  return 0
+}
+
+boot() {  # boot NEWROOT
+  flush_log
+  [ "$p5_mounted" = 1 ] && umount "$S/mnt/pi"
+  umount "$S/proc" "$S/sys" 2>/dev/null
+  exec switch_root "$1" /sbin/init
+}
+
+mkdir -p "$S/proc" "$S/sys" "$S/dev" "$S/mnt/pi" "$S/mnt/p6" "$S/mnt/lower" "$S/newroot"
+mount -t proc proc "$S/proc"
+mount -t sysfs sysfs "$S/sys"
+mount -t devtmpfs devtmpfs "$S/dev"
+
+# rootwait: the eMMC may take a moment to appear.
+i=0
+until p6=$(part_dev rootfs); do
+  i=$((i + 1))
+  [ $i -gt 100 ] && break
+  sleep 0.1
+done
+
+# p5 is only read on an ordinary boot: stock rc.local reformats p5 if it ever
+# fails to mount, so nothing here may risk leaving it dirty. It becomes
+# writable only on an armed boot, to consume the flag and keep the log.
+p5_mounted=0 armed=0
+if p5=$(part_dev pi) && mount -t ext4 -o ro "$p5" "$S/mnt/pi"; then
+  if [ -f "$S/mnt/pi/freestar/boot-freestar" ] && mount -o remount,rw "$S/mnt/pi"; then
+    p5_mounted=1
+    armed=1
+    rm -f "$S/mnt/pi/freestar/boot-freestar"
+    sync
+  else
+    umount "$S/mnt/pi"
+  fi
+fi
+
+if [ -z "$p6" ]; then
+  log "FATAL no rootfs partition"
+  flush_log
+  exec sh
+fi
+
+if [ "$armed" = 1 ] && try_freestar; then
+  boot "$S/newroot"
+fi
+
+[ "$armed" = 1 ] || log "STOCK (not armed)"
+[ "$armed" = 1 ] && log "STOCK (fallback)"
+mount -t "$(cmdline_arg rootfstype ext4)" -o ro "$p6" "$S/newroot" || { log "FATAL mount stock root"; flush_log; exec sh; }
+boot "$S/newroot"

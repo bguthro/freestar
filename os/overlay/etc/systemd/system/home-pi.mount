@@ -1,0 +1,11 @@
+[Unit]
+Description=/home/pi (p5, as on stock)
+
+[Mount]
+What=/dev/disk/by-partlabel/pi
+Where=/home/pi
+Type=ext4
+Options=defaults,nofail,noatime,rw
+
+[Install]
+WantedBy=local-fs.target
