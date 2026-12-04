@@ -44,6 +44,38 @@ modules and software unchanged.**
   switches to an AP6255; this unit is not ext32k. See
   [s50-ota-boot-images.md](s50-ota-boot-images.md).
 
+## 2026-12-03 — camera stack runtime reload: the unit went offline
+
+Goal: find out whether `imx462` can be swapped at runtime, like the misc
+drivers, before writing an open one. With the imager and the file server
+stopped and the arm closed, a stock-to-stock reload was run, detached:
+
+- `rmmod` of `video_rkispp`, `video_rkisp`, `video_rkcif` and `imx462`, in that
+  order;
+- then `insmod` of the same stock modules, plus the `clr_unready_dev` and
+  `compact_test` writes from `rc.local`;
+- a dark-frame capture on `/dev/video1` before and after.
+
+Findings:
+
+- **Before the test (OBSERVED 2026-12-03, read-only):**
+  - `imx462` has refcount 2 and no module holders. These are the
+    `v4l2_device_register_subdev` references taken by the bridges (DOC,
+    `v4l2-device.c`).
+  - Only `zwoair_imager` and the file server's `sudo` wrapper hold capture
+    nodes (`/dev/video1`, `/dev/v4l-subdev2`).
+  - `imx462`, `video_rkcif` and `phy_rockchip_mipi_rx` are autoloaded by udev.
+    `rc.local` loads `video_rkisp` and `video_rkispp`.
+- **The test (OBSERVED 2026-12-03):** the unit dropped off the network partway
+  through. There was no mDNS and no SSH at any address it had used, and it
+  needed a power cycle. The log was on tmpfs, so the failing step is
+  **unresolved**.
+
+Conclusion: the Rockchip capture stack can't be relied on to unload at
+runtime. Open camera drivers (`imx462`, `video_rkcif`) need a boot-time load
+for testing, or a supervised runtime attempt, one `rmmod` at a time, logging
+to `/home/pi`. Nothing was installed, so a reboot restores stock.
+
 ## 2026-12-02 — from-source modules swapped in on the unit (gadget, exFAT, IMU)
 
 Our modules (built by `seestar-s50.config` and `build-exfat.sh`) were copied to
