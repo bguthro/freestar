@@ -44,15 +44,15 @@ struct regval {
 /* XHS pulse width, ns (spec "Streaming"). */
 #define IMX462_XHS_DUTY_NS		100
 
-/* Test-pattern menu: "Disabled" and 14 patterns (spec "Controls"). */
-#define IMX462_TEST_PATTERN_ENTRIES	15
+/* Test-pattern menu: "Disabled" and 15 bars (spec "Test pattern"). */
+#define IMX462_TEST_PATTERN_ENTRIES	16
 
 /*
- * cam_s_off: default 30; 0..0x1FF accepted (ruling): 0x300a holds the low
- * byte and bit 0 of 0x300b the ninth bit.
+ * cam_s_off (spec "sysfs"): default 30; 0..511 accepted; only the low 8
+ * bits are written, to 0x300a.
  */
 #define IMX462_BLKLEVEL_DEFAULT		30
-#define IMX462_BLKLEVEL_MAX		0x1FF
+#define IMX462_BLKLEVEL_MAX		511
 
 /* HDR exposure: the lowest SHS1 (as public's HDR AE path). */
 #define IMX462_HDR_SHS1_MIN		2
@@ -74,7 +74,7 @@ struct imx462_exp {
 	bool slave;	/* slave mode: host-timed frames */
 	u32 shs1;	/* SHS1, 0x3020-0x3022 */
 	u32 vmax;	/* VMAX, 0x3018-0x301a */
-	u32 vsync_ms;	/* slave frame period, ms; 0 in master mode */
+	u32 vsync_ms;	/* frame period, ms (used in slave mode only) */
 };
 
 /* A crop rectangle, as struct v4l2_rect. */
@@ -85,15 +85,15 @@ struct imx462_rect {
 	u32 height;
 };
 
-/* a * b / 10^6, truncated; 0xFFFFFFFF if the result doesn't fit u32. */
-static inline u32 imx462_mul_div_1m(u32 a, u32 b)
+/* a * b / 1000, truncated; 0xFFFFFFFF if the result doesn't fit u32. */
+static inline u32 imx462_mul_div_1k(u32 a, u32 b)
 {
 	u64 q;
 
 #ifdef __KERNEL__
-	q = div_u64((u64)a * b, 1000000u);
+	q = div_u64((u64)a * b, 1000u);
 #else
-	q = (u64)a * b / 1000000u;
+	q = (u64)a * b / 1000u;
 #endif
 	return q > 0xFFFFFFFFu ? 0xFFFFFFFFu : (u32)q;
 }
@@ -111,41 +111,44 @@ static inline u32 imx462_l3_lines(u32 f1h_ns)
 }
 
 /*
- * The slave frame period: exposure lines x line time, in ms, truncated
- * (ruling: the spec gives no rounding). Saturates instead of wrapping.
+ * The slave frame period in ms (spec "Exposure"): exposure lines x the line
+ * time truncated to whole microseconds, / 1000, truncated:
+ * floor(exposure x floor(f1h_ns / 1000) / 1000). For mode 0 the factor is
+ * 29 us, not 29.629. Saturates instead of wrapping.
  */
 static inline u32 imx462_vsync_ms(u32 exposure, u32 f1h_ns)
 {
-	return imx462_mul_div_1m(exposure, f1h_ns);
+	return imx462_mul_div_1k(exposure, f1h_ns / 1000u);
 }
 
 /*
- * Decide master or slave mode for an exposure in lines.
+ * Decide master or slave mode for an exposure in lines (spec "Exposure").
  *
- * exposure < L3: master mode; VMAX = max(cur_vts, exposure + 2) and
- * SHS1 = VMAX - exposure - 1. Otherwise slave mode; SHS1 = 2, VMAX is the
- * mode's default VTS, and the frame period is vsync_ms. cur_vts is the
- * current VTS (VBLANK-adjusted); mode_vts the mode's default; f1h_ns the
- * line time. An f1h_ns of 0 gives L3 = 0, so slave mode with vsync_ms 0;
- * the driver never passes 0.
+ * exposure < L3: master mode; VMAX = max(mode_vts, exposure + 2) and
+ * SHS1 = VMAX - exposure - 1. Otherwise slave mode; SHS1 = 2 and VMAX is
+ * the mode height (the host's XVS defines the frame). mode_vts is the
+ * current mode's VTS default (height + 45 after a crop), mode_height its
+ * height, f1h_ns the probe-time line time. vsync_ms, the period, is
+ * computed in both modes (the driver keeps it as the last period). An
+ * f1h_ns of 0 gives L3 = 0, so slave mode; the driver never passes 0.
  */
-static inline void imx462_exp_decide(u32 exposure, u32 cur_vts, u32 mode_vts,
-				     u32 f1h_ns, struct imx462_exp *out)
+static inline void imx462_exp_decide(u32 exposure, u32 mode_vts,
+				     u32 mode_height, u32 f1h_ns,
+				     struct imx462_exp *out)
 {
 	u32 l3 = imx462_l3_lines(f1h_ns);
 
+	out->vsync_ms = imx462_vsync_ms(exposure, f1h_ns);
 	if (exposure < l3) {
 		u32 need = exposure + 2;	/* exposure < L3 <= 3e9: no wrap */
 
 		out->slave = false;
-		out->vmax = cur_vts > need ? cur_vts : need;
+		out->vmax = mode_vts > need ? mode_vts : need;
 		out->shs1 = out->vmax - exposure - 1;
-		out->vsync_ms = 0;
 	} else {
 		out->slave = true;
 		out->shs1 = 2;
-		out->vmax = mode_vts;
-		out->vsync_ms = imx462_vsync_ms(exposure, f1h_ns);
+		out->vmax = mode_height;
 	}
 }
 
@@ -218,9 +221,9 @@ static inline bool imx462_chip_id_ok(u32 id)
 }
 
 /*
- * The 0x308c value for test-pattern menu entry n, given its current value
- * cur: (n << 4) | 1 for a pattern (READ; ruling: follow READ, not public's
- * (n - 1) << 4); for 0 (off), cur with bit 0 cleared.
+ * The 0x308c value for test-pattern menu entry n (1..15), given its
+ * current value cur: (n << 4) | 1 for a pattern (spec "Test pattern", not
+ * public's (n - 1) << 4); for 0 (off), cur with bit 0 cleared.
  */
 static inline u32 imx462_test_pattern_reg(u32 n, u32 cur)
 {
@@ -235,19 +238,16 @@ static inline u32 imx462_pwm_period_ns(u32 f1h_ns, u32 dt_period_ns)
 	return f1h_ns > dt_period_ns ? f1h_ns : dt_period_ns;
 }
 
-/* cam_s_off accepts 0..0x1FF (ruling). */
+/* cam_s_off accepts 0..511: the value, taken as unsigned, below 512. */
 static inline bool imx462_blklevel_valid(int v)
 {
-	return v >= 0 && v <= IMX462_BLKLEVEL_MAX;
+	return (u32)v <= IMX462_BLKLEVEL_MAX;
 }
 
-/*
- * The new 0x300b value for a black level, given its current value cur:
- * only bit 0 (the level's bit 8) changes; the other bits are kept.
- */
-static inline u32 imx462_blklevel_h(u32 cur, u32 level)
+/* The 0x300a byte for a black level: its low 8 bits (spec "sysfs"). */
+static inline u32 imx462_blklevel_reg(u32 level)
 {
-	return ((cur & ~1u) | ((level >> 8) & 1u)) & 0xFF;
+	return level & 0xFF;
 }
 
 /*

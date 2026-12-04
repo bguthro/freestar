@@ -77,6 +77,8 @@
 #define IMX462_XVS_XHS_OUT_SLAVE	0x00
 #define IMX462_STANDBY_SETTLE_MS	30
 #define IMX462_HCG_BIT			BIT(4)	/* 0x3009 */
+/* vsync_ms in master mode: no timer runs (spec "Exposure") */
+#define IMX462_MASTER_PERIOD_MS		1000000
 
 #define IMX462_REG_SHS1_H		0x3022
 #define IMX462_REG_SHS1_M		0x3021
@@ -99,9 +101,8 @@
 #define	IMX462_EXPOSURE_STEP		1
 #define IMX462_VTS_MAX			0x3ffff		/* 18-bit VMAX */
 
-/* BLKLEVEL: low byte, and bit 8 in 0x300b bit 0 (INFERRED, mainline imx290) */
+/* BLKLEVEL low byte; 0x300b is never written (spec "sysfs") */
 #define IMX462_REG_BLKLEVEL_L		0x300a
-#define IMX462_REG_BLKLEVEL_H		0x300b
 
 #define IMX462_GAIN_SWITCH_REG		0x3009
 #define IMX462_REG_LF_GAIN		0x3014
@@ -134,6 +135,8 @@
 #define IMX462_REG_VALUE_24BIT		3
 
 static bool g_isHCG;
+/* cam_s_off: one module-wide value, 30 after probe (spec "sysfs") */
+static u32 g_blklevel = IMX462_BLKLEVEL_DEFAULT;
 
 #define IMX462_NAME			"imx462"
 
@@ -229,11 +232,12 @@ struct imx462 {
 	 */
 	bool			slave;
 	bool			running_slave;
-	u32			vsync_ms;	/* slave frame period */
-	u32			f1h_ns;		/* line time of the stream */
+	u32			vsync_ms;	/* timer period; 1,000,000 in master */
+	u32			last_period_ms;	/* the last computed period */
+	u32			f1h_ns;		/* line time, set at probe (mode 0) */
+	bool			in_start;	/* controls applied by stream start */
 	struct hrtimer		timer;
 	struct work_struct	xvs_work;
-	u32			blklevel;	/* cam_s_off, default 30 */
 };
 
 #define to_imx462(sd) container_of(sd, struct imx462, subdev)
@@ -259,8 +263,9 @@ static const struct regval imx462_global_regs[] = {
  */
 /*
  * ZWO modes (spec "Modes"): 12-bit linear 1920x1080 at 30 fps (the
- * default) and 10-bit HDRx2 1920x1080 at 30 fps. LVDS only. The LVDS sync
- * codes are public's (the spec gives none).
+ * default) and 10-bit HDRx2 1920x1080 at 30 fps. LVDS only. Mode 0 has
+ * the 12-bit LINEAR sync codes, mode 1 public's HDR codes (spec "LVDS
+ * configuration (data)").
  */
 static const struct imx462_mode lvds_supported_modes[] = {
 	{
@@ -282,12 +287,12 @@ static const struct imx462_mode lvds_supported_modes[] = {
 			.frm_sync_code[LVDS_CODE_GRP_LINEAR] = {
 				.odd_sync_code = {
 					.act = {
-						.sav = 0x200,
-						.eav = 0x274,
+						.sav = IMX462_LVDS12_ACT_SAV,
+						.eav = IMX462_LVDS12_ACT_EAV,
 					},
 					.blk = {
-						.sav = 0x2ac,
-						.eav = 0x2d8,
+						.sav = IMX462_LVDS12_BLK_SAV,
+						.eav = IMX462_LVDS12_BLK_EAV,
 					},
 				},
 			},
@@ -378,7 +383,8 @@ static const char * const imx462_test_pattern_menu[] = {
 	"Bar Type 11",
 	"Bar Type 12",
 	"Bar Type 13",
-	"Bar Type 14"
+	"Bar Type 14",
+	"Bar Type 15"
 };
 #endif
 
@@ -597,34 +603,22 @@ static int imx462_enum_frame_sizes(struct v4l2_subdev *sd,
 	return 0;
 }
 
-/*
- * Write a black level (0..0x1FF): the low byte to 0x300a (spec) and bit 8
- * to bit 0 of 0x300b by read-modify-write, leaving its other bits alone
- * (ruling).
- */
+/* Write the 0x300a byte of a black level: its low 8 bits (spec "sysfs"). */
 static int imx462_write_blklevel(struct imx462 *imx462, u32 level)
 {
-	u32 cur = 0;
-	int ret;
-
-	ret = imx462_write_reg(imx462->client, IMX462_REG_BLKLEVEL_L,
-			       IMX462_REG_VALUE_08BIT, level & 0xff);
-	if (ret)
-		return ret;
-	ret = imx462_read_reg(imx462->client, IMX462_REG_BLKLEVEL_H,
-			      IMX462_REG_VALUE_08BIT, &cur);
-	if (ret)
-		return ret;
-	return imx462_write_reg(imx462->client, IMX462_REG_BLKLEVEL_H,
+	return imx462_write_reg(imx462->client, IMX462_REG_BLKLEVEL_L,
 				IMX462_REG_VALUE_08BIT,
-				imx462_blklevel_h(cur, level));
+				imx462_blklevel_reg(level));
 }
 
 #ifdef USED_TEST_PATTERN
 /*
- * Spec "Controls": 15 menu entries; 0x308c = (n << 4) | 1 (READ), black
- * level 0. Off clears bit 0 and restores the cam_s_off black level. The
- * 0x300e writes are public's (ruling).
+ * Spec "Test pattern": read 0x308c first. Pattern n (1..15): 0x300a = 0,
+ * then 0x308c = (n << 4) | 1. Off: 0x300a = the stored cam_s_off low byte,
+ * then 0x308c with bit 0 cleared. 0x300e and 0x300b are never written.
+ * While stream start applies the controls (in_start), off leaves 0x300a
+ * at the table value: the spec says start does not re-apply cam_s_off
+ * (ruling).
  */
 static int imx462_enable_test_pattern(struct imx462 *imx462, u32 pattern)
 {
@@ -635,19 +629,10 @@ static int imx462_enable_test_pattern(struct imx462 *imx462, u32 pattern)
 			IMX462_REG_VALUE_08BIT,
 			&val);
 	val = imx462_test_pattern_reg(pattern, val);
-	if (pattern) {
+	if (pattern)
 		imx462_write_blklevel(imx462, 0);
-		imx462_write_reg(imx462->client,
-				 0x300e,
-				 IMX462_REG_VALUE_08BIT,
-				 0x00);
-	} else {
-		imx462_write_blklevel(imx462, imx462->blklevel);
-		imx462_write_reg(imx462->client,
-				 0x300e,
-				 IMX462_REG_VALUE_08BIT,
-				 0x01);
-	}
+	else if (!imx462->in_start)
+		imx462_write_blklevel(imx462, g_blklevel);
 	return imx462_write_reg(imx462->client,
 				IMX462_REG_TEST_PATTERN,
 				IMX462_REG_VALUE_08BIT,
@@ -874,10 +859,10 @@ static ssize_t set_power_status(struct device *dev,
 }
 
 /*
- * cam_s_off: the black level, 0..0xFFF (ruling). Remembered for
- * test-pattern off and written now if the sensor is powered (spec
- * "sysfs"); otherwise it applies at the next stream start, when the
- * test-pattern control restores it.
+ * cam_s_off (spec "sysfs"): a decimal integer, accepted when below 512 as
+ * unsigned. Stored module-wide and its low byte written to 0x300a at once,
+ * whatever the power or stream state; the write's error is ignored. A bad
+ * value logs "wrong offset" and changes nothing. Always returns count.
  */
 static ssize_t set_black_level(struct device *dev,
 	struct device_attribute *attr,
@@ -890,19 +875,15 @@ static ssize_t set_black_level(struct device *dev,
 	int level = 0;
 	int ret = 0;
 
-	ret = kstrtoint(buf, 0, &level);
+	ret = kstrtoint(buf, 10, &level);
+	dev_info(dev, "set_brignt_offset %d, %d\n", level, ret);
 	if (ret || !imx462_blklevel_valid(level)) {
-		dev_err(dev, "wrong offset\n");
+		dev_err(dev, "wrong offset, %d\n", level);
 		return count;
 	}
-	mutex_lock(&imx462->mutex);
-	imx462->blklevel = level;
-	if (pm_runtime_get_if_in_use(dev) > 0) {
-		if (imx462_write_blklevel(imx462, level))
-			dev_err(dev, "failed to write the offset\n");
-		pm_runtime_put(dev);
-	}
-	mutex_unlock(&imx462->mutex);
+	dev_info(dev, "enter imx462_set_conversion_offset, off=%d\n", level);
+	g_blklevel = level;
+	imx462_write_blklevel(imx462, level);
 	return count;
 }
 
@@ -1145,14 +1126,6 @@ static int imx462_apply_conversion_gain(struct imx462 *imx462)
 		val & 0xff);
 }
 
-/* The line time of the current mode, from its uncropped VTS (ruling). */
-static u32 imx462_mode_f1h_ns(struct imx462 *imx462)
-{
-	return imx462_f1h_ns(
-		lvds_supported_modes[imx462->cur_mode -
-				     imx462->support_modes].vts_def);
-}
-
 /* One XVS low pulse of one line time; XVS idles high. */
 static void imx462_xvs_pulse(struct imx462 *imx462)
 {
@@ -1214,7 +1187,6 @@ static int __imx462_go(struct imx462 *imx462)
 	struct i2c_client *client = imx462->client;
 	int ret;
 
-	imx462->f1h_ns = imx462_mode_f1h_ns(imx462);
 	/* HDR always runs in master mode (ruling) */
 	if (!imx462->slave || imx462->cur_mode->hdr_mode != NO_HDR) {
 		/* a slave choice left from linear mode must not stick in HDR */
@@ -1292,7 +1264,9 @@ static int __imx462_start_stream(struct imx462 *imx462)
 	if (ret)
 		return ret;
 	/* In case these controls are set before streaming */
+	imx462->in_start = true;
 	ret = __v4l2_ctrl_handler_setup(&imx462->ctrl_handler);
+	imx462->in_start = false;
 	if (ret)
 		return ret;
 	if (imx462->has_init_exp && imx462->cur_mode->hdr_mode != NO_HDR) {
@@ -1693,6 +1667,19 @@ static const struct v4l2_subdev_ops imx462_subdev_ops = {
 	.pad	= &imx462_pad_ops,
 };
 
+/* The current mode table's 0x300a value (0x1e linear, 0x3c HDR). */
+static u32 imx462_table_blklevel(struct imx462 *imx462)
+{
+	const struct regval *t = imx462->cur_mode->reg_list;
+	u32 v = 0;
+	int i;
+
+	for (i = 0; t[i].addr != REG_NULL; i++)
+		if (t[i].addr == IMX462_REG_BLKLEVEL_L)
+			v = t[i].val;
+	return v;
+}
+
 static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct imx462 *imx462 = container_of(ctrl->handler,
@@ -1701,6 +1688,7 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 	struct imx462_exp exp = { 0 };
 	bool linear = imx462->cur_mode->hdr_mode == NO_HDR;
 	bool restart = false;
+	u32 period = 0;
 	int ret = 0;
 	u32 shs1 = 0;
 	u32 vts = 0;
@@ -1710,25 +1698,32 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 	 * VBLANK no longer narrows the exposure range (ruling: the range is
 	 * 2 ... 66,666,666, spec "Controls").
 	 *
-	 * Exposure in linear mode (spec "Controls"): below L3 lines master
+	 * Exposure in linear mode (spec "Exposure"): below L3 lines master
 	 * mode, from L3 slave mode. The choice is kept even while powered
-	 * off, for the next stream start. A change of mode, or of the slave
-	 * period, while streaming restarts the stream around the writes.
+	 * off, for the next stream start. A change of mode, or a slave period
+	 * different from the last period, while streaming restarts the stream
+	 * around the writes. The period is computed in both modes and kept as
+	 * the last period; in master mode vsync_ms is 1,000,000.
 	 */
 	if (ctrl->id == V4L2_CID_EXPOSURE && linear) {
-		imx462_exp_decide(ctrl->val, imx462->cur_vts,
-				  imx462->cur_mode->vts_def,
-				  imx462_mode_f1h_ns(imx462), &exp);
+		imx462_exp_decide(ctrl->val, imx462->cur_mode->vts_def,
+				  imx462->cur_mode->height, imx462->f1h_ns,
+				  &exp);
 		restart = imx462->streaming &&
 			  (exp.slave != imx462->slave ||
-			   (exp.slave && exp.vsync_ms != imx462->vsync_ms));
+			   (exp.slave &&
+			    exp.vsync_ms != imx462->last_period_ms));
 		imx462->slave = exp.slave;
+		imx462->last_period_ms = exp.vsync_ms;
+		period = exp.slave ? exp.vsync_ms : IMX462_MASTER_PERIOD_MS;
+		if (!exp.slave)
+			imx462->cur_vts = exp.vmax;
 		/*
 		 * A running slave timer reads vsync_ms: on a restart it is
 		 * stored only after the halt has cancelled the timer.
 		 */
 		if (!restart) {
-			WRITE_ONCE(imx462->vsync_ms, exp.vsync_ms);
+			WRITE_ONCE(imx462->vsync_ms, period);
 			gpiod_set_value_cansleep(imx462->master_gpio, exp.slave);
 		}
 	}
@@ -1741,9 +1736,17 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 		if (linear) {
 			if (restart) {
 				ret = __imx462_halt(imx462);
-				WRITE_ONCE(imx462->vsync_ms, exp.vsync_ms);
+				WRITE_ONCE(imx462->vsync_ms, period);
 				gpiod_set_value_cansleep(imx462->master_gpio,
 							 exp.slave);
+				/*
+				 * After a restart the sensor holds the table's
+				 * black level (spec "sysfs"); this restart
+				 * doesn't reload the table, so write it.
+				 */
+				imx462_write_reg(client, IMX462_REG_BLKLEVEL_L,
+					IMX462_REG_VALUE_08BIT,
+					imx462_table_blklevel(imx462));
 			}
 			ret |= imx462_write_reg(client, IMX462_REG_SHS1_H,
 				IMX462_REG_VALUE_08BIT,
@@ -2123,7 +2126,10 @@ static int imx462_probe(struct i2c_client *client,
 	imx462->support_modes_num = IMX462_NUM_MODES;
 	imx462->client = client;
 	imx462->cur_mode = &imx462->support_modes[0];
-	imx462->blklevel = IMX462_BLKLEVEL_DEFAULT;
+	g_blklevel = IMX462_BLKLEVEL_DEFAULT;
+	/* the line time, from mode 0 at probe; never updated (spec) */
+	imx462->f1h_ns = imx462_f1h_ns(lvds_supported_modes[0].vts_def);
+	imx462->vsync_ms = IMX462_MASTER_PERIOD_MS;
 	{
 		/* the full window until a crop is set (spec "Window crop") */
 		struct imx462_rect full = {

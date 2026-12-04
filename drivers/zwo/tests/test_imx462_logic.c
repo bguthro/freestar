@@ -28,72 +28,81 @@ static void test_l3(void)
 	CHECK(imx462_l3_lines(0) == 0);
 }
 
-/* exposure < L3: master; VMAX = max(VTS, exp + 2), SHS1 = VMAX - exp - 1. */
+/*
+ * exposure < L3: master; VMAX = max(mode VTS default, exp + 2), SHS1 =
+ * VMAX - exp - 1 (spec "Exposure"). Arguments: exposure, the mode's VTS
+ * default (height + 45 after a crop), the mode height, f1h_ns.
+ */
 static void test_exposure_master(void)
 {
 	struct imx462_exp e;
 
-	imx462_exp_decide(1000, 1125, 1125, 29629, &e);
+	imx462_exp_decide(1000, 1125, 1080, 29629, &e);
 	CHECK(!e.slave);
 	CHECK(e.vmax == 1125);			/* max(1125, 1002) */
 	CHECK(e.shs1 == 1125 - 1001);
-	CHECK(e.vsync_ms == 0);
+	CHECK(e.vsync_ms == 29);		/* 1000 x 29 / 1000, kept */
 
-	imx462_exp_decide(2, 1125, 1125, 29629, &e);	/* mode 0 default */
+	imx462_exp_decide(2, 1125, 1080, 29629, &e);	/* mode 0 default */
 	CHECK(!e.slave);
 	CHECK(e.vmax == 1125);
 	CHECK(e.shs1 == 1122);
+	CHECK(e.vsync_ms == 0);
 
-	imx462_exp_decide(5000, 1125, 1125, 29629, &e);	/* past the frame */
+	imx462_exp_decide(5000, 1125, 1080, 29629, &e);	/* past the frame */
 	CHECK(!e.slave);
 	CHECK(e.vmax == 5002);
 	CHECK(e.shs1 == 1);			/* 5002 - 5000 - 1 */
 
-	imx462_exp_decide(1123, 1125, 1125, 29629, &e);	/* exp + 2 == VTS */
+	imx462_exp_decide(1123, 1125, 1080, 29629, &e);	/* exp + 2 == VTS */
 	CHECK(e.vmax == 1125);
 	CHECK(e.shs1 == 1);
 
-	imx462_exp_decide(100, 1082, 1125, 29629, &e);	/* VBLANK 2 */
-	CHECK(e.vmax == 1082);
-	CHECK(e.shs1 == 981);
+	imx462_exp_decide(100, 765, 720, 29629, &e);	/* after a 720 crop */
+	CHECK(e.vmax == 765);
+	CHECK(e.shs1 == 664);
 }
 
-/* The threshold: L3 - 1 is master, L3 is slave. */
+/* The threshold: L3 - 1 is master, L3 is slave (spec "Exposure"). */
 static void test_exposure_threshold(void)
 {
 	struct imx462_exp e;
 	u32 l3 = imx462_l3_lines(29629);
 
-	imx462_exp_decide(l3 - 1, 1125, 1125, 29629, &e);
+	imx462_exp_decide(l3 - 1, 1125, 1080, 29629, &e);
 	CHECK(!e.slave);
 	CHECK(e.vmax == l3 + 1);
 	CHECK(e.shs1 == 1);
 
-	imx462_exp_decide(l3, 1125, 1125, 29629, &e);
+	imx462_exp_decide(l3, 1125, 1080, 29629, &e);
 	CHECK(e.slave);
 	CHECK(e.shs1 == 2);
-	CHECK(e.vmax == 1125);			/* the mode default */
+	CHECK(e.vmax == 1080);			/* the mode height */
 	CHECK(e.vsync_ms == imx462_vsync_ms(l3, 29629));
-	CHECK(e.vsync_ms == 2999);		/* 101252 x 29629 ns */
+	CHECK(e.vsync_ms == 2936);		/* 101252 x 29 / 1000 */
 
-	/* slave VMAX is the mode default, not the VBLANK-adjusted VTS */
-	imx462_exp_decide(l3, 1082, 1125, 29629, &e);
+	/* slave VMAX is the (cropped) mode height */
+	imx462_exp_decide(l3, 765, 720, 29629, &e);
 	CHECK(e.slave);
-	CHECK(e.vmax == 1125);
+	CHECK(e.vmax == 720);
 }
 
 /*
- * vsync_ms = exposure x line time, in ms, truncated (ruling). 5 s is
- * 168,750 lines. The unit showed 4833 ms for a 5000 ms request; that is
- * unresolved and deliberately not modelled here.
+ * vsync_ms = floor(exposure x floor(f1h_ns / 1000) / 1000) (spec
+ * "Exposure"): 29 us for mode 0. 5000 ms converted at 30 us per line is
+ * 166,666 lines, which gives the observed 4833 ms.
  */
 static void test_vsync_ms(void)
 {
-	CHECK(imx462_vsync_ms(168750, 29629) == 4999);	/* 4999.89 ms */
+	CHECK(imx462_vsync_ms(166666, 29629) == 4833);
+	CHECK(imx462_vsync_ms(168754, 29629) == 4893);
+	CHECK(imx462_vsync_ms(166656, 29629) == 4833);
+	CHECK(imx462_vsync_ms(166689, 29629) == 4833);
+	CHECK(imx462_vsync_ms(166690, 29629) == 4834);
 	CHECK(imx462_vsync_ms(0, 29629) == 0);
 	CHECK(imx462_vsync_ms(1000000, 1000) == 1000);
-	/* the control's maximum: needs 64-bit intermediate arithmetic */
-	CHECK(imx462_vsync_ms(66666666, 29629) == 1975266);
+	CHECK(imx462_vsync_ms(1000000, 1999) == 1000);	/* us truncated */
+	CHECK(imx462_vsync_ms(66666666, 29629) == 1933333);	/* the max */
 	/* saturates rather than wrapping */
 	CHECK(imx462_vsync_ms(0xFFFFFFFFu, 0xFFFFFFFFu) == 0xFFFFFFFFu);
 }
@@ -223,7 +232,8 @@ static void test_chip_id(void)
  */
 static void test_test_pattern(void)
 {
-	CHECK(IMX462_TEST_PATTERN_ENTRIES == 15);
+	CHECK(IMX462_TEST_PATTERN_ENTRIES == 16);
+	CHECK(imx462_test_pattern_reg(15, 0x00) == 0xf1);	/* the max */
 	CHECK(imx462_test_pattern_reg(1, 0x00) == 0x11);
 	CHECK(imx462_test_pattern_reg(2, 0x00) == 0x21);
 	CHECK(imx462_test_pattern_reg(14, 0x00) == 0xe1);
@@ -242,8 +252,8 @@ static void test_pwm(void)
 }
 
 /*
- * cam_s_off: 0..0x1FF accepted (ruling: 0x300a and bit 0 of 0x300b),
- * default 30. 0x300b is read-modify-written: only bit 0 changes.
+ * cam_s_off (spec "sysfs"): 0..511 accepted, default 30; one byte, the low
+ * 8 bits, is written to 0x300a.
  */
 static void test_black_level(void)
 {
@@ -255,11 +265,12 @@ static void test_black_level(void)
 	CHECK(!imx462_blklevel_valid(0xfff));
 	CHECK(!imx462_blklevel_valid(-1));
 
-	CHECK(imx462_blklevel_h(0x00, 30) == 0x00);
-	CHECK(imx462_blklevel_h(0x00, 0x1ff) == 0x01);
-	CHECK(imx462_blklevel_h(0x01, 0xff) == 0x00);	/* clears bit 0 */
-	CHECK(imx462_blklevel_h(0xfe, 0x100) == 0xff);	/* keeps bits 1-7 */
-	CHECK(imx462_blklevel_h(0xff, 0x0ff) == 0xfe);
+
+	/* only the low byte reaches 0x300a; 0x300b is never written */
+	CHECK(imx462_blklevel_reg(30) == 0x1e);
+	CHECK(imx462_blklevel_reg(255) == 0xff);
+	CHECK(imx462_blklevel_reg(256) == 0x00);
+	CHECK(imx462_blklevel_reg(511) == 0xff);
 }
 
 /* HDR exposure: SHS1 = VTS - exposure - 1, never below 2 (ruling). */
@@ -352,6 +363,19 @@ static void test_register_tables(void)
 	CHECK(hdr[0].addr == 0x3003 && hdr[1].addr == REG_DELAY);
 }
 
+/* Spec "LVDS configuration": mode 0's 12-bit codes, public's << 2. */
+static void test_lvds_codes(void)
+{
+	CHECK(IMX462_LVDS12_ACT_SAV == 0x800);
+	CHECK(IMX462_LVDS12_ACT_EAV == 0x9d0);
+	CHECK(IMX462_LVDS12_BLK_SAV == 0xab0);
+	CHECK(IMX462_LVDS12_BLK_EAV == 0xb60);
+	CHECK(IMX462_LVDS12_ACT_SAV == 0x200 << 2);
+	CHECK(IMX462_LVDS12_ACT_EAV == 0x274 << 2);
+	CHECK(IMX462_LVDS12_BLK_SAV == 0x2ac << 2);
+	CHECK(IMX462_LVDS12_BLK_EAV == 0x2d8 << 2);
+}
+
 int main(void)
 {
 	test_f1h();
@@ -369,6 +393,7 @@ int main(void)
 	test_black_level();
 	test_hdr_shs1();
 	test_register_tables();
+	test_lvds_codes();
 	printf("test_imx462_logic: %d failures\n", check_failures);
 	return check_exit();
 }

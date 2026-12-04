@@ -18,6 +18,15 @@
 #define REG_DELAY			0xFFFE
 
 /*
+ * Mode 0 (12-bit linear) LVDS sync codes, LINEAR group, odd frame (spec
+ * "LVDS configuration (data)"): public's 10-bit codes shifted left by 2.
+ */
+#define IMX462_LVDS12_ACT_SAV		0x800
+#define IMX462_LVDS12_ACT_EAV		0x9d0
+#define IMX462_LVDS12_BLK_SAV		0xab0
+#define IMX462_LVDS12_BLK_EAV		0xb60
+
+/*
  * Xclk 37.125Mhz
  * max_framerate 30fps, 12-bit
  * lvds_datarate per lane 445.5Mbps 4 lane
