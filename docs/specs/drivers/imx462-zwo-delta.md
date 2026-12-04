@@ -527,8 +527,8 @@ is presumably the sensor's optical-black / effective-pixel start (INFERRED).
 
 | attribute | mode | public | ZWO |
 |---|---|---|---|
-| `cam_s_cg` | write-only | 0 = LCG, 1 = HCG | the same, and kept across stream restarts (step 2 of start) |
-| `cam_s_pwr` | write-only | — | sets `power-gpios` (0 = off, 1 = on); "input 0 for power-down, 1 for power-up" on a bad value |
+| `cam_s_cg` | write-only | 0 = LCG, 1 = HCG | the same, and kept across stream restarts (step 2 of start). Any other value logs "input 0 for LCG, 1 for HCG, cur %d" and changes nothing; valid writes log nothing (OBSERVED 2026-12-04, stock and open build alike) |
+| `cam_s_pwr` | write-only | — | sets `power-gpios` (0 = off, 1 = on), logging "set power %d" (the value) at info level; on any other value logs "input 0 for power-down, 1 for power-up, cur %d" (the value) and changes nothing (OBSERVED 2026-12-04 on the stock module: "set power 0", "set power 1", "… power-up, cur 7") |
 | `cam_s_off` | write-only | — | sets the black-level offset. Details below |
 
 **`cam_s_off`** (READ, `imx462.ko` `df5ddeb3e415…`, `set_brignt_offset`, the
