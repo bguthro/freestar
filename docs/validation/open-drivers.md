@@ -21,8 +21,8 @@ Plan: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md`. Harness:
 
 | driver | spec (revision when implemented) | commit named in the source headers | implementation commits |
 |---|---|---|---|
-| `pwrled_gpio` | [`pwrled_gpio.md`](../specs/drivers/pwrled_gpio.md) (`5584ff2`) | `98194cd` (logic), `460123a` (module) | `460123a`, `cc9bedd` |
-| `eaf` | [`eaf.md`](../specs/drivers/eaf.md) (`5584ff2`) | `cc9bedd` (logic), `4208978` (module), ramp corrected at `52ae858` | `c6a2e77`, `52ae858`, `d557160` |
+| `pwrled_gpio` | [`pwrled_gpio.md`](../specs/drivers/pwrled_gpio.md) (`5584ff2`) | `98194cd` (logic), `460123a` (module) | `460123a`, `cc9bedd`, `7ea23b6` |
+| `eaf` | [`eaf.md`](../specs/drivers/eaf.md) (`5584ff2`) | `cc9bedd` (logic), `4208978` (module), ramp corrected at `52ae858` | `c6a2e77`, `52ae858`, `d557160`, `7ea23b6` |
 | `pwm_gpio` | [`pwm_gpio.md`](../specs/drivers/pwm_gpio.md) (`b48412b`) | `d557160` (logic), `169f579` (module) | `169f579`, `3c936e8`, `f45733b` |
 
 All three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
@@ -55,9 +55,7 @@ tooling (the file-server relaunch wait and fallback), never for any module.
 ### Statement
 
 No driver binary, decompiler output or unpacked firmware copy was read by
-anyone writing module code. The one ZWO binary examined at all was
-`zwoair_imager`, with `strings`, by the controller, on the unit, for the
-tooling fact above. Each driver task
+anyone writing module code. Each driver task
 was given to a fresh agent session that had never loaded decompiler output.
 Those sessions never connected to the unit (Ruling 1), and their dispatches
 carried no ZWO details from outside the specs (Ruling 3), apart from the
@@ -69,15 +67,17 @@ was written from.
 
 The device runs were on 2026-12-02 and 2026-12-03, each approved by the owner
 in advance. The 2026-12-02 `eaf` and `pwm_gpio` runs happened overnight, so nobody watched them; the
-`pwrled_gpio` A/B had the owner watching. Hashes are sha256 prefixes of the
-`.ko` actually copied to the unit. The builds are **not bit-reproducible**:
+`pwrled_gpio` A/B had the owner watching. Hashes are sha256 prefixes. Those
+in the "ours tested on the unit" column are of the `.ko` actually copied to
+the unit; those in the last column are local builds that were never copied
+there. The builds are **not bit-reproducible**:
 the random build directory is embedded in the object. A hash therefore
 identifies the file that was tested, not the source.
 
 | driver | stock `.ko` | ours tested on the unit | later builds (**not run on the unit**) |
 |---|---|---|---|
-| `pwrled_gpio` | `432c7108f678` | `dcb8680d03eb` (built at `cc9bedd`) | `4ee66579cdb8` (final-review fixes: `.suppress_bind_attrs`, `mutex_destroy` in remove) |
-| `eaf` | `7039f119c5c3` | `9d24f873a9ac` (built at `d557160`) | `4949bea53298` (final-review fixes: re-arm comment, `mutex_destroy` in remove) |
+| `pwrled_gpio` | `432c7108f678` | `dcb8680d03eb` (built at `cc9bedd`) | `4ee66579cdb8` (`7ea23b6`: `.suppress_bind_attrs`, `mutex_destroy` in remove) |
+| `eaf` | `7039f119c5c3` | `9d24f873a9ac` (built at `d557160`) | `4949bea53298` (`7ea23b6`: re-arm comment, `mutex_destroy` in remove) |
 | `pwm_gpio` | `88ff9a7788fc` (factory rootfs build) | `42f0c5d619db` (built at `2c1067e`) | `de925d608f9b` (`f45733b`: timer comment, `mutex_destroy` in remove; Ruling 13), then `36308d6e3b81` (rebuilt with the others, same source as `f45733b`) |
 
 Only the "ours tested on the unit" column was run on the unit. Every module
@@ -250,9 +250,7 @@ Made during execution, in order.
 13. The `pwm_gpio` build `de925d608f9b` (`f45733b`: a comment and
     `mutex_destroy`, against the tested `42f0c5d619db`) was not re-run on the
     unit. *Why:* the change is trivial and only in the remove path. *Cost if
-    wrong:* an untested remove-path line until the next swap. (The
-    final-review rebuild of all three modules is likewise untested; see
-    Results.)
+    wrong:* an untested remove-path line until the next swap.
 
 Unnumbered decisions:
 

@@ -184,9 +184,7 @@ Still binary-only (see `docs/validation/kernel-source.md`):
   firmware 7.75, shipped by update packages from app v3.3.1);
 - `ak09915`, the magnetometer: GPL, by InvenSense, built in ZWO's tree. It
   isn't in Firefly's or Rockchip's trees, and no public source was found;
-- `galcore_puma`, Rockchip's NPU driver, an out-of-tree prebuilt;
-- `bcmdhd` (WiFi): the SDK has an older release; the matching vendor source
-  was not located.
+- `galcore_puma`, Rockchip's NPU driver, an out-of-tree prebuilt.
 
 `ak09915` and `galcore_puma` load unchanged on our kernel (boot probe).
 
