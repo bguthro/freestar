@@ -378,7 +378,7 @@ be exercised on a board with the v3.3.1+ beeper DT node.
 
 ### `imx462` (boot-time test 2026-12-04)
 
-Built at `274ef61` (matching the spec as of `a8e5528`) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
+Built at `d9d07a5` (the `cam_s_pwr` log lines, spec as of HEAD) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
 builds gave the same sha256 for every module; no compiler warnings;
 vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8`. `modinfo`: `license:
 GPL v2`, `description: Sony imx462 sensor driver`, `alias:
@@ -388,11 +388,12 @@ as the spec's "Sources". Every undefined symbol is a kernel export (no
 
 | driver | sha256 |
 |---|---|
-| `imx462` | `2b695c44bd730d6a1ea71293795bf649e95350c5306db7e4dea2bc9c702849bb` |
+| `imx462` | `d85f77d4099d6df12b5a2c80ee45c008effbffda3e8aed543ce0e35afd71cfeb` |
+| `imx462` at `274ef61`, the build in the second boot and the sysfs test | `2b695c44bd730d6a1ea71293795bf649e95350c5306db7e4dea2bc9c702849bb` |
 | `imx462` at `c61185d`, the build tested on the unit | `3db99e4d203da8d68063f1843c8f035d0f4bccdd0e0df83013367e0335697197` |
 
 Host checks at `274ef61`: `make -C drivers/zwo/tests` gives 0 failures for
-all six host tests, and the tools suite 422 passed (415 at `c61185d`). The `e592a4e` round
+all six host tests, and the tools suite 424 passed at `d9d07a5` (422 at `274ef61`, 415 at `c61185d`). The `e592a4e` round
 added the `set_fmt` mode-choice tests (fourcc, size, ties, no match), which
 gave 17 failures against a stub first. The `fbfdfeb` round
 changed the tests first (slave period, LVDS codes, test-pattern maximum,
@@ -453,8 +454,26 @@ it for the whole 60 s on both. Once in `Stack`, both dropped one frame every
 10 s.
 
 Not tested: ROI/S_SELECTION (the imager did not use it here), HDR mode
-(the imager stayed in SRGGB12), the `cam_s_*` sysfs attributes, and a stack
-on stars.
+(the imager stayed in SRGGB12), and a stack on stars.
+
+**`cam_s_*` sysfs test 2026-12-04** (OBSERVED; method
+`tools/validation/drivers/boot/camsys.sh`, arm closed, dark 1000-line frames
+at gain 0; run against stock and against `2b695c44…`). It wrote `cam_s_off`
+0/30/100/200/255/256/300/511/-1/512/abc/64, `cam_s_cg` 0/1/0/2 and
+`cam_s_pwr` 0/1/7, with a dark capture after each:
+
+- the mean 12-bit level tracks the low byte of `cam_s_off`: 0→87,
+  30→1231, 100→811, 200→1671, 255→2277, 256→87 (as 0), 300→1154 (as 44),
+  511→2278 (as 255);
+- -1, 512 and `abc` are rejected with "wrong offset", and the value is
+  kept;
+- `cam_s_cg` 1 raises the mean 980→1050; 2 is rejected;
+- `cam_s_pwr` 0 then 1, then a capture: frames normal;
+- stock and the open build agree within run-to-run noise (≤ 5 counts), and
+  the log lines match, except the `cam_s_pwr` messages ("set power %d";
+  "…power-up, cur %d"), now fixed in `d9d07a5` (`d85f77d4…`, not yet run on
+  the unit);
+- the imager resumed; no Oops or WARNING.
 
 **Armed boot that never reached the network, 2026-12-04** (OBSERVED). The
 fifth armed boot of the day (`2b695c44…`, `0b5569d7…`, the same pair that
@@ -931,9 +950,9 @@ runs the second forward (ruling 11).
 
 ## Not verified
 
-- **`imx462` beyond the 2026-12-04 boot-time test:** ROI/S_SELECTION,
-  HDR mode, the `cam_s_*` sysfs attributes and a stack in the app are
-  untested, and the gain fix (`274ef61`) has not run on the unit. The
+- **`imx462` beyond the 2026-12-04 tests:** ROI/S_SELECTION, HDR mode and
+  a stack in the app are untested, and the `cam_s_pwr` log fix
+  (`d9d07a5`) has not run on the unit. The
   `CONFIG_COMPAT` ioctl path is not compiled for this 32-bit kernel.
 - **`video_rkcif` beyond the 2026-12-04 boot-time test:** ROI/
   S_SELECTION (both forwarding steps), the sensor-offset path through the
