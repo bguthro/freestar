@@ -132,10 +132,14 @@ static enum hrtimer_restart eaf_timer_fn(struct hrtimer *t)
 	spin_unlock_irqrestore(&c->lock, flags);
 
 	/*
-	 * Relative to now, not to the previous expiry: a late callback skips
-	 * the missed edges instead of replaying them in a burst, which is
-	 * gentler on the motor. A late edge stretches that phase; each
-	 * callback is still exactly one edge, so no pulse is dropped.
+	 * hrtimer_forward_now() advances the previous expiry by whole
+	 * intervals until it is past now. On time, that is exactly one
+	 * interval, so the train stays on its grid and doesn't drift. If this
+	 * callback ran more than an interval late, the next edge goes to the
+	 * first grid point after now instead of firing at once, so a delay
+	 * stretches that phase rather than replaying the missed time in a
+	 * burst, which is gentler on the motor. Each callback is still
+	 * exactly one edge, so no pulse is dropped.
 	 */
 	hrtimer_forward_now(t, ns_to_ktime(eaf_rearm_ns(next)));
 	return HRTIMER_RESTART;
