@@ -419,6 +419,23 @@ call.
    The p8 copies are working space and an extra safety net. **The PC backup
    stays the authoritative one**, since p8 is reachable over USB.
 
+   **p8 is the owner's own storage, so the owner can delete these files,
+   from a PC over USB or through the app.** So:
+   - `p8:/freestar/` holds a `README.txt` (plain text, readable on Windows
+     and macOS) explaining:
+     - what each file is (the stock backup, first-install working files);
+     - that Freestar needs the stock backup for "back to stock" (§7.5, mode
+       2), and the PC backup is the fallback;
+     - that deleting it doesn't affect day-to-day use;
+     - how much space it takes.
+   - The first install writes the README before any other file there. Each
+     boot puts it back if it's missing.
+   - A missing or damaged stock backup is a normal state, not an error:
+     Freestar keeps running, and mode 2 tells the owner to restore from the
+     PC backup instead.
+   - The first-install working files are deleted once first install
+     finishes. Only the stock backup and the README stay.
+
 ### 7.4 Which stock versions first install supports
 
 - The release lists the stock firmware versions it may first-install on.
