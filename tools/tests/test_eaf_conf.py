@@ -57,8 +57,9 @@ def test_stopped_emitted_counts_the_partial_pulse():
 
 
 def test_kernel_problems():
-    lines = ["[1.0] eaf: exit.", "[2.0] Unable to handle ... Oops: 17", "[3.0] WARNING: CPU: 0", "[4] BUG: x"]
-    assert ec.kernel_problems(lines) == lines[1:]
+    lines = ["[1.0] eaf: exit.", "[1.5] DEBUG: eaf", "[2.0] Unable to handle ... Oops: 17", "[3.0] WARNING: CPU: 0",
+             "[4] BUG: x", "[5] hrtimer: interrupt took 81250 ns"]
+    assert ec.kernel_problems(lines) == lines[2:]
 
 
 # --- fake driver -------------------------------------------------------------

@@ -92,3 +92,14 @@ def test_run_prints_returned_detail_after_pass(capsys):
     assert e.value.code == 0
     assert capsys.readouterr().out.splitlines() == [
         "PASS plain", "PASS measured: 241.3 ms / 240.9 ms"]
+
+
+def test_kernel_problem_pattern():
+    hits = ["[1] Unable to handle kernel NULL pointer ... Internal error: Oops: 17 [#1]",
+            "[2] BUG: scheduling while atomic", "[3] WARNING: CPU: 0 PID: 1 at kernel/x.c:1",
+            "[4] hrtimer: interrupt took 123456 ns"]
+    misses = ["[5] DEBUG: pwm_gpio ready", "[6] usb 1-1: DEBUG: x", "[7] pwm_gpio: ok",
+              "[8] BUGFIX applied", "[9] a WARNINGS list"]
+    assert conf.kernel_problems(hits + misses) == hits
+    assert all(conf.KERNEL_PROBLEM.search(l) for l in hits)
+    assert not any(conf.KERNEL_PROBLEM.search(l) for l in misses)

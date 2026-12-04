@@ -26,7 +26,6 @@ import errno
 import fcntl
 import os
 import random
-import re
 import struct
 import subprocess
 import sys
@@ -34,7 +33,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, process_running, run  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, kernel_problems, process_running, run  # noqa: E402
 
 NODE = "/dev/eaf-misc"
 MODULE = "eaf"
@@ -129,11 +128,6 @@ def stopped_emitted(count, completed):
     completed, a partial pulse has already risen."""
     completed = max(0, min(completed, count))
     return completed if completed >= count else completed + 1
-
-
-def kernel_problems(lines):
-    """The dmesg LINES that report a kernel problem."""
-    return [l for l in lines if re.search(r"Oops|BUG|WARNING", l)]
 
 
 # --- device access ----------------------------------------------------------

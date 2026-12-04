@@ -15,14 +15,13 @@ import argparse
 import ctypes
 import errno
 import os
-import re
 import subprocess
 import sys
 import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Skip, case, check, process_running, read_gpio_levels, run  # noqa: E402
+from conf import CASES, Skip, case, check, kernel_problems, process_running, read_gpio_levels, run  # noqa: E402
 
 NODE = "/dev/pwrled-misc"
 MODULE = "pwrled_gpio"
@@ -176,7 +175,7 @@ def rmmod_during_breathe():
         else:
             time.sleep(0.5)  # a late timer callback would fire by now
             new = dmesg_lines()[len(before):]
-            bad = [l for l in new if re.search(r"Oops|BUG|WARNING", l)]
+            bad = kernel_problems(new)
             if bad:
                 problems.append("dmesg after rmmod: %s" % " | ".join(bad[:5]))
     finally:

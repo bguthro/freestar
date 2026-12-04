@@ -118,3 +118,125 @@ def test_restore_warns_and_fails_when_a_power_port_differs(monkeypatch, tmp_path
     rc = pr.restore(str(snap), 0)
     out = capsys.readouterr().out
     assert rc == 1 and "WARNING: power port ch3 gpio-116: out hi -> in lo" in out
+
+
+class FakeClock:
+    """time.monotonic/time.sleep stand-ins: sleep advances the clock."""
+
+    def __init__(self):
+        self.t = 0.0
+        self.sleeps = []
+
+    def clock(self):
+        return self.t
+
+    def sleep(self, s):
+        self.sleeps.append(s)
+        self.t += s
+
+
+def lost_after_reprobe():
+    """Every line an input after the reprobe, the imager not yet back."""
+    return {ch: ("in", "lo") for ch in range(14)}
+
+
+def test_main_default_wait_is_30(monkeypatch):
+    seen = {}
+    monkeypatch.setattr(pr, "restore", lambda path, wait: seen.setdefault("wait", wait) and 0)
+    pr.main(["restore", "x.json"])
+    assert seen["wait"] == 30.0
+
+
+def test_wait_for_match_stops_early_once_nothing_differs(monkeypatch):
+    fc = FakeClock()
+    cur = lost_after_reprobe()
+
+    def read():
+        if fc.t >= 6:  # the imager is back and nothing differs
+            cur.update(IDLE)
+        return debugfs(cur)
+
+    monkeypatch.setattr(pr, "read_text", read)
+    assert pr.wait_for_match(IDLE, 30, 2.0, fc.clock, fc.sleep) == []
+    assert fc.sleeps == [2.0, 2.0, 2.0] and fc.t == 6
+
+
+def test_wait_for_match_runs_to_the_deadline_and_clamps_the_last_sleep(monkeypatch):
+    fc = FakeClock()
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(lost_after_reprobe()))
+    d = pr.wait_for_match(IDLE, 5, 2.0, fc.clock, fc.sleep)
+    assert fc.sleeps == [2.0, 2.0, 1.0] and fc.t == 5
+    assert [ch for ch, _, _ in d] == [ch for ch in range(14) if ch != 5]  # ch5 idles in lo
+
+
+def test_wait_for_match_zero_wait_checks_once(monkeypatch):
+    fc = FakeClock()
+    calls = []
+    monkeypatch.setattr(pr, "read_text", lambda: calls.append(1) or debugfs(lost_after_reprobe()))
+    pr.wait_for_match(IDLE, 0, 2.0, fc.clock, fc.sleep)
+    assert fc.sleeps == [] and len(calls) == 1
+
+
+def test_restore_power_port_late_no_false_warning(monkeypatch, tmp_path, capsys):
+    """The 2026-12-03 case: ch1 is re-driven after 10 s. The loop keeps
+    checking, so no WARNING; ch7 is restored only after the deadline."""
+    snap = tmp_path / "s.json"
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(IDLE))
+    pr.snapshot(str(snap))
+    fc = FakeClock()
+    cur = dict(IDLE)
+    cur.update({1: ("in", "lo"), 7: ("in", "lo")})
+    driven = []
+
+    def read():
+        if fc.t >= 14:
+            cur[1] = IDLE[1]
+        return debugfs(cur)
+
+    def drive(fd, ch, level):
+        assert fc.t >= 30, "restored before the deadline"
+        driven.append((ch, level))
+        cur[ch] = ("out", "hi" if level else "lo")
+
+    monkeypatch.setattr(pr, "read_text", read)
+    monkeypatch.setattr(pr, "drive", drive)
+    monkeypatch.setattr(pr.os, "open", lambda *a: -1)
+    monkeypatch.setattr(pr.os, "close", lambda fd: None)
+    rc = pr.restore(str(snap), 30, 2.0, fc.clock, fc.sleep)
+    out = capsys.readouterr().out
+    assert driven == [(7, 1)]
+    assert rc == 0 and "WARNING" not in out and "all 14 lines as before" in out
+
+
+def test_restore_power_port_never_back_warns_after_the_deadline(monkeypatch, tmp_path, capsys):
+    snap = tmp_path / "s.json"
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(IDLE))
+    pr.snapshot(str(snap))
+    fc = FakeClock()
+    cur = {**IDLE, **{2: ("in", "lo")}}
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(cur))
+    monkeypatch.setattr(pr, "drive", lambda *a: pytest.fail("nothing to restore on 6-13"))
+    rc = pr.restore(str(snap), 30, 2.0, fc.clock, fc.sleep)
+    out = capsys.readouterr().out
+    assert fc.t == 30
+    assert rc == 1 and "WARNING: power port ch2 gpio-111: out hi -> in lo" in out
+
+
+def test_restore_node_open_failure_still_reports(monkeypatch, tmp_path, capsys):
+    snap = tmp_path / "s.json"
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(IDLE))
+    pr.snapshot(str(snap))
+    cur = {**IDLE, **{7: ("in", "lo")}}
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(cur))
+
+    def no_node(*a):
+        raise FileNotFoundError(2, "No such file or directory")
+
+    monkeypatch.setattr(pr.os, "open", no_node)
+    monkeypatch.setattr(pr, "drive", lambda *a: pytest.fail("no fd, nothing driven"))
+    rc = pr.restore(str(snap), 0)
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "pwm_restore: cannot open /dev/pwm-gpio-misc" in out
+    assert "pwm_restore: diff ch7 gpio-84: out hi -> in lo" in out
+    assert "WARNING: channels [7] still differ after the restore" in out

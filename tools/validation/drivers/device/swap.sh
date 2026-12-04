@@ -27,8 +27,9 @@
 # imager re-drives channels 1-4 but not 7 ('esp') (Ruling 12, OBSERVED
 # 2026-12-02). So the lines are saved before rmmod (pwm_restore.py snapshot),
 # and after the imager is back, channels 6-13 that were outputs are restored
-# (pwm_restore.py restore: waits 10 s, never drives 1-5, WARNING and exit 1 if
-# a difference remains).
+# (pwm_restore.py restore: re-checks every 2 s for up to 30 s, stopping early
+# once all 14 match; never drives 1-5; WARNING and exit 1 if a difference
+# remains).
 # Needs lib.sh (pause/stop/resume and holder helpers) in the same directory,
 # and for pwm_gpio also pwm_restore.py.
 set -u
@@ -99,7 +100,7 @@ if [ "$stop_h" = 1 ]; then
   restart_holders "$mod" || rc=1
 fi
 if [ "$mod" = pwm_gpio ]; then
-  python3 "$here/pwm_restore.py" restore "$snap" --wait 10 || rc=1
+  python3 "$here/pwm_restore.py" restore "$snap" --wait 30 || rc=1
 fi
 [ "$stop_h" = 1 ] && holder_states "$mod" "$node"
 exit $rc

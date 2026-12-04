@@ -69,6 +69,16 @@ def run(cases, only=None):
     sys.exit(failures)
 
 
+# dmesg lines that report a kernel problem: an Oops, BUG:/WARNING: splats and
+# hrtimer overruns. \b keeps "DEBUG:" from matching "BUG:".
+KERNEL_PROBLEM = re.compile(r"Oops|\bBUG:|\bWARNING:|hrtimer: interrupt took")
+
+
+def kernel_problems(lines):
+    """The dmesg LINES that report a kernel problem (KERNEL_PROBLEM)."""
+    return [l for l in lines if KERNEL_PROBLEM.search(l)]
+
+
 _GPIO_LINE = re.compile(r"^\s*gpio-(\d+)\s+\([^)]*\)\s+(in|out)\s+(hi|lo)\b", re.M)
 
 

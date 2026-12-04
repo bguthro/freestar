@@ -13,14 +13,16 @@ inputs. The imager re-drives channels 1-4 when it restarts, but not channel
 7 ('esp', GPIO 84, out hi at boot) (ledger Ruling 12, OBSERVED 2026-12-02).
 
 snapshot: save the 14 lines' direction and level from /sys/kernel/debug/gpio.
-restore:  after SECONDS (default 10, for the imager to re-drive), compare
-          with FILE. Channels 6-13 that were outputs and differ are restored
+restore:  compare with FILE about every 2 s for up to SECONDS (default 30,
+          for the imager to re-drive 1-4), stopping early once nothing
+          differs. Only then (at the deadline, or at once with --wait 0),
+          channels 6-13 that were outputs and still differ are restored
           through /dev/pwm-gpio-misc with SET_MODE 1, then SET_LEVEL (the
           saved level). Channels 1-4 (the user's power ports) are NEVER
           driven: a difference gives a WARNING. Channel 5 (the heater) belongs
           to the imager, and channel 0 and former inputs are reported only.
           Exit 1, with a WARNING line, if a difference remains on 1-4 or on
-          a restorable channel.
+          a restorable channel (also when the node cannot be opened).
 """
 import argparse
 import fcntl
@@ -44,6 +46,7 @@ RESTORABLE = tuple(range(6, 14))
 # pwm_gpio.md "ioctls": _IOW('C', 2, 8) SET_MODE, _IOW('C', 8, 8) SET_LEVEL.
 SET_MODE = 0x40084302
 SET_LEVEL = 0x40084308
+POLL_S = 2.0                    # restore: re-check interval while waiting
 
 _GPIO_LINE = re.compile(r"^\s*gpio-(\d+)\s+\([^)]*\)\s+(in|out)\s+(hi|lo)\b", re.M)
 
@@ -114,24 +117,47 @@ def load(path):
         return {int(ch): tuple(st) for ch, st in json.load(f).items()}
 
 
-def restore(path, wait):
+def current_diff(before):
+    return diff(before, parse_lines(read_text()))
+
+
+def wait_for_match(before, wait, interval=POLL_S, clock=time.monotonic, sleep=time.sleep):
+    """Re-check the diff about every INTERVAL s until nothing differs or WAIT
+    s have passed; return the last diff. One check when WAIT <= 0."""
+    deadline = clock() + wait
+    d = current_diff(before)
+    while d:
+        left = deadline - clock()
+        if left <= 0:
+            break
+        sleep(min(interval, left))
+        d = current_diff(before)
+    return d
+
+
+def restore(path, wait, interval=POLL_S, clock=time.monotonic, sleep=time.sleep):
     before = load(path)
     if wait > 0:
-        print("pwm_restore: waiting %g s for the imager to re-drive its lines" % wait, flush=True)
-        time.sleep(wait)
-    p = plan(diff(before, parse_lines(read_text())))
+        print("pwm_restore: re-checking every %g s for up to %g s while the imager re-drives its lines"
+              % (interval, wait), flush=True)
+    p = plan(wait_for_match(before, wait, interval, clock, sleep))
     if p["restore"]:
-        fd = os.open(NODE, os.O_RDWR)
         try:
-            for ch, level in p["restore"]:
-                try:
-                    drive(fd, ch, level)
-                    print("pwm_restore: restored ch%d gpio-%d to out %s" % (ch, CHAN_GPIO[ch], "hi" if level else "lo"))
-                except OSError as e:
-                    print("pwm_restore: restoring ch%d failed: %s" % (ch, e))
-        finally:
-            os.close(fd)
-    final = diff(before, parse_lines(read_text()))
+            fd = os.open(NODE, os.O_RDWR)
+        except OSError as e:
+            print("pwm_restore: cannot open %s: %s" % (NODE, e))
+            fd = None
+        if fd is not None:
+            try:
+                for ch, level in p["restore"]:
+                    try:
+                        drive(fd, ch, level)
+                        print("pwm_restore: restored ch%d gpio-%d to out %s" % (ch, CHAN_GPIO[ch], "hi" if level else "lo"))
+                    except OSError as e:
+                        print("pwm_restore: restoring ch%d failed: %s" % (ch, e))
+            finally:
+                os.close(fd)
+    final = current_diff(before)
     fp = plan(final)
     for d in final:
         print("pwm_restore: diff %s" % describe(d))
@@ -153,7 +179,7 @@ def main(argv=None):
     s.add_argument("file")
     r = sub.add_parser("restore")
     r.add_argument("file")
-    r.add_argument("--wait", type=float, default=10.0, metavar="SECONDS")
+    r.add_argument("--wait", type=float, default=30.0, metavar="SECONDS")
     a = ap.parse_args(argv)
     if a.cmd == "snapshot":
         return snapshot(a.file)

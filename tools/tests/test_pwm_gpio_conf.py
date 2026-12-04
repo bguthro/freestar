@@ -140,9 +140,11 @@ def test_restore_plan_input_with_unset_pwm():
 
 def test_kernel_problems_and_not_pwm_logs():
     lines = ["[1] pwm_gpio: ok", "[2] Oops: 17", "[3] WARNING: CPU: 0", "[4] BUG: x",
-             "[5] NOT in PWM mode, stop timer now.", "[6] GPIO 5 is not in PWM mode, stop timer"]
-    assert pc.kernel_problems(lines) == lines[1:4]
-    assert pc.not_pwm_logs(lines) == lines[4:]
+             "[4.5] hrtimer: interrupt took 81250 ns",
+             "[5] NOT in PWM mode, stop timer now.", "[6] GPIO 5 is not in PWM mode, stop timer",
+             "[7] DEBUG: pwm_gpio"]
+    assert pc.kernel_problems(lines) == lines[1:5]
+    assert pc.not_pwm_logs(lines) == lines[5:7]
 
 
 # --- fake driver -----------------------------------------------------------------

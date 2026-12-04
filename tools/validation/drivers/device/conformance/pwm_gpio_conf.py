@@ -35,10 +35,14 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, process_running, run  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, kernel_problems, process_running, run  # noqa: E402
 
-# pwm_restore.py: next to this script on the scope, one directory up in the repo.
-sys.path.insert(1, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# pwm_restore.py: next to this script on the scope (already on sys.path), one
+# directory up in the repo. The parent goes at the END of sys.path, after the
+# stdlib, and only when this directory lacks pwm_restore.py.
+_HERE = os.path.dirname(os.path.abspath(__file__))
+if not os.path.exists(os.path.join(_HERE, "pwm_restore.py")):
+    sys.path.append(os.path.dirname(_HERE))
 try:
     import pwm_restore as PR  # noqa: E402
 except ImportError:  # the rmmod cases then print no line diff
@@ -186,11 +190,6 @@ def restore_plan(saved):
         plan.append(("SET_MODE", 1))
         plan.append(("SET_LEVEL", saved["level"]))
     return plan
-
-
-def kernel_problems(lines):
-    """The dmesg LINES that report a kernel problem."""
-    return [l for l in lines if re.search(r"Oops|BUG|WARNING", l)]
 
 
 def not_pwm_logs(lines):
@@ -529,7 +528,7 @@ def report_lines(before):
         return
     print("# WARNING: the reload changed %d seestar-gpios lines: %s" % (len(d), "; ".join(map(PR.describe, d))),
           flush=True)
-    print("# after imager.sh start: python3 pwm_restore.py restore %s --wait 10" % SNAP, flush=True)
+    print("# after imager.sh start: python3 pwm_restore.py restore %s --wait 30" % SNAP, flush=True)
 
 
 def rmmod_detail(st):
