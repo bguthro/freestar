@@ -528,7 +528,7 @@ def report_lines(before):
         return
     print("# WARNING: the reload changed %d seestar-gpios lines: %s" % (len(d), "; ".join(map(PR.describe, d))),
           flush=True)
-    print("# after imager.sh start: python3 pwm_restore.py restore %s --wait 30" % SNAP, flush=True)
+    print("# after imager.sh start: python3 %s restore %s --wait 30" % (os.path.abspath(PR.__file__), SNAP), flush=True)
 
 
 def rmmod_detail(st):
