@@ -3,6 +3,10 @@
  * Rockchip CIF Driver
  *
  * Copyright (C) 2018 Rockchip Electronics Co., Ltd.
+ *
+ * ZWO revision (seestar-os): the public Firefly v2.2.5e driver with the
+ * changes in docs/specs/drivers/video_rkcif-zwo-delta.md applied. Clean
+ * room: no ZWO code.
  */
 
 #include <linux/delay.h>
@@ -22,6 +26,8 @@
 
 #include "dev.h"
 #include "mipi-csi2.h"
+#include "zwo_rkmodule.h"
+#include "rkcif_zwo_logic.h"
 
 #define CIF_REQ_BUFS_MIN	3
 #define CIF_MIN_WIDTH		64
@@ -2604,6 +2610,26 @@ static void rkcif_sync_crop_info(struct rkcif_stream *stream)
 		}
 	} else {
 		stream->crop[CROP_SRC_ACT] = stream->crop[CROP_SRC_SENSOR];
+	}
+
+	/*
+	 * ZWO (delta spec section 1): add the sensor's active-area offset
+	 * to the active crop; if the sensor can't report one, use 0.
+	 */
+	if (dev->terminal_sensor.sd) {
+		struct rkmodule_sensor_offset offset = { 0 };
+
+		ret = v4l2_subdev_call(dev->terminal_sensor.sd, core, ioctl,
+				       RKMODULE_GET_SENSOR_OFFSET, &offset);
+		if (ret)
+			v4l2_err(&dev->v4l2_dev,
+				 "Err: get sensor offset config failed!!\n");
+		stream->crop[CROP_SRC_ACT].left =
+			rkcif_zwo_offset_pos(stream->crop[CROP_SRC_ACT].left,
+					     ret, offset.left);
+		stream->crop[CROP_SRC_ACT].top =
+			rkcif_zwo_offset_pos(stream->crop[CROP_SRC_ACT].top,
+					     ret, offset.top);
 	}
 }
 
