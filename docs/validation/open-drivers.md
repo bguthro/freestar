@@ -471,9 +471,16 @@ at gain 0; run against stock and against `2b695c44…`). It wrote `cam_s_off`
 - `cam_s_pwr` 0 then 1, then a capture: frames normal;
 - stock and the open build agree within run-to-run noise (≤ 5 counts), and
   the log lines match, except the `cam_s_pwr` messages ("set power %d";
-  "…power-up, cur %d"), now fixed in `d9d07a5` (`d85f77d4…`, not yet run on
-  the unit);
+  "…power-up, cur %d"), now fixed in `d9d07a5` (`d85f77d4…`);
 - the imager resumed; no Oops or WARNING.
+
+`d85f77d4…` was then armed (the seventh armed boot, up in about 20 s) and
+both scripts run again (OBSERVED 2026-12-04): `camtest.sh` with the control
+ranges and the media graph identical to stock, a 1000-line interval mean of
+70.4 ms, a 110,000-line interval of 3190.3 ms, and no kernel problems;
+`camsys.sh` with every imx462 log line identical to stock's (the
+`cam_s_pwr` ones included) and the same means within noise (off 0 → 87,
+30 → 1231, 255 → 2279, 256 → 87, cg 1 → 1051).
 
 **Armed boot that never reached the network, 2026-12-04** (OBSERVED). The
 fifth armed boot of the day (`2b695c44…`, `0b5569d7…`, the same pair that
