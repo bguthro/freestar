@@ -25,7 +25,7 @@ the unit**: a runtime reload of the camera stack took the unit offline on
 the owner's decision. See [`imx462`](#imx462-built-not-run-on-the-unit).
 
 `video_rkcif` (the Rockchip CIF capture driver, `video_rkcif.ko`) is the
-public Firefly v2.2.5e `rockchip/cif` driver with ZWO's three documented
+public Firefly v2.2.5e `rockchip/cif` driver with ZWO's documented
 changes applied. Like `imx462` it is built and host-tested only, **not run
 on the unit**, for the same reason. See
 [`video_rkcif`](#video_rkcif-built-not-run-on-the-unit).
@@ -45,7 +45,7 @@ Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 | `pwm_gpio` | [`pwm_gpio.md`](../specs/drivers/pwm_gpio.md) (`b48412b`) | `d557160` (logic), `169f579` (module) | `169f579`, `3c936e8`, `f45733b` |
 | `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e`, `eb174fe`, `a7e9b58` (module) |
 | `imx462` | [`imx462-zwo-delta.md`](../specs/drivers/imx462-zwo-delta.md) (`437b979`) | `437b979` (logic and module) | `b8f806b` (public base), `d3394e3` (logic), `ed90def` (build), `15df734`, `a042338`, `c01b776`, `e17bcd1`, `9b8eca1`, `bf84028`, `4312f5c`, `13fec39` (delta), `b1e81e0` (review fixes), `9fc1011` (spec `fbfdfeb`) |
-| `video_rkcif` | [`video_rkcif-zwo-delta.md`](../specs/drivers/video_rkcif-zwo-delta.md) (`de7ced1`) | `de7ced1` (logic and module) | `929fc69` (public base), `b7a4144` (build), `612a4ad` (§1, with the logic header), `199517a` (§2), `d2c82d0` (§3) |
+| `video_rkcif` | [`video_rkcif-zwo-delta.md`](../specs/drivers/video_rkcif-zwo-delta.md) (`de7ced1`, then `bcf60b3`) | `de7ced1` (§1–§3), `bcf60b3` (§2 second forward, §4, §5) | `6cc86d4` (public base), `cb76549` (build), `5cc88b2` (§1, with the logic header), `6d9546d` (§2), `2a5e556` (§3); round 2 from `bcf60b3`: `77be032` (§4, with tests), `404e5a7` (§2 second forward), `9542067` (§5) |
 
 The first three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
 (`68783cc`, pin and channel tables) and the spec rules in
@@ -120,7 +120,8 @@ unit.
 
 **`video_rkcif`** (2026-12-04) was written by one implementer session from
 `video_rkcif-zwo-delta.md` as of `de7ced1` (a delta against the public
-driver), the plan `docs/superpowers/plans/2026-12-03-open-video-rkcif.md`,
+driver), and then, for round 2, as of `bcf60b3` (the spec READ that
+added the §4 sanity-check tolerance, the §2 second forward and §5), the plan `docs/superpowers/plans/2026-12-03-open-video-rkcif.md`,
 `drivers/zwo/include/zwo_rkmodule.h` (the sensor-offset ioctl, from the
 `imx462` work), the open `imx462` (to see what it reports) and the public
 4.19 tree: `drivers/media/platform/rockchip/cif/` (its 15 `.c`/`.h` files
@@ -408,36 +409,41 @@ owner.
 
 ### `video_rkcif` (built, not run on the unit)
 
-Built at `d2c82d0` with `tools/kernel/build-zwo-drivers.sh`. Two
+Built at `9542067` with `tools/kernel/build-zwo-drivers.sh`. Two
 consecutive builds gave the same sha256; no compiler warnings, and none
-from the verbatim public base either (built at `b7a4144`, sha256
+from the verbatim public base either (built at `cb76549`, sha256
 `6628086c0c7fd6cea05d773d7436f10b4dd820fb560ef4b47a4070a94c62f2ea`).
 vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8`. `modinfo`: `name:
 video_rkcif`; the stock four parameters `debug`, `debug_csi2`, `version`
 and `clr_unready_dev`; the public descriptions, authors and OF aliases
 (`rockchip,rkcif-sditf` and the four `*-mipi-csi2`). The other five
-modules' hashes are unchanged.
+modules' hashes are unchanged (`imx462` is `810230dc…` since `9fc1011`).
+The first round (§1–§3, at `2a5e556`) gave `28b9bc93…`.
 
 | driver | sha256 |
 |---|---|
-| `video_rkcif` | `28b9bc932bd0ae98cd8b6df40c1a4dff9fcf1b73d4c00a65774f55745238ddee` |
+| `video_rkcif` | `0b5569d77685c0e5d3e94285e462eb6913b9a7cf93a60433ff59bde0ccabc09a` |
 
-Diff against the public base (`git diff --stat 929fc69 d2c82d0 --
+Diff against the public base (`git diff --stat 6cc86d4 9542067 --
 drivers/zwo/video_rkcif`): `capture.c`, plus our `Kbuild` and
 `rkcif_zwo_logic.h`:
 
 ```
- drivers/zwo/video_rkcif/Kbuild            | 14 +++++
- drivers/zwo/video_rkcif/capture.c         | 94 +++++++++++++++++++------------
- drivers/zwo/video_rkcif/rkcif_zwo_logic.h | 45 +++++++++++++++
- 3 files changed, 117 insertions(+), 36 deletions(-)
+ drivers/zwo/video_rkcif/Kbuild            |  14 +++
+ drivers/zwo/video_rkcif/capture.c         | 202 ++++++++++++++++++++++--------
+ drivers/zwo/video_rkcif/rkcif_zwo_logic.h |  61 +++++++++
+ 3 files changed, 225 insertions(+), 52 deletions(-)
 ```
 
 The other 14 public files are unchanged.
 
-Host checks at `d2c82d0`: `make -C drivers/zwo/tests` gives 0 failures
-for all six host tests (`test_rkcif_zwo_logic` is new: the offset and the
-S_SELECTION result rules), and the tools suite 415 passed.
+Host checks at `9542067`: `make -C drivers/zwo/tests` gives 0 failures
+for all six host tests, and the tools suite 415 passed.
+`test_rkcif_zwo_logic` covers the offset, the S_SELECTION result rule,
+the §4 tolerance (13 + 1080 passes, 18 + 1080 fails, width + 4) and
+crop plus offset at full size and for an ROI. The §4 and crop-plus-offset
+tests ran first against a stub with the public bound: 7 CHECK failures,
+then 0 (`77be032`).
 
 **Not run on the unit.** `video_rkcif` is the capture driver under
 `zwoair_imager`, `librkaiq` and `rkisp`. A runtime reload of the camera
@@ -758,7 +764,7 @@ unit):
    `Makefile` and `Kconfig` are not copied; `video_rkcif/Kbuild` (ours)
    lists the same seven objects, and the parent `Kbuild` descends into it
    (4.19's composite-module rules can't link one listed with a
-   subdirectory path). Nothing outside the spec's three items changes.
+   subdirectory path). Nothing outside the spec's items (§1–§5) changes.
 2. **Sensor offset (§1), where:** only at the end of
    `rkcif_sync_crop_info`, as the spec says. That runs at stream start and
    in `rkcif_set_fmt` (S_FMT, TRY_FMT, and `rkcif_set_default_fmt` at
@@ -794,17 +800,49 @@ unit):
    sensor's restart is kept, as resume logic rather than quick stream.
    `reset_src` is now unused in `rkcif_do_reset_work`.
 
-**Open, for the spec:** with an offset of `{0, 13}` and a sensor whose
-CROP_BOUNDS is its full format (the open `imx462`: 0, 0, 1920×1080), the
-active crop becomes top 13, height 1080. `rkcif_sanity_check_fmt`, as in
-public, then fails stream-on with "crop size is bigger than input" (13 +
-1080 > 1080). ZWO's pair works on the unit, so ZWO's tree must differ
-somewhere the spec doesn't cover (the sanity check, or the sensor's
-format or bounds height). **Pending spec READ.** Until then this build
-streams only with a user crop (`VIDIOC_S_CROP`) whose top + height is at
-most the sensor height − 13. A region of interest set with S_SELECTION (§2) can't
-stream at all: the open `imx462` shrinks both its format and its bounds
-to the ROI height h, so the check sees 13 + h > h.
+8. **§1, stream-on order:** the spec's READ confirms public's order
+   (sensor info, crop sync with the offset, then the sanity check), which
+   this build already had; no code change was needed for §1 in round 2.
+9. **§4 tolerance:** `rkcif_zwo_crop_fits` in `rkcif_zwo_logic.h`; the
+   values (4, 17) are READ, their purpose (absorbing the offset) INFERRED.
+   The fields are compared as `u32`, as READ.
+10. **§2 second forward, pad:** "the same target and pad" is taken as the
+    first call's pad, 0, not the remote's own pad index.
+11. **§2 second forward, no terminal sensor:** the second call gets the
+    request with left and top set to 0 (the spec says only that the first
+    step is skipped). This replaces round 1's `-EINVAL` (ruling 4).
+12. **§2, first-step error:** an error other than `-ENOIOCTLCMD` from the
+    sensor is still logged and returned at once; the second call is not
+    made (the spec's tables describe the second call only after the
+    sensor's step).
+13. **§2, unit result unresolved:** on the S50 the immediate remote is the
+    CSI D-PHY, whose public driver has no `set_selection`, so
+    S_SELECTION on the video node most likely crops the sensor and then
+    returns `-ENOIOCTLCMD` (INFERRED in the spec; ZWO's D-PHY driver is
+    unresolved). Implemented as READ, without a workaround. With no bridge
+    (the sensor is the immediate remote), the sensor gets a second
+    `set_selection` with its origin at 0, 0, as READ.
+14. **§5 S_CROP, CROP_BOUNDS query:** pad 0 and ACTIVE (the spec names
+    only the target). An answer is stored as the sensor crop before the
+    checks, so it stays even when the checks fail. With no terminal sensor
+    the query gives `-ENODEV`, which is returned after the crop is applied.
+    The bounds-or-raw choice keeps public's condition (a recorded sensor
+    crop), which an answer sets.
+15. **§5 G_SELECTION:** with only a user crop it returns the active crop,
+    as public (the spec names the sensor-crop and no-crop cases).
+16. **§5 set_fmt forward:** sent only when a terminal sensor is known; the
+    format struct is zeroed apart from which, pad, width, height and the
+    fourcc in `code`. It is sent before the clamp, with the requested
+    size, on S_FMT, TRY_FMT and the probe defaults. With the open
+    `imx462` the fourcc matches no media-bus code; what the sensor does
+    with it is the sensor's business (as READ for ZWO's pair).
+17. **§5 LVDS `set_selection`:** on `-ENOIOCTLCMD` the requested
+    rectangle is also stored as the LVDS subdev's crop (the spec says only
+    that 0 is returned).
+
+Rulings 2 and 4 are superseded in part: S_CROP no longer adds the sensor
+crop's origin either (§5), and S_SELECTION without a terminal sensor now
+runs the second forward (ruling 11).
 
 ## Not verified
 
@@ -812,10 +850,11 @@ to the ROI height h, so the check sees 13 + h > h.
   sequence, the HWID and chip-id checks, the tables, the crop, master and
   slave streaming, XVS/XHS timing and the ioctls are untested. The
   `CONFIG_COMPAT` ioctl path is not compiled for this 32-bit kernel.
-- **`video_rkcif`: nothing has run on hardware.** The offset, the
-  S_SELECTION forwarding and the reset path are untested, and stream-on
-  with the open `imx462` at full size is expected to fail (see the open
-  item under Differences).
+- **`video_rkcif`: nothing has run on hardware.** The offset and the §4
+  tolerance, the S_SELECTION forwarding (both steps), S_CROP/G_CROP/
+  G_SELECTION, the set_fmt forward, the LVDS selection and the reset path
+  are untested. That stream-on passes with the open `imx462` at full size
+  and for an ROI is shown only by the host test of the arithmetic.
 - **`zwo-beeper` on the unit:** only the load-only check has run (it passed,
   2026-12-03). Its ring, ioctls and sysfs have never run on hardware, since no
   available unit has the beeper DT node.
