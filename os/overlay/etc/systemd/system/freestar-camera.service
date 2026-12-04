@@ -1,0 +1,12 @@
+[Unit]
+Description=Freestar: the camera stack, after the network (stock's order)
+After=network-online.target ssh.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/freestar/camera-modules.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

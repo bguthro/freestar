@@ -64,7 +64,8 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       chroot "$1" systemctl unmask hostapd.service
       chroot "$1" systemctl disable hostapd.service
       chroot "$1" systemctl enable home-pi.mount boot-Image.mount freestar-stock-identity.service \
-        freestar-early-modules.service freestar-wifi.service' \
+        freestar-early-modules.service freestar-wifi.service freestar-camera.service \
+        freestar-stock-world.service' \
   "$SUITE" "$root" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"

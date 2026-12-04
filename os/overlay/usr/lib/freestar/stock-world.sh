@@ -1,0 +1,86 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# The stock world: ZWO's daemons, unchanged, in stock p6 run as a chroot that
+# shares the host's network, PID and IPC namespaces, /proc, /sys, /run and
+# /tmp (design §6). docs/research/stock-host-contract.md is the contract.
+#
+#   stock-world.sh start         mount, then run ZWO's start path
+#   stock-world.sh stop          unmount everything (systemd stops the processes)
+#   stock-world.sh mount | run   the two halves of start
+#   stock-world.sh copy-dev DST  copy the host's /dev into DST, minus storage,
+#                                raw memory and OTP
+#   stock-world.sh refresh-dev   copy newly added device nodes (udev)
+#
+# The world never sees: the eMMC (mmcblk*, loop*), raw memory, the OTP
+# (masked with /dev/null), Freestar's files on p6, or /run/freestar. Writes
+# land in a tmpfs upper layer and vanish at stop, as stock runs with its root
+# read-only. Binds are never recursive, so submounts (such as the read-write
+# /run/freestar/system) stay out. ZWO's /etc/rc.local is never run: the host
+# provides what it does (stand-ins in os/overlay).
+set -eu
+STOCK=${STOCK:-/run/freestar/stock-p6}
+W=${W:-/run/freestar/stock-world}
+T=${T:-/run/freestar/stock-tmp}
+HOSTDEV=${HOSTDEV:-/dev}
+ZLOG=${ZLOG:-/tmp/zwo/log}
+OTP=/sys/bus/nvmem/devices/rockchip-otp0/nvmem
+
+excluded() {
+  case $1 in
+    mmcblk*|loop*|mem|kmem|port|mtd*|nvmem*|disk|block|char|mapper|pts|shm) return 0;;
+  esac
+  return 1
+}
+
+copy_dev() {  # copy_dev DST
+  for e in "$HOSTDEV"/*; do
+    [ -e "$e" ] || [ -L "$e" ] || continue
+    excluded "${e##*/}" && continue
+    cp -an "$e" "$1"/
+  done
+}
+
+do_mount() {
+  mkdir -p "$T"
+  mount -t tmpfs -o mode=0755 tmpfs "$T"
+  mkdir -p "$T/upper" "$T/work" "$W"
+  mount -t overlay -o "lowerdir=$STOCK,upperdir=$T/upper,workdir=$T/work" overlay "$W"
+  for d in /proc /sys /run /tmp /home/pi /boot/Image; do
+    mkdir -p "$W$d"
+    mount --bind "$d" "$W$d"
+  done
+  mkdir -p "$W/freestar" "$W/run/freestar"
+  mount -t tmpfs -o mode=0755,size=4k tmpfs "$W/freestar"
+  mount -t tmpfs -o mode=0755,size=4k tmpfs "$W/run/freestar"
+  # Fail closed: no OTP mask, no stock world.
+  mount --bind /dev/null "$W$OTP"
+  mkdir -p "$W/dev"
+  mount -t tmpfs -o mode=0755,size=1m tmpfs "$W/dev"
+  copy_dev "$W/dev"
+  mkdir -p "$W/dev/pts" "$W/dev/shm"
+  mount --bind /dev/pts "$W/dev/pts"
+  mount --bind /dev/shm "$W/dev/shm"
+}
+
+ch() {
+  chroot "$W" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    HOME=/root LANG=C.UTF-8 "$@"
+}
+
+do_run() {
+  mkdir -p "$ZLOG"
+  # As stock's boot does, after the host has done the rest (contract §1).
+  ch /usr/bin/sudo -u pi /etc/zwo/test_asiair_file.sh > "$ZLOG/test_asiair_file.txt" 2>&1 || true
+  ch /bin/chmod +x /home/pi/ASIAIR/asiair.sh
+  ch /usr/bin/sudo -u pi /home/pi/ASIAIR/asiair.sh
+}
+
+case ${1:-} in
+  start) do_mount; do_run;;
+  mount) do_mount;;
+  run) do_run;;
+  copy-dev) mkdir -p "$2"; copy_dev "$2";;
+  refresh-dev) mountpoint -q "$W/dev" && copy_dev "$W/dev" || true;;
+  stop) umount -R -l "$W" 2>/dev/null || true; umount -l "$T" 2>/dev/null || true;;
+  *) echo "usage: stock-world.sh start|stop|mount|run|copy-dev DST|refresh-dev" >&2; exit 2;;
+esac

@@ -1,0 +1,3 @@
+# Devices added after the stock world started (USB cameras, focusers,
+# filter wheels) are copied into its /dev.
+ACTION=="add", ENV{DEVNAME}=="?*", SUBSYSTEM=="usb|video4linux|media|misc|sound|i2c-dev|input|hidraw|tty", RUN+="/usr/lib/freestar/stock-world.sh refresh-dev"

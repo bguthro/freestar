@@ -1,0 +1,15 @@
+[Unit]
+Description=Freestar: ZWO's daemons in the stock world
+After=freestar-camera.service freestar-wifi.service home-pi.mount boot-Image.mount systemd-tmpfiles-setup.service
+Requires=home-pi.mount
+Wants=freestar-camera.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/freestar/stock-world.sh start
+ExecStop=/usr/lib/freestar/stock-world.sh stop
+TimeoutStartSec=180
+
+[Install]
+WantedBy=multi-user.target
