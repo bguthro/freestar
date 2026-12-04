@@ -7,7 +7,7 @@ test of the loaded pwrled_gpio module against docs/specs/drivers/pwrled_gpio.md.
     pwrled_conf.py --which stock|ours [--case NAME] [--ko PATH]
 
 Needs conf.py in the same directory. The LED changes colour while it runs.
-At exit (also after a failure or Ctrl-C) it writes back the style the imager
+At exit (also after a failure, Ctrl-C, SIGTERM or SIGHUP) it writes back the style the imager
 had set, read first as led_style.py does. Exit status: the number of failed
 cases; 64 if a precondition is not met.
 """
@@ -21,7 +21,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Skip, case, check, dmesg_mark, dmesg_since, kernel_problems, process_running, read_gpio_levels, run  # noqa: E402
+from conf import CASES, Skip, case, check, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, read_gpio_levels, run  # noqa: E402
 
 NODE = "/dev/pwrled-misc"
 MODULE = "pwrled_gpio"
@@ -218,6 +218,7 @@ def main():
     p.add_argument("--ko", default="/tmp/ours/pwrled_gpio.ko",
                    help="our module, re-inserted by rmmod_during_breathe")
     ARGS = p.parse_args()
+    exit_on_signals()  # SIGTERM/SIGHUP: the same teardown as finally
     why = preconditions()
     if why:
         print("ABORT: " + why, flush=True)

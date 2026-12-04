@@ -282,3 +282,43 @@ def test_suspect_ledger_is_not_compensated(fake, monkeypatch, capsys):
     ec.teardown()
     assert "NOT compensating a balance of +5" in capsys.readouterr().out
     assert fake.trains == []
+
+
+def test_sigterm_mid_train_is_booked_and_compensated(fake, monkeypatch, capsys):
+    """A SIGTERM (SystemExit) while waiting on an ENABLE-low train: the train
+    is stopped and booked while ENABLE is still low, so teardown drives the
+    partial train back and the net motion is zero."""
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="confirmed"))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    real_sleep = time.sleep
+    calls = []
+
+    def sleep(s):
+        calls.append(s)
+        if len(calls) == 20:
+            raise SystemExit(143)
+        real_sleep(s / SPEED)
+
+    monkeypatch.setattr(ec.time, "sleep", sleep)
+    with pytest.raises(SystemExit):
+        ec.pair(400)
+    monkeypatch.setattr(ec.time, "sleep", lambda s: real_sleep(s / SPEED))
+    ec.teardown()
+    out = capsys.readouterr().out
+    assert fake.trains[0][1] == 0 and 0 < fake.trains[0][2] < 400  # stopped mid-train, ENABLE low
+    assert "compensating" in out
+    assert net_steps(fake.trains) == 0
+
+
+@pytest.mark.parametrize("script", ["eaf_conf", "pwm_gpio_conf", "pwrled_conf"])
+def test_main_installs_the_signal_handlers(script, monkeypatch):
+    import importlib
+    mod = importlib.import_module(script)
+    seen = []
+    monkeypatch.setattr(mod, "exit_on_signals", lambda: seen.append(1))
+    monkeypatch.setattr(mod, "preconditions", lambda: "stop here")
+    monkeypatch.setattr(sys, "argv", [script, "--which", "stock"])
+    with pytest.raises(SystemExit) as e:
+        mod.main()
+    assert e.value.code == 64 and seen == [1]

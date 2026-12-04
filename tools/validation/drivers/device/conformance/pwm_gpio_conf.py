@@ -13,7 +13,7 @@ than 5, except index 14 for errno_index_14 (out of range). Channels 1-4 (the
 user's power ports) are never addressed. THE HEATER PULSES: 2 s at 10 % in
 heater_10pct_duty, and 1000 short START/STOP cycles in start_stop_storm.
 At start it saves channel 5's mode, PWM settings and (in mode 1) level; at
-exit, also after a failure or Ctrl-C, it STOPs channel 5, restores them
+exit, also after a failure, Ctrl-C, SIGTERM or SIGHUP, it STOPs channel 5, restores them
 (a channel that was running is left stopped; the imager re-applies its heater
 setting when it restarts) and prints the end state.
 
@@ -35,7 +35,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, kernel_problems, process_running, run  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, run  # noqa: E402
 
 # pwm_restore.py: next to this script on the scope (already on sys.path), one
 # directory up in the repo. The parent goes at the END of sys.path, after the
@@ -634,6 +634,7 @@ def main():
     p.add_argument("--holders-stopped", action="store_true",
                    help="nothing else holds %s (the rmmod_* cases SKIP without it)" % NODE)
     ARGS = p.parse_args()
+    exit_on_signals()  # SIGTERM/SIGHUP: the same teardown as finally
     why = preconditions()
     if why:
         print("ABORT: " + why, flush=True)

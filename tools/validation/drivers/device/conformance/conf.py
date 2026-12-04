@@ -15,6 +15,7 @@ scripts on the scope.
 """
 import os
 import re
+import signal
 import sys
 
 CASES = []
@@ -34,6 +35,22 @@ def case(name):
         CASES.append((name, fn))
         return fn
     return deco
+
+
+def _exit_on_signal(signum, frame):
+    """Ignore further SIGTERM/SIGHUP (so they cannot cut the teardown short),
+    then leave through SystemExit: every try/finally runs, as on Ctrl-C."""
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
+def exit_on_signals():
+    """SIGTERM (kill, timeout) and SIGHUP (the ssh session dropped) raise
+    SystemExit(128 + signal), so a *_conf.py script's finally teardown runs
+    for them too. Call at the start of main()."""
+    for s in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, _exit_on_signal)
 
 
 def check(cond, why):

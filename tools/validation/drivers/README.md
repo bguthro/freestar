@@ -191,8 +191,11 @@ Options of every `*_conf.py`:
 Each case prints `PASS name`, `FAIL name: why` or `SKIP name: why`; lines
 starting with `#` are information. The exit status is the number of failures
 (64: a precondition failed, such as not root, the node missing or the imager
-running). `pwrled_conf.py` reads the imager's LED style first and writes it
-back at exit, also after a failure.
+running). Each script's teardown runs on every exit: normal, a failure,
+Ctrl-C, and SIGTERM or SIGHUP (an ssh drop), which raise `SystemExit` through
+`conf.exit_on_signals`; further signals are ignored during the teardown.
+`pwrled_conf.py` reads the imager's LED style first and writes it back at
+exit.
 
 `pwrled_conf.py` cases (`docs/specs/drivers/pwrled_gpio.md`):
 

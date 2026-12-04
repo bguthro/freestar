@@ -33,7 +33,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, kernel_problems, process_running, run  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, run  # noqa: E402
 
 NODE = "/dev/eaf-misc"
 MODULE = "eaf"
@@ -234,20 +234,33 @@ def wait_done(direction, count, backlash=0, timeout=2.0, trace=None):
     account the estimate, mark the ledger suspect and fail."""
     global SUSPECT
     t_end = time.monotonic() + timeout
-    while True:
-        mode, rem = E.get_mode(STEP)
-        if trace is not None:
-            trace.append((time.monotonic(), rem))
-        if mode == 2 and rem == 0:
-            account(direction, count + backlash)
-            return
-        if mode != 2 or time.monotonic() > t_end:
-            done = E.stop(STEP)
-            account(direction, stopped_emitted(count, done) + backlash)
+    try:
+        while True:
+            mode, rem = E.get_mode(STEP)
+            if trace is not None:
+                trace.append((time.monotonic(), rem))
+            if mode == 2 and rem == 0:
+                account(direction, count + backlash)
+                return
+            if mode != 2 or time.monotonic() > t_end:
+                done = E.stop(STEP)
+                account(direction, stopped_emitted(count, done) + backlash)
+                SUSPECT = True
+                raise Fail("train of %d (dir %d) did not end: mode %d remaining %d after %.1f s; STOP returned %d"
+                           % (count, direction, mode, rem, timeout, done))
+            time.sleep(0.001)
+    except Fail:
+        raise
+    except BaseException:
+        # SIGTERM/SIGHUP (SystemExit) or Ctrl-C mid-train: STOP and book what
+        # it emitted now, while ENABLE is as it was, then let teardown drive
+        # it back. Backlash pulses come first and are not counted, so with
+        # backlash the estimate is not exact: the ledger is then suspect.
+        done = E.stop(STEP)
+        account(direction, stopped_emitted(count, done) + backlash)
+        if backlash:
             SUSPECT = True
-            raise Fail("train of %d (dir %d) did not end: mode %d remaining %d after %.1f s; STOP returned %d"
-                       % (count, direction, mode, rem, timeout, done))
-        time.sleep(0.001)
+        raise
 
 
 def train(direction, count, period=P1500US, backlash=0, timeout=2.0, trace=None, after_start=None):
@@ -653,6 +666,7 @@ def main():
     p.add_argument("--first-dir", type=int, choices=(0, 1), default=0,
                    help="direction of each pair's first leg (0 = towards higher positions)")
     ARGS = p.parse_args()
+    exit_on_signals()  # SIGTERM/SIGHUP: the same teardown as finally
     why = preconditions()
     if why:
         print("ABORT: " + why, flush=True)

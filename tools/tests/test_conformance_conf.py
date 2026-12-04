@@ -143,3 +143,33 @@ def test_dmesg_since_empty_or_unstamped_buffer():
     assert conf.dmesg_since(["[ 1.0] a"], conf.dmesg_mark([])) == ["[ 1.0] a"]
     plain = ["no stamps", "at all"]  # printk time off: fall back to the count
     assert conf.dmesg_since(plain + ["new"], conf.dmesg_mark(plain)) == ["new"]
+
+
+# --- SIGTERM / SIGHUP run the same teardown as finally ------------------------
+
+import os  # noqa: E402
+import signal  # noqa: E402
+
+
+@pytest.fixture
+def restore_signals():
+    saved = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGHUP)}
+    yield
+    for s, h in saved.items():
+        signal.signal(s, h)
+
+
+@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGHUP])
+def test_exit_on_signals_runs_finally_and_ignores_a_second_signal(restore_signals, sig):
+    conf.exit_on_signals()
+    ran = []
+    with pytest.raises(SystemExit) as e:
+        try:
+            os.kill(os.getpid(), sig)
+            for _ in range(1000):  # the handler runs between bytecodes
+                pass
+        finally:
+            os.kill(os.getpid(), signal.SIGTERM)  # a second signal during teardown
+            ran.append("teardown")
+    assert ran == ["teardown"] and e.value.code == 128 + sig
+    assert signal.getsignal(signal.SIGTERM) == signal.SIG_IGN
