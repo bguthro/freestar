@@ -412,8 +412,11 @@ unit with the same script (`tools/validation/drivers/boot/camtest.sh`):
 - both probes clean;
 - the media graph identical to stock;
 - the controls identical except `analogue_gain` maximum 238 against stock's
-  240. Fixed in `274ef61` (spec `a8e5528`, `2b695c44…`); that build has not
-  yet run on the unit;
+  240. Fixed in `274ef61` (spec `a8e5528`, `2b695c44…`). That build was
+  armed for a second boot the same day: the control ranges and the media
+  graph identical to stock, a 1000-line interval mean of 74 ms, the
+  110,000-line interval 3190.0 ms, the imager back, no kernel problems
+  (OBSERVED 2026-12-04);
 - a 1000-line capture of 6 frames: mean 19,565 (stock 19,570), frame
   interval mean 74 ms (stock 70 ms);
 - a 110,000-line slave exposure: frame interval 3190.0 ms (stock 3190.1),
