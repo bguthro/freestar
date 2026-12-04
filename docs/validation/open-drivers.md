@@ -131,7 +131,7 @@ was rebuilt after the final review. The rebuild (`tools/kernel/build-zwo-drivers
   boot state in the observations table. Swapped back to stock `88ff9a7788fc`,
   and the other 13 lines match the pre-run snapshot.
 
-**Deferred minors (built, not yet run on the unit).** Rebuilt at `331e839`
+**Deferred minors (run on the unit 2026-12-03).** Rebuilt at `331e839`
 with the deferred-minor fixes (`pwrled_gpio`: probe writes the initial mode
 under the lock; `eaf`: SET_MODE keeps the stored level when the direction
 change fails; `pwm_gpio`: a floored high phase no longer stretches the
@@ -144,13 +144,39 @@ period). Two consecutive builds gave identical full sha256s; vermagic
 | `eaf` | `e91fc6723cd675d02b334837803c55e464892334911f32075af982a6377c8351` |
 | `pwm_gpio` | `98f2d529b47baff06e5875c3f0bf3cc7836d485081a68fc8709d82f617efb725` |
 
-New conformance cases, not yet run: `eaf` `get_level_mode2_einval`,
+New conformance cases: `eaf` `get_level_mode2_einval`,
 `set_level_outside_mode1_einval`, `set_mode_leaving_2_halts`,
 `efault_bad_pointer`, `unlimited_train_counts_down`; `pwrled_gpio`
 `previous_group_off`; `pwm_gpio` `set_mode_same_mode` (the last two take the
 stock run's value with `--stock-ref`).
 
-Retest after deferred minors: <controller fills>
+Retest after deferred minors (OBSERVED 2026-12-03, one detached run, the
+imager and the node's holders stopped for each conformance run):
+
+- **Stock reference runs of the new cases:** all 7 PASS.
+  - `previous_group_off`: `85=hi,86=lo,87=lo`.
+  - `set_mode_same_mode`: GET_LEVEL 1, GPIO 82 `out hi` after the second
+    SET_MODE 1.
+  - `set_mode_leaving_2_halts`: remaining 367 both before and after SET_MODE 0
+    and 50 ms later; the line is `in lo`, and STOP afterwards returns 0.
+  - `unlimited_train_counts_down`: GET_PWM count 4294967295; remaining counts
+    down from 4294967295; STOP returns the completed count (34).
+- **`pwrled_gpio` ours (`16332af8ff89`):** 9/9 PASS, `previous_group_off`
+  matching stock.
+- **`eaf` ours (`e91fc6723cd6`):** 19/19 PASS, including `rmmod_during_train`
+  and all five new cases with the same values as stock (STOP 33 against 34:
+  the train is stopped after about 50 ms, so the count varies). The step
+  ledger is +0; the focuser ended where it started.
+- **`pwm_gpio` ours (`98f2d529b47b`):** 12/12 PASS, including both rmmod
+  cases and `set_mode_same_mode` matching stock.
+- **After the run:** all three stock modules were back, there were no new
+  kernel-problem lines in dmesg, the mount answered, and the services were
+  running.
+- **One harness bug found:** each rmmod case in `pwm_gpio_conf.py` saved a new
+  snapshot. The second save recorded the first reload's inputs, so channel 11
+  (GPIO 78, `out lo` at boot) was left an input. Channel 7 was restored anyway
+  (its special case), and channel 11 was put back by hand. Fixed: the snapshot
+  is now taken once per run.
 
 ### `pwrled_gpio`
 
@@ -353,8 +379,11 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   `pwm_gpio`. Probe still registers the misc device before the DT checks, as
   stock does and the spec documents (kept from Task 1's review).
 - **"Previous group off" switches all three lines off** before the new
-  pattern starts. The case of an invalid write followed by a valid one was not
-  A/B'd; `previous_group_off` (not yet run) records it on stock.
+  pattern starts. After `2`, an invalid write, then `1`, only line 85 is
+  high on both stock and ours (OBSERVED 2026-12-03, `previous_group_off`). The
+  invalid write does not stop the next valid one from switching group B off.
+  This case can't tell "all lines off" from "the previous group off", because
+  the previous group is B either way.
 - **A payload with an embedded NUL** (for example `1\0`, 2 bytes) gives
   `EFAULT`: the whole payload must be the command. Parity with stock is
   unspecified.
@@ -401,9 +430,9 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   factory build returns the last value written; the package build normalises
   it, as ours does.
 - **SET_MODE to the current mode does nothing.** So SET_MODE 1 on a channel
-  already in mode 1 doesn't drive it low again. This is INFERRED from `eaf`'s
-  READ rule and is unverified for `pwm_gpio`; `set_mode_same_mode` (not yet
-  run) records stock's behaviour. SET_MODE ≥ 3 while in mode 2 is
+  already in mode 1 doesn't drive it low again. Stock behaves the same: the line
+  stays `out hi` and GET_LEVEL returns 1 (OBSERVED 2026-12-03,
+  `set_mode_same_mode`). SET_MODE ≥ 3 while in mode 2 is
   unspecified.
 - **Remove** cancels every timer, returns running PWM channels to input, and
   leaves inputs and static outputs as they are (the power ports stay
@@ -436,11 +465,10 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   This is for the owner to find.
 - Conformance gaps:
   - `eaf`: GET_LEVEL in mode 2, SET_LEVEL outside mode 1, SET_MODE leaving
-    mode 2, `EFAULT` and count 0 now have cases (see Results, deferred
-    minors), written and host-tested but **not yet run on the unit**;
-  - "previous group off" after an invalid write (`pwrled_gpio`) and SET_MODE
-    to the current mode (`pwm_gpio`): cases written, to be settled by the
-    stock run;
+    mode 2, `EFAULT` and count 0: covered, run on the unit 2026-12-03 (see
+    Results, deferred minors);
+  - "previous group off" after an invalid write (`pwrled_gpio`): run, but the
+    case can't tell all lines from the previous group (see Differences);
   - `pwm_gpio`: `rmmod_during_pwm_running` can't tell a released line from one
     still driven low;
   - the dmesg check now compares kernel timestamps, so a wrapped ring buffer
