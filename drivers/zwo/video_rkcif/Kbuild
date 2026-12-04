@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0
+# video_rkcif.ko for the out-of-tree ZWO build: the objects of the public
+# Firefly v2.2.5e drivers/media/platform/rockchip/cif/Makefile. A Kbuild of
+# its own because a composite module in a subdirectory can't be listed in
+# the parent Kbuild (4.19 multi_depend takes notdir of the target).
+ccflags-y += -I$(src)/../include
+obj-m += video_rkcif.o
+video_rkcif-objs += dev.o \
+			capture.o \
+			mipi-csi2.o \
+			cif-luma.o \
+			hw.o \
+			subdev-itf.o \
+			procfs.o

@@ -3,10 +3,12 @@
 # Written from docs/specs/drivers/pwrled_gpio.md (460123a), eaf.md (4208978),
 # pwm_gpio.md (169f579) and zwo-beeper.md (24e6237), seestar-os; imx462 is
 # the public Firefly v2.2.5e driver with imx462-zwo-delta.md (437b979)
-# applied.
+# applied; video_rkcif (its own Kbuild) is the public Firefly v2.2.5e
+# rockchip/cif driver with video_rkcif-zwo-delta.md (de7ced1) applied.
 ccflags-y += -I$(src)/include
 obj-m += pwrled_gpio/pwrled_gpio.o
 obj-m += eaf/eaf.o
 obj-m += pwm_gpio/pwm_gpio.o
 obj-m += zwo-beeper/zwo-beeper.o
 obj-m += imx462/imx462.o
+obj-m += video_rkcif/
