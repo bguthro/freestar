@@ -1,0 +1,57 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# Boot-time loader for the open camera drivers (imx462, video_rkcif).
+# Installed as /usr/local/sbin/seestar-open-camera.sh and run from rc.local,
+# before rc.local loads video_rkisp. /etc/modprobe.d/seestar-open-camera.conf
+# blacklists the two modules, so udev no longer autoloads stock's.
+#
+# Stock is loaded on every boot, unless OPEN_DIR/armed exists. In that case
+# the arm file is deleted (and synced) first, then ours are loaded, each
+# falling back to stock if its insmod fails. So one arming covers exactly one
+# boot: if ours hang the boot, a power cycle comes back on stock.
+#
+# Runtime reload of the camera stack is unsafe (it took the unit offline on
+# 2026-12-03, docs/validation/kernel-source.md), so this is the test path.
+OPEN_DIR=${OPEN_DIR:-/home/pi/seestar-open}
+MEDIA_DIR=${MEDIA_DIR:-/lib/modules/$(uname -r)/kernel/drivers/media}
+BOOT_ID_FILE=${BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}
+boot=$(cat "$BOOT_ID_FILE" 2>/dev/null)
+
+log() {
+  echo "seestar-open-camera: $*"
+  [ -d "$OPEN_DIR" ] && echo "$boot $*" >> "$OPEN_DIR/boot.log"
+}
+
+which=stock
+if [ -e "$OPEN_DIR/armed" ]; then
+  rm -f "$OPEN_DIR/armed"
+  sync
+  which=ours
+  log "armed: arm file consumed; loading ours"
+fi
+
+# load NAME STOCK_KO
+load() {
+  if [ "$which" = ours ] && [ -f "$OPEN_DIR/$1.ko" ]; then
+    for d in $(modinfo -F depends "$OPEN_DIR/$1.ko" | tr ',' ' '); do
+      modprobe "$d"
+    done
+    if insmod "$OPEN_DIR/$1.ko"; then
+      log "$1: ours $(sha256sum "$OPEN_DIR/$1.ko" 2>/dev/null | cut -c1-12)"
+      return 0
+    fi
+    log "$1: ours failed to load; fell back to stock"
+  fi
+  for d in $(modinfo -F depends "$2" | tr ',' ' '); do
+    modprobe "$d"
+  done
+  if insmod "$2"; then
+    log "$1: stock"
+  else
+    log "$1: stock insmod FAILED"
+  fi
+}
+
+load imx462 "$MEDIA_DIR/i2c/imx462.ko"
+load video_rkcif "$MEDIA_DIR/platform/rockchip/cif/video_rkcif.ko"
+exit 0

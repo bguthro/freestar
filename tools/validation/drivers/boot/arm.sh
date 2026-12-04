@@ -1,0 +1,15 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# On the scope, as root: arm the next boot (only that one) to load our camera
+# drivers. Usage: arm.sh IMX462_KO VIDEO_RKCIF_KO
+set -eu
+O=/home/pi/seestar-open
+[ $# -eq 2 ] || { echo "usage: arm.sh IMX462_KO VIDEO_RKCIF_KO" >&2; exit 2; }
+[ -x /usr/local/sbin/seestar-open-camera.sh ] || { echo "ABORT: run install.sh first" >&2; exit 1; }
+mkdir -p $O
+install -m 644 "$1" $O/imx462.ko
+install -m 644 "$2" $O/video_rkcif.ko
+touch $O/armed
+sync
+sha256sum $O/imx462.ko $O/video_rkcif.ko | cut -c1-12,65-
+echo "armed for the next boot only"
