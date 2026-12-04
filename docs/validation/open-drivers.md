@@ -52,7 +52,7 @@ Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 | `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e`, `eb174fe`, `a7e9b58` (module) |
 | `imx462` | [`imx462-zwo-delta.md`](../specs/drivers/imx462-zwo-delta.md) (`437b979`) | `437b979` (logic and module) | `b8f806b` (public base), `d3394e3` (logic), `ed90def` (build), `15df734`, `a042338`, `c01b776`, `e17bcd1`, `9b8eca1`, `bf84028`, `4312f5c`, `13fec39` (delta), `b1e81e0` (review fixes), `9fc1011` (spec `fbfdfeb`), `c61185d` (spec `e592a4e`) |
 | `video_rkcif` | [`video_rkcif-zwo-delta.md`](../specs/drivers/video_rkcif-zwo-delta.md) (`de7ced1`, then `bcf60b3`) | `de7ced1` (§1–§3), `bcf60b3` (§2 second forward, §4, §5) | `6cc86d4` (public base), `cb76549` (build), `5cc88b2` (§1, with the logic header), `6d9546d` (§2), `2a5e556` (§3); round 2 from `bcf60b3`: `77be032` (§4, with tests), `404e5a7` (§2 second forward), `9542067` (§5) |
-| `ak09915` | [`ak09915.md`](../specs/drivers/ak09915.md) (`e33e2ea`) | `e33e2ea` (logic and module) | `882f164` (logic, with tests), `5dc321b` (module) |
+| `ak09915` | [`ak09915.md`](../specs/drivers/ak09915.md) (`e33e2ea`) | `e33e2ea` (logic and module) | `882f164` (logic, with tests), `5dc321b` (module), `24cd516` (log device fix) |
 
 The first three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
 (`68783cc`, pin and channel tables) and the spec rules in
@@ -567,7 +567,7 @@ stack on stars.
 
 ### `ak09915` (built; not run on the unit)
 
-Built at `5dc321b` with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
+Built at `24cd516` with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
 builds gave the same sha256 for every module; no compiler warnings;
 vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8`. Every undefined
 symbol is in the object tree's `Module.symvers` (no `__aeabi_uldivmod`;
@@ -577,7 +577,8 @@ unchanged (`e91fc672…`, `d85f77d4…`, `98f2d529…`, `16332af8…`,
 
 | driver | sha256 |
 |---|---|
-| `ak09915` | `be57c2a22259b2ed7fd56cfc168b58e37c9c3c821ba3475d682dbc5d71c0e1e6` |
+| `ak09915` | `2663db217309417f676f5e2c6f7a4d07111b471cd595306b439028416b7eb527` |
+| `ak09915` at `5dc321b`, superseded (logged `error reading reg` on the IIO device, not the I²C client) | `be57c2a22259b2ed7fd56cfc168b58e37c9c3c821ba3475d682dbc5d71c0e1e6` |
 
 `modinfo`:
 
@@ -598,7 +599,7 @@ As the spec's "Sources", except `author` (ruling 3 below) and no
 is built in (`CONFIG_IIO=y`) and the triggered buffer is a module
 (`CONFIG_IIO_TRIGGERED_BUFFER=m`), so `depends` is exactly stock's.
 
-Host checks at `5dc321b`: `make -C drivers/zwo/tests` gives 0 failures for
+Host checks at `24cd516`: `make -C drivers/zwo/tests` gives 0 failures for
 all seven host tests, and the tools suite 424 passed. `test_ak09915_logic`
 (chip ID, CNTL2 byte, ST1/ST2 bits, raw decode and clamp, scale and its
 `0.001500` text, the period for every rate 1–100 Hz and its round trip,
@@ -1088,6 +1089,16 @@ the spec disagree. None has run on the unit.
 13. **Bind/unbind through sysfs is allowed** (no `.suppress_bind_attrs`),
     unlike the other open drivers: the spec doesn't say stock suppresses
     it, and the IIO core handles an unbind.
+14. **Open question 1 (fitted part):** only WIA `48 0e` is accepted, as
+    stock. *Cost if wrong:* a genuine AK09915C (WIA2 `0x10`) fails probe
+    with `-ENODEV`, as it would with stock.
+15. **Open question 3 (dropped samples):** a sample with DRDY clear after
+    the 4.5–5 ms wait is dropped silently, with no counter or log, as
+    stock. *Cost if wrong:* the drop rate stays unmeasured.
+16. **Open question 4 (S30 build):** only the S50 unit build
+    (`c60a274d`) is implemented: modes `0x01` and `0x00`, the low-noise
+    flag never set, CNTL1 never written. *Cost if wrong:* on an S30 the
+    driver behaves as the S50's, not as the S30's stock module.
 
 Matching stock on purpose (the plan's list): the trigger made current at
 probe, the device and trigger names (`ak09915`, `ak09915-hrtimer<id>`),
@@ -1103,7 +1114,8 @@ of the current-trigger reference; `iio_device_free` drops it).
 - **`ak09915` on the unit:** nothing has run on hardware: not the probe
   log, the trigger name, the buffered records against stock's, raw reads,
   `sampling_frequency`, `debug_reg_dump` or PM. Open questions 1–3 of the
-  spec (fitted part, byte order, dropped samples) are untouched by it.
+  spec (fitted part, byte order, dropped samples) remain unresolved; the
+  driver reproduces stock's choices (rulings 2, 14 and 15).
 - **`imx462` beyond the 2026-12-04 tests:** ROI/S_SELECTION, HDR mode and
   a stack in the app are untested, and the `cam_s_pwr` log fix
   (`d9d07a5`) has not run on the unit. The
