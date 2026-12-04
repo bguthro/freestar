@@ -175,8 +175,12 @@ imager and the node's holders stopped for each conformance run):
 - **One harness bug found:** each rmmod case in `pwm_gpio_conf.py` saved a new
   snapshot. The second save recorded the first reload's inputs, so channel 11
   (GPIO 78, `out lo` at boot) was left an input. Channel 7 was restored anyway
-  (its special case), and channel 11 was put back by hand. Fixed: the snapshot
-  is now taken once per run.
+  (its special case), and channel 11 was put back by hand. Fixed in `d3a75cf`:
+  the snapshot is now taken once per run. Rerun on the unit the same day:
+  `pwm_gpio` ours 12/12 PASS; the snapshot still held channel 11 `out lo`
+  after both reloads; all of 6–13 were restored, and all 14 lines matched the
+  pre-run state on ours and again after the swap back to stock (apart from port
+  1's PWM level).
 
 ### `pwrled_gpio`
 
