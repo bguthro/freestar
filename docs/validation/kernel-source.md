@@ -69,7 +69,10 @@ Findings:
 - **The test (OBSERVED 2026-12-03):** the unit dropped off the network partway
   through. There was no mDNS and no SSH at any address it had used, and it
   needed a power cycle. The log was on tmpfs, so the failing step is
-  **unresolved**.
+  **unresolved**. After the power cycle the unit came back on stock modules,
+  with the imager, `air_ble` and the mount working. `ramoops` is registered,
+  but `/sys/fs/pstore` was empty: a power cycle clears its RAM, and a hang
+  without a panic writes nothing there anyway.
 
 Conclusion: the Rockchip capture stack can't be relied on to unload at
 runtime. Open camera drivers (`imx462`, `video_rkcif`) need a boot-time load
