@@ -8,7 +8,10 @@
 # SRC_DIR  the repo's drivers/zwo (may be read-only; it is copied first)
 # OUT      directory that receives the *.ko files
 # OBJ      (env) the kernel build-object directory, default /obj
+# WORK     (env) the build directory, default /build/zwo (emptied first)
 # Fails unless every module's vermagic is exactly stock's; then nothing is copied.
+# The build directory's path ends up in each .ko, so it is fixed rather than
+# a mktemp name: two builds of the same source give byte-identical modules.
 set -euo pipefail
 VERMAGIC="4.19.111 SMP preempt mod_unload ARMv7 p2v8"
 if [ $# -ne 2 ]; then
@@ -17,8 +20,9 @@ if [ $# -ne 2 ]; then
 fi
 src=$1 out=$2
 obj=${OBJ:-/obj}
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+work=${WORK:-/build/zwo}
+rm -rf "$work"
+mkdir -p "$work"
 cp -r "$src"/. "$work"/
 rm -rf "$work/tests"   # host tests, not kernel code
 make -C "$obj" ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- M="$work" modules

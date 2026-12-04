@@ -156,7 +156,8 @@ docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
 ```
 
 **Open ZWO drivers** (`drivers/zwo`, clean-room from `docs/specs/drivers/`):
-`build-zwo-drivers.sh` copies the tree (without the host `tests/`), builds every
+`build-zwo-drivers.sh` copies the tree (without the host `tests/`) to the fixed
+path `/build/zwo` in the container, builds every
 module in `drivers/zwo/Kbuild` against the object tree, and copies the `.ko`
 files to OUT. It fails unless each module's vermagic is exactly
 `4.19.111 SMP preempt mod_unload ARMv7 p2v8`, and prints each one's sha256.
@@ -169,6 +170,8 @@ docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj:ro
 ```
 
 The object tree can be mounted read-only: `make M=` writes only into the copy.
+The build path is embedded in each `.ko`, so it is fixed rather than a
+`mktemp` name: two builds of the same source give byte-identical modules.
 The logic headers have host tests: `make -C drivers/zwo/tests`. On-unit
 checks: `tools/validation/drivers/README.md` (conformance and A/B).
 
