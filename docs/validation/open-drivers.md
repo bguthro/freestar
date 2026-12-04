@@ -81,11 +81,31 @@ identifies the file that was tested, not the source.
 | `pwm_gpio` | `88ff9a7788fc` (factory rootfs build) | `42f0c5d619db` (built at `2c1067e`) | `de925d608f9b` (`f45733b`: timer comment, `mutex_destroy` in remove; Ruling 13), then `36308d6e3b81` (rebuilt with the others, same source as `f45733b`) |
 
 Only the "ours tested on the unit" column was run on the unit. Every module
-was rebuilt after the final review, so **no current build has been run on the
-unit**. The rebuild (`tools/kernel/build-zwo-drivers.sh`) gave vermagic
+was rebuilt after the final review. The rebuild (`tools/kernel/build-zwo-drivers.sh`) gave vermagic
 `4.19.111 SMP preempt mod_unload ARMv7 p2v8` for all three.
 
-**Retest of rebuilt modules: <controller fills>**
+**Retest of rebuilt modules (2026-12-03, owner present):**
+
+- **ENABLE gating** (`enable_gating_check` on stock `eaf`, focuser at 1563): the
+  owner watched 20 + 20 pulses at 1.5 ms with ENABLE high and saw and heard
+  nothing. As a positive control, a normal 100-step move out and back (ENABLE
+  low) was clearly noticed. ENABLE high blocks steps: OBSERVED.
+- **`eaf` `4949bea53298`** (holders stopped, `--gating confirmed`): 14 PASS, no
+  SKIP, including `rmmod_during_train` (rmmod during a running train) and the
+  gated `start_stop_storm` (STOP 0–2 ms after START, which covers the
+  STOP-versus-expiry race). `ramp_500us_duration` 359.3 / 358.9 ms; STOP
+  returned 67; step ledger +0; dmesg clean. Swapped back to stock
+  `7039f119c5c3`.
+- **`pwrled_gpio` `4ee66579cdb8`:** 8 PASS, including `rmmod_during_breathe`;
+  style restored to `2`; dmesg clean. Swapped back to stock `432c7108f678`.
+- **`pwm_gpio` `36308d6e3b81`:** 9 PASS. With holders stopped,
+  `rmmod_during_pwm` and `rmmod_during_pwm_running` PASS. Heater 9.4 % of 2524
+  samples at 10 %; dmesg clean. The `pwm_restore.py` re-check loop restored
+  channel 7 automatically after every reload. After the first swap it reported
+  power port 1 (GPIO 110) changing from `out lo` to `out hi`: the imager drove
+  it during the run, and the tool only warned. Its final state, `out hi`, is the
+  boot state in the observations table. Swapped back to stock `88ff9a7788fc`,
+  and the other 13 lines match the pre-run snapshot.
 
 ### `pwrled_gpio`
 
@@ -339,21 +359,14 @@ Behaviour left different on purpose, or chosen where the spec is silent.
 
 ## Not verified
 
-- **`enable_gating_check`**: whether ENABLE high blocks focuser steps. Needs the
-  owner watching (Ruling 10).
-- **`rmmod eaf` during an active train.** Only a manual rmmod with the train
-  stopped was run (Ruling 10).
-- **The current builds** (`4ee66579cdb8`, `4949bea53298`, `36308d6e3b81`,
-  and before them `de925d608f9b`) were not run on the unit. The tested files
-  are `dcb8680d03eb`, `9d24f873a9ac` and `42f0c5d619db` (Ruling 13).
-- **The `pwm_restore.py` re-check loop** has not run on the unit.
-- **The STOP-versus-expiry race** in `eaf`'s START/STOP storm. With gating
-  unconfirmed, the storm stops each train only after it has ended.
+- Ruling 10's gaps (gating, `rmmod eaf` during a train, the STOP-versus-expiry
+  race) and Ruling 13's untested build were closed by the 2026-12-03 retest
+  (see Results).
 - **The `eaf` ramp beyond 400 pulses.** The full ramp from 1 ms to 0.5 ms
   (about 1000 pulses, about 750 ms) is INFERRED from the host model, which
   fits one measured point.
-- **Nobody watched** the `eaf` and `pwm_gpio` runs. The evidence is line
-  states, ioctl results and positions.
+- **Nobody watched** the `eaf` and `pwm_gpio` conformance runs, apart from the
+  gating check. The evidence is line states, ioctl results and positions.
 - **GET_PWM's default on channels other than 5.**
 - **Who sets channel 7 `esp` (GPIO 84) high at boot.** `rc.local` only
   inserts the modules. `air_ble` and `zwoair_imager` open the node, but neither
