@@ -4,10 +4,15 @@
  *
  * Copyright (C) 2020 Rockchip Electronics Co., Ltd.
  * v1.0x01.0x00 first version
+ *
+ * seestar-os: the ZWO revision (00.01.09) of this driver, rebuilt in the
+ * open. This file is the public Firefly v2.2.5e imx462.c with the changes
+ * of docs/specs/drivers/imx462-zwo-delta.md (seestar-os commit 437b979)
+ * applied, and the rulings recorded in docs/validation/open-drivers.md.
+ * Pure logic is in imx462_logic.h. Clean room: no ZWO code.
  */
 
 //#define DEBUG
-#include <linux/clk.h>
 #include <linux/device.h>
 #include <linux/delay.h>
 #include <linux/gpio/consumer.h>
@@ -29,19 +34,21 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/rk-preisp.h>
 
+#include "imx462_logic.h"
+
 #define DRIVER_VERSION			KERNEL_VERSION(0, 0x01, 0x00)
 #ifndef V4L2_CID_DIGITAL_GAIN
 #define V4L2_CID_DIGITAL_GAIN		V4L2_CID_GAIN
 #endif
 
-#define IMX462_LINK_FREQ_111M		111370000
 #define IMX462_LINK_FREQ_222M		222750000
-#define IMX462_2LANES			2
 #define IMX462_4LANES			4
-#define IMX462_BITS_PER_SAMPLE		10
 
-/* pixel rate = link frequency * 2 * lanes / BITS_PER_SAMPLE */
-#define IMX462_PIXEL_RATE_NORMAL (IMX462_LINK_FREQ_222M * 2 / 10 * IMX462_4LANES)
+/*
+ * pixel rate = link frequency * 2 * lanes / bits per sample: 148.5 MHz for
+ * the 12-bit linear mode (spec "Controls"), 178.2 MHz for 10-bit HDR.
+ */
+#define IMX462_PIXEL_RATE_NORMAL (IMX462_LINK_FREQ_222M * 2 / 12 * IMX462_4LANES)
 #define IMX462_PIXEL_RATE_HDR (IMX462_LINK_FREQ_222M * 2 / 10 * IMX462_4LANES)
 
 #define IMX462_XVCLK_FREQ		37125000
@@ -125,13 +132,9 @@ static const char * const imx462_supply_names[] = {
 
 #define IMX462_NUM_SUPPLIES ARRAY_SIZE(imx462_supply_names)
 
-struct regval {
-	u16 addr;
-	u8 val;
-};
-
 struct imx462_mode {
 	u32 bus_fmt;
+	u32 pix_fmt;
 	u32 width;
 	u32 height;
 	struct v4l2_fract max_fps;
@@ -145,7 +148,6 @@ struct imx462_mode {
 
 struct imx462 {
 	struct i2c_client	*client;
-	struct clk		*xvclk;
 	struct gpio_desc	*reset_gpio;
 	struct gpio_desc	*pwdn_gpio;
 	struct regulator_bulk_data supplies[IMX462_NUM_SUPPLIES];
@@ -195,33 +197,42 @@ static const struct regval imx462_global_regs[] = {
 
 /*
  * Xclk 37.125Mhz
- * max_framerate 60fps
+ * max_framerate 30fps, 12-bit
  * lvds_datarate per lane 445.5Mbps 4 lane
+ * ZWO revision (spec "Register tables"): 12-bit A/D and output, black
+ * level 30, HMAX 4400, VMAX 1125, window cropping, INCKSEL2/4 and
+ * EXTCK_FREQ added; REGHOLD and FRSEL removed; master start held
+ * (0x3002 = 1) until stream start.
  */
-static const struct regval imx462_linear_1920x1080_60fps_lvds_regs[] = {
+static const struct regval imx462_linear_1920x1080_30fps_lvds_regs[] = {
 	{0x3003, 0x01},
 	{REG_DELAY, 0x10},
 	{0x3000, 0x01},
-	{0x3001, 0x00},
 	{0x3002, 0x01},
-	{0x3005, 0x00},
-	{0x3009, 0x01},
-	{0x300A, 0x3C},
+	{0x3005, 0x01},
+	{0x3007, 0x40},
+	{0x300A, 0x1E},
+	{0x300E, 0x00},
 	{0x300F, 0x00},
 	{0x3010, 0x21},
 	{0x3011, 0x02},
 	{0x3012, 0x64},
+	{0x3013, 0x00},
 	{0x3016, 0x09},
-	{0x301C, 0x98},
-	{0x301D, 0x08},
+	{0x3018, 0x65},
+	{0x3019, 0x04},
+	{0x301C, 0x30},
+	{0x301D, 0x11},
 	{0x3020, 0x02},
-	{0x3046, 0xE0},
+	{0x3046, 0xE1},
 	{0x305C, 0x18},
+	{0x305D, 0x00},
 	{0x305E, 0x20},
+	{0x305F, 0x01},
 	{0x3070, 0x02},
 	{0x3071, 0x11},
 	{0x309B, 0x10},
-	{0x309C, 0x21},
+	{0x309C, 0x22},
 	{0x30A2, 0x02},
 	{0x30A6, 0x20},
 	{0x30A8, 0x20},
@@ -232,14 +243,14 @@ static const struct regval imx462_linear_1920x1080_60fps_lvds_regs[] = {
 	{0x311C, 0x1E},
 	{0x311E, 0x08},
 	{0x3128, 0x05},
-	{0x3129, 0x1D},
+	{0x3129, 0x00},
 	{0x313D, 0x83},
 	{0x3150, 0x03},
 	{0x315E, 0x1A},
 	{0x3164, 0x1A},
-	{0x317C, 0x12},
+	{0x317C, 0x00},
 	{0x317E, 0x00},
-	{0x31EC, 0x37},
+	{0x31EC, 0x0E},
 	{0x3257, 0x03},
 	{0x3264, 0x1A},
 	{0x3265, 0xB0},
@@ -268,8 +279,9 @@ static const struct regval imx462_linear_1920x1080_60fps_lvds_regs[] = {
 	{0x33B0, 0x50},
 	{0x33B2, 0x1A},
 	{0x33B3, 0x04},
+	{0x3444, 0x20},
+	{0x3445, 0x25},
 	{0x3480, 0x49},
-	{0x3002, 0x00},
 	{REG_NULL, 0x00},
 };
 
@@ -277,17 +289,19 @@ static const struct regval imx462_linear_1920x1080_60fps_lvds_regs[] = {
  * Xclk 37.125Mhz
  * max_framerate 30fps
  * lvds_datarate per lane 445.5Mbps 4 lane
+ * ZWO revision (spec "Register tables"): 0x309c = 0x22, 0x300e = 0x00
+ * added, REGHOLD and FRSEL removed; master start held (0x3002 = 1) until
+ * stream start.
  */
 static const struct regval imx462_hdr2_1920x1080_lvds_regs[] = {
 	{0x3003, 0x01},
 	{REG_DELAY, 0x10},
 	{0x3000, 0x01},
-	{0x3001, 0x00},
 	{0x3002, 0x01},
 	{0x3005, 0x00},
-	{0x3009, 0x01},
 	{0x300A, 0x3C},
 	{0x300C, 0x11},
+	{0x300E, 0x00},
 	{0x300F, 0x00},
 	{0x3010, 0x21},
 	{0x3011, 0x02},
@@ -305,7 +319,7 @@ static const struct regval imx462_hdr2_1920x1080_lvds_regs[] = {
 	{0x3070, 0x02},
 	{0x3071, 0x11},
 	{0x309B, 0x10},
-	{0x309C, 0x21},
+	{0x309C, 0x22},
 	{0x30A2, 0x02},
 	{0x30A6, 0x20},
 	{0x30A8, 0x20},
@@ -360,174 +374,6 @@ static const struct regval imx462_hdr2_1920x1080_lvds_regs[] = {
 	{0x3419, 0x08},
 	{0x347B, 0x23},
 	{0x3480, 0x49},
-	{0x3002, 0x00},
-	{REG_NULL, 0x00},
-};
-
-/*
- * Xclk 37.125Mhz
- * max_framerate 60fps
- * mipi_datarate per lane 445Mbps 4 lane
- */
-static const struct regval imx462_linear_1920x1080_mipi_regs[] = {
-	{0x3003, 0x01},
-	{REG_DELAY, 0x10},
-	{0x3000, 0x01},
-	{0x3001, 0x00},
-	{0x3002, 0x01},
-	{0x3005, 0x00},
-	{0x3007, 0x00},
-	{0x3009, 0x02},
-	{0x300A, 0x3c},
-	{0x3010, 0x21},
-	{0x3011, 0x0a},
-	{0x3018, 0x65},
-	{0x3019, 0x04},
-	{0x301C, 0x30},
-	{0x301D, 0x11},
-	{0x3046, 0x00},
-	{0x304B, 0x0A},
-	{0x305C, 0x18},
-	{0x305D, 0x03},
-	{0x305E, 0x20},
-	{0x305F, 0x01},
-	{0x309E, 0x4A},
-	{0x309F, 0x4A},
-	{0x311c, 0x0e},
-	{0x3128, 0x04},
-	{0x3129, 0x1d},
-	{0x313B, 0x41},
-	{0x315E, 0x1A},
-	{0x3164, 0x1A},
-	{0x317C, 0x12},
-	{0x31EC, 0x37},
-	{0x3405, 0x20},
-	{0x3407, 0x03},
-	{0x3414, 0x0A},
-	{0x3418, 0x49},
-	{0x3419, 0x04},
-	{0x3441, 0x0a},
-	{0x3442, 0x0a},
-	{0x3443, 0x03},
-	{0x3444, 0x20},
-	{0x3445, 0x25},
-	{0x3446, 0x47},
-	{0x3447, 0x00},
-	{0x3448, 0x1f},
-	{0x3449, 0x00},
-	{0x344A, 0x17},
-	{0x344B, 0x00},
-	{0x344C, 0x0F},
-	{0x344D, 0x00},
-	{0x344E, 0x17},
-	{0x344F, 0x00},
-	{0x3450, 0x47},
-	{0x3451, 0x00},
-	{0x3452, 0x0F},
-	{0x3453, 0x00},
-	{0x3454, 0x0f},
-	{0x3455, 0x00},
-	{0x3472, 0x9c},
-	{0x3473, 0x07},
-	{0x3480, 0x49},
-	{0x3002, 0x00},
-	{REG_NULL, 0x00},
-};
-
-/*
- * Xclk 37.125Mhz
- * max_framerate 30fps
- * mipi_datarate per lane 445.5Mbps 4 lane
- */
-static const struct regval imx462_hdr2_1920x1080_mipi_regs[] = {
-	{0x3003, 0x01},
-	{REG_DELAY, 0x10},
-	{0x3000, 0x01},
-	{0x3001, 0x00},
-	{0x3002, 0x01},
-	{0x3005, 0x00},
-	{0x3007, 0x40},
-	{0x3009, 0x01},
-	{0x300a, 0x3c},
-	{0x300c, 0x11},
-	{0x3011, 0x02},
-	{0x3018, 0xc4},
-	{0x3019, 0x04},
-	{0x301a, 0x00},
-	{0x301c, 0xEc},
-	{0x301d, 0x07},
-	{0x3045, 0x05},
-	{0x3046, 0x00},
-	{0x304b, 0x0a},
-	{0x305c, 0x18},
-	{0x305d, 0x03},
-	{0x305e, 0x20},
-	{0x305f, 0x01},
-	{0x309e, 0x4a},
-	{0x309f, 0x4a},
-	{0x30d2, 0x19},
-	{0x30d7, 0x03},
-	{0x3106, 0x11},
-	{0x3129, 0x1d},
-	{0x313b, 0x61},
-	{0x315e, 0x1a},
-	{0x3164, 0x1a},
-	{0x317c, 0x12},
-	{0x31ec, 0x37},
-	{0x3405, 0x10},
-	{0x3407, 0x03},
-	{0x3414, 0x00},
-	{0x3415, 0x00},
-	{0x3418, 0x72},
-	{0x3419, 0x09},
-	{0x3441, 0x0a},
-	{0x3442, 0x0a},
-	{0x3443, 0x03},
-	{0x3444, 0x20},
-	{0x3445, 0x25},
-	{0x3446, 0x57},
-	{0x3447, 0x00},
-	{0x3448, 0x37},
-	{0x3449, 0x00},
-	{0x344a, 0x1f},
-	{0x344b, 0x00},
-	{0x344c, 0x1f},
-	{0x344d, 0x00},
-	{0x344e, 0x1f},
-	{0x344f, 0x00},
-	{0x3450, 0x77},
-	{0x3451, 0x00},
-	{0x3452, 0x1f},
-	{0x3453, 0x00},
-	{0x3454, 0x17},
-	{0x3455, 0x00},
-	{0x3472, 0xa0},
-	{0x3473, 0x07},
-	{0x347b, 0x23},
-	{0x3480, 0x49},
-	{0x31a0, 0xb4},
-	{0x31a1, 0x02},
-	{0x3020, 0x02},
-	{0x3021, 0x00},
-	{0x3022, 0x00},
-	{0x3030, 0xe1},
-	{0x3031, 0x00},
-	{0x3032, 0x00},
-	{0x31A0, 0xe8},
-	{0x31A1, 0x01},
-	{0x303c, 0x04},
-	{0x303d, 0x00},
-	{0x303e, 0x41},
-	{0x303f, 0x04},
-	{0x303A, 0x08},
-	{0x3024, 0xc9},
-	{0x3025, 0x06},
-	{0x3026, 0x00},
-	{0x3010, 0x61},
-	{0x3014, 0x00},
-	{0x30F0, 0x64},
-	{0x30f2, 0x00},
-	{0x3002, 0x00},
 	{REG_NULL, 0x00},
 };
 
@@ -543,19 +389,25 @@ static const struct regval imx462_hdr2_1920x1080_mipi_regs[] = {
  *	.get_selection
  * }
  */
+/*
+ * ZWO modes (spec "Modes"): 12-bit linear 1920x1080 at 30 fps (the
+ * default) and 10-bit HDRx2 1920x1080 at 30 fps. LVDS only. The LVDS sync
+ * codes are public's (the spec gives none).
+ */
 static const struct imx462_mode lvds_supported_modes[] = {
 	{
-		.bus_fmt = MEDIA_BUS_FMT_SRGGB10_1X10,
-		.width = 1948,
-		.height = 1110,
+		.bus_fmt = MEDIA_BUS_FMT_SRGGB12_1X12,
+		.pix_fmt = V4L2_PIX_FMT_SRGGB12,
+		.width = 1920,
+		.height = 1080,
 		.max_fps = {
 			.numerator = 10000,
-			.denominator = 600000,
+			.denominator = 300000,
 		},
-		.exp_def = 0x03fe,
-		.hts_def = 0x0898,
-		.vts_def = 0x0465,
-		.reg_list = imx462_linear_1920x1080_60fps_lvds_regs,
+		.exp_def = 2,
+		.hts_def = 4400,
+		.vts_def = 1125,
+		.reg_list = imx462_linear_1920x1080_30fps_lvds_regs,
 		.hdr_mode = NO_HDR,
 		.lvds_cfg = {
 			.mode = LS_FIRST,
@@ -575,8 +427,9 @@ static const struct imx462_mode lvds_supported_modes[] = {
 	},
 	{
 		.bus_fmt = MEDIA_BUS_FMT_SRGGB10_1X10,
-		.width = 1948,
-		.height = 1098,
+		.pix_fmt = V4L2_PIX_FMT_SRGGB10,
+		.width = 1920,
+		.height = 1080,
 		.max_fps = {
 			.numerator = 10000,
 			.denominator = 300000,
@@ -637,38 +490,7 @@ static const struct imx462_mode lvds_supported_modes[] = {
 
 };
 
-static const struct imx462_mode mipi_supported_modes[] = {
-	{
-		.bus_fmt = MEDIA_BUS_FMT_SRGGB10_1X10,
-		.width = 1948,
-		.height = 1097,
-		.max_fps = {
-			.numerator = 10000,
-			.denominator = 300000,
-		},
-		.exp_def = 0x03fe,
-		.hts_def = 0x1130,
-		.vts_def = 0x0465,
-		.reg_list = imx462_linear_1920x1080_mipi_regs,
-		.hdr_mode = NO_HDR,
-	}, {
-		.bus_fmt = MEDIA_BUS_FMT_SRGGB10_1X10,
-		.width = 1952,
-		.height = 1089,
-		.max_fps = {
-			.numerator = 10000,
-			.denominator = 300000,
-		},
-		.exp_def = 0x0473,
-		.hts_def = 0x07ec,
-		.vts_def = 0x04c4 * 2,
-		.reg_list = imx462_hdr2_1920x1080_mipi_regs,
-		.hdr_mode = HDR_X2,
-	},
-};
-
 static const s64 link_freq_menu_items[] = {
-	IMX462_LINK_FREQ_111M,
 	IMX462_LINK_FREQ_222M
 };
 
@@ -832,13 +654,11 @@ static int imx462_set_fmt(struct v4l2_subdev *sd,
 		__v4l2_ctrl_modify_range(imx462->vblank, vblank_def,
 					 IMX462_VTS_MAX - mode->height,
 					 1, vblank_def);
-		if (imx462->cur_mode->hdr_mode == NO_HDR) {
-			dst_link_freq = 0;
-			dst_pixel_rate = IMX462_LINK_FREQ_111M;
-		} else {
-			dst_link_freq = 1;
-			dst_pixel_rate = IMX462_LINK_FREQ_222M;
-		}
+		dst_link_freq = 0;
+		if (imx462->cur_mode->hdr_mode == NO_HDR)
+			dst_pixel_rate = IMX462_PIXEL_RATE_NORMAL;
+		else
+			dst_pixel_rate = IMX462_PIXEL_RATE_HDR;
 		__v4l2_ctrl_s_ctrl_int64(imx462->pixel_rate,
 					 dst_pixel_rate);
 		__v4l2_ctrl_s_ctrl(imx462->link_freq,
@@ -963,16 +783,12 @@ static int imx462_g_frame_interval(struct v4l2_subdev *sd,
 static int imx462_g_mbus_config(struct v4l2_subdev *sd,
 				struct v4l2_mbus_config *config)
 {
-	struct imx462 *imx462 = to_imx462(sd);
 	u32 val = 0;
 
 	val = 1 << (IMX462_4LANES - 1) |
 			V4L2_MBUS_CSI2_CHANNEL_0 |
 			V4L2_MBUS_CSI2_CONTINUOUS_CLOCK;
-	if (imx462->bus_cfg.bus_type == 3)
-		config->type = V4L2_MBUS_CCP2;
-	else
-		config->type = V4L2_MBUS_CSI2;
+	config->type = V4L2_MBUS_CCP2;	/* LVDS only */
 	config->flags = val;
 
 	return 0;
@@ -1215,13 +1031,11 @@ static long imx462_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 			__v4l2_ctrl_modify_range(imx462->vblank, h,
 				IMX462_VTS_MAX - imx462->cur_mode->height,
 				1, h);
-			if (imx462->cur_mode->hdr_mode == NO_HDR) {
-				dst_link_freq = 0;
+			dst_link_freq = 0;
+			if (imx462->cur_mode->hdr_mode == NO_HDR)
 				dst_pixel_rate = IMX462_PIXEL_RATE_NORMAL;
-			} else {
-				dst_link_freq = 1;
+			else
 				dst_pixel_rate = IMX462_PIXEL_RATE_HDR;
-			}
 			__v4l2_ctrl_s_ctrl_int64(imx462->pixel_rate,
 						 dst_pixel_rate);
 			__v4l2_ctrl_s_ctrl(imx462->link_freq,
@@ -1234,11 +1048,8 @@ static long imx462_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 		break;
 	case RKMODULE_GET_LVDS_CFG:
 		lvds_cfg = (struct rkmodule_lvds_cfg *)arg;
-		if (imx462->bus_cfg.bus_type == 3)
-			memcpy(lvds_cfg, &imx462->cur_mode->lvds_cfg,
-				sizeof(struct rkmodule_lvds_cfg));
-		else
-			ret = -ENOIOCTLCMD;
+		memcpy(lvds_cfg, &imx462->cur_mode->lvds_cfg,
+			sizeof(struct rkmodule_lvds_cfg));
 		break;
 	case RKMODULE_SET_QUICK_STREAM:
 
@@ -1505,24 +1316,11 @@ static int __imx462_power_on(struct imx462 *imx462)
 			dev_err(dev, "could not set pins\n");
 	}
 
-	ret = clk_set_rate(imx462->xvclk, IMX462_XVCLK_FREQ);
-	if (ret < 0)
-		dev_warn(dev, "Failed to set xvclk rate (37.125M Hz)\n");
-
-	if (clk_get_rate(imx462->xvclk) != IMX462_XVCLK_FREQ)
-		dev_warn(dev, "xvclk mismatched,based on 24M Hz\n");
-
-	ret = clk_prepare_enable(imx462->xvclk);
-	if (ret < 0) {
-		dev_err(dev, "Failed to enable xvclk\n");
-		return ret;
-	}
-
-
+	/* No clock: the module has its own oscillator (spec, INFERRED). */
 	ret = regulator_bulk_enable(IMX462_NUM_SUPPLIES, imx462->supplies);
 	if (ret < 0) {
 		dev_err(dev, "Failed to enable regulators\n");
-		goto disable_clk;
+		return ret;
 	}
 
 	if (!IS_ERR(imx462->reset_gpio))
@@ -1539,11 +1337,6 @@ static int __imx462_power_on(struct imx462 *imx462)
 	usleep_range(delay_us, delay_us * 2);
 	usleep_range(5000, 10000);
 	return 0;
-
-disable_clk:
-	clk_disable_unprepare(imx462->xvclk);
-
-	return ret;
 }
 
 static void __imx462_power_off(struct imx462 *imx462)
@@ -1553,7 +1346,6 @@ static void __imx462_power_off(struct imx462 *imx462)
 
 	if (!IS_ERR(imx462->pwdn_gpio))
 		gpiod_set_value_cansleep(imx462->pwdn_gpio, 0);
-	clk_disable_unprepare(imx462->xvclk);
 	if (!IS_ERR(imx462->reset_gpio))
 		gpiod_set_value_cansleep(imx462->reset_gpio, 0);
 	if (!IS_ERR_OR_NULL(imx462->pins_sleep)) {
@@ -1647,14 +1439,10 @@ static int imx462_get_selection(struct v4l2_subdev *sd,
 	if (sel->target == V4L2_SEL_TGT_CROP_BOUNDS) {
 		sel->r.left = CROP_START(imx462->cur_mode->width, DST_WIDTH);
 		sel->r.width = DST_WIDTH;
-		if (imx462->bus_cfg.bus_type == 3) {
-			if (imx462->cur_mode->hdr_mode == NO_HDR)
-				sel->r.top = 21;
-			else
-				sel->r.top = 13;
-		} else {
-			sel->r.top = CROP_START(imx462->cur_mode->height, DST_HEIGHT);
-		}
+		if (imx462->cur_mode->hdr_mode == NO_HDR)
+			sel->r.top = 21;
+		else
+			sel->r.top = 13;
 		sel->r.height = DST_HEIGHT;
 		return 0;
 	}
@@ -1845,13 +1633,11 @@ static int imx462_initialize_controls(struct imx462 *imx462)
 	imx462->link_freq = v4l2_ctrl_new_int_menu(handler, NULL, V4L2_CID_LINK_FREQ,
 				      0, 0, link_freq_menu_items);
 
-	if (imx462->cur_mode->hdr_mode == NO_HDR) {
-		dst_link_freq = 0;
+	dst_link_freq = 0;
+	if (imx462->cur_mode->hdr_mode == NO_HDR)
 		dst_pixel_rate = IMX462_PIXEL_RATE_NORMAL;
-	} else {
-		dst_link_freq = 1;
+	else
 		dst_pixel_rate = IMX462_PIXEL_RATE_HDR;
-	}
 	__v4l2_ctrl_s_ctrl(imx462->link_freq,
 			   dst_link_freq);
 	imx462->pixel_rate = v4l2_ctrl_new_std(handler, NULL, V4L2_CID_PIXEL_RATE,
@@ -1984,21 +1770,14 @@ static int imx462_probe(struct i2c_client *client,
 		&imx462->bus_cfg);
 	if (ret)
 		dev_warn(dev, "could not get bus config!\n");
-	if (imx462->bus_cfg.bus_type == 3) {
-		imx462->support_modes = lvds_supported_modes;
-		imx462->support_modes_num = ARRAY_SIZE(lvds_supported_modes);
-	} else {
-		imx462->support_modes = mipi_supported_modes;
-		imx462->support_modes_num = ARRAY_SIZE(mipi_supported_modes);
-	}
+	/* LVDS only (spec "Summary of changes"); the S50 DT has bus-type 3. */
+	if (imx462->bus_cfg.bus_type != 3)
+		dev_warn(dev, "endpoint bus-type %d, using LVDS\n",
+			 imx462->bus_cfg.bus_type);
+	imx462->support_modes = lvds_supported_modes;
+	imx462->support_modes_num = ARRAY_SIZE(lvds_supported_modes);
 	imx462->client = client;
-	imx462->cur_mode = &imx462->support_modes[1];
-
-	imx462->xvclk = devm_clk_get(dev, "xvclk");
-	if (IS_ERR(imx462->xvclk)) {
-		dev_err(dev, "Failed to get xvclk\n");
-		return -EINVAL;
-	}
+	imx462->cur_mode = &imx462->support_modes[0];
 
 	imx462->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
 	if (IS_ERR(imx462->reset_gpio))
