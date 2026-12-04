@@ -456,6 +456,20 @@ Not tested: ROI/S_SELECTION (the imager did not use it here), HDR mode
 (the imager stayed in SRGGB12), the `cam_s_*` sysfs attributes, and a stack
 on stars.
 
+**Armed boot that never reached the network, 2026-12-04** (OBSERVED). The
+fifth armed boot of the day (`2b695c44…`, `0b5569d7…`, the same pair that
+booted cleanly at its two earlier armed boots) logged both open modules
+loaded in `boot.log`, then never answered on the network (no mDNS, no SSH)
+for 15 minutes; the LEDs looked normal. A power cycle came back on stock.
+No pstore oops or panic record (only an empty `pmsg-ramoops-0`). The test
+queued for that boot (`camsys.sh`) never started. Unresolved: whether it was
+a kernel hang, `rc.local` blocked after our modules (the ISP drivers, then
+`dhcpcd`, come after the loader), or a network failure unrelated to the
+camera. The loader now leaves `snapshot-<boot_id>.txt` in
+`/home/pi/seestar-open` at 0, 60 and 240 s on every boot with ours
+(processes with their wait channel, modules, addresses, the kernel log), so
+a repeat says how far the boot got.
+
 ### `video_rkcif` (boot-time test 2026-12-04)
 
 Built at `9542067` with `tools/kernel/build-zwo-drivers.sh`. Two

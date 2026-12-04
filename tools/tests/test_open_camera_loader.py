@@ -139,3 +139,29 @@ def test_waits_for_the_open_dir_to_appear(env, tmp_path):
     t.join()
     assert insmods(calls) == [str(real / "imx462.ko"), str(real / "video_rkcif.ko")]
     assert "ours" in log
+
+
+def test_ours_leaves_a_boot_snapshot(env):
+    # OBSERVED 2026-12-04: an armed boot loaded ours, then never reached the
+    # network, with no pstore record. The loader leaves a background snapshot
+    # in OPEN_DIR so the next such boot says how far it got.
+    import time
+    ours(env)
+    (env["dir"] / "armed").write_text("")
+    env["env"]["SNAP_DELAY_S"] = "0"
+    run(env)
+    snap = env["dir"] / "snapshot-boot-A.txt"
+    for _ in range(50):
+        if snap.exists() and "END" in snap.read_text():
+            break
+        time.sleep(0.1)
+    text = snap.read_text()
+    assert "uptime" in text and "END" in text
+
+
+def test_stock_boot_leaves_no_snapshot(env):
+    import time
+    env["env"]["SNAP_DELAY_S"] = "0"
+    run(env)
+    time.sleep(1)
+    assert not list(env["dir"].glob("snapshot-*"))

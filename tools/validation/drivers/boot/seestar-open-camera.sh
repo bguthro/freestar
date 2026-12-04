@@ -63,4 +63,26 @@ load() {
 
 load imx462 "$MEDIA_DIR/i2c/imx462.ko"
 load video_rkcif "$MEDIA_DIR/platform/rockchip/cif/video_rkcif.ko"
+
+# On a boot with ours, record how far the boot got, on persistent storage:
+# an armed boot on 2026-12-04 loaded ours and never reached the network,
+# with no pstore record. Detached, so rc.local is not held up.
+if [ "$which" = ours ] && [ -d "$OPEN_DIR" ]; then
+  snap="$OPEN_DIR/snapshot-$boot.txt"
+  (
+    for t in ${SNAP_TIMES:-0 60 180}; do
+      sleep $(( ${SNAP_DELAY_S:-1} * t ))
+      {
+        echo "=== uptime $(cut -d' ' -f1 /proc/uptime 2>/dev/null)"
+        ps -eo pid,stat,wchan:24,args 2>/dev/null | grep -v -E "\[|ps -eo" | head -60
+        lsmod 2>/dev/null | head -40
+        ip -brief addr 2>/dev/null
+        dmesg 2>/dev/null | grep -v -E "Clear buffer|wlan|dhd" | tail -60
+      } >> "$snap" 2>&1
+      sync
+    done
+    echo END >> "$snap"
+    sync
+  ) </dev/null >/dev/null 2>&1 &
+fi
 exit 0
