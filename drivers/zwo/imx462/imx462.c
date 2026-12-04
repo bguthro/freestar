@@ -1028,8 +1028,63 @@ static ssize_t set_conversion_gain_status(struct device *dev,
 	return count;
 }
 
+/* cam_s_pwr: power-gpios, 0 off, 1 on (spec "sysfs") */
+static ssize_t set_power_status(struct device *dev,
+	struct device_attribute *attr,
+	const char *buf,
+	size_t count)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct v4l2_subdev *sd = i2c_get_clientdata(client);
+	struct imx462 *imx462 = to_imx462(sd);
+	int status = 0;
+	int ret = 0;
+
+	ret = kstrtoint(buf, 0, &status);
+	if (!ret && status >= 0 && status < 2)
+		gpiod_set_value_cansleep(imx462->power_gpio, status);
+	else
+		dev_err(dev, "input 0 for power-down, 1 for power-up\n");
+	return count;
+}
+
+/*
+ * cam_s_off: the black level, 0..0xFFF (ruling). Remembered for
+ * test-pattern off and written now if the sensor is powered (spec
+ * "sysfs"); otherwise it applies at the next stream start, when the
+ * test-pattern control restores it.
+ */
+static ssize_t set_black_level(struct device *dev,
+	struct device_attribute *attr,
+	const char *buf,
+	size_t count)
+{
+	struct i2c_client *client = to_i2c_client(dev);
+	struct v4l2_subdev *sd = i2c_get_clientdata(client);
+	struct imx462 *imx462 = to_imx462(sd);
+	int level = 0;
+	int ret = 0;
+
+	ret = kstrtoint(buf, 0, &level);
+	if (ret || !imx462_blklevel_valid(level)) {
+		dev_err(dev, "wrong offset\n");
+		return count;
+	}
+	mutex_lock(&imx462->mutex);
+	imx462->blklevel = level;
+	if (pm_runtime_get_if_in_use(dev) > 0) {
+		if (imx462_write_blklevel(imx462, level))
+			dev_err(dev, "failed to write the offset\n");
+		pm_runtime_put(dev);
+	}
+	mutex_unlock(&imx462->mutex);
+	return count;
+}
+
 static struct device_attribute attributes[] = {
 	__ATTR(cam_s_cg, S_IWUSR, NULL, set_conversion_gain_status),
+	__ATTR(cam_s_pwr, S_IWUSR, NULL, set_power_status),
+	__ATTR(cam_s_off, S_IWUSR, NULL, set_black_level),
 };
 
 static int add_sysfs_interfaces(struct device *dev)
@@ -1045,6 +1100,14 @@ undo:
 		device_remove_file(dev, attributes + i);
 	dev_err(dev, "%s: failed to create sysfs interface\n", __func__);
 	return -ENODEV;
+}
+
+static void remove_sysfs_interfaces(struct device *dev)
+{
+	int i;
+
+	for (i = ARRAY_SIZE(attributes) - 1; i >= 0; i--)
+		device_remove_file(dev, attributes + i);
 }
 #endif
 
@@ -2362,6 +2425,9 @@ static int imx462_remove(struct i2c_client *client)
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
 	struct imx462 *imx462 = to_imx462(sd);
 
+#ifdef USED_SYS_DEBUG
+	remove_sysfs_interfaces(&client->dev);
+#endif
 	v4l2_async_unregister_subdev(sd);
 	/* a slave-mode stream may still be pacing XVS and XHS */
 	hrtimer_cancel(&imx462->timer);
