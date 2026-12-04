@@ -248,7 +248,7 @@ Conformance drives channel 5 (the heater, GPIO 82) only.
   362 passed.
 - After the deferred minors (`331e839`): the three host tests 0 failures
   (more cases, and an exit status that no longer wraps at 256 failures);
-  the tools suite 404 passed.
+  the tools suite 408 passed.
 
 ### Unit state after the runs
 
