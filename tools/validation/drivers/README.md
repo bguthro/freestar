@@ -219,15 +219,22 @@ that the focuser is at least 400 steps from the end it moves towards first
 (positions 0–2600), or pick the other end with `--first-dir 1`.
 
 Safety net and restore:
-- The script keeps a ledger of the steps it believes it emitted. At exit it
-  drives any non-zero balance back (up to 500 steps), except after a train
-  timed out, when it only prints the balance.
+- The script keeps a ledger of the steps it sent with ENABLE low. At exit it
+  drives any non-zero balance back with ENABLE low (up to 500 steps), except
+  after a train timed out, when it only prints the balance.
+- Steps sent with ENABLE high are not booked with `--gating confirmed`.
+  With `--gating unconfirmed` they go to a second ledger that is only
+  printed, never driven back: driving them back with ENABLE low would move
+  the focuser if ENABLE high does in fact block steps.
 - At start it saves every static output (mode 1). At exit it writes them back
   with ENABLE high, and leaves STEP stopped (an input).
 
 Extra options:
-- `--gating confirmed|unconfirmed` (default `unconfirmed`): whether
-  `enable_gating_check` showed that ENABLE high blocks steps.
+- `--gating confirmed|unconfirmed` (default `confirmed`): whether ENABLE high
+  blocks steps. It does: `enable_gating_check` with the owner watching, 20 + 20
+  pulses with ENABLE high gave no motion or sound (OBSERVED 2026-12-03,
+  `docs/specs/drivers/eaf.md` channel table). Use `unconfirmed` on another
+  unit until that check has been repeated there.
 - `--gating-wait SECONDS` (default 10): the lead-in before
   `enable_gating_check` pulses.
 - `--first-dir 0|1`: the direction of each pair's first leg.

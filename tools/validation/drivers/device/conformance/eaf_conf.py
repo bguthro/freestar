@@ -195,7 +195,8 @@ E = Eaf()
 ARGS = None        # set by main()
 ENABLED = False    # True while ENABLE (ch 10) is driven low by us
 CUR_DIR = 0
-NET = 0            # steps believed emitted: + towards higher (DIR 0), - lower
+NET = 0            # steps sent with ENABLE low: + towards higher (DIR 0), - lower
+NET_GATED = 0      # steps sent with ENABLE high under --gating unconfirmed (reported only)
 SUSPECT = False    # a train timed out: the ledger is not trusted
 
 
@@ -216,11 +217,18 @@ def set_dir(d):
 
 
 def account(direction, pulses):
-    """Record PULSES steps in DIRECTION if they can have moved the motor:
-    ENABLE low, or ENABLE high while gating is not confirmed."""
-    global NET
-    if ENABLED or not gated():
-        NET += pulses if direction == 0 else -pulses
+    """Record PULSES steps in DIRECTION if they can have moved the motor.
+    ENABLE low: in NET, which teardown drives back (with ENABLE low).
+    ENABLE high: blocked when gating is confirmed (OBSERVED 2026-12-03), so
+    not booked; under --gating unconfirmed they go to NET_GATED, which is
+    only reported, never driven back: driving them back with ENABLE low
+    would move the motor if gating in fact works."""
+    global NET, NET_GATED
+    steps = pulses if direction == 0 else -pulses
+    if ENABLED:
+        NET += steps
+    elif not gated():
+        NET_GATED += steps
 
 
 def legs():
@@ -608,7 +616,11 @@ def restore_outputs(saved):
 
 
 def compensate():
-    """Drive the ledger's balance back to zero (bounded, never after a timeout)."""
+    """Drive the ENABLE-low ledger's balance back to zero (bounded, never after
+    a timeout). The ENABLE-high balance (NET_GATED) is only reported."""
+    if NET_GATED:
+        print("# %+d steps sent with ENABLE high under --gating unconfirmed: NOT driven back "
+              "(if ENABLE high does not block steps, the focuser is off by that much)" % NET_GATED, flush=True)
     if NET == 0:
         return
     if SUSPECT or abs(NET) > MAX_COMPENSATE:
@@ -635,9 +647,10 @@ def teardown():
         except Exception as e:  # keep going: the remaining steps matter more
             print("# teardown %s failed: %r" % (what, e), flush=True)
     try:
-        print("# end: outputs %s, STEP mode/remaining %r, step ledger %+d"
+        print("# end: outputs %s, STEP mode/remaining %r, step ledger %+d%s"
               % (sorted((ch, E.get_level(ch)) for ch in range(NCHAN) if ch != STEP and E.get_mode(ch)[0] == 1),
-                 E.get_mode(STEP), NET), flush=True)
+                 E.get_mode(STEP), NET,
+                 "" if gated() else " (ENABLE high, not driven back: %+d)" % NET_GATED), flush=True)
     except Exception as e:
         print("# end state unreadable: %r" % e, flush=True)
     E.close()
@@ -653,19 +666,24 @@ def preconditions():
     return None
 
 
-def main():
-    global ARGS, SAVED
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--which", choices=("stock", "ours"), required=True)
     p.add_argument("--case", dest="only", metavar="NAME")
     p.add_argument("--ko", default="/tmp/ours/eaf.ko", help="our module, re-inserted by rmmod_during_train")
-    p.add_argument("--gating", choices=("confirmed", "unconfirmed"), default="unconfirmed",
-                   help="whether enable_gating_check showed that ENABLE high blocks steps")
+    p.add_argument("--gating", choices=("confirmed", "unconfirmed"), default="confirmed",
+                   help="whether ENABLE high blocks steps (default confirmed: OBSERVED 2026-12-03 with "
+                        "enable_gating_check, eaf.md channel table)")
     p.add_argument("--gating-wait", type=float, default=10.0, metavar="SECONDS",
                    help="lead-in before enable_gating_check pulses")
     p.add_argument("--first-dir", type=int, choices=(0, 1), default=0,
                    help="direction of each pair's first leg (0 = towards higher positions)")
-    ARGS = p.parse_args()
+    return p.parse_args(argv)
+
+
+def main():
+    global ARGS, SAVED
+    ARGS = parse_args()
     exit_on_signals()  # SIGTERM/SIGHUP: the same teardown as finally
     why = preconditions()
     if why:

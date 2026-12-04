@@ -174,6 +174,7 @@ def fake(monkeypatch):
         f.level[ch] = 1
     monkeypatch.setattr(ec, "E", f)
     monkeypatch.setattr(ec, "NET", 0)
+    monkeypatch.setattr(ec, "NET_GATED", 0)
     monkeypatch.setattr(ec, "SUSPECT", False)
     monkeypatch.setattr(ec, "ENABLED", False)
     monkeypatch.setattr(ec, "dmesg_lines", lambda: [])
@@ -322,3 +323,33 @@ def test_main_installs_the_signal_handlers(script, monkeypatch):
     with pytest.raises(SystemExit) as e:
         mod.main()
     assert e.value.code == 64 and seen == [1]
+
+
+def test_gating_defaults_to_confirmed():
+    # ENABLE high blocks steps: OBSERVED 2026-12-03 (eaf.md channel table).
+    assert ec.parse_args(["--which", "stock"]).gating == "confirmed"
+    assert ec.parse_args(["--which", "ours", "--gating", "unconfirmed"]).gating == "unconfirmed"
+
+
+def _enable_high_train(monkeypatch, gating):
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating=gating))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    ec.train(0, 7)  # ENABLE high
+
+
+def test_unconfirmed_enable_high_pulses_are_reported_never_driven_back(fake, monkeypatch, capsys):
+    _enable_high_train(monkeypatch, "unconfirmed")
+    assert ec.NET == 0 and ec.NET_GATED == 7
+    ec.teardown()
+    out = capsys.readouterr().out
+    assert fake.trains == [(0, 1, 7)]  # nothing driven back, least of all with ENABLE low
+    assert "compensating" not in out
+    assert "+7 steps sent with ENABLE high" in out
+
+
+def test_confirmed_enable_high_pulses_are_not_booked(fake, monkeypatch, capsys):
+    _enable_high_train(monkeypatch, "confirmed")
+    assert ec.NET == 0 and ec.NET_GATED == 0
+    ec.teardown()
+    assert fake.trains == [(0, 1, 7)] and "ENABLE high" not in capsys.readouterr().out
