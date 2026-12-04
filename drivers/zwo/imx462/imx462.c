@@ -147,9 +147,12 @@ struct imx462_mode {
 	u32 vts_def;
 	u32 exp_def;
 	const struct regval *reg_list;
+	struct regval *crop_reg_list;	/* the window crop, rewritten at runtime */
 	u32 hdr_mode;
 	struct rkmodule_lvds_cfg lvds_cfg;
 };
+
+#define IMX462_NUM_MODES		2
 
 struct imx462 {
 	struct i2c_client	*client;
@@ -179,12 +182,19 @@ struct imx462 {
 #ifdef USED_TEST_PATTERN
 	struct v4l2_ctrl	*test_pattern;
 #endif
+	struct v4l2_ctrl	*hflip;
+	struct v4l2_ctrl	*vflip;
 	struct mutex		mutex;
 	bool			streaming;
 	bool			power_on;
 	const struct imx462_mode *support_modes;
 	u32			support_modes_num;
 	const struct imx462_mode *cur_mode;
+	/* writable copies of the modes: the crop sets width, height, VTS */
+	struct imx462_mode	modes[IMX462_NUM_MODES];
+	struct regval		crop_regs[IMX462_CROP_TABLE_LEN];
+	struct v4l2_rect	crop;
+	bool			crop_set;	/* by set_selection or open */
 	u32			module_index;
 	const char		*module_facing;
 	const char		*module_name;
@@ -1200,6 +1210,10 @@ static int __imx462_start_stream(struct imx462 *imx462)
 	ret = imx462_write_array(imx462->client, imx462->cur_mode->reg_list);
 	if (ret)
 		return ret;
+	ret = imx462_write_array(imx462->client,
+				 imx462->cur_mode->crop_reg_list);
+	if (ret)
+		return ret;
 	ret = imx462_init_conversion_gain(imx462);
 	if (ret)
 		return ret;
@@ -1424,6 +1438,31 @@ static int imx462_runtime_suspend(struct device *dev)
 	return 0;
 }
 
+/*
+ * Apply a valid crop (spec "Window crop"): rewrite the crop table and set
+ * the current mode's width, height and VTS = height + 45. It reaches the
+ * sensor at the next stream start, after the mode table. In HDR the mode
+ * keeps public's doubled VTS convention (ruling); the VMAX register is
+ * height + 45 in both.
+ */
+static void imx462_apply_crop(struct imx462 *imx462,
+			      const struct imx462_rect *r)
+{
+	struct imx462_mode *mode =
+		&imx462->modes[imx462->cur_mode - imx462->support_modes];
+	u32 vts = imx462_crop_vts(r->height);
+
+	imx462_crop_fill(imx462->crop_regs, r);
+	mode->width = r->width;
+	mode->height = r->height;
+	mode->vts_def = mode->hdr_mode == HDR_X2 ? 2 * vts : vts;
+	imx462->cur_vts = mode->vts_def;
+	imx462->crop.left = r->left;
+	imx462->crop.top = r->top;
+	imx462->crop.width = r->width;
+	imx462->crop.height = r->height;
+}
+
 #ifdef CONFIG_VIDEO_V4L2_SUBDEV_API
 static int imx462_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 {
@@ -1439,8 +1478,28 @@ static int imx462_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 	try_fmt->code = def_mode->bus_fmt;
 	try_fmt->field = V4L2_FIELD_NONE;
 
+	/*
+	 * Spec "Window crop": the full window if no crop is set, then HFLIP,
+	 * VFLIP and the test pattern to 0 and VBLANK to 2, on every open.
+	 */
+	if (!imx462->crop_set) {
+		struct imx462_rect full = {
+			.left = 0, .top = 0,
+			.width = IMX462_CROP_MAX_WIDTH,
+			.height = IMX462_CROP_MAX_HEIGHT,
+		};
+
+		imx462_apply_crop(imx462, &full);
+		imx462->crop_set = true;
+	}
+	__v4l2_ctrl_s_ctrl(imx462->hflip, 0);
+	__v4l2_ctrl_s_ctrl(imx462->vflip, 0);
+#ifdef USED_TEST_PATTERN
+	__v4l2_ctrl_s_ctrl(imx462->test_pattern, 0);
+#endif
+	__v4l2_ctrl_s_ctrl(imx462->vblank, 2);
+
 	mutex_unlock(&imx462->mutex);
-	/* No crop or compose */
 
 	return 0;
 }
@@ -1463,37 +1522,67 @@ static int imx462_enum_frame_interval(struct v4l2_subdev *sd,
 	return 0;
 }
 
-#define CROP_START(SRC, DST) (((SRC) - (DST)) / 2 / 4 * 4)
-#define DST_WIDTH 1920
-#define DST_HEIGHT 1080
-
 /*
- * The resolution of the driver configuration needs to be exactly
- * the same as the current output resolution of the sensor,
- * the input width of the isp needs to be 16 aligned,
- * the input height of the isp needs to be 8 aligned.
- * Can be cropped to standard resolution by this function,
- * otherwise it will crop out strange resolution according
- * to the alignment rules.
+ * Spec "Window crop": CROP returns the stored rectangle; CROP_BOUNDS
+ * returns 0, 0 and the current mode's size.
  */
-
 static int imx462_get_selection(struct v4l2_subdev *sd,
 				struct v4l2_subdev_pad_config *cfg,
 				struct v4l2_subdev_selection *sel)
 {
 	struct imx462 *imx462 = to_imx462(sd);
+	int ret = 0;
 
-	if (sel->target == V4L2_SEL_TGT_CROP_BOUNDS) {
-		sel->r.left = CROP_START(imx462->cur_mode->width, DST_WIDTH);
-		sel->r.width = DST_WIDTH;
-		if (imx462->cur_mode->hdr_mode == NO_HDR)
-			sel->r.top = 21;
-		else
-			sel->r.top = 13;
-		sel->r.height = DST_HEIGHT;
-		return 0;
+	mutex_lock(&imx462->mutex);
+	switch (sel->target) {
+	case V4L2_SEL_TGT_CROP_BOUNDS:
+		sel->r.left = 0;
+		sel->r.top = 0;
+		sel->r.width = imx462->cur_mode->width;
+		sel->r.height = imx462->cur_mode->height;
+		break;
+	case V4L2_SEL_TGT_CROP:
+		sel->r = imx462->crop;
+		break;
+	default:
+		ret = -EINVAL;
+		break;
 	}
-	return -EINVAL;
+	mutex_unlock(&imx462->mutex);
+	return ret;
+}
+
+/*
+ * Spec "Window crop": set V4L2_SEL_TGT_CROP. An invalid rectangle gives
+ * -EINVAL. V4L2_SUBDEV_FORMAT_TRY only validates (ruling).
+ */
+static int imx462_set_selection(struct v4l2_subdev *sd,
+				struct v4l2_subdev_pad_config *cfg,
+				struct v4l2_subdev_selection *sel)
+{
+	struct imx462 *imx462 = to_imx462(sd);
+	struct device *dev = &imx462->client->dev;
+	struct imx462_rect r = {
+		.left = sel->r.left, .top = sel->r.top,
+		.width = sel->r.width, .height = sel->r.height,
+	};
+
+	if (sel->target != V4L2_SEL_TGT_CROP)
+		return -EINVAL;
+	if (!imx462_crop_valid(&r)) {
+		dev_err(dev, "invalid parameter: crop %d,%d %ux%u\n",
+			r.left, r.top, r.width, r.height);
+		dev_err(dev, "Failed to set crop\n");
+		return -EINVAL;
+	}
+	if (sel->which == V4L2_SUBDEV_FORMAT_TRY)
+		return 0;
+
+	mutex_lock(&imx462->mutex);
+	imx462_apply_crop(imx462, &r);
+	imx462->crop_set = true;
+	mutex_unlock(&imx462->mutex);
+	return 0;
 }
 
 static const struct dev_pm_ops imx462_pm_ops = {
@@ -1528,6 +1617,7 @@ static const struct v4l2_subdev_pad_ops imx462_pad_ops = {
 	.get_fmt = imx462_get_fmt,
 	.set_fmt = imx462_set_fmt,
 	.get_selection = imx462_get_selection,
+	.set_selection = imx462_set_selection,
 };
 
 static const struct v4l2_subdev_ops imx462_subdev_ops = {
@@ -1722,10 +1812,10 @@ static int imx462_initialize_controls(struct imx462 *imx462)
 				ARRAY_SIZE(imx462_test_pattern_menu) - 1,
 				0, 0, imx462_test_pattern_menu);
 #endif
-	v4l2_ctrl_new_std(handler, &imx462_ctrl_ops,
+	imx462->hflip = v4l2_ctrl_new_std(handler, &imx462_ctrl_ops,
 				V4L2_CID_HFLIP, 0, 1, 1, 0);
 
-	v4l2_ctrl_new_std(handler, &imx462_ctrl_ops,
+	imx462->vflip = v4l2_ctrl_new_std(handler, &imx462_ctrl_ops,
 				V4L2_CID_VFLIP, 0, 1, 1, 0);
 	imx462->flip = 0;
 	if (handler->error) {
@@ -1824,7 +1914,7 @@ static int imx462_init_pwm(struct imx462 *imx462)
 {
 	struct device *dev = &imx462->client->dev;
 	struct pwm_state state;
-	u32 f1h_ns = imx462_f1h_ns(imx462->support_modes[0].vts_def);
+	u32 f1h_ns = imx462_f1h_ns(lvds_supported_modes[0].vts_def);
 	int ret;
 
 	pwm_init_state(imx462->pwm, &state);
@@ -1870,6 +1960,7 @@ static int imx462_probe(struct i2c_client *client,
 	struct v4l2_subdev *sd;
 	char facing[2];
 	int ret;
+	int i;
 	struct device_node *endpoint;
 
 	dev_info(dev, "driver version: %02x.%02x.%02x",
@@ -1907,10 +1998,24 @@ static int imx462_probe(struct i2c_client *client,
 	if (imx462->bus_cfg.bus_type != 3)
 		dev_warn(dev, "endpoint bus-type %d, using LVDS\n",
 			 imx462->bus_cfg.bus_type);
-	imx462->support_modes = lvds_supported_modes;
-	imx462->support_modes_num = ARRAY_SIZE(lvds_supported_modes);
+	BUILD_BUG_ON(ARRAY_SIZE(lvds_supported_modes) != IMX462_NUM_MODES);
+	memcpy(imx462->modes, lvds_supported_modes, sizeof(imx462->modes));
+	for (i = 0; i < IMX462_NUM_MODES; i++)
+		imx462->modes[i].crop_reg_list = imx462->crop_regs;
+	imx462->support_modes = imx462->modes;
+	imx462->support_modes_num = IMX462_NUM_MODES;
 	imx462->client = client;
 	imx462->cur_mode = &imx462->support_modes[0];
+	{
+		/* the full window until a crop is set (spec "Window crop") */
+		struct imx462_rect full = {
+			.left = 0, .top = 0,
+			.width = IMX462_CROP_MAX_WIDTH,
+			.height = IMX462_CROP_MAX_HEIGHT,
+		};
+
+		imx462_apply_crop(imx462, &full);
+	}
 
 	imx462->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
 	if (IS_ERR(imx462->reset_gpio))
