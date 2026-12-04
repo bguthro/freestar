@@ -821,7 +821,7 @@ static ssize_t set_conversion_gain_status(struct device *dev,
 	return count;
 }
 
-/* cam_s_pwr: power-gpios, 0 off, 1 on (spec "sysfs") */
+/* cam_s_pwr: power-gpios, 0 off, 1 on, with the spec's log lines ("sysfs") */
 static ssize_t set_power_status(struct device *dev,
 	struct device_attribute *attr,
 	const char *buf,
@@ -834,10 +834,13 @@ static ssize_t set_power_status(struct device *dev,
 	int ret = 0;
 
 	ret = kstrtoint(buf, 0, &status);
-	if (!ret && status >= 0 && status < 2)
+	if (!ret && status >= 0 && status < 2) {
+		dev_info(dev, "set power %d\n", status);
 		gpiod_set_value_cansleep(imx462->power_gpio, status);
-	else
-		dev_err(dev, "input 0 for power-down, 1 for power-up\n");
+	} else {
+		dev_err(dev, "input 0 for power-down, 1 for power-up, cur %d\n",
+			status);
+	}
 	return count;
 }
 
