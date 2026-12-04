@@ -565,7 +565,7 @@ through 11 start/stop cycles, with the sensor-offset query succeeding and no
 S_SELECTION from the imager. Not tested: ROI/S_SELECTION, HDR mode, and a
 stack on stars.
 
-### `ak09915` (built; not run on the unit)
+### `ak09915` (runtime swap on the unit 2026-12-04)
 
 Built at `24cd516` with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
 builds gave the same sha256 for every module; no compiler warnings;
@@ -607,8 +607,30 @@ rejection of 0 and 101, the 16-byte record from distinct bytes, the
 timestamp offset, the dump register list and format) gave 271 CHECK
 failures against a stub header first, then 0 (`882f164`).
 
-**Not run on the unit.** The controller's test is an IIO runtime swap
-with the imager stopped. Like stock, the module pins itself: probe makes
+**Runtime swap on the unit, 2026-12-04** (OBSERVED; `2663db21…`,
+`tools/validation/drivers/device/ak09915_swap.sh`, run twice). With the
+imager stopped and its daemon paused, stock was unloaded, ours loaded, the
+imager resumed on ours, then stock put back:
+- the boot log on insmod was the same two lines as stock's (`WIA 48 0e`,
+  `mounting matrix not found: using identity...`);
+- freshly loaded, every attribute matched stock's freshly loaded module
+  (name, `sampling_frequency` 5, `current_timestamp_clock`, the identity
+  `in_mount_matrix`, the scales 0.001500, buffer length 2 and watermark 1,
+  `current_trigger` `ak09915-hrtimer1` set at probe, the scan elements
+  `le:s16/16>>0` ×3 and `le:s64/64>>0`);
+- the imager reopened it (the only holder) and configured it exactly as on
+  stock (buffer on, length 10, watermark 2, the three axes enabled);
+- raw reads (buffer off) in the same range as stock's (x about 21–24k,
+  y about −23k, z about 10–14k: the register bytes read as little-endian,
+  as stock), and the `debug_reg_dump` text in the same format;
+- the imager's compass through seestar_alp (`get_device_state`
+  `compass_sensor`, 10 samples each, the scope still): direction
+  192.31 ± 0.50° on stock, **192.64 ± 0.75° on ours**, 192.96 ± 0.82° on stock
+  again; x, y and z within noise. `cali` read 0 for part of the run on ours,
+  just after the imager restarted, then 1;
+- rmmod/insmod/modprobe all returned 0; no Oops or WARNING.
+
+The swap procedure: with the imager stopped. Like stock, the module pins itself: probe makes
 its own trigger the current trigger and takes a reference on it (and so
 on the module), so `rmmod ak09915` needs `buffer/enable` = 0 and
 `trigger/current_trigger` cleared first; that applies to ours and to
