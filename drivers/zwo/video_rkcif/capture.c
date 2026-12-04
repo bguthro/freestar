@@ -3707,7 +3707,7 @@ static int rkcif_s_selection(struct file *file, void *fh,
 {
 	struct rkcif_stream *stream = video_drvdata(file);
 	struct rkcif_device *dev = stream->cifdev;
-	struct v4l2_subdev *sensor_sd;
+	struct v4l2_subdev *sensor_sd, *remote_sd;
 	struct v4l2_subdev_selection sd_sel;
 	u16 pad = 0;
 	int ret = 0;
@@ -3722,21 +3722,22 @@ static int rkcif_s_selection(struct file *file, void *fh,
 	 * through any bridge, on pad 0. A sensor without set_selection
 	 * (-ENOIOCTLCMD) counts as success. On success the rectangle is
 	 * also kept as the stream's sensor crop and the sensor's selection.
+	 * With no terminal sensor this step is skipped.
 	 */
-	get_remote_terminal_sensor(stream, &sensor_sd);
-	if (!sensor_sd) {
-		v4l2_dbg(1, rkcif_debug, &dev->v4l2_dev, "no terminal sensor\n");
-		goto err;
-	}
-
 	sd_sel.r = s->r;
 	sd_sel.pad = pad;
 	sd_sel.target = s->target;
 	sd_sel.which = V4L2_SUBDEV_FORMAT_ACTIVE;
 
-	ret = v4l2_subdev_call(sensor_sd, pad, set_selection, NULL, &sd_sel);
-	ret = rkcif_zwo_sel_ret(ret);
-	if (!ret) {
+	get_remote_terminal_sensor(stream, &sensor_sd);
+	if (sensor_sd) {
+		ret = v4l2_subdev_call(sensor_sd, pad, set_selection, NULL, &sd_sel);
+		ret = rkcif_zwo_sel_ret(ret);
+		if (ret) {
+			v4l2_err(&dev->v4l2_dev, "sd %s set selection failed!\n",
+				 sensor_sd->name);
+			return ret;
+		}
 		s->r = sd_sel.r;
 		stream->crop[CROP_SRC_SENSOR] = sd_sel.r;
 		stream->crop_enable = true;
@@ -3747,10 +3748,22 @@ static int rkcif_s_selection(struct file *file, void *fh,
 			 __func__, pad, sd_sel.which, sd_sel.target,
 			 sd_sel.r.width, sd_sel.r.height,
 			 sd_sel.r.left, sd_sel.r.top);
-	} else {
-		v4l2_err(&dev->v4l2_dev, "sd %s set selection failed!\n",
-			 sensor_sd->name);
 	}
+
+	/*
+	 * ZWO (section 2, second forward): the immediate remote subdev gets
+	 * the same target and pad, and the sensor's rectangle at 0, 0. Its
+	 * result is the ioctl's; the rectangle is replaced only on success.
+	 */
+	remote_sd = get_remote_sensor(stream, NULL);
+	sd_sel.r.left = 0;
+	sd_sel.r.top = 0;
+	ret = v4l2_subdev_call(remote_sd, pad, set_selection, NULL, &sd_sel);
+	if (!ret)
+		s->r = sd_sel.r;
+	v4l2_dbg(1, rkcif_debug, &dev->v4l2_dev,
+		 "%s: remote sd %s set selection: %d\n", __func__,
+		 remote_sd ? remote_sd->name : "none", ret);
 
 	return ret;
 
