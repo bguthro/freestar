@@ -3710,7 +3710,17 @@ static int rkcif_s_selection(struct file *file, void *fh,
 		goto err;
 	}
 
-	sensor_sd = get_remote_sensor(stream, &pad);
+	/*
+	 * ZWO (delta spec section 2): forward to the terminal sensor,
+	 * through any bridge, on pad 0. A sensor without set_selection
+	 * (-ENOIOCTLCMD) counts as success. On success the rectangle is
+	 * also kept as the stream's sensor crop and the sensor's selection.
+	 */
+	get_remote_terminal_sensor(stream, &sensor_sd);
+	if (!sensor_sd) {
+		v4l2_dbg(1, rkcif_debug, &dev->v4l2_dev, "no terminal sensor\n");
+		goto err;
+	}
 
 	sd_sel.r = s->r;
 	sd_sel.pad = pad;
@@ -3718,10 +3728,21 @@ static int rkcif_s_selection(struct file *file, void *fh,
 	sd_sel.which = V4L2_SUBDEV_FORMAT_ACTIVE;
 
 	ret = v4l2_subdev_call(sensor_sd, pad, set_selection, NULL, &sd_sel);
+	ret = rkcif_zwo_sel_ret(ret);
 	if (!ret) {
 		s->r = sd_sel.r;
-		v4l2_dbg(1, rkcif_debug, &dev->v4l2_dev, "%s: pad:%d, which:%d, target:%d\n",
-			 __func__, pad, sd_sel.which, sd_sel.target);
+		stream->crop[CROP_SRC_SENSOR] = sd_sel.r;
+		stream->crop_enable = true;
+		stream->crop_mask |= CROP_SRC_SENSOR_MASK;
+		dev->terminal_sensor.selection = sd_sel;
+		v4l2_dbg(1, rkcif_debug, &dev->v4l2_dev,
+			 "%s: pad:%d, which:%d, target:%d, %dx%d at (%d,%d)\n",
+			 __func__, pad, sd_sel.which, sd_sel.target,
+			 sd_sel.r.width, sd_sel.r.height,
+			 sd_sel.r.left, sd_sel.r.top);
+	} else {
+		v4l2_err(&dev->v4l2_dev, "sd %s set selection failed!\n",
+			 sensor_sd->name);
 	}
 
 	return ret;
