@@ -405,3 +405,11 @@ def test_rmmod_reports_changed_lines(fake, loadable, monkeypatch, capsys):
     assert code == 0, out
     assert "# WARNING: the reload changed 1 seestar-gpios lines: ch7 gpio-84: out hi -> in lo" in out
     assert "pwm_restore.py restore" in out
+
+
+def test_storm_sees_an_oops_after_the_ring_buffer_wrapped(fake, monkeypatch, capsys):
+    # Before: three lines. After: the buffer wrapped, fewer lines, one an Oops.
+    reads = iter([["[1.0] a", "[2.0] b", "[3.0] c"], ["[3.0] c", "[9.0] Internal error: Oops: 17"]])
+    monkeypatch.setattr(pc, "dmesg_lines", lambda: next(reads))
+    code, out = run_cases(monkeypatch, capsys, ["start_stop_storm"])
+    assert code == 1 and "FAIL start_stop_storm: dmesg: [9.0] Internal error: Oops: 17" in out

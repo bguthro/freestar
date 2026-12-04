@@ -35,7 +35,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, kernel_problems, process_running, run  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, kernel_problems, process_running, run  # noqa: E402
 
 # pwm_restore.py: next to this script on the scope (already on sys.path), one
 # directory up in the repo. The parent goes at the END of sys.path, after the
@@ -422,7 +422,7 @@ def heater_10pct_duty():
 @case("start_stop_storm")
 def start_stop_storm():
     fresh()
-    before = dmesg_lines()
+    before = dmesg_mark(dmesg_lines())
     P.set_pwm(PERIOD, DUTY_10)
     bad_ret = []
     for i in range(1000):
@@ -435,7 +435,7 @@ def start_stop_storm():
             bad_ret.append((i, r))
     mode = P.get_mode()
     line = heater_line()
-    new = dmesg_lines()[len(before):]
+    new = dmesg_since(dmesg_lines(), before)
     bad = kernel_problems(new)
     check(not bad_ret, "STOP returned non-zero: %r" % bad_ret[:5])
     check(mode == 0, "mode %d after the storm, want 0" % mode)
@@ -483,7 +483,7 @@ def rmmod_and_reinsert(before):
             why = after_rmmod_problem(st)
             if why:
                 problems.append(why)
-            bad = kernel_problems(dmesg_lines()[len(before):])
+            bad = kernel_problems(dmesg_since(dmesg_lines(), before))
             if bad:
                 problems.append("dmesg after rmmod: %s" % " | ".join(bad[:5]))
     finally:
@@ -541,7 +541,7 @@ def rmmod_detail(st):
 def rmmod_during_pwm():
     rmmod_preconditions()
     fresh()
-    before = dmesg_lines()
+    before = dmesg_mark(dmesg_lines())
     # 0.1 s at 10 %, then STOP (the timer was just cancelled), close, rmmod.
     P.set_pwm(PERIOD, DUTY_10)
     P.start()
@@ -559,7 +559,7 @@ def rmmod_during_pwm():
 def rmmod_during_pwm_running():
     rmmod_preconditions()
     fresh()
-    before = dmesg_lines()
+    before = dmesg_mark(dmesg_lines())
     # START at 10 % and close the fd with the PWM running (release changes no
     # channel); rmmod after 0.1 s: remove must stop the timer.
     P.set_pwm(PERIOD, DUTY_10)

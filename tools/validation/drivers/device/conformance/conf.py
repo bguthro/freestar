@@ -79,6 +79,53 @@ def kernel_problems(lines):
     return [l for l in lines if KERNEL_PROBLEM.search(l)]
 
 
+_STAMP = re.compile(r"^\[\s*(\d+\.\d+)\]")
+
+
+def _stamps(lines):
+    """Each line's kernel timestamp (seconds); a line without one (a
+    continuation) inherits the stamp before it, None before the first."""
+    out, cur = [], None
+    for l in lines:
+        m = _STAMP.match(l)
+        if m:
+            cur = float(m.group(1))
+        out.append(cur)
+    return out
+
+
+def dmesg_mark(lines):
+    """A mark for dmesg_since(): (last stamp, lines at that stamp, line
+    count) of the dmesg LINES read now."""
+    st = _stamps(lines)
+    last = st[-1] if st else None
+    return (last, sum(1 for s in st if s == last) if last is not None else 0, len(lines))
+
+
+def dmesg_since(lines, mark):
+    """The dmesg LINES logged after MARK (from dmesg_mark). Compared by kernel
+    timestamp, not by line count: when the ring buffer wraps, the oldest lines
+    drop out and a count would skip new ones (an Oops could hide). Lines at
+    the mark's own stamp count as new beyond the number seen then. Without
+    any stamp at the mark (printk time off, or an empty buffer then), it falls
+    back to the line count."""
+    last, at_last, count = mark
+    if last is None:
+        return list(lines[count:])
+    out, seen = [], 0
+    for l, s in zip(lines, _stamps(lines)):
+        if s is None:
+            continue
+        if s == last:
+            seen += 1
+            if seen <= at_last:
+                continue
+        elif s < last:
+            continue
+        out.append(l)
+    return out
+
+
 _GPIO_LINE = re.compile(r"^\s*gpio-(\d+)\s+\([^)]*\)\s+(in|out)\s+(hi|lo)\b", re.M)
 
 

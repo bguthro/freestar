@@ -284,7 +284,10 @@ Both `rmmod_*` cases also reprobe all 14 lines as inputs.
   restore /tmp/pwm_gpio_lines.json --wait 30` as root.
 
 The `dmesg` checks of all three scripts use one pattern, `conf.KERNEL_PROBLEM`:
-`Oops`, `BUG:`, `WARNING:` or `hrtimer: interrupt took` (not `DEBUG:`).
+`Oops`, `BUG:`, `WARNING:` or `hrtimer: interrupt took` (not `DEBUG:`). They
+take the lines logged after the case started by kernel timestamp
+(`conf.dmesg_mark` / `conf.dmesg_since`), not by line count, so a wrapped
+ring buffer cannot hide a new line.
 
 The runner's helpers are unit-tested in `tools/tests/test_conformance_conf.py`;
 `eaf_conf.py`'s helpers, and its cases against a fake driver that follows the

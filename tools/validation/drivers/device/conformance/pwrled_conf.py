@@ -21,7 +21,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Skip, case, check, kernel_problems, process_running, read_gpio_levels, run  # noqa: E402
+from conf import CASES, Skip, case, check, dmesg_mark, dmesg_since, kernel_problems, process_running, read_gpio_levels, run  # noqa: E402
 
 NODE = "/dev/pwrled-misc"
 MODULE = "pwrled_gpio"
@@ -163,7 +163,7 @@ def rmmod_during_breathe():
         raise Skip("ours only (stock removal with a running timer is unresolved)")
     check(os.path.isfile(ARGS.ko), "missing %s; refusing to rmmod without a module to reload" % ARGS.ko)
     fresh()
-    before = dmesg_lines()
+    before = dmesg_mark(dmesg_lines())
     write(b"9")
     time.sleep(0.5)  # let the breathe timer run
     problems = []
@@ -174,7 +174,7 @@ def rmmod_during_breathe():
             problems.append("rmmod failed: %s" % r.stdout.strip())
         else:
             time.sleep(0.5)  # a late timer callback would fire by now
-            new = dmesg_lines()[len(before):]
+            new = dmesg_since(dmesg_lines(), before)
             bad = kernel_problems(new)
             if bad:
                 problems.append("dmesg after rmmod: %s" % " | ".join(bad[:5]))

@@ -103,3 +103,43 @@ def test_kernel_problem_pattern():
     assert conf.kernel_problems(hits + misses) == hits
     assert all(conf.KERNEL_PROBLEM.search(l) for l in hits)
     assert not any(conf.KERNEL_PROBLEM.search(l) for l in misses)
+
+
+# --- dmesg by kernel timestamp -------------------------------------------------
+
+OLD = ["[    1.000000] boot", "[    2.500000] eaf: 13 channels", "[    2.500000] second at the same stamp"]
+
+
+def test_dmesg_since_takes_lines_after_the_mark():
+    mark = conf.dmesg_mark(OLD)
+    new = ["[    3.000000] Oops: 17 [#1]", "[    3.100000] x"]
+    assert conf.dmesg_since(OLD + new, mark) == new
+    assert conf.dmesg_since(OLD, mark) == []
+
+
+def test_dmesg_since_survives_a_wrapped_buffer():
+    # The ring buffer dropped the oldest lines: the new text is SHORTER than
+    # before, so slicing by the saved line count would hide the Oops.
+    mark = conf.dmesg_mark(OLD)
+    wrapped = ["[    2.500000] second at the same stamp", "[    4.000000] Internal error: Oops: 5"]
+    assert len(wrapped) <= len(OLD)
+    assert conf.dmesg_since(wrapped, mark) == ["[    4.000000] Internal error: Oops: 5"]
+    gone = ["[    5.000000] BUG: scheduling while atomic"]  # every old line dropped
+    assert conf.dmesg_since(gone, mark) == gone
+
+
+def test_dmesg_since_same_stamp_tie_and_continuation_lines():
+    mark = conf.dmesg_mark(OLD)
+    new = ["[    2.500000] third at the same stamp", "[    6.000000] WARNING: CPU: 0", "  continuation of it"]
+    assert conf.dmesg_since(OLD + new, mark) == new
+    # A continuation line inherits the stamp before it: one present at the
+    # mark is old, one added later is new.
+    with_cont = OLD + ["  continuation"]
+    assert conf.dmesg_since(with_cont, conf.dmesg_mark(with_cont)) == []
+    assert conf.dmesg_since(with_cont, conf.dmesg_mark(OLD)) == ["  continuation"]
+
+
+def test_dmesg_since_empty_or_unstamped_buffer():
+    assert conf.dmesg_since(["[ 1.0] a"], conf.dmesg_mark([])) == ["[ 1.0] a"]
+    plain = ["no stamps", "at all"]  # printk time off: fall back to the count
+    assert conf.dmesg_since(plain + ["new"], conf.dmesg_mark(plain)) == ["new"]

@@ -33,7 +33,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, kernel_problems, process_running, run  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, kernel_problems, process_running, run  # noqa: E402
 
 NODE = "/dev/eaf-misc"
 MODULE = "eaf"
@@ -471,7 +471,7 @@ def ramp_500us_duration():
 @case("start_stop_storm")
 def start_stop_storm():
     fresh()
-    before = dmesg_lines()
+    before = dmesg_mark(dmesg_lines())
     if gated():
         # ENABLE high blocks steps: STOP after a random 0-2 ms, so some STOPs
         # land near the timer's expiries (0.75 ms edge, 1.5 ms end of train).
@@ -494,7 +494,7 @@ def start_stop_storm():
             enable(False)
         detail = "ENABLE low, one pulse per cycle, DIR flipped; STOP-versus-expiry race not covered"
     mode = E.get_mode(STEP)[0]
-    bad = kernel_problems(dmesg_lines()[len(before):])
+    bad = kernel_problems(dmesg_since(dmesg_lines(), before))
     check(mode == 0, "mode %d after the storm, want 0" % mode)
     check(not bad, "dmesg: %s" % " | ".join(bad[:5]))
     return detail
@@ -510,7 +510,7 @@ def rmmod_during_train():
     held = other_holders()
     check(not held, "%s held by %s; rmmod would fail (stop the holders first)" % (NODE, ", ".join(held)))
     fresh()
-    before = dmesg_lines()
+    before = dmesg_mark(dmesg_lines())
     set_dir(ARGS.first_dir)
     E.set_pwm(STEP, P1500US, DUTY, 200)
     E.start(STEP)
@@ -529,7 +529,7 @@ def rmmod_during_train():
             outs = [n for n in CHAN_GPIO if n in st and st[n][0] == "out"]
             if outs:
                 problems.append("after rmmod, gpio %s still outputs" % ",".join(map(str, outs)))
-            bad = kernel_problems(dmesg_lines()[len(before):])
+            bad = kernel_problems(dmesg_since(dmesg_lines(), before))
             if bad:
                 problems.append("dmesg after rmmod: %s" % " | ".join(bad[:5]))
     finally:
