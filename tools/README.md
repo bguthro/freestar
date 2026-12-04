@@ -61,6 +61,28 @@ Notes:
   that are absent on this unit (e.g. ASIAIR-specific files) are skipped with a
   warning rather than aborting the backup.
 
+### Backup marker
+
+After an SSH backup whose every image verified, `freestar-backup` writes
+`/home/pi/freestar/backup-marker.json` to the scope (on the `pi` partition,
+which survives updates). It records the format (1), the tool version, when
+the backup was made, how it was acquired, the sha256 of the bundle's
+`manifest.json`, and the sha256 of every partition image. Freestar's first
+install will refuse to run unless the marker matches the unit, so nobody
+installs without a backup of that exact scope.
+
+- A backup that fails, or any image that doesn't verify, leaves no marker.
+- `--no-marker` skips writing it.
+- If the marker write fails after a good backup, the backup is still
+  usable: the tool exits 1 and prints the command to rerun.
+- For a bundle made over USB (no SSH during the backup), boot the scope
+  normally, then:
+
+      freestar-backup --write-marker ~/freestar-backup --user pi --host seestar.local
+
+  That checks the whole bundle first (`--deep`), and writes nothing if any
+  image is wrong.
+
 ### Compressing a bundle (`--compress`)
 
 By default each partition is one raw `.img`. An S50 system bundle is about

@@ -90,10 +90,20 @@ def backup_main(argv: list[str] | None = None) -> int:
     ap.add_argument("--deep", action="store_true",
                     help="with --verify-only: also decompress compressed images and "
                          "check their raw content")
+    ap.add_argument("--no-marker", action="store_true",
+                    help="don't write the backup marker to the scope after an SSH backup")
+    ap.add_argument("--write-marker", metavar="BUNDLE_DIR",
+                    help="check an existing bundle (deep), then write its backup marker "
+                         "to the scope over SSH (for bundles made over USB)")
     args = ap.parse_args(argv)
 
     if args.verify_only:
         return _verify(Path(args.verify_only), deep=args.deep)
+    if args.write_marker:
+        if not args.user:
+            print("error: --user is required for --write-marker", file=sys.stderr)
+            return 2
+        return _write_marker_for(Path(args.write_marker), args.host, args.user)
     if args.compress:
         from .compress import zstd_available
         if not zstd_available():
@@ -131,7 +141,35 @@ def backup_main(argv: list[str] | None = None) -> int:
         return 1
     (out / MANIFEST_NAME).write_text(manifest.to_json())
     print(f"backup complete: {out / MANIFEST_NAME}")
+    if args.no_marker:
+        return 0
+    return _send_marker(runner, out, after_backup=True)
+
+
+def _send_marker(runner, bundle: Path, *, after_backup: bool) -> int:
+    """Build the marker from the manifest bytes on disk and write it to the scope."""
+    from .marker import MARKER_PATH, MarkerError, build_marker, marker_json, write_marker
+
+    raw = (bundle / MANIFEST_NAME).read_bytes()
+    marker = build_marker(BackupManifest.from_json(raw.decode()), raw)
+    try:
+        write_marker(runner, marker_json(marker))
+    except MarkerError as e:
+        hint = "The backup itself is fine. " if after_backup else ""
+        print(f"error: {e}. {hint}Rerun with: freestar-backup --write-marker {bundle} "
+              "--user <user> --host <host>", file=sys.stderr)
+        return 1
+    print(f"backup marker written: {MARKER_PATH}")
     return 0
+
+
+def _write_marker_for(bundle: Path, host: str, user: str) -> int:
+    """Check the bundle deeply first; only a fully verified bundle gets a marker."""
+    rc = _verify(bundle, deep=True)
+    if rc != 0:
+        return rc
+    from .ssh import SSHRunner
+    return _send_marker(SSHRunner(host, user), bundle, after_backup=False)
 
 
 def _connect(host: str, user: str | None):
