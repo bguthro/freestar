@@ -17,11 +17,14 @@ driven back at exit (unless a train timed out). At start it saves the level
 of every static output (mode 1) and writes them back at exit, ENABLE always
 high (the imager's idle state); channel 3 is left stopped (STOP).
 
-enable_gating_check runs only when named with --case; it pulses STEP with
+With --gating confirmed (the default) some cases send trains with ENABLE
+high (blocked: no motion) on STEP only. enable_gating_check runs only when
+named with --case; it pulses STEP with
 ENABLE high while the owner watches the focuser. Exit status: the number of
 failed cases; 64 if a precondition is not met.
 """
 import argparse
+import ctypes
 import errno
 import fcntl
 import os
@@ -46,6 +49,7 @@ P1500US = 1500000
 DUTY = 50
 EXPLICIT_ONLY = ("enable_gating_check",)
 MAX_COMPENSATE = 500            # larger balances are reported, not driven
+UNLIMITED = 0xFFFFFFFF          # SET_PWM count 0 is stored as this
 
 # --- pure helpers (unit-tested in tools/tests/test_eaf_conf.py) --------------
 
@@ -159,6 +163,18 @@ class Eaf:
         except OSError as e:
             return e.errno
         return None
+
+    def errno_at(self, req, addr):
+        """The errno of ioctl REQ with the raw address ADDR as its argument
+        (None if it succeeded). For a bad user pointer: fcntl.ioctl only passes
+        buffers, so this calls libc directly. The request does not fit a C int
+        (0x800C4501), hence the unsigned long."""
+        self.open()
+        libc = ctypes.CDLL(None, use_errno=True)
+        fn = libc.ioctl
+        fn.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_void_p]
+        fn.restype = ctypes.c_int
+        return ctypes.get_errno() if fn(self.fd, req, addr) < 0 else None
 
     def get_mode(self, ch):
         b = pack_work_mode(ch)
@@ -299,6 +315,11 @@ def fresh():
     """Each case starts with STEP stopped (input, mode 0) and ENABLE high."""
     E.stop(STEP)
     enable(False)
+
+
+def read_gpio_text():
+    with open("/sys/kernel/debug/gpio") as f:
+        return f.read()
 
 
 def dmesg_lines():
@@ -521,6 +542,111 @@ def start_stop_storm():
     return detail
 
 
+def needs_gating():
+    if not gated():
+        raise Skip("needs --gating confirmed (ENABLE high must block steps)")
+
+
+@case("get_level_mode2_einval")
+def get_level_mode2_einval():
+    """ENABLE high, a net-zero pair of 2-pulse trains: each ends by itself in
+    mode 2 (spec Pulse train 5), where GET_LEVEL gives EINVAL (spec ioctl 7)."""
+    fresh()  # ENABLE high
+    got = []
+    for d in legs():
+        train(d, 2)
+        got.append((E.get_mode(STEP)[0], E.errno_of(GET_LEVEL, pack_gpio_level(STEP))))
+        E.stop(STEP)
+    check(all(m == 2 for m, _ in got), "mode after the trains %r, want 2" % [m for m, _ in got])
+    check(all(e == errno.EINVAL for _, e in got), "GET_LEVEL in mode 2 gave errno %r, want EINVAL"
+          % [e for _, e in got])
+
+
+@case("set_level_outside_mode1_einval")
+def set_level_outside_mode1_einval():
+    """SET_LEVEL in mode 0 gives EINVAL (spec ioctl 8). Level 0: nothing
+    would go high if it were accepted."""
+    fresh()  # STEP mode 0
+    mode = E.get_mode(STEP)[0]
+    e = E.errno_of(SET_LEVEL, pack_gpio_level(STEP, 0))
+    after = E.get_mode(STEP)[0]
+    check(mode == 0, "mode %d after STOP, want 0" % mode)
+    check(e == errno.EINVAL, "SET_LEVEL in mode 0 gave errno %r, want EINVAL" % e)
+    check(after == 0, "mode %d after the refused SET_LEVEL, want 0" % after)
+
+
+@case("set_mode_leaving_2_halts")
+def set_mode_leaving_2_halts():
+    """ENABLE high: START 400 at 1.5 ms, SET_MODE 0 after 50 ms. Leaving mode
+    2 stops the train first and mode 0 makes the line an input (spec ioctl
+    2). The remaining count kept afterwards is not specified: printed."""
+    needs_gating()
+    fresh()
+    set_dir(ARGS.first_dir)
+    E.set_pwm(STEP, P1500US, DUTY, 400)
+    E.start(STEP)
+    try:
+        time.sleep(0.05)
+        pre = E.get_mode(STEP)
+    finally:
+        E.set_mode(STEP, 0)
+    post = E.get_mode(STEP)
+    time.sleep(0.05)
+    later = E.get_mode(STEP)
+    line = gpio_states(read_gpio_text()).get(CHAN_GPIO[STEP])
+    stop_ret = E.stop(STEP)
+    account(CUR_DIR, stopped_emitted(400, 400 - post[1]))  # ENABLE high: books nothing when gated
+    check(pre[0] == 2, "mode %d while running, want 2" % pre[0])
+    check(post[0] == 0, "mode %d after SET_MODE 0, want 0" % post[0])
+    check(later == post, "still counting after SET_MODE 0: %r then %r" % (post, later))
+    check(line is not None and line[0] == "in", "gpio %d %r after SET_MODE 0, want in" % (CHAN_GPIO[STEP], line))
+    return ("remaining before %d, after SET_MODE 0 %d (400-remaining=%d), 50 ms later %d; line %s; "
+            "STOP after returned %d" % (pre[1], post[1], 400 - post[1], later[1], " ".join(line), stop_ret))
+
+
+@case("efault_bad_pointer")
+def efault_bad_pointer():
+    """GET_MODE with the user pointer 1: the index copy faults, EFAULT (spec
+    "ioctls": a failed user copy gives -EFAULT). Read-only, nothing moves."""
+    fresh()
+    e = E.errno_at(GET_MODE, 1)
+    check(e == errno.EFAULT, "GET_MODE with pointer 1 gave errno %r, want EFAULT" % e)
+
+
+@case("unlimited_train_counts_down")
+def unlimited_train_counts_down():
+    """ENABLE high, count 0 (unlimited, stored 0xFFFFFFFF): remaining starts
+    at 0xFFFFFFFF and falls; STOP after about 50 ms returns the completed
+    count, 0xFFFFFFFF - remaining (spec SET_PWM, GET_MODE and STOP)."""
+    needs_gating()
+    fresh()
+    check(E.get_level(ENABLE) == 1, "ENABLE is not high; refusing an unlimited train")
+    set_dir(ARGS.first_dir)
+    E.set_pwm(STEP, P1500US, DUTY, 0)
+    stored = E.get_pwm(STEP)[2]
+    trace, ret = [], None
+    E.start(STEP)
+    try:
+        t_end = time.monotonic() + 0.05
+        while time.monotonic() < t_end:
+            trace.append(E.get_mode(STEP)[1])
+            time.sleep(0.001)
+    finally:
+        ret = E.stop(STEP)
+    post = E.get_mode(STEP)
+    account(CUR_DIR, stopped_emitted(UNLIMITED, ret))  # ENABLE high: books nothing (gated)
+    first, last = trace[0], trace[-1]
+    check(stored == UNLIMITED, "GET_PWM count %d after SET_PWM count 0, want %d" % (stored, UNLIMITED))
+    check(UNLIMITED - first <= 10, "first remaining %d, want about %d" % (first, UNLIMITED))
+    check(all(a >= b for a, b in zip(trace, trace[1:])), "remaining went up: %r" % trace[:10])
+    check(last < first, "remaining did not fall in 50 ms (%d)" % first)
+    check(ret == UNLIMITED - post[1], "STOP returned %d, want %d - remaining %d = %d"
+          % (ret, UNLIMITED, post[1], UNLIMITED - post[1]))
+    check(UNLIMITED - last <= ret, "STOP returned %d, fewer than the %d counted before it" % (ret, UNLIMITED - last))
+    return ("GET_PWM count %d; remaining first %d, last %d (%d samples); STOP returned %d; after STOP mode %d "
+            "remaining %d" % (stored, first, last, len(trace), ret, post[0], post[1]))
+
+
 @case("rmmod_during_train")
 def rmmod_during_train():
     if ARGS.which != "ours":
@@ -545,8 +671,7 @@ def rmmod_during_train():
             problems.append("rmmod failed: %s" % r.stdout.strip())
         else:
             time.sleep(0.5)  # a late timer callback would fire by now
-            with open("/sys/kernel/debug/gpio") as f:
-                st = gpio_states(f.read())
+            st = gpio_states(read_gpio_text())
             outs = [n for n in CHAN_GPIO if n in st and st[n][0] == "out"]
             if outs:
                 problems.append("after rmmod, gpio %s still outputs" % ",".join(map(str, outs)))
@@ -560,8 +685,7 @@ def rmmod_during_train():
             if r.returncode:
                 problems.append("insmod %s failed: %s" % (ARGS.ko, r.stdout.strip()))
         if wait_node():
-            with open("/sys/kernel/debug/gpio") as f:
-                st = gpio_states(f.read())
+            st = gpio_states(read_gpio_text())
             notin = [n for n in CHAN_GPIO if st.get(n, ("?",))[0] != "in"]
             if notin:
                 problems.append("after insmod, gpio %s not inputs" % ",".join(map(str, notin)))

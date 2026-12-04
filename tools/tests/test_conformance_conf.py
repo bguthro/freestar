@@ -173,3 +173,18 @@ def test_exit_on_signals_runs_finally_and_ignores_a_second_signal(restore_signal
             ran.append("teardown")
     assert ran == ["teardown"] and e.value.code == 128 + sig
     assert signal.getsignal(signal.SIGTERM) == signal.SIG_IGN
+
+
+# --- --stock-ref: stock is the reference, ours is compared with it -----------------
+
+def test_stock_ref_stock_always_passes_and_prints_the_value():
+    assert conf.stock_ref("stock", None, "85=hi,86=hi,87=lo") == "ref=85=hi,86=hi,87=lo"
+    assert conf.stock_ref("stock", "85=lo,86=lo,87=lo", "85=hi,86=hi,87=lo") == "ref=85=hi,86=hi,87=lo"
+
+
+def test_stock_ref_ours_compares_or_skips():
+    assert conf.stock_ref("ours", "a=1", "a=1") == "ref=a=1 (matches --stock-ref)"
+    with pytest.raises(conf.Fail, match="ours a=0, stock a=1"):
+        conf.stock_ref("ours", "a=1", "a=0")
+    with pytest.raises(conf.Skip, match="needs --stock-ref"):
+        conf.stock_ref("ours", None, "a=0")

@@ -245,7 +245,7 @@ def own_cases():
 
 
 def run_cases(monkeypatch, capsys, names=None, **args):
-    a = dict(which="stock", only=None, ko="/nonexistent", holders_stopped=False)
+    a = dict(which="stock", only=None, ko="/nonexistent", holders_stopped=False, stock_ref=None)
     a.update(args)
     monkeypatch.setattr(pc, "ARGS", argparse.Namespace(**a))
     pc.SAVED = pc.save_state()
@@ -258,7 +258,8 @@ def run_cases(monkeypatch, capsys, names=None, **args):
 
 PWM_CASES = ["errno_bad_magic", "errno_number_0", "errno_number_9", "errno_index_14",
              "errno_set_pwm_duty_gt_period", "set_mode_2_is_noop", "set_level_needs_mode_1",
-             "heater_10pct_duty", "start_stop_storm", "rmmod_during_pwm", "rmmod_during_pwm_running"]
+             "heater_10pct_duty", "start_stop_storm", "set_mode_same_mode",
+             "rmmod_during_pwm", "rmmod_during_pwm_running"]
 
 
 def test_cases_registered_in_order():
@@ -434,3 +435,46 @@ def test_failed_snapshot_write_removes_the_stale_file(fake, monkeypatch, capsys)
     pc.report_lines({7: ("out", "hi")})  # a diff, but no hint pointing at a missing file
     out = capsys.readouterr().out
     assert "could not write" in out and "pwm_restore.py restore" not in out
+
+
+
+# --- set_mode_same_mode (item 19) -------------------------------------------------
+
+def test_set_mode_same_mode_stock_prints_the_reference(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, ["set_mode_same_mode"])
+    assert code == 0, out
+    # The spec fake treats SET_MODE to the current mode as a no-op: still high.
+    assert "PASS set_mode_same_mode: ref=get_level=1,gpio82=out-hi; heater on " in out
+    assert set(fake.indices) == {5}
+
+
+def test_set_mode_same_mode_ours_compares_with_stock_ref(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, ["set_mode_same_mode"], which="ours",
+                          stock_ref="get_level=0,gpio82=out-lo")
+    assert code == 1 and "FAIL set_mode_same_mode: ours get_level=1,gpio82=out-hi, stock get_level=0" in out
+    code, out = run_cases(monkeypatch, capsys, ["set_mode_same_mode"], which="ours")
+    assert code == 0 and "SKIP set_mode_same_mode: needs --stock-ref" in out
+
+
+def test_set_mode_same_mode_heater_off_after_and_bounded(fake, monkeypatch, capsys):
+    ticks = iter([0.0, 0.7])  # the heater was on for 0.7 s
+    monkeypatch.setattr(pc.time, "monotonic", lambda: next(ticks))
+    code, out = run_cases(monkeypatch, capsys, ["set_mode_same_mode"])
+    assert code == 1 and "heater on for 700 ms" in out
+    assert fake.mode[5] != 2
+
+
+def test_set_mode_same_mode_turns_the_heater_off_on_error(fake, monkeypatch, capsys):
+    states = []
+
+    def boom():
+        states.append((fake.mode[5], fake.out[5], fake.level[5]))
+        raise RuntimeError("debugfs")
+
+    monkeypatch.setattr(pc, "heater_line", boom)
+    pc.SAVED = None
+    monkeypatch.setattr(pc, "ARGS", argparse.Namespace(which="stock", stock_ref=None))
+    with pytest.raises(RuntimeError):
+        pc.set_mode_same_mode()
+    assert states and states[0][2] == 1          # it was on at the error
+    assert (fake.mode[5], fake.out[5]) == (0, False)  # STOPped: input, off

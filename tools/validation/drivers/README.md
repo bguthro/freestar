@@ -195,6 +195,10 @@ Options of every `*_conf.py`:
 - `--case NAME`: run one case only (an unknown name is a failure).
 - `pwrled_conf.py --ko PATH`: our module, re-inserted by
   `rmmod_during_breathe` (default `/tmp/ours/pwrled_gpio.ko`).
+- `pwrled_conf.py` and `pwm_gpio_conf.py --stock-ref VALUE`: for a case whose
+  expected value stock settles (`previous_group_off`, `set_mode_same_mode`).
+  On stock the case always passes and prints `ref=VALUE`. Pass that VALUE to
+  the ours run; without it the case SKIPs on ours.
 
 Each case prints `PASS name`, `FAIL name: why` or `SKIP name: why`; lines
 starting with `#` are information. The exit status is the number of failures
@@ -216,6 +220,7 @@ exit.
 | `read_reports_last_cmd` | after `5` the read buffer holds `5`; `read()` returns 0 (stock) or the text length (ours, as the spec recommends) |
 | `steady_levels` | for `0`, `1`, `2`, `3`, `10`, GPIO 85/86/87 levels equal the group mask (raw high = on) |
 | `invalid_keeps_lines` | after `2` then `x` (`EFAULT`), line 86 is still high |
+| `previous_group_off` | `2`, then `x` (`EFAULT`), then `1`: which of 85/86/87 are high. Does "previous group off" mean only the last group or every line? Stock passes and prints `ref=85=…,86=…,87=…`; ours is compared with `--stock-ref` |
 | `rmmod_during_breathe` | ours only: `9`, `rmmod pwrled_gpio`, no new kernel problem in `dmesg` (see below), `insmod --ko` again, `/dev/pwrled-misc` back |
 
 `eaf_conf.py` (`docs/specs/drivers/eaf.md`) **moves the focuser**. Channel 3
@@ -262,6 +267,11 @@ Extra options:
 | `backlash_excluded` | net-zero pair, count 10 and backlash 5; remaining never exceeds 10 |
 | `ramp_500us_duration` | net-zero pair of 400 at 500,000 ns, polled every ~1 ms; each train takes < 2 s. PASS prints both durations (compare stock and ours within 5 %) |
 | `start_stop_storm` | 1000 START/STOP cycles of count 1; then mode 0 and no new `Oops`/`BUG`/`WARNING`. `--gating confirmed`: ENABLE high and STOP a random 0–2 ms after START (near the timer's expiries). Otherwise: ENABLE low, DIR flipped every cycle, and STOP after remaining 0 (the STOP-versus-expiry race is not covered) |
+| `get_level_mode2_einval` | ENABLE high, a net-zero pair of 2-pulse trains; each ends in mode 2, where GET_LEVEL gives `EINVAL` |
+| `set_level_outside_mode1_einval` | SET_LEVEL 0 on STEP in mode 0 gives `EINVAL`; the mode stays 0 |
+| `set_mode_leaving_2_halts` | `--gating confirmed` only: ENABLE high, START 400 at 1.5 ms, SET_MODE 0 after 50 ms: mode 0, the remaining count no longer falls, the line is `in`. PASS prints the remaining counts (unspecified) and STOP's return afterwards |
+| `efault_bad_pointer` | GET_MODE with the user pointer 1 gives `EFAULT` (read-only) |
+| `unlimited_train_counts_down` | `--gating confirmed` only: ENABLE high, count 0: GET_PWM shows 4294967295, remaining starts there and falls; STOP after ~50 ms returns 4294967295 − remaining. PASS prints the values |
 | `rmmod_during_train` | ours and `--gating confirmed` only: ENABLE high, a train of 200 at 1.5 ms, `rmmod eaf` after 0.1 s. Then no oops, no channel line left an output, `insmod --ko` works, and all 13 lines are inputs. Fails first if another process holds `/dev/eaf-misc` (rmmod would be refused) |
 | `enable_gating_check` | **only with `--case enable_gating_check`**, while the owner watches: after `--gating-wait` s, ENABLE high, 20 pulses at 1.5 ms with DIR 0, then 20 with DIR 1 |
 
@@ -279,6 +289,7 @@ re-applies its heater setting when it restarts). Extra options:
   the `rmmod_*` cases.
 - `--holders-stopped`: nothing else holds `/dev/pwm-gpio-misc` (the file
   server and `air_ble` are stopped). The `rmmod_*` cases SKIP without it.
+- `--stock-ref VALUE`: see above (`set_mode_same_mode`).
 
 | case | checks | heater on |
 |---|---|---|
@@ -289,6 +300,7 @@ re-applies its heater setting when it restarts). Extra options:
 | `set_level_needs_mode_1` | SET_LEVEL 0 in mode 0 gives `EINVAL` | no |
 | `heater_10pct_duty` | period 100,000, duty 10,000, START, 2 s of GPIO 82 samples: mode 2, line `out`, high in 5–15 % of ≥ 100 samples; STOP returns 0 and the line is `in` | 2 s at 10 % |
 | `start_stop_storm` | 1000 START/STOP cycles at 10 %, STOP 0–0.3 ms after START: every STOP returns 0, then mode 0, line `in`, no new `Oops`/`BUG`/`WARNING`. PASS reports the new "not in PWM mode" lines | ~1000 × < 1 ms at 10 % |
+| `set_mode_same_mode` | SET_MODE 1, SET_LEVEL 1, SET_MODE 1 again, then GET_LEVEL and GPIO 82's state: is a SET_MODE to the current mode a no-op (still high) or does it drive low? Stock passes and prints `ref=get_level=…,gpio82=…`; ours is compared with `--stock-ref`. Fails if the heater was on for 0.5 s or more; STOP in `finally` | < 0.5 s static high |
 | `rmmod_during_pwm` | ours and `--holders-stopped` only: 0.1 s at 10 %, STOP, close, `rmmod pwm_gpio`; GPIO 82 released, no oops; `insmod --ko`; node back, GPIO 82 `in`. Fails first if another process holds the node. Afterwards channels 1–4 are inputs (as after any swap) until the imager restarts | 0.1 s at 10 % |
 | `rmmod_during_pwm_running` | ours and `--holders-stopped` only: START at 10 %, close the fd with the PWM running, `rmmod pwm_gpio` after 0.1 s (remove must stop it). GPIO 82 then released, or listed only as `in` / `out lo` (not driven); no oops; `insmod --ko`; node back, GPIO 82 `in` | ~0.1 s at 10 % (more only if rmmod fails; teardown STOPs it) |
 

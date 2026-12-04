@@ -4,7 +4,7 @@
 """On the scope, as root, with the imager stopped (imager.sh stop): conformance
 test of the loaded pwrled_gpio module against docs/specs/drivers/pwrled_gpio.md.
 
-    pwrled_conf.py --which stock|ours [--case NAME] [--ko PATH]
+    pwrled_conf.py --which stock|ours [--case NAME] [--ko PATH] [--stock-ref VALUE]
 
 Needs conf.py in the same directory. The LED changes colour while it runs.
 At exit (also after a failure, Ctrl-C, SIGTERM or SIGHUP) it writes back the style the imager
@@ -21,7 +21,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Skip, case, check, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, read_gpio_levels, run  # noqa: E402
+from conf import CASES, Skip, case, check, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, read_gpio_levels, run, stock_ref  # noqa: E402
 
 NODE = "/dev/pwrled-misc"
 MODULE = "pwrled_gpio"
@@ -157,6 +157,26 @@ def invalid_keeps_lines():
     check(lv[86] == "hi", "after '2' then 'x': %s, want 86=hi" % levels_str(lv))
 
 
+@case("previous_group_off")
+def previous_group_off():
+    """Write 2, an invalid command, then 1, and record which lines are high.
+    The spec: a valid write switches "the previous group's lines" off, and an
+    invalid one leaves the lines as they were but makes read report 0. Does
+    "previous" mean only the last group (86 stays high) or every line (ours)?
+    Stock settles it: PASS prints the states; ours is compared with
+    --stock-ref."""
+    fresh()
+    write(b"2")
+    time.sleep(0.1)
+    e = write_errno(b"x")
+    time.sleep(0.1)
+    write(b"1")
+    time.sleep(0.1)
+    lv = read_gpio_levels(LINES)
+    check(e == errno.EFAULT, "write 'x' gave errno %r, want EFAULT" % e)
+    return stock_ref(ARGS.which, ARGS.stock_ref, ",".join("%d=%s" % (n, lv[n]) for n in LINES))
+
+
 @case("rmmod_during_breathe")
 def rmmod_during_breathe():
     if ARGS.which != "ours":
@@ -210,14 +230,20 @@ def restore(style):
         print("# could not restore style %r: %s" % (style, e), flush=True)
 
 
-def main():
-    global ARGS
+def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--which", choices=("stock", "ours"), required=True)
     p.add_argument("--case", dest="only", metavar="NAME")
     p.add_argument("--ko", default="/tmp/ours/pwrled_gpio.ko",
                    help="our module, re-inserted by rmmod_during_breathe")
-    ARGS = p.parse_args()
+    p.add_argument("--stock-ref", metavar="VALUE",
+                   help="ours: the ref= value previous_group_off printed on stock (it SKIPs without it)")
+    return p.parse_args(argv)
+
+
+def main():
+    global ARGS
+    ARGS = parse_args()
     exit_on_signals()  # SIGTERM/SIGHUP: the same teardown as finally
     why = preconditions()
     if why:

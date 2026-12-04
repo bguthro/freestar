@@ -5,13 +5,14 @@
 test of the loaded pwm_gpio module against docs/specs/drivers/pwm_gpio.md.
 
     pwm_gpio_conf.py --which stock|ours [--case NAME] [--ko PATH]
-                     [--holders-stopped]
+                     [--holders-stopped] [--stock-ref VALUE]
 
 Needs conf.py in the same directory. CHANNEL 5 (the dew heater, GPIO 82) ONLY:
 every ioctl passes through one guard that refuses any channel index other
 than 5, except index 14 for errno_index_14 (out of range). Channels 1-4 (the
 user's power ports) are never addressed. THE HEATER PULSES: 2 s at 10 % in
-heater_10pct_duty, and 1000 short START/STOP cycles in start_stop_storm.
+heater_10pct_duty, 1000 short START/STOP cycles in start_stop_storm, and
+well under 0.5 s as a static high output in set_mode_same_mode.
 At start it saves channel 5's mode, PWM settings and (in mode 1) level; at
 exit, also after a failure, Ctrl-C, SIGTERM or SIGHUP, it STOPs channel 5, restores them
 (a channel that was running is left stopped; the imager re-applies its heater
@@ -34,7 +35,7 @@ import time
 
 sys.dont_write_bytecode = True  # leave no root-owned __pycache__ on the scope
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, run  # noqa: E402
+from conf import CASES, Fail, Skip, case, check, gpio_states, dmesg_mark, dmesg_since, exit_on_signals, kernel_problems, process_running, run, stock_ref  # noqa: E402
 
 # pwm_restore.py: next to this script on the scope (already on sys.path), one
 # directory up in the repo. The parent goes at the END of sys.path, after the
@@ -60,6 +61,7 @@ PERIOD = 100000                 # 10 kHz, as the imager's heater
 DUTY_10 = 10000                 # 10 %
 HEATER_SECONDS = 2.0            # heater_10pct_duty run time
 MIN_SAMPLES = 100               # heater_10pct_duty needs at least this many reads
+MAX_HEATER_ON = 0.5             # set_mode_same_mode: longest the heater may be on (s)
 
 # --- pure helpers (unit-tested in tools/tests/test_pwm_gpio_conf.py) ---------
 
@@ -445,6 +447,32 @@ def start_stop_storm():
         len(new), len(not_pwm_logs(new)))
 
 
+@case("set_mode_same_mode")
+def set_mode_same_mode():
+    """SET_MODE 1 (output, low), SET_LEVEL 1 (heater on), SET_MODE 1 again,
+    then GET_LEVEL and GPIO 82's debugfs state: does SET_MODE to the current
+    mode do nothing (still high) or drive the line low again? The spec leaves
+    it open (INFERRED from eaf). Stock is the reference: PASS prints it;
+    ours is compared with --stock-ref. The heater is on for well under
+    MAX_HEATER_ON s, and STOP (input, off) runs in finally."""
+    fresh()
+    t0 = None
+    try:
+        P.set_mode(1)
+        t0 = time.monotonic()
+        P.set_level(1)                  # heater on
+        ret = P.set_mode(1)
+        level = P.get_level()
+        line = heater_line()
+    finally:
+        P.stop()                        # input: heater off
+        on = time.monotonic() - t0 if t0 is not None else 0.0
+    check(on < MAX_HEATER_ON, "heater on for %.0f ms, want < %.0f ms" % (on * 1000, MAX_HEATER_ON * 1000))
+    got = "get_level=%d,gpio%d=%s-%s" % (level, HEATER_GPIO, line[0], line[1])
+    return "%s; heater on %.0f ms; second SET_MODE 1 returned %r" % (
+        stock_ref(ARGS.which, ARGS.stock_ref, got), on * 1000, ret)
+
+
 def rmmod_preconditions():
     """SKIP or FAIL unless an rmmod case may run: ours, --holders-stopped, the
     --ko file present and no other holder of NODE."""
@@ -643,6 +671,8 @@ def main():
     p.add_argument("--ko", default="/tmp/ours/pwm_gpio.ko", help="our module, re-inserted by the rmmod_* cases")
     p.add_argument("--holders-stopped", action="store_true",
                    help="nothing else holds %s (the rmmod_* cases SKIP without it)" % NODE)
+    p.add_argument("--stock-ref", metavar="VALUE",
+                   help="ours: the ref= value set_mode_same_mode printed on stock (it SKIPs without it)")
     ARGS = p.parse_args()
     exit_on_signals()  # SIGTERM/SIGHUP: the same teardown as finally
     why = preconditions()

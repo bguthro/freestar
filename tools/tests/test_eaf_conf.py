@@ -137,7 +137,8 @@ class FakeEaf(ec.Eaf):
             period, duty = self.pwm[ch][:2]
             if self.mode[ch] == 2 or period == 0 or not 1 <= duty <= 100:
                 raise OSError(errno.EINVAL, "start")
-            assert self.pwm[ch][2] != 0xFFFFFFFF, "unlimited train started"
+            if self.pwm[ch][2] == 0xFFFFFFFF:
+                assert self.level[10] == 1, "unlimited train started with ENABLE low"
             self.mode[ch] = 2
             self.started = (self.level[6], self.level[10])  # DIR, ENABLE at START
             self.t0[ch] = time.monotonic()
@@ -152,6 +153,12 @@ class FakeEaf(ec.Eaf):
                 raise OSError(errno.EINVAL, "not output")
             self.level[ch] = 1 if struct.unpack_from("<2I", buf)[1] else 0
         return 0
+
+    def errno_at(self, req, addr):
+        """An ioctl whose argument is the raw address ADDR: every command first
+        copies the index from it, so a bad address gives EFAULT."""
+        self.bad_addrs = getattr(self, "bad_addrs", []) + [(req, addr)]
+        return errno.EFAULT if addr < 4096 else None
 
     def _stop(self, ch):
         done = 0
@@ -178,6 +185,8 @@ def fake(monkeypatch):
     monkeypatch.setattr(ec, "SUSPECT", False)
     monkeypatch.setattr(ec, "ENABLED", False)
     monkeypatch.setattr(ec, "dmesg_lines", lambda: [])
+    monkeypatch.setattr(ec, "read_gpio_text", lambda: " gpio-103 ( |zwo-eaf ) %s lo\n"
+                        % ("out" if f.mode[3] else "in"))
     real_sleep = time.sleep
     monkeypatch.setattr(ec.time, "sleep", lambda s: real_sleep(s / SPEED))
     return f
@@ -353,3 +362,45 @@ def test_confirmed_enable_high_pulses_are_not_booked(fake, monkeypatch, capsys):
     assert ec.NET == 0 and ec.NET_GATED == 0
     ec.teardown()
     assert fake.trains == [(0, 1, 7)] and "ENABLE high" not in capsys.readouterr().out
+
+
+# --- deferred-minor cases (item 17) ---------------------------------------------
+
+NEW = ["get_level_mode2_einval", "set_level_outside_mode1_einval", "set_mode_leaving_2_halts",
+       "efault_bad_pointer", "unlimited_train_counts_down"]
+
+
+def test_new_cases_are_registered_by_default():
+    assert all(n in DEFAULT for n in NEW)
+
+
+def test_new_cases_pass_on_the_spec_fake_with_enable_high(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, NEW, gating="confirmed")
+    assert code == 0, out
+    for n in NEW:
+        assert "PASS %s" % n in out
+    assert all(en == 1 for _, en, _ in fake.trains)  # every train with ENABLE high
+    assert "PASS unlimited_train_counts_down: GET_PWM count 4294967295" in out
+    assert "PASS set_mode_leaving_2_halts: " in out and "line in" in out
+    assert fake.bad_addrs == [(ec.GET_MODE, 1)]
+    assert fake.mode[3] == 0 and fake.level[10] == 1
+
+
+def test_new_train_cases_skip_or_stay_net_zero_unconfirmed(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, NEW, gating="unconfirmed")
+    assert code == 0, out
+    assert "SKIP set_mode_leaving_2_halts: needs --gating confirmed" in out
+    assert "SKIP unlimited_train_counts_down: needs --gating confirmed" in out
+    assert "PASS get_level_mode2_einval" in out
+    assert all(en == 1 for _, en, _ in fake.trains) and net_steps(fake.trains) == 0
+    assert ec.NET == 0 and ec.NET_GATED == 0
+
+
+def test_unlimited_refuses_with_enable_low(fake, monkeypatch, capsys):
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="confirmed", which="stock"))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    monkeypatch.setattr(ec, "fresh", lambda: ec.E.set_level(ec.ENABLE, 0))  # a broken fresh()
+    with pytest.raises(conf.Fail, match="ENABLE"):
+        ec.unlimited_train_counts_down()
+    assert fake.trains == []

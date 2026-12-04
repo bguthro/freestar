@@ -86,6 +86,19 @@ def run(cases, only=None):
     sys.exit(failures)
 
 
+def stock_ref(which, ref, got):
+    """A case whose expected value the stock module settles. On stock it
+    always passes and returns "ref=GOT", to be passed to the ours run as
+    --stock-ref GOT (keep GOT free of spaces). On ours it compares GOT with
+    REF: Fail if they differ, Skip if no --stock-ref was given."""
+    if which == "stock":
+        return "ref=%s" % got
+    if ref is None:
+        raise Skip("needs --stock-ref (the ref= value printed by the stock run)")
+    check(got == ref, "ours %s, stock %s" % (got, ref))
+    return "ref=%s (matches --stock-ref)" % got
+
+
 # dmesg lines that report a kernel problem: an Oops, BUG:/WARNING: splats and
 # hrtimer overruns. \b keeps "DEBUG:" from matching "BUG:".
 KERNEL_PROBLEM = re.compile(r"Oops|\bBUG:|\bWARNING:|hrtimer: interrupt took")
