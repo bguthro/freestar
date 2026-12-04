@@ -92,8 +92,13 @@
 #define IMX462_FETCH_LOW_BYTE_EXP(VAL)	((VAL) & 0xFF)
 
 #define	IMX462_EXPOSURE_MIN		2
+#define	IMX462_EXPOSURE_MAX		66666666	/* spec "Controls" */
 #define	IMX462_EXPOSURE_STEP		1
-#define IMX462_VTS_MAX			0x7fff
+#define IMX462_VTS_MAX			0x3ffff		/* 18-bit VMAX */
+
+/* BLKLEVEL, low and high byte (0x300b INFERRED, mainline imx290) */
+#define IMX462_REG_BLKLEVEL_L		0x300a
+#define IMX462_REG_BLKLEVEL_H		0x300b
 
 #define IMX462_GAIN_SWITCH_REG		0x3009
 #define IMX462_REG_LF_GAIN		0x3014
@@ -224,6 +229,7 @@ struct imx462 {
 	u32			f1h_ns;		/* line time of the stream */
 	struct hrtimer		timer;
 	struct work_struct	xvs_work;
+	u32			blklevel;	/* cam_s_off, default 30 */
 };
 
 #define to_imx462(sd) container_of(sd, struct imx462, subdev)
@@ -550,8 +556,7 @@ static const char * const imx462_test_pattern_menu[] = {
 	"Bar Type 11",
 	"Bar Type 12",
 	"Bar Type 13",
-	"Bar Type 14",
-	"Bar Type 15"
+	"Bar Type 14"
 };
 #endif
 
@@ -691,7 +696,7 @@ static int imx462_set_fmt(struct v4l2_subdev *sd,
 		__v4l2_ctrl_modify_range(imx462->hblank, h_blank,
 					 h_blank, 1, h_blank);
 		vblank_def = mode->vts_def - mode->height;
-		__v4l2_ctrl_modify_range(imx462->vblank, vblank_def,
+		__v4l2_ctrl_modify_range(imx462->vblank, 0,
 					 IMX462_VTS_MAX - mode->height,
 					 1, vblank_def);
 		dst_link_freq = 0;
@@ -770,7 +775,27 @@ static int imx462_enum_frame_sizes(struct v4l2_subdev *sd,
 	return 0;
 }
 
+/*
+ * Write a black level: BLKLEVEL low byte to 0x300a (spec) and the high
+ * bits to 0x300b (ruling: cam_s_off accepts 0..0xFFF).
+ */
+static int imx462_write_blklevel(struct imx462 *imx462, u32 level)
+{
+	int ret;
+
+	ret = imx462_write_reg(imx462->client, IMX462_REG_BLKLEVEL_L,
+			       IMX462_REG_VALUE_08BIT, level & 0xff);
+	ret |= imx462_write_reg(imx462->client, IMX462_REG_BLKLEVEL_H,
+				IMX462_REG_VALUE_08BIT, (level >> 8) & 0x0f);
+	return ret;
+}
+
 #ifdef USED_TEST_PATTERN
+/*
+ * Spec "Controls": 15 menu entries; 0x308c = (n << 4) | 1 (READ), black
+ * level 0. Off clears bit 0 and restores the cam_s_off black level. The
+ * 0x300e writes are public's (ruling).
+ */
 static int imx462_enable_test_pattern(struct imx462 *imx462, u32 pattern)
 {
 	u32 val = 0;
@@ -779,22 +804,15 @@ static int imx462_enable_test_pattern(struct imx462 *imx462, u32 pattern)
 			IMX462_REG_TEST_PATTERN,
 			IMX462_REG_VALUE_08BIT,
 			&val);
+	val = imx462_test_pattern_reg(pattern, val);
 	if (pattern) {
-		val = ((pattern - 1) << 4) | IMX462_TEST_PATTERN_ENABLE;
-		imx462_write_reg(imx462->client,
-				 0x300a,
-				 IMX462_REG_VALUE_08BIT,
-				 0x00);
+		imx462_write_blklevel(imx462, 0);
 		imx462_write_reg(imx462->client,
 				 0x300e,
 				 IMX462_REG_VALUE_08BIT,
 				 0x00);
 	} else {
-		val &= ~IMX462_TEST_PATTERN_ENABLE;
-		imx462_write_reg(imx462->client,
-				 0x300a,
-				 IMX462_REG_VALUE_08BIT,
-				 0x3c);
+		imx462_write_blklevel(imx462, imx462->blklevel);
 		imx462_write_reg(imx462->client,
 				 0x300e,
 				 IMX462_REG_VALUE_08BIT,
@@ -1068,7 +1086,7 @@ static long imx462_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 			w = imx462->cur_mode->hts_def - imx462->cur_mode->width;
 			h = imx462->cur_mode->vts_def - imx462->cur_mode->height;
 			__v4l2_ctrl_modify_range(imx462->hblank, w, w, 1, w);
-			__v4l2_ctrl_modify_range(imx462->vblank, h,
+			__v4l2_ctrl_modify_range(imx462->vblank, 0,
 				IMX462_VTS_MAX - imx462->cur_mode->height,
 				1, h);
 			dst_link_freq = 0;
@@ -1764,22 +1782,34 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 	struct imx462 *imx462 = container_of(ctrl->handler,
 					     struct imx462, ctrl_handler);
 	struct i2c_client *client = imx462->client;
-	s64 max;
+	struct imx462_exp exp = { 0 };
+	bool linear = imx462->cur_mode->hdr_mode == NO_HDR;
+	bool restart = false;
 	int ret = 0;
 	u32 shs1 = 0;
 	u32 vts = 0;
 	u32 val = 0;
 
-	/* Propagate change of current control to all related controls */
-	switch (ctrl->id) {
-	case V4L2_CID_VBLANK:
-		/* Update max exposure while meeting expected vblanking */
-		max = imx462->cur_mode->height + ctrl->val - 2;
-		__v4l2_ctrl_modify_range(imx462->exposure,
-					 imx462->exposure->minimum, max,
-					 imx462->exposure->step,
-					 imx462->exposure->default_value);
-		break;
+	/*
+	 * VBLANK no longer narrows the exposure range (ruling: the range is
+	 * 2 ... 66,666,666, spec "Controls").
+	 *
+	 * Exposure in linear mode (spec "Controls"): below L3 lines master
+	 * mode, from L3 slave mode. The choice is kept even while powered
+	 * off, for the next stream start. A change of mode, or of the slave
+	 * period, while streaming restarts the stream around the writes.
+	 */
+	if (ctrl->id == V4L2_CID_EXPOSURE && linear) {
+		imx462_exp_decide(ctrl->val, imx462->cur_vts,
+				  imx462->cur_mode->vts_def,
+				  imx462_mode_f1h_ns(imx462), &exp);
+		restart = imx462->streaming &&
+			  (exp.slave != imx462->slave ||
+			   (exp.slave && exp.vsync_ms != imx462->vsync_ms));
+		imx462->slave = exp.slave;
+		WRITE_ONCE(imx462->vsync_ms, exp.vsync_ms);
+		if (!restart)
+			gpiod_set_value_cansleep(imx462->master_gpio, exp.slave);
 	}
 
 	if (!pm_runtime_get_if_in_use(&client->dev))
@@ -1787,6 +1817,39 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 
 	switch (ctrl->id) {
 	case V4L2_CID_EXPOSURE:
+		if (linear) {
+			if (restart) {
+				ret = __imx462_halt(imx462);
+				gpiod_set_value_cansleep(imx462->master_gpio,
+							 exp.slave);
+			}
+			ret |= imx462_write_reg(client, IMX462_REG_SHS1_H,
+				IMX462_REG_VALUE_08BIT,
+				IMX462_FETCH_HIGH_BYTE_EXP(exp.shs1));
+			ret |= imx462_write_reg(client, IMX462_REG_SHS1_M,
+				IMX462_REG_VALUE_08BIT,
+				IMX462_FETCH_MID_BYTE_EXP(exp.shs1));
+			ret |= imx462_write_reg(client, IMX462_REG_SHS1_L,
+				IMX462_REG_VALUE_08BIT,
+				IMX462_FETCH_LOW_BYTE_EXP(exp.shs1));
+			ret |= imx462_write_reg(client, IMX462_REG_VTS_H,
+				IMX462_REG_VALUE_08BIT,
+				IMX462_FETCH_HIGH_BYTE_VTS(exp.vmax));
+			ret |= imx462_write_reg(client, IMX462_REG_VTS_M,
+				IMX462_REG_VALUE_08BIT,
+				IMX462_FETCH_MID_BYTE_VTS(exp.vmax));
+			ret |= imx462_write_reg(client, IMX462_REG_VTS_L,
+				IMX462_REG_VALUE_08BIT,
+				IMX462_FETCH_LOW_BYTE_VTS(exp.vmax));
+			if (restart)
+				ret |= __imx462_go(imx462);
+			dev_dbg(&client->dev,
+				"set exposure %d: %s, shs1 %u, vmax %u, vsync %u ms\n",
+				ctrl->val, exp.slave ? "slave" : "master",
+				exp.shs1, exp.vmax, exp.vsync_ms);
+			break;
+		}
+		/* HDR: as public (ruling) */
 		shs1 = imx462->cur_vts - (ctrl->val + 1);
 		ret = imx462_write_reg(imx462->client,
 			IMX462_REG_SHS1_H,
@@ -1887,7 +1950,7 @@ static int imx462_initialize_controls(struct imx462 *imx462)
 {
 	const struct imx462_mode *mode;
 	struct v4l2_ctrl_handler *handler;
-	s64 exposure_max, vblank_def;
+	s64 vblank_def;
 	u32 h_blank;
 	int ret;
 	s32 dst_link_freq = 0;
@@ -1923,15 +1986,14 @@ static int imx462_initialize_controls(struct imx462 *imx462)
 	vblank_def = mode->vts_def - mode->height;
 	imx462->cur_vts = mode->vts_def;
 	imx462->vblank = v4l2_ctrl_new_std(handler, &imx462_ctrl_ops,
-				V4L2_CID_VBLANK, vblank_def,
+				V4L2_CID_VBLANK, 0,
 				IMX462_VTS_MAX - mode->height,
 				1, vblank_def);
 
-	exposure_max = mode->vts_def - 4;
-
+	/* 2 ... 66,666,666 lines: long exposures run in slave mode */
 	imx462->exposure = v4l2_ctrl_new_std(handler, &imx462_ctrl_ops,
 				V4L2_CID_EXPOSURE, IMX462_EXPOSURE_MIN,
-				exposure_max, IMX462_EXPOSURE_STEP,
+				IMX462_EXPOSURE_MAX, IMX462_EXPOSURE_STEP,
 				mode->exp_def);
 
 	imx462->anal_gain = v4l2_ctrl_new_std(handler, &imx462_ctrl_ops,
@@ -2139,6 +2201,7 @@ static int imx462_probe(struct i2c_client *client,
 	imx462->support_modes_num = IMX462_NUM_MODES;
 	imx462->client = client;
 	imx462->cur_mode = &imx462->support_modes[0];
+	imx462->blklevel = IMX462_BLKLEVEL_DEFAULT;
 	{
 		/* the full window until a crop is set (spec "Window crop") */
 		struct imx462_rect full = {
