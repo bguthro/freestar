@@ -29,9 +29,9 @@ All three also used [`observations-2026-12.md`](../specs/drivers/observations-20
 (`68783cc`, pin and channel tables) and the spec rules in
 [`README.md`](../specs/drivers/README.md) (`9b59a93`). The specs did not change
 during implementation: `git diff 98194cd 3503d41^ -- docs/specs/drivers/` is
-empty. Every spec commit since then (`git log 98194cd.. --
-docs/specs/drivers/`) adds what the unit showed, after the modules were
-written:
+empty: the specs did not change while the modules were first written. From
+`3503d41` on, each spec commit (`git log 98194cd.. -- docs/specs/drivers/`)
+records what the unit showed:
 
 - `3503d41` (with this document): `eaf` ramp rate (a decrement every second
   pulse, 359 ms for 400 at 0.5 ms), STOP after a self-ended train and the
@@ -42,11 +42,17 @@ written:
 - `65ed66c`, `8184764`, `6383983`: `pwm_gpio` channel 7 is the mount
   controller enable (strings, then the function test), and its boot
   timeline.
-- `791fc1b`: `pwm_gpio` power port 1 runs as PWM at idle.
+- `791fc1b`: `pwm_gpio` power port 1 runs as PWM at idle; this also took
+  channel 7 (`esp`) off the list of unresolved channel roles.
 
-None of them changed a rule the code was written from, except where the
-code was then fixed to match an observation (the ramp, Ruling 11; STOP,
-Ruling 9).
+The ramp and STOP results in `3503d41` had already reached the code before
+that commit, as black-box results (`52ae858`/`d557160`, Ruling 11;
+`4208978`, Ruling 9). Module commits did continue after `3503d41`:
+`7ea23b6` (`.suppress_bind_attrs` and `mutex_destroy` in `pwrled_gpio`, an
+`eaf` comment), `414b864` (an `eaf` comment) and the deferred minors
+(`25259f4`, `ac07d51`, `35b5705`). Those came from code reviews, not from
+the later spec text: none of them uses a fact first written in a spec commit
+after `98194cd`.
 
 Each implementer worked from:
 
@@ -248,7 +254,7 @@ Conformance drives channel 5 (the heater, GPIO 82) only.
   362 passed.
 - After the deferred minors (`331e839`): the three host tests 0 failures
   (more cases, and an exit status that no longer wraps at 256 failures);
-  the tools suite 408 passed.
+  the tools suite 414 passed (after fix round 1).
 
 ### Unit state after the runs
 
@@ -373,7 +379,9 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   removal is not specified.
 - **SET_MODE when the GPIO direction change fails** returns that error and
   leaves the mode and the stored level unchanged (the spec says stock returns
-  0). Not seen on the unit.
+  0). Not seen on the unit. Leaving mode 2 is the exception: the train is
+  stopped first (mode 0, line released to input), so if the switch to mode 1
+  then fails the channel is left in mode 0, not mode 2.
 
 ### `pwm_gpio`
 
