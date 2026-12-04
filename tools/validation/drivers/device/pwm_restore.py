@@ -72,9 +72,15 @@ def plan(diffs):
     "note": [channel]}. Restore only channels 6-13 that were outputs; warn
     about 1-4; note channel 0, 5 and former inputs."""
     out = {"restore": [], "warn": [], "note": []}
-    for ch, b, _ in diffs:
+    for ch, b, a in diffs:
         if ch in POWER_CHANNELS:
-            out["warn"].append(ch)
+            # A port may run PWM (is_pwm; port 1 was high in 201 of 400
+            # samples, OBSERVED 2026-12-03), so its level is not comparable.
+            # Only a change of direction (a port left as an input) is a problem.
+            if b is None or a is None or b[0] != a[0]:
+                out["warn"].append(ch)
+            else:
+                out["note"].append(ch)
         elif ch in RESTORABLE and b is not None and b[0] == "out":
             out["restore"].append((ch, 1 if b[1] == "hi" else 0))
         else:
@@ -121,12 +127,18 @@ def current_diff(before):
     return diff(before, parse_lines(read_text()))
 
 
+def actionable(d):
+    """True if diff D still has a power port to warn about or a line to restore."""
+    p = plan(d)
+    return bool(p["warn"] or p["restore"])
+
+
 def wait_for_match(before, wait, interval=POLL_S, clock=time.monotonic, sleep=time.sleep):
-    """Re-check the diff about every INTERVAL s until nothing differs or WAIT
+    """Re-check the diff about every INTERVAL s until nothing actionable differs or WAIT
     s have passed; return the last diff. One check when WAIT <= 0."""
     deadline = clock() + wait
     d = current_diff(before)
-    while d:
+    while actionable(d):
         left = deadline - clock()
         if left <= 0:
             break

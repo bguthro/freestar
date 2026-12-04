@@ -138,8 +138,10 @@ can swap only `pwrled_gpio`.
      it with SET_MODE 1 and SET_LEVEL. It prints each restore and the
      remaining diff; if `/dev/pwm-gpio-misc` can't be opened it says so and
      still prints the diff.
-   - It never drives channels 1–4: a difference there gives a `WARNING`
-     line. Channel 5 (the heater) is left to the imager; channel 0 and lines
+   - It never drives channels 1–4. A power port left as an **input** gives a
+     `WARNING` line. A level difference on a port that is still an output is
+     only reported, because the imager can run a port as PWM (`is_pwm`): port 1
+     was high in 201 of 400 samples (OBSERVED 2026-12-03). Channel 5 (the heater) is left to the imager; channel 0 and lines
      that were inputs are only reported.
    - It exits 1 if a difference remains.
    - **Channel 7 is the mount controller's enable** (OBSERVED 2026-12-03, see

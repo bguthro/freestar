@@ -281,3 +281,24 @@ def test_restore_early_fails_when_a_restore_fails(monkeypatch, tmp_path, capsys)
     monkeypatch.setattr(pr, "drive", bad)
     rc = pr.main(["restore", str(snap), "--early"])
     assert rc == 1 and "restoring ch7 failed" in capsys.readouterr().out
+
+
+def test_plan_ignores_level_on_power_ports_that_stay_outputs():
+    # Port 1 can run PWM (is_pwm), so its level differs from sample to sample
+    # (OBSERVED 2026-12-03: high in 201 of 400 samples). Only a port left as
+    # an input is a problem.
+    before = {**IDLE, 1: ("out", "hi")}
+    after = {**IDLE, 1: ("out", "lo")}
+    assert pr.plan(pr.diff(before, after))["warn"] == []
+    after_in = {**IDLE, 1: ("in", "lo")}
+    assert pr.plan(pr.diff(before, after_in))["warn"] == [1]
+
+
+def test_restore_no_warning_for_a_pwm_power_port(monkeypatch, tmp_path, capsys):
+    snap = tmp_path / "s.json"
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(IDLE))
+    pr.snapshot(str(snap))
+    cur = {**IDLE, 1: ("out", "lo")}
+    monkeypatch.setattr(pr, "read_text", lambda: debugfs(cur))
+    rc = pr.restore(str(snap), 0)
+    assert rc == 0 and "WARNING" not in capsys.readouterr().out

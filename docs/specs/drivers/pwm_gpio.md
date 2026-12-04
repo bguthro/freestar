@@ -261,8 +261,10 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
 
 ## Open questions
 
-- The roles of channels 0, 6, 7 (`esp`), 8, 9, 11, 12 and 13, and confirmation
-  that 1–4 are the external power ports.
+- The roles of channels 0, 6, 8, 9, 11, 12 and 13, and confirmation that 1–4
+  are the external power ports. Port 1 (GPIO 110) ran as PWM at idle on this
+  unit: high in 201 of 400 debugfs samples (OBSERVED 2026-12-03), consistent
+  with the `is_pwm` port setting.
 - **Who sets channel 7 (`esp`, GPIO 84) at boot.** It is `out hi` after
   boot. After any reload of the module, stock or open, the probe leaves it
   an input (`in lo`). Neither `zwoair_imager` nor `air_ble` re-drives it when
