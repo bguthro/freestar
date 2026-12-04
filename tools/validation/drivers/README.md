@@ -58,13 +58,18 @@ unit-tested in `tools/tests/test_validation_summaries.py`.
 
 ## Copying to the scope
 
-From the repository root, the same harness copy serves every module. `scp -r`
-keeps the `conformance/` layout: `swap.sh`, `lib.sh`, `imager.sh` and
-`pwm_restore.py` land in `/tmp/seestar-validation/`, and `conf.py` and the
-`*_conf.py` scripts in `/tmp/seestar-validation/conformance/`.
+From the repository root, the same harness copy serves every module. The
+`tar` pipe keeps the `conformance/` layout: `swap.sh`, `lib.sh`, `imager.sh`
+and `pwm_restore.py` land in `/tmp/seestar-validation/`, and `conf.py` and the
+`*_conf.py` scripts in `/tmp/seestar-validation/conformance/`. It leaves out
+the local, git-ignored `__pycache__` directories (which `scp -r` would copy),
+`COPYFILE_DISABLE=1` keeps macOS `tar` from adding `._*` files, and
+`--no-xattrs` keeps out the extended attributes GNU tar would warn about. It
+works with macOS bsdtar or GNU tar on the host and GNU tar on the unit.
 
     ssh pi@seestar.local 'mkdir -p /tmp/ours /tmp/seestar-validation'
-    scp -r tools/validation/drivers/device/* pi@seestar.local:/tmp/seestar-validation/
+    COPYFILE_DISABLE=1 tar --no-xattrs -C tools/validation/drivers/device --exclude __pycache__ -cf - . \
+      | ssh pi@seestar.local 'tar -xf - -C /tmp/seestar-validation'
 
 Then our module, built by `tools/kernel/build-zwo-drivers.sh` into `out/zwo/`
 (one command per module):
@@ -266,7 +271,7 @@ Extra options:
 | `stop_returns_completed` | 400 at 1.5 ms, STOP after 0.1 s: the return value is > 0 and lies between the count completed before STOP and 400. The reverse leg is the return value + 1 (the partial pulse has risen). PASS prints the values |
 | `backlash_excluded` | net-zero pair, count 10 and backlash 5; remaining never exceeds 10 |
 | `ramp_500us_duration` | net-zero pair of 400 at 500,000 ns, polled every ~1 ms; each train takes < 2 s. PASS prints both durations (compare stock and ours within 5 %) |
-| `start_stop_storm` | 1000 START/STOP cycles of count 1; then mode 0 and no new `Oops`/`BUG`/`WARNING`. `--gating confirmed`: ENABLE high and STOP a random 0–2 ms after START (near the timer's expiries). Otherwise: ENABLE low, DIR flipped every cycle, and STOP after remaining 0 (the STOP-versus-expiry race is not covered) |
+| `start_stop_storm` | 1000 START/STOP cycles of count 1; then mode 0 and no new kernel problem in `dmesg` (`conf.KERNEL_PROBLEM`, below). `--gating confirmed`: ENABLE high and STOP a random 0–2 ms after START (near the timer's expiries). Otherwise: ENABLE low, DIR flipped every cycle, and STOP after remaining 0 (the STOP-versus-expiry race is not covered) |
 | `get_level_mode2_einval` | ENABLE high, a net-zero pair of 2-pulse trains; each ends in mode 2, where GET_LEVEL gives `EINVAL` |
 | `set_level_outside_mode1_einval` | SET_LEVEL 0 on STEP in mode 0 gives `EINVAL`; the mode stays 0 |
 | `set_mode_leaving_2_halts` | `--gating confirmed` only: ENABLE high, START 400 at 1.5 ms, SET_MODE 0 after 50 ms: mode 0, the remaining count no longer falls, the line is `in`. PASS prints the remaining counts (unspecified) and STOP's return afterwards |
@@ -299,7 +304,7 @@ re-applies its heater setting when it restarts). Extra options:
 | `set_mode_2_is_noop` | SET_MODE 2 from mode 0 returns 0; mode stays 0, GPIO 82 stays `in` | no |
 | `set_level_needs_mode_1` | SET_LEVEL 0 in mode 0 gives `EINVAL` | no |
 | `heater_10pct_duty` | period 100,000, duty 10,000, START, 2 s of GPIO 82 samples: mode 2, line `out`, high in 5–15 % of ≥ 100 samples; STOP returns 0 and the line is `in` | 2 s at 10 % |
-| `start_stop_storm` | 1000 START/STOP cycles at 10 %, STOP 0–0.3 ms after START: every STOP returns 0, then mode 0, line `in`, no new `Oops`/`BUG`/`WARNING`. PASS reports the new "not in PWM mode" lines | ~1000 × < 1 ms at 10 % |
+| `start_stop_storm` | 1000 START/STOP cycles at 10 %, STOP 0–0.3 ms after START: every STOP returns 0, then mode 0, line `in`, no new kernel problem in `dmesg` (`conf.KERNEL_PROBLEM`, below). PASS reports the new "not in PWM mode" lines | ~1000 × < 1 ms at 10 % |
 | `set_mode_same_mode` | SET_MODE 1, SET_LEVEL 1, SET_MODE 1 again, then GET_LEVEL and GPIO 82's state: is a SET_MODE to the current mode a no-op (still high) or does it drive low? Stock passes and prints `ref=get_level=…,gpio82=…`; ours is compared with `--stock-ref`. Fails if the heater was on for 0.5 s or more; STOP in `finally` | < 0.5 s static high |
 | `rmmod_during_pwm` | ours and `--holders-stopped` only: 0.1 s at 10 %, STOP, close, `rmmod pwm_gpio`; GPIO 82 released, no oops; `insmod --ko`; node back, GPIO 82 `in`. Fails first if another process holds the node. Afterwards channels 1–4 are inputs (as after any swap) until the imager restarts | 0.1 s at 10 % |
 | `rmmod_during_pwm_running` | ours and `--holders-stopped` only: START at 10 %, close the fd with the PWM running, `rmmod pwm_gpio` after 0.1 s (remove must stop it). GPIO 82 then released, or listed only as `in` / `out lo` (not driven); no oops; `insmod --ko`; node back, GPIO 82 `in` | ~0.1 s at 10 % (more only if rmmod fails; teardown STOPs it) |

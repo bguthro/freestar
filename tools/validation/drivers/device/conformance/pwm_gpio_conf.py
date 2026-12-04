@@ -496,7 +496,8 @@ def after_rmmod_problem(st):
 
 def rmmod_and_reinsert(before):
     """rmmod MODULE (the fd is closed), check GPIO 82 is not left driven and
-    dmesg since BEFORE has no Oops/BUG/WARNING, then insmod --ko and check the
+    dmesg since the mark BEFORE has no kernel problem (conf.KERNEL_PROBLEM),
+    then insmod --ko and check the
     node is back and GPIO 82 is an input. Returns (problems, gpio 82 after rmmod)."""
     problems, st = [], None
     lines_before = save_lines()

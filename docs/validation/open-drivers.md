@@ -28,9 +28,25 @@ Plan: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md`. Harness:
 All three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
 (`68783cc`, pin and channel tables) and the spec rules in
 [`README.md`](../specs/drivers/README.md) (`9b59a93`). The specs did not change
-during implementation: `git diff 98194cd HEAD -- docs/specs/drivers/` is
-empty before this commit. This commit updates `eaf.md` and `pwm_gpio.md` with
-what the runs below showed.
+during implementation: `git diff 98194cd 3503d41^ -- docs/specs/drivers/` is
+empty. Every spec commit since then (`git log 98194cd.. --
+docs/specs/drivers/`) adds what the unit showed, after the modules were
+written:
+
+- `3503d41` (with this document): `eaf` ramp rate (a decrement every second
+  pulse, 359 ms for 400 at 0.5 ms), STOP after a self-ended train and the
+  remaining count after STOP; `pwm_gpio` GET_PWM default, channel 7's boot
+  state, and SET_MODE to the current mode marked INFERRED; `pwrled_gpio`
+  stock conformance confirmations.
+- `bc977e6`: `eaf` ENABLE high blocks steps (the gating check).
+- `65ed66c`, `8184764`, `6383983`: `pwm_gpio` channel 7 is the mount
+  controller enable (strings, then the function test), and its boot
+  timeline.
+- `791fc1b`: `pwm_gpio` power port 1 runs as PWM at idle.
+
+None of them changed a rule the code was written from, except where the
+code was then fixed to match an observation (the ramp, Ruling 11; STOP,
+Ruling 9).
 
 Each implementer worked from:
 
@@ -361,7 +377,12 @@ Behaviour left different on purpose, or chosen where the spec is silent.
 - **Probe fails** if any line can't be requested (stock skips it), and the misc
   device is registered last.
 - **Platform driver name `zwo-pwm-gpio`**, to avoid the in-tree `pwm-gpio`
-  driver of Linux 6.11+. The `compatible` string is unchanged.
+  driver of Linux 6.11+. The `compatible` string is unchanged. Nothing binds
+  by driver name: the DT matches on `compatible`, and userspace uses the
+  module name (`rmmod pwm_gpio`, `rc.local`'s `insmod`) and the node
+  `/dev/pwm-gpio-misc`, both unchanged. `eaf` keeps stock's `zwo-eaf`
+  (spec). `pwrled_gpio`'s platform driver is named `pwrled_gpio`, after the
+  module; the spec does not record stock's name, and nothing depends on it.
 
 ## Not verified
 
