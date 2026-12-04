@@ -2,9 +2,11 @@
 
 This guide takes you from a stock ZWO Seestar S50 to:
 
-- a full, checked backup of its system on your computer;
-- a second copy of that backup somewhere else;
-- proof that your scope's USB recovery mode works;
+- **two** full, checked backups of its system, made two different ways:
+  one over the network (SSH) and one over USB-C;
+- proof that your scope's USB recovery mode works (the second backup is
+  that proof);
+- a second copy of both backups somewhere else;
 - a **backup marker** on the scope, which Freestar's installer checks for.
 
 Follow the steps in order. Every step says what to **Do**, what **You should
@@ -23,18 +25,18 @@ won't boot.
 **You need:**
 
 - A computer running **macOS or Linux**. (Windows isn't supported yet.)
-- A **USB-C data cable**. Many charging cables carry no data. If step 8
+- A **USB-C data cable**. Many charging cables carry no data. If step 7
   shows no device, the cable is the first suspect.
-- **About 8 GB free** for the backup, plus as much again for the step 8
-  check, which you can delete afterwards.
+- **About 10 GB free**: about 2.2 GB for each backup, and as much again
+  for the archive in step 8.
 - **About an hour.** Most of it is waiting.
 - Access to the Freestar repository on GitHub
   (`https://github.com/bguthro/freestar`).
 - The scope **on and connected** to the same network as your computer
   (station mode, through the app), or your computer joined to the scope's
   own Wi-Fi.
-- For step 8, you'll **take the battery out** and press the **reset
-  button** on the bottom of the scope. Read step 8 before starting, so you
+- For step 7, you'll **take the battery out** and press the **reset
+  button** on the bottom of the scope. Read step 7 before starting, so you
   know where they are.
 
 Don't start an imaging session or a firmware update while you work through
@@ -164,7 +166,7 @@ wrote …/freestar-loader/rv1126_loader_v1.16.111.bin
   to step 3.
 - A `git clone` network error: check your internet connection and retry.
 
-## 5. Take the backup
+## 5. Take the SSH backup
 
 This copies the scope's system partitions to `~/freestar-backup`,
 compressed, and checks every image on the scope and again on your
@@ -177,10 +179,13 @@ computer. It leaves out the large partition that holds your astrophotos
 freestar-backup --user pi --host <HOST> --out ~/freestar-backup --compress
 ```
 
-It takes roughly 15–40 minutes over Wi-Fi. Leave the scope alone while it
-runs.
+It takes roughly 15 minutes over Wi-Fi (13 minutes on the reference unit).
+Leave the scope alone while it runs, and don't use it between this step
+and step 7, so the two backups capture the same system.
 
-**You should see:** it ends with these two lines:
+**You should see:** a few progress lines, possibly including
+`WARNING: device file /boot/ASIAIR_Config.txt not present on this unit;
+skipping`, which is normal on an S50. It ends with these two lines:
 
 ```
 backup complete: …/freestar-backup/manifest.json
@@ -188,7 +193,7 @@ backup marker written: /home/pi/freestar/backup-marker.json
 ```
 
 `~/freestar-backup` holds a `manifest.json` and a set of `.img.zst` files,
-about 2.5 GB in all.
+about 2.2 GB in all.
 
 **If not:**
 - `root not read-only; refusing inconsistent backup`: the scope's system is
@@ -214,39 +219,19 @@ freestar-backup --verify-only ~/freestar-backup --deep
 and go back to step 5. If the second backup fails the check too, stop and
 report the output: something is wrong with the disk you're saving to.
 
-## 7. Keep a second copy
+## 7. Take the USB backup (and prove recovery mode works)
 
-One copy on one computer isn't a backup you can count on. Make an archive,
-store it on a different disk or machine, and check it there.
+This step makes your **second, independent backup**, over USB-C in the
+scope's **Maskrom** mode, and keeps it.
 
-**Do:**
+- **Why a second one:** the SSH backup copies the `pi` partition (your
+  settings and calibration) while the scope is running. Over USB nothing is
+  running, so every partition is copied in a fully consistent state.
+- **It also proves recovery works.** If your scope ever stops booting,
+  recovery happens exactly this way. Doing it now, while everything works,
+  proves that your scope, cable and computer can reach that mode.
 
-1. Make the archive and its checksum:
-   ```sh
-   tar -C ~ -cf - freestar-backup | zstd -T0 -o ~/freestar-backup.tar.zst
-   shasum -a 256 ~/freestar-backup.tar.zst > ~/freestar-backup.tar.zst.sha256
-   ```
-   (On Linux, `sha256sum` works the same as `shasum -a 256`.)
-2. Copy both files to the other disk or machine, by whatever means you
-   like (an external drive, `rsync` over SSH, …).
-3. **On that other disk or machine**, in the folder holding both files:
-   ```sh
-   shasum -a 256 -c freestar-backup.tar.zst.sha256
-   ```
-
-**You should see:** `freestar-backup.tar.zst: OK`.
-
-**If not:** copy it again. If it still fails, copy it a different way.
-Copies over SMB (Windows file sharing) have silently corrupted large files
-before, which is why this check exists.
-
-## 8. Rehearse USB recovery mode (read-only)
-
-If your scope ever stops booting, recovery happens over USB-C in the
-scope's **Maskrom** mode. This step proves now, while everything works,
-that your scope, cable and computer can reach that mode. It **only
-reads** from the scope: it takes a second backup over USB and compares it
-with the first.
+It **only reads** from the scope.
 
 **Do:**
 
@@ -262,11 +247,11 @@ with the first.
 4. Take the USB backup. The tool switches the scope into Maskrom and loads
    the loader itself:
    ```sh
-   freestar-backup --via usb --out ~/freestar-usb-check --loader ~/freestar-loader/rv1126_loader_v1.16.111.bin --compress
+   freestar-backup --via usb --out ~/freestar-usb-backup --loader ~/freestar-loader/rv1126_loader_v1.16.111.bin --compress
    ```
 5. Compare it with your SSH backup:
    ```sh
-   python3 -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); s=lambda m:{p["name"]:p["sha256"] for p in m["partitions"]}; [print(n, "MATCH" if s(a)[n]==s(b).get(n) else "DIFFER") for n in ("uboot","boot","rootfs")]' ~/freestar-backup/manifest.json ~/freestar-usb-check/manifest.json
+   python3 -c 'import json,sys; a,b=(json.load(open(p)) for p in sys.argv[1:]); s=lambda m:{p["name"]:p["sha256"] for p in m["partitions"]}; [print(n, "MATCH" if s(a)[n]==s(b).get(n) else "DIFFER") for n in ("uboot","boot","rootfs")]' ~/freestar-backup/manifest.json ~/freestar-usb-backup/manifest.json
    ```
 6. Leave Maskrom, put the battery back, and start the scope:
    ```sh
@@ -274,15 +259,20 @@ with the first.
    ```
    Unplug USB-C, reinstall the battery, and press the power button. The
    scope should start normally.
-7. Once you've seen `MATCH` three times, delete the check copy:
-   `rm -rf ~/freestar-usb-check`.
+7. Check the USB backup the same way as step 6:
+   ```sh
+   freestar-backup --verify-only ~/freestar-usb-backup --deep
+   ```
 
 **You should see:**
 - after item 3, a line ending in `Loader` or `Maskrom`, for example
   `DevNo=1	Vid=0x2207,Pid=0x110b,LocationID=…	Loader`;
-- item 4 ends with `backup complete: …/freestar-usb-check/manifest.json`. It
+- item 4 ends with `backup complete: …/freestar-usb-backup/manifest.json`. It
   takes about 6 minutes;
-- item 5 prints `uboot MATCH`, `boot MATCH`, `rootfs MATCH`.
+- item 5 prints `uboot MATCH`, `boot MATCH`, `rootfs MATCH`. (The `pi`
+  partition isn't compared: it changes whenever the scope runs, which is
+  why the USB copy of it is worth having);
+- item 7 prints `OK: all images verified`.
 
 **If not:**
 - Item 3 prints `not found any devices!`: unplug, check that the battery is
@@ -293,10 +283,40 @@ with the first.
   go on to install Freestar.
 - Item 4 fails: run `rkdeveloptool rd`, unplug, and start again from
   item 1. If it fails again, stop and report the output.
-- Item 5 shows `DIFFER`: stop and report it. Keep both backups.
+- Item 5 shows `DIFFER`: if you used the scope between step 5 and now,
+  `rootfs` can differ. Otherwise stop and report it. Keep both backups.
+- Item 7 lists a problem: delete `~/freestar-usb-backup` and repeat this
+  step from item 1.
 - **Never** run `freestar-restore` or any `rkdeveloptool` command other than
-  the ones above during this rehearsal. Nothing here should write to the
+  the ones above during this step. Nothing here should write to the
   scope.
+
+## 8. Keep a second copy of both backups
+
+Two backups on one computer still aren't backups you can count on: one
+disk failure loses both. Archive them together, store the archive on a
+different disk or machine, and check it there.
+
+**Do:**
+
+1. Make the archive and its checksum:
+   ```sh
+   tar -C ~ -cf - freestar-backup freestar-usb-backup | zstd -T0 -o ~/freestar-backup.tar.zst
+   shasum -a 256 ~/freestar-backup.tar.zst > ~/freestar-backup.tar.zst.sha256
+   ```
+   (On Linux, `sha256sum` works the same as `shasum -a 256`.)
+2. Copy both files to the other disk or machine, by whatever means you
+   like (an external drive, `rsync` over SSH, …).
+3. **On that other disk or machine**, in the folder holding both files:
+   ```sh
+   shasum -a 256 -c freestar-backup.tar.zst.sha256
+   ```
+
+**You should see:** `freestar-backup.tar.zst: OK`.
+
+**If not:** copy it again. If it still fails, copy it a different way.
+Copies over SMB (Windows file sharing) have silently corrupted large files
+before, which is why this check exists.
 
 ## 9. Check the backup marker
 
@@ -326,7 +346,7 @@ ssh pi@<HOST> cat /home/pi/freestar/backup-marker.json
   `backup marker written: /home/pi/freestar/backup-marker.json`.
 - SSH fails: see step 2.
 
-You're done. Keep both copies of the backup for as long as you run
+You're done. Keep both backups, and the second copy, for as long as you run
 Freestar.
 
 ## 10. For AI agents following this guide
@@ -343,7 +363,7 @@ If you're an AI agent helping someone through this guide:
 - Every physical action is the person's: the battery, the reset button, the
   cable, the power button. Tell them exactly what to do, then wait for them
   to say it's done.
-- Don't delete `~/freestar-backup` or the second copy, except where step 5 or
-  6 says to after a failed backup.
+- Don't delete `~/freestar-backup`, `~/freestar-usb-backup` or the second
+  copy, except where steps 5–7 say to after a failed backup.
 - Don't put the scope's password, SSH keys, or the backup files anywhere
   except where this guide says.

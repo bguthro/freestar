@@ -50,8 +50,11 @@ def test_guide_never_tells_you_to_restore():
 def test_guide_has_every_section():
     text = GUIDE.read_text()
     heads = [h.lower() for h in re.findall(r"^## (.+)$", text, re.M)]
-    want = ["before you start", "ssh", "install", "loader", "take the backup", "check",
-            "second copy", "rehearse", "marker", "ai agents"]
+    # Two independent backups (owner, 2026-12-04): SSH first (hashed on the
+    # scope too, writes the marker), then USB/Maskrom (nothing mounted), then
+    # both archived to a second place.
+    want = ["before you start", "ssh access", "install", "loader", "take the ssh backup",
+            "check", "usb backup", "second copy", "marker", "ai agents"]
     pos = []
     for w in want:
         idx = next((i for i, h in enumerate(heads) if w in h), None)
@@ -75,3 +78,14 @@ def test_guide_has_no_home_paths():
     text = GUIDE.read_text()
     assert "/Users/" not in text
     assert not re.search(r"/home/(?!pi\b)[a-z]", text)
+
+
+def test_usb_backup_is_kept():
+    text = GUIDE.read_text()
+    assert "~/freestar-usb-backup" in text
+    assert "rm -rf ~/freestar-usb" not in text
+    assert "usb-check" not in text
+    # the second copy archives both backups
+    second = re.split(r"^## ", text, flags=re.M)
+    sec = next(s for s in second if "second copy" in s.splitlines()[0].lower())
+    assert "freestar-backup" in sec and "freestar-usb-backup" in sec
