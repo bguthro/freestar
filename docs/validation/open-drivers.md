@@ -19,16 +19,16 @@ has no beeper DT node and no `zwo-beeper` module. It is built and host-tested
 only; see [`zwo-beeper`](#zwo-beeper-built-load-only-check-on-the-unit) under Results.
 
 `imx462` (the camera sensor) is the public Firefly driver with ZWO's
-documented changes applied. It is built and host-tested only, **not run on
-the unit**: a runtime reload of the camera stack took the unit offline on
-2026-12-03 (`kernel-source.md`), so a test needs a boot-time load, which is
-the owner's decision. See [`imx462`](#imx462-built-not-run-on-the-unit).
+documented changes applied. A runtime reload of the camera stack took the
+unit offline on 2026-12-03 (`kernel-source.md`), so it was tested with a
+**boot-time load on 2026-12-04**, together with `video_rkcif`. See
+[`imx462`](#imx462-boot-time-test-2026-12-04).
 
 `video_rkcif` (the Rockchip CIF capture driver, `video_rkcif.ko`) is the
 public Firefly v2.2.5e `rockchip/cif` driver with ZWO's documented
-changes applied. Like `imx462` it is built and host-tested only, **not run
-on the unit**, for the same reason. See
-[`video_rkcif`](#video_rkcif-built-not-run-on-the-unit).
+changes applied. It had the same boot-time test on 2026-12-04, together
+with `imx462`. See
+[`video_rkcif`](#video_rkcif-boot-time-test-2026-12-04).
 
 Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 `docs/superpowers/plans/2026-12-03-open-zwo-beeper.md`. Harness:
@@ -376,9 +376,9 @@ and the driver was listed with no device bound. There was no
 `/dev/zwo-beeper` and no new dmesg lines. The ring, ioctls and sysfs can only
 be exercised on a board with the v3.3.1+ beeper DT node.
 
-### `imx462` (built, not run on the unit)
+### `imx462` (boot-time test 2026-12-04)
 
-Built at `c61185d` (matching the spec as of `e592a4e`) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
+Built at `274ef61` (matching the spec as of `a8e5528`) with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
 builds gave the same sha256 for every module; no compiler warnings;
 vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8`. `modinfo`: `license:
 GPL v2`, `description: Sony imx462 sensor driver`, `alias:
@@ -388,10 +388,11 @@ as the spec's "Sources". Every undefined symbol is a kernel export (no
 
 | driver | sha256 |
 |---|---|
-| `imx462` | `3db99e4d203da8d68063f1843c8f035d0f4bccdd0e0df83013367e0335697197` |
+| `imx462` | `2b695c44bd730d6a1ea71293795bf649e95350c5306db7e4dea2bc9c702849bb` |
+| `imx462` at `c61185d`, the build tested on the unit | `3db99e4d203da8d68063f1843c8f035d0f4bccdd0e0df83013367e0335697197` |
 
-Host checks at `c61185d`: `make -C drivers/zwo/tests` gives 0 failures for
-all six host tests, and the tools suite 415 passed. The `e592a4e` round
+Host checks at `274ef61`: `make -C drivers/zwo/tests` gives 0 failures for
+all six host tests, and the tools suite 422 passed (415 at `c61185d`). The `e592a4e` round
 added the `set_fmt` mode-choice tests (fourcc, size, ties, no match), which
 gave 17 failures against a stub first. The `fbfdfeb` round
 changed the tests first (slave period, LVDS codes, test-pattern maximum,
@@ -403,13 +404,28 @@ was replaced in the `fbfdfeb` round). They also added a
 test that pins both mode tables (`imx462_regs.h`): 78/81 entries and every
 row the spec adds, changes or removes.
 
-**Not run on the unit.** The module replaces the camera sensor driver,
-which `zwoair_imager` and ZWO's `video_rkcif` depend on; it loads from
-`modules.alias` at boot. A runtime reload of that stack took the unit
-offline on 2026-12-03, so any test needs a boot-time load, approved by the
-owner.
+**Boot-time test 2026-12-04** (OBSERVED). The open `imx462` `3db99e4d…`
+and `video_rkcif` `0b5569d7…` were loaded at boot through the one-shot arm
+(`tools/validation/drivers/boot/`) and compared against stock on the same
+unit with the same script (`tools/validation/drivers/boot/camtest.sh`):
 
-### `video_rkcif` (built, not run on the unit)
+- both probes clean;
+- the media graph identical to stock;
+- the controls identical except `analogue_gain` maximum 238 against stock's
+  240. Fixed in `274ef61` (spec `a8e5528`, `2b695c44…`); that build has not
+  yet run on the unit;
+- a 1000-line capture of 6 frames: mean 19,565 (stock 19,570), frame
+  interval mean 74 ms (stock 70 ms);
+- a 110,000-line slave exposure: frame interval 3190.0 ms (stock 3190.1),
+  which is 110,000 × 29 µs; the master GPIO high, and the hrtimer and PWM
+  active during the exposure and released afterwards;
+- the imager resumed and reopened both nodes; no Oops or WARNING.
+
+Not tested: ROI/S_SELECTION, the sensor-offset path through the imager's
+own capture, HDR mode, the `cam_s_*` sysfs attributes, and a stack in the
+app.
+
+### `video_rkcif` (boot-time test 2026-12-04)
 
 Built at `9542067` with `tools/kernel/build-zwo-drivers.sh`. Two
 consecutive builds gave the same sha256; no compiler warnings, and none
@@ -447,10 +463,13 @@ crop plus offset at full size and for an ROI. The §4 and crop-plus-offset
 tests ran first against a stub with the public bound: 7 CHECK failures,
 then 0 (`77be032`).
 
-**Not run on the unit.** `video_rkcif` is the capture driver under
-`zwoair_imager`, `librkaiq` and `rkisp`. A runtime reload of the camera
-stack took the unit offline on 2026-12-03, so any test needs a boot-time
-load, approved by the owner.
+**Boot-time test 2026-12-04** (OBSERVED): run with the open `imx462`; see
+[`imx462`](#imx462-boot-time-test-2026-12-04) for the method and results.
+`0b5569d7…` probed clean, the media graph was identical to stock, captures
+and the 110,000-line slave exposure matched stock, and the imager resumed
+and reopened both nodes with no Oops or WARNING. Not tested: ROI/
+S_SELECTION, the sensor-offset path through the imager's own capture, HDR
+mode, and a stack in the app.
 
 ### Unit state after the runs
 
@@ -666,8 +685,8 @@ The plan's rulings first, then choices where the spec is silent.
 
 ### `imx462`
 
-**Rulings** where the spec is unresolved or silent (all not run on the
-unit):
+**Rulings** where the spec is unresolved or silent (only the parts listed
+under the boot-time test above have run on the unit):
 
 1. **Regulators:** the public three names (`avdd`, `dovdd`, `dvdd`) are
    kept and each is requested optionally; only those present are enabled,
@@ -773,8 +792,8 @@ unit):
 
 ### `video_rkcif`
 
-**Rulings** where the spec is unresolved or silent (all not run on the
-unit):
+**Rulings** where the spec is unresolved or silent (only the parts listed
+under the boot-time test above have run on the unit):
 
 1. **Base:** the 15 `.c`/`.h` files of the public directory, verbatim. Its
    `Makefile` and `Kconfig` are not copied; `video_rkcif/Kbuild` (ours)
@@ -865,15 +884,15 @@ runs the second forward (ruling 11).
 
 ## Not verified
 
-- **`imx462`: nothing has run on hardware.** Not loaded, so the power
-  sequence, the HWID and chip-id checks, the tables, the crop, master and
-  slave streaming, XVS/XHS timing and the ioctls are untested. The
+- **`imx462` beyond the 2026-12-04 boot-time test:** ROI/S_SELECTION,
+  HDR mode, the `cam_s_*` sysfs attributes and a stack in the app are
+  untested, and the gain fix (`274ef61`) has not run on the unit. The
   `CONFIG_COMPAT` ioctl path is not compiled for this 32-bit kernel.
-- **`video_rkcif`: nothing has run on hardware.** The offset and the §4
-  tolerance, the S_SELECTION forwarding (both steps), S_CROP/G_CROP/
-  G_SELECTION, the set_fmt forward, the LVDS selection and the reset path
-  are untested. That stream-on passes with the open `imx462` at full size
-  and for an ROI is shown only by the host test of the arithmetic.
+- **`video_rkcif` beyond the 2026-12-04 boot-time test:** ROI/
+  S_SELECTION (both forwarding steps), the sensor-offset path through the
+  imager's own capture, S_CROP/G_CROP/G_SELECTION, the LVDS selection and
+  the reset path are untested. That stream-on passes for an ROI is shown
+  only by the host test of the arithmetic.
 - **`zwo-beeper` on the unit:** only the load-only check has run (it passed,
   2026-12-03). Its ring, ioctls and sysfs have never run on hardware, since no
   available unit has the beeper DT node.
