@@ -646,6 +646,15 @@ Stock restored (2026-12-03): `lsmod` shows `pwrled_gpio`, `eaf` and
 them (the imager, the file server and `air_ble`) is running. The temporary copies
 under `/tmp` on the unit were removed.
 
+Boot hooks removed (2026-12-04, at the owner's request): `uninstall.sh` put
+back the saved `/etc/rc.local` (sha256 check OK, `3a467504d171`, no
+`seestar-open-camera` line), and deleted the blacklist
+`/etc/modprobe.d/seestar-open-camera.conf` and the loader
+`/usr/local/sbin/seestar-open-camera.sh`. The root filesystem is read-only
+again. Every boot now loads stock exactly as the factory image does. The
+logs, snapshots and our modules under `/home/pi/seestar-open` were left in
+place.
+
 ## Rulings
 
 Made during execution, in order.
