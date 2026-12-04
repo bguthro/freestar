@@ -160,7 +160,7 @@ docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
 module in `drivers/zwo/Kbuild` against the object tree, and copies the `.ko`
 files to OUT. It fails unless each module's vermagic is exactly
 `4.19.111 SMP preempt mod_unload ARMv7 p2v8`, and prints each one's sha256.
-Today it builds `pwrled_gpio`.
+It builds all three open drivers: `pwrled_gpio`, `eaf` and `pwm_gpio`.
 
 ```sh
 docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj:ro \
@@ -172,15 +172,23 @@ The object tree can be mounted read-only: `make M=` writes only into the copy.
 The logic headers have host tests: `make -C drivers/zwo/tests`. On-unit
 checks: `tools/validation/drivers/README.md` (conformance and A/B).
 
-ZWO's `pwrled_gpio` has an open replacement (built above). Open replacements
-for `eaf` and `pwm_gpio` are in progress. Still binary-only: ZWO's `eaf`,
-`pwm_gpio` and `zwo-beeper` (clean-room specs in `docs/specs/drivers/`),
-`ak09915` and `galcore_puma`.
-- `ak09915` is the magnetometer: GPL, by InvenSense, built in ZWO's tree. It
-  isn't in Firefly's or Rockchip's trees, and no public source was found.
-- `galcore_puma` is Rockchip's NPU driver, an out-of-tree prebuilt.
+ZWO's `pwrled_gpio`, `eaf` and `pwm_gpio` have open replacements (built
+above), validated by runtime swaps on the unit against stock: provenance,
+results and differences from stock are in
+[`docs/validation/open-drivers.md`](../../docs/validation/open-drivers.md).
+Still binary-only (see `docs/validation/kernel-source.md`):
+- the camera modules in ZWO's revisions: `imx462` (the unit runs 00.01.09;
+  public copies are 00.01.00) and `video_rkcif` (same version string as public
+  v00.01.0a, but different code);
+- `zwo-beeper` (clean-room spec in `docs/specs/drivers/`; not installed on
+  firmware 7.75, shipped by update packages from app v3.3.1);
+- `ak09915`, the magnetometer: GPL, by InvenSense, built in ZWO's tree. It
+  isn't in Firefly's or Rockchip's trees, and no public source was found;
+- `galcore_puma`, Rockchip's NPU driver, an out-of-tree prebuilt;
+- `bcmdhd` (WiFi): the SDK has an older release; the matching vendor source
+  was not located.
 
-Both load unchanged on our kernel (boot probe).
+`ak09915` and `galcore_puma` load unchanged on our kernel (boot probe).
 
 The gadget, exFAT and IMU modules were also swapped in on the unit at runtime and
 worked (see `docs/validation/kernel-source.md`).

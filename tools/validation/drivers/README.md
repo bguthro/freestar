@@ -56,18 +56,36 @@ by hand, so a host script's cleanup cannot delete them mid-session. Run them as:
 (do not run the seestar_alp server at the same time). The summary parsers are
 unit-tested in `tools/tests/test_validation_summaries.py`.
 
-## Swapping a module
+## Copying to the scope
+
+From the repository root, the same harness copy serves every module. `scp -r`
+keeps the `conformance/` layout: `swap.sh`, `lib.sh`, `imager.sh` and
+`pwm_restore.py` land in `/tmp/seestar-validation/`, and `conf.py` and the
+`*_conf.py` scripts in `/tmp/seestar-validation/conformance/`.
 
     ssh pi@seestar.local 'mkdir -p /tmp/ours /tmp/seestar-validation'
-    scp device/swap.sh device/lib.sh device/pwm_restore.py pi@seestar.local:/tmp/seestar-validation/
-    scp our.ko pi@seestar.local:/tmp/ours/eaf.ko
+    scp -r tools/validation/drivers/device/* pi@seestar.local:/tmp/seestar-validation/
+
+Then our module, built by `tools/kernel/build-zwo-drivers.sh` into `out/zwo/`
+(one command per module):
+
+    scp out/zwo/pwrled_gpio.ko pi@seestar.local:/tmp/ours/   # pwrled_gpio
+    scp out/zwo/eaf.ko pi@seestar.local:/tmp/ours/           # eaf
+    scp out/zwo/pwm_gpio.ko pi@seestar.local:/tmp/ours/      # pwm_gpio
+
+`/tmp/ours/<module>.ko` is the default `OURS_KO` of `swap.sh` and the default
+`--ko` of each `*_conf.py`.
+
+## Swapping a module
+
     ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf ours --stop-holders'
     ... run the checks ...
     ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/swap.sh eaf stock --stop-holders'
 
-(`swap.sh` needs `lib.sh` in the same directory; `--stop-holders` may go
-anywhere after the script name). Our module must keep the stock module
-name and device node, so the app and `rc.local` find it.
+(`swap.sh` needs `lib.sh` in the same directory, and for `pwm_gpio` also
+`pwm_restore.py`; `--stop-holders` may go anywhere after the script name).
+Our module must keep the stock module name and device node, so the app and
+`rc.local` find it.
 
 Holders (OBSERVED 2026-12-02):
 
@@ -94,8 +112,9 @@ can swap only `pwrled_gpio`.
    holders and exits 1.
 3. It swaps the module, resumes the daemon and waits for the imager.
 4. It waits up to 30 s for the imager to relaunch the file server. The
-   imager's strings contain a launch command for it (INFERRED that a fresh
-   imager runs it; when is unknown). If it doesn't come back, the script
+   imager's strings contain a launch command for it (found by the controller
+   with `strings` on the unit; INFERRED that a fresh imager runs it; when is
+   unknown). If it doesn't come back, the script
    starts it detached (`setsid sudo …/zwoair_file_server`) from its recorded
    cwd, without the imager's `killall -2 nginx`.
 5. For `pwm_gpio`, it restarts `air_ble` detached, as its recorded user
@@ -107,10 +126,14 @@ can swap only `pwrled_gpio`.
    until a reboot (OBSERVED 2026-12-02).
    - Before `rmmod`, `swap.sh` saves the 14 lines (`pwm_restore.py snapshot
      /tmp/pwm_gpio_lines.json`).
-   - After the imager and the holders are back, `pwm_restore.py restore`
-     waits 10 s, then sets every channel 6–13 that was an output and now
-     differs back to it with SET_MODE 1 and SET_LEVEL. It prints each restore
-     and the remaining diff.
+   - After the imager and the holders are back, `pwm_restore.py restore
+     --wait 30` re-checks the diff about every 2 s for up to 30 s, and stops
+     early once nothing differs (the imager may take more than 10 s to
+     re-drive channels 1–4; OBSERVED 2026-12-03). Only at the deadline does
+     it set every channel 6–13 that was an output and still differs back to
+     it with SET_MODE 1 and SET_LEVEL. It prints each restore and the
+     remaining diff; if `/dev/pwm-gpio-misc` can't be opened it says so and
+     still prints the diff.
    - It never drives channels 1–4: a difference there gives a `WARNING`
      line. Channel 5 (the heater) is left to the imager; channel 0 and lines
      that were inputs are only reported.
@@ -131,15 +154,15 @@ against the **stock** module first, which shows the test matches reality, and
 then against ours. Running one is a physical action (the LED changes colour
 for about 30 s): only with the owner's approval for that run.
 
-Copy the scripts into one directory and stop the imager, so nothing else writes
-the driver:
+Copy the harness as in [Copying to the scope](#copying-to-the-scope) and stop
+the imager, so nothing else writes the driver. For `pwrled_gpio`:
 
-    ssh pi@seestar.local 'mkdir -p /tmp/seestar-validation'
-    scp device/lib.sh device/imager.sh device/conformance/conf.py \
-        device/conformance/pwrled_conf.py pi@seestar.local:/tmp/seestar-validation/
     ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/imager.sh stop'
-    ssh pi@seestar.local 'sudo python3 /tmp/seestar-validation/pwrled_conf.py --which stock'
+    ssh pi@seestar.local 'sudo python3 /tmp/seestar-validation/conformance/pwrled_conf.py --which stock'
     ssh pi@seestar.local 'sudo sh /tmp/seestar-validation/imager.sh start'
+
+The others run the same way: `conformance/eaf_conf.py` and
+`conformance/pwm_gpio_conf.py` in `/tmp/seestar-validation/`.
 
 Options of every `*_conf.py`:
 
@@ -166,7 +189,7 @@ back at exit, also after a failure.
 | `read_reports_last_cmd` | after `5` the read buffer holds `5`; `read()` returns 0 (stock) or the text length (ours, as the spec recommends) |
 | `steady_levels` | for `0`, `1`, `2`, `3`, `10`, GPIO 85/86/87 levels equal the group mask (raw high = on) |
 | `invalid_keeps_lines` | after `2` then `x` (`EFAULT`), line 86 is still high |
-| `rmmod_during_breathe` | ours only: `9`, `rmmod pwrled_gpio`, no new `Oops`/`BUG`/`WARNING` in `dmesg`, `insmod --ko` again, `/dev/pwrled-misc` back |
+| `rmmod_during_breathe` | ours only: `9`, `rmmod pwrled_gpio`, no new kernel problem in `dmesg` (see below), `insmod --ko` again, `/dev/pwrled-misc` back |
 
 `eaf_conf.py` (`docs/specs/drivers/eaf.md`) **moves the focuser**. Channel 3
 is STEP, 6 is DIR (0 = towards higher positions) and 10 is ENABLE
@@ -236,12 +259,16 @@ re-applies its heater setting when it restarts). Extra options:
 | `rmmod_during_pwm_running` | ours and `--holders-stopped` only: START at 10 %, close the fd with the PWM running, `rmmod pwm_gpio` after 0.1 s (remove must stop it). GPIO 82 then released, or listed only as `in` / `out lo` (not driven); no oops; `insmod --ko`; node back, GPIO 82 `in` | ~0.1 s at 10 % (more only if rmmod fails; teardown STOPs it) |
 
 Both `rmmod_*` cases also reprobe all 14 lines as inputs.
-- They save the lines to `/tmp/pwm_gpio_lines.json` before `rmmod` (with
-  `pwm_restore.py` copied next to the script).
+- They save the lines to `/tmp/pwm_gpio_lines.json` before `rmmod`. That
+  needs `pwm_restore.py`: next to the script, or one directory up as the
+  copy above leaves it (`/tmp/seestar-validation/pwm_restore.py`).
 - After `insmod` they print a `# WARNING` with the diff. They don't restore
   it themselves: this script drives channel 5 only.
-- After `imager.sh start`, run `python3 pwm_restore.py restore
-  /tmp/pwm_gpio_lines.json --wait 10` as root.
+- After `imager.sh start`, run `python3 /tmp/seestar-validation/pwm_restore.py
+  restore /tmp/pwm_gpio_lines.json --wait 30` as root.
+
+The `dmesg` checks of all three scripts use one pattern, `conf.KERNEL_PROBLEM`:
+`Oops`, `BUG:`, `WARNING:` or `hrtimer: interrupt took` (not `DEBUG:`).
 
 The runner's helpers are unit-tested in `tools/tests/test_conformance_conf.py`;
 `eaf_conf.py`'s helpers, and its cases against a fake driver that follows the

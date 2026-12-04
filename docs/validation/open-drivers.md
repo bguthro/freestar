@@ -7,7 +7,7 @@ Open GPL-2.0 replacements for three ZWO kernel modules on the Seestar S50:
 (`tools/kernel/build-zwo-drivers.sh`), and `modinfo -F vermagic` gives stock's
 exact `4.19.111 SMP preempt mod_unload ARMv7 p2v8`.
 
-They were validated on 2026-12-02 by **runtime swaps** on the unit (firmware
+They were validated on 2026-12-02 and 2026-12-03 by **runtime swaps** on the unit (firmware
 7.75, app 3.2.0), with the stock kernel. `/lib/modules` and `rc.local` were not
 touched, so a reboot always loads stock. Making the open drivers the default
 is out of scope here.
@@ -46,15 +46,18 @@ Each implementer worked from:
   the GET_PWM default of (1,000,000,000, 0) on `pwm_gpio` channel 5. These
   went into the code and are recorded in the specs by this commit.
 
-The holder tooling (`swap.sh --stop-holders`, not a driver) also used one fact
-from the controller's read-only notes on the imager: its strings contain a
-launch command for `zwoair_file_server`. It shaped only the file-server
-relaunch wait and fallback, not any module.
+The holder tooling (`swap.sh --stop-holders`, not a driver) also used one
+fact about the imager. The controller, not an implementer, ran `strings` on
+the `zwoair_imager` binary on the unit and learned that the imager relaunches
+the file server (`zwoair_file_server`). That fact was used only for the holder
+tooling (the file-server relaunch wait and fallback), never for any module.
 
 ### Statement
 
-No decompiler output, unpacked firmware package, or ZWO binary (`.ko` in a
-disassembler or decompiler) was read during implementation. Each driver task
+No driver binary, decompiler output or unpacked firmware copy was read by
+anyone writing module code. The one ZWO binary examined at all was
+`zwoair_imager`, with `strings`, by the controller, on the unit, for the
+tooling fact above. Each driver task
 was given to a fresh agent session that had never loaded decompiler output.
 Those sessions never connected to the unit (Ruling 1), and their dispatches
 carried no ZWO details from outside the specs (Ruling 3), apart from the
@@ -64,18 +67,25 @@ was written from.
 
 ## Results
 
-Every device run was on 2026-12-02 and was approved by the owner in advance.
-The `eaf` and `pwm_gpio` runs happened overnight, so nobody watched them; the
+The device runs were on 2026-12-02 and 2026-12-03, each approved by the owner
+in advance. The 2026-12-02 `eaf` and `pwm_gpio` runs happened overnight, so nobody watched them; the
 `pwrled_gpio` A/B had the owner watching. Hashes are sha256 prefixes of the
 `.ko` actually copied to the unit. The builds are **not bit-reproducible**:
 the random build directory is embedded in the object. A hash therefore
 identifies the file that was tested, not the source.
 
-| driver | stock `.ko` | ours tested | source at HEAD vs tested |
+| driver | stock `.ko` | ours tested on the unit | later builds (**not run on the unit**) |
 |---|---|---|---|
-| `pwrled_gpio` | `432c7108f678` | `dcb8680d03eb` (built at `cc9bedd`) | same driver source; later commits only touched the shared `Kbuild` |
-| `eaf` | `7039f119c5c3` | `9d24f873a9ac` (built at `d557160`) | same driver source; later commits only touched `Kbuild` |
-| `pwm_gpio` | `88ff9a7788fc` (factory rootfs build) | `42f0c5d619db` (built at `2c1067e`) | **changed**: `f45733b` (timer comment, `mutex_destroy` in remove) rebuilt it as `de925d608f9b`. **That build was not run on the unit** |
+| `pwrled_gpio` | `432c7108f678` | `dcb8680d03eb` (built at `cc9bedd`) | `4ee66579cdb8` (final-review fixes: `.suppress_bind_attrs`, `mutex_destroy` in remove) |
+| `eaf` | `7039f119c5c3` | `9d24f873a9ac` (built at `d557160`) | `4949bea53298` (final-review fixes: re-arm comment, `mutex_destroy` in remove) |
+| `pwm_gpio` | `88ff9a7788fc` (factory rootfs build) | `42f0c5d619db` (built at `2c1067e`) | `de925d608f9b` (`f45733b`: timer comment, `mutex_destroy` in remove; Ruling 13), then `36308d6e3b81` (rebuilt with the others, same source as `f45733b`) |
+
+Only the "ours tested on the unit" column was run on the unit. Every module
+was rebuilt after the final review, so **no current build has been run on the
+unit**. The rebuild (`tools/kernel/build-zwo-drivers.sh`) gave vermagic
+`4.19.111 SMP preempt mod_unload ARMv7 p2v8` for all three.
+
+**Retest of rebuilt modules: <controller fills>**
 
 ### `pwrled_gpio`
 
@@ -101,14 +111,14 @@ identifies the file that was tested, not the source.
   - The FAIL was `count_and_remaining`: STOP after a train that had ended by
     itself returned 20, not 0. That is the stock behaviour, so the test was
     changed to expect the configured count (Ruling 9, `4208978`).
-  - Re-run on stock with the corrected test (2026-12-03, focuser at 1563):
-    13 PASS, 1 SKIP (`rmmod_during_train`). `ramp_500us_duration`
-    359.9 / 360.1 ms; `stop_returns_completed` returned 67; step ledger +0.
-  - `ramp_500us_duration`: **359.0 / 359.9 ms** (two legs of 400 pulses at
-    0.5 ms).
+  - In that first run, `ramp_500us_duration`: **359.0 / 359.9 ms** (two legs
+    of 400 pulses at 0.5 ms).
   - `stop_returns_completed`: return 66, 66 counted before STOP, mode 0 after
     STOP, remaining 334.
   - Step ledger +0; static outputs restored.
+  - **Re-run on stock with the corrected test** (2026-12-03, focuser at 1563):
+    13 PASS, 1 SKIP (`rmmod_during_train`). `ramp_500us_duration`
+    359.9 / 360.1 ms; `stop_returns_completed` returned 67; step ledger +0.
 - **Ours** (`9d24f873a9ac`): `/dev/eaf-misc` was `crw-rw-rw-`, the probe logged
   13 channels, and the idle line states matched the spec. Conformance gave 13
   PASS and 1 SKIP (`rmmod_during_train`, Ruling 10).
@@ -159,13 +169,24 @@ Conformance drives channel 5 (the heater, GPIO 82) only.
 - **Swap back to stock** (`88ff9a7788fc`): rc 0, channel 7 restored. All lines
   matched the snapshot except 82, which was `in lo`: the boot state (heater
   never switched on), per the observations.
+- **Fix verification** (2026-12-03, owner approved): a stock-to-stock
+  `pwm_gpio` swap with the automated restore (`b5c045b`, then a single check
+  after 10 s). Channel 7 was restored automatically. Channel 1 had not yet
+  been re-driven by the imager at the 10 s check, so the tool gave a WARNING
+  and rc 1 (fail-safe: channels 1–4 are never driven). A diff seconds later
+  showed all 14 lines identical to the pre-swap snapshot, so the WARNING was
+  false. This led to the re-check loop in `pwm_restore.py restore`: it
+  re-checks about every 2 s for up to 30 s (`swap.sh` passes `--wait 30`),
+  stops early once nothing differs, and only then restores channels 6–13 and
+  warns about 1–4. The loop is unit-tested on the host and has not yet run on
+  the unit.
 
-### Host checks (2026-12-03, at this commit)
+### Host checks (2026-12-03, after the final-review fixes)
 
-- `make -C drivers/zwo/tests clean all`: `test_eaf_logic`, `test_pwm_logic`
-  and `test_pwrled_logic` each report 0 failures.
+- `make -C drivers/zwo/tests`: `test_eaf_logic`, `test_pwm_logic` and
+  `test_pwrled_logic` each report 0 failures.
 - `cd tools && uv run --python 3.13 --with pytest python -m pytest -q`:
-  354 passed.
+  362 passed.
 
 ### Unit state after the runs
 
@@ -226,6 +247,12 @@ Made during execution, in order.
     channel 7 `esp` is unknown, so leaving it changed is the riskier choice.
     It was `out hi` at boot, so driving it high is low risk. Automated in
     `b5c045b` (`pwm_restore.py`). Channels 1–4 are never driven.
+13. The `pwm_gpio` build `de925d608f9b` (`f45733b`: a comment and
+    `mutex_destroy`, against the tested `42f0c5d619db`) was not re-run on the
+    unit. *Why:* the change is trivial and only in the remove path. *Cost if
+    wrong:* an untested remove-path line until the next swap. (The
+    final-review rebuild of all three modules is likewise untested; see
+    Results.)
 
 Unnumbered decisions:
 
@@ -234,7 +261,8 @@ Unnumbered decisions:
   command, detached. Start `air_ble` directly rather than through
   `bluetooth.sh`, so `bsa_server` is left alone. *Cost if wrong:* the fallback
   file server runs without the imager's `killall -2 nginx`.
-- **Carried review fixes:** `.suppress_bind_attrs` in `eaf` and `pwm_gpio`;
+- **Carried review fixes:** `.suppress_bind_attrs` in `eaf` and `pwm_gpio`
+  (and in `pwrled_gpio` after the final review);
   `resume()` waits for a live imager; the build script checks every module
   before copying any; `swap.sh` restarts the holders when rmmod aborts; the
   host scripts use their own remote directory (`/tmp/seestar-validation-host`).
@@ -255,6 +283,9 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   is valid.
 - **Remove cancels the timer** and drives all lines low. Stock doesn't
   explicitly stop a running timer.
+- **Bind/unbind through sysfs is suppressed**, as in ours `eaf` and
+  `pwm_gpio`. Probe still registers the misc device before the DT checks, as
+  stock does and the spec documents (kept from Task 1's review).
 - **"Previous group off" switches all three lines off** before the new
   pattern starts. The case of an invalid write followed by a valid one was not
   A/B'd.
@@ -274,6 +305,10 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   sysfs is suppressed.
 - **STOP's return is clamped to `INT_MAX`**, for an unlimited (0xFFFFFFFF)
   train.
+- **Remove makes every line an input**: each channel's train is stopped (timer
+  cancelled first) and its line released to input, static outputs included.
+  Ours `pwm_gpio` remove differs: it leaves static outputs as they are. Stock's
+  removal is not specified.
 - **SET_MODE when the GPIO direction change fails** returns that error and
   leaves the mode unchanged (the spec says stock returns 0). A failed switch
   to mode 1 still resets the stored level to 0. Not seen on the unit.
@@ -310,10 +345,10 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   owner watching (Ruling 10).
 - **`rmmod eaf` during an active train.** Only a manual rmmod with the train
   stopped was run (Ruling 10).
-- **The `pwm_gpio` build `de925d608f9b`** (current source) was not run on the
-  unit. The tested file is `42f0c5d619db`.
-- **Stock `eaf` with the corrected `count_and_remaining`** was not re-run
-  (Ruling 9 came from that run's FAIL).
+- **The current builds** (`4ee66579cdb8`, `4949bea53298`, `36308d6e3b81`,
+  and before them `de925d608f9b`) were not run on the unit. The tested files
+  are `dcb8680d03eb`, `9d24f873a9ac` and `42f0c5d619db` (Ruling 13).
+- **The `pwm_restore.py` re-check loop** has not run on the unit.
 - **The STOP-versus-expiry race** in `eaf`'s START/STOP storm. With gating
   unconfirmed, the storm stops each train only after it has ended.
 - **The `eaf` ramp beyond 400 pulses.** The full ramp from 1 ms to 0.5 ms
