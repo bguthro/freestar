@@ -51,11 +51,10 @@
 #define IMX462_4LANES			4
 
 /*
- * pixel rate = link frequency * 2 * lanes / bits per sample: 148.5 MHz for
- * the 12-bit linear mode (spec "Controls"), 178.2 MHz for 10-bit HDR.
+ * pixel rate = link frequency * 2 * lanes / 12 bits = 148.5 MHz, reported
+ * in both modes (spec "Controls", "Format negotiation").
  */
 #define IMX462_PIXEL_RATE_NORMAL (IMX462_LINK_FREQ_222M * 2 / 12 * IMX462_4LANES)
-#define IMX462_PIXEL_RATE_HDR (IMX462_LINK_FREQ_222M * 2 / 10 * IMX462_4LANES)
 
 #define IMX462_XVCLK_FREQ		37125000
 
@@ -235,7 +234,6 @@ struct imx462 {
 	u32			vsync_ms;	/* timer period; 1,000,000 in master */
 	u32			last_period_ms;	/* the last computed period */
 	u32			f1h_ns;		/* line time, set at probe (mode 0) */
-	bool			in_start;	/* controls applied by stream start */
 	struct hrtimer		timer;
 	struct work_struct	xvs_work;
 };
@@ -468,45 +466,36 @@ static int imx462_read_reg(struct i2c_client *client, u16 reg,
 	return 0;
 }
 
-static int imx462_get_reso_dist(const struct imx462_mode *mode,
-				 struct v4l2_mbus_framefmt *framefmt)
-{
-	return abs(mode->width - framefmt->width) +
-	       abs(mode->height - framefmt->height);
-}
-
-static const struct imx462_mode *
-imx462_find_best_fit(struct imx462 *imx462, struct v4l2_subdev_format *fmt)
-{
-	struct v4l2_mbus_framefmt *framefmt = &fmt->format;
-	int dist;
-	int cur_best_fit = 0;
-	int cur_best_fit_dist = -1;
-	unsigned int i;
-
-	for (i = 0; i < imx462->support_modes_num; i++) {
-		dist = imx462_get_reso_dist(&imx462->support_modes[i], framefmt);
-		if (cur_best_fit_dist == -1 || dist < cur_best_fit_dist) {
-			cur_best_fit_dist = dist;
-			cur_best_fit = i;
-		}
-	}
-	return &imx462->support_modes[cur_best_fit];
-}
-
+/*
+ * Spec "Format negotiation": the mode is chosen by fourcc (pix_fmt equals
+ * the request's code), then the nearest current size, a tie going to the
+ * later mode; mode 0 when no fourcc matches. code, size and field are
+ * written back from the chosen mode (bus_fmt, its current size, NONE).
+ * TRY stores the try format only. ACTIVE sets the mode, the HBLANK and
+ * VBLANK ranges, pixel rate 148.5 MHz and link-frequency index 0 in both
+ * modes, and the current VTS; it leaves the crop alone and writes no
+ * registers. Always 0.
+ */
 static int imx462_set_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_pad_config *cfg,
 			  struct v4l2_subdev_format *fmt)
 {
 	struct imx462 *imx462 = to_imx462(sd);
+	struct imx462_mode_key keys[IMX462_NUM_MODES];
 	const struct imx462_mode *mode;
 	s64 h_blank, vblank_def;
-	s32 dst_link_freq = 0;
-	s64 dst_pixel_rate = 0;
+	u32 i;
 
 	mutex_lock(&imx462->mutex);
 
-	mode = imx462_find_best_fit(imx462, fmt);
+	for (i = 0; i < imx462->support_modes_num; i++) {
+		keys[i].pix_fmt = imx462->support_modes[i].pix_fmt;
+		keys[i].width = imx462->support_modes[i].width;
+		keys[i].height = imx462->support_modes[i].height;
+	}
+	mode = &imx462->support_modes[imx462_pick_mode(keys,
+		imx462->support_modes_num, fmt->format.code,
+		fmt->format.width, fmt->format.height)];
 	fmt->format.code = mode->bus_fmt;
 	fmt->format.width = mode->width;
 	fmt->format.height = mode->height;
@@ -514,9 +503,6 @@ static int imx462_set_fmt(struct v4l2_subdev *sd,
 	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
 #ifdef CONFIG_VIDEO_V4L2_SUBDEV_API
 		*v4l2_subdev_get_try_format(sd, cfg, fmt->pad) = fmt->format;
-#else
-		mutex_unlock(&imx462->mutex);
-		return -ENOTTY;
 #endif
 	} else {
 		imx462->cur_mode = mode;
@@ -524,18 +510,12 @@ static int imx462_set_fmt(struct v4l2_subdev *sd,
 		__v4l2_ctrl_modify_range(imx462->hblank, h_blank,
 					 h_blank, 1, h_blank);
 		vblank_def = mode->vts_def - mode->height;
-		__v4l2_ctrl_modify_range(imx462->vblank, 0,
+		__v4l2_ctrl_modify_range(imx462->vblank, vblank_def,
 					 IMX462_VTS_MAX - mode->height,
 					 1, vblank_def);
-		dst_link_freq = 0;
-		if (imx462->cur_mode->hdr_mode == NO_HDR)
-			dst_pixel_rate = IMX462_PIXEL_RATE_NORMAL;
-		else
-			dst_pixel_rate = IMX462_PIXEL_RATE_HDR;
 		__v4l2_ctrl_s_ctrl_int64(imx462->pixel_rate,
-					 dst_pixel_rate);
-		__v4l2_ctrl_s_ctrl(imx462->link_freq,
-				   dst_link_freq);
+					 IMX462_PIXEL_RATE_NORMAL);
+		__v4l2_ctrl_s_ctrl(imx462->link_freq, 0);
 		imx462->cur_vts = mode->vts_def;
 	}
 
@@ -544,6 +524,10 @@ static int imx462_set_fmt(struct v4l2_subdev *sd,
 	return 0;
 }
 
+/*
+ * Spec "Format negotiation": ACTIVE reports 1920x1080 and the current
+ * mode's bus_fmt, whatever the crop; TRY the stored try format.
+ */
 static int imx462_get_fmt(struct v4l2_subdev *sd,
 			  struct v4l2_subdev_pad_config *cfg,
 			  struct v4l2_subdev_format *fmt)
@@ -560,8 +544,8 @@ static int imx462_get_fmt(struct v4l2_subdev *sd,
 		return -ENOTTY;
 #endif
 	} else {
-		fmt->format.width = mode->width;
-		fmt->format.height = mode->height;
+		fmt->format.width = IMX462_CROP_MAX_WIDTH;
+		fmt->format.height = IMX462_CROP_MAX_HEIGHT;
 		fmt->format.code = mode->bus_fmt;
 		fmt->format.field = V4L2_FIELD_NONE;
 	}
@@ -616,9 +600,8 @@ static int imx462_write_blklevel(struct imx462 *imx462, u32 level)
  * Spec "Test pattern": read 0x308c first. Pattern n (1..15): 0x300a = 0,
  * then 0x308c = (n << 4) | 1. Off: 0x300a = the stored cam_s_off low byte,
  * then 0x308c with bit 0 cleared. 0x300e and 0x300b are never written.
- * While stream start applies the controls (in_start), off leaves 0x300a
- * at the table value: the spec says start does not re-apply cam_s_off
- * (ruling).
+ * The control replay at an s_stream start runs this off path, so 0x300a
+ * then holds the cam_s_off value (spec "Streaming").
  */
 static int imx462_enable_test_pattern(struct imx462 *imx462, u32 pattern)
 {
@@ -631,7 +614,7 @@ static int imx462_enable_test_pattern(struct imx462 *imx462, u32 pattern)
 	val = imx462_test_pattern_reg(pattern, val);
 	if (pattern)
 		imx462_write_blklevel(imx462, 0);
-	else if (!imx462->in_start)
+	else
 		imx462_write_blklevel(imx462, g_blklevel);
 	return imx462_write_reg(imx462->client,
 				IMX462_REG_TEST_PATTERN,
@@ -963,14 +946,11 @@ static long imx462_ioctl(struct v4l2_subdev *sd, unsigned int cmd, void *arg)
 			w = imx462->cur_mode->hts_def - imx462->cur_mode->width;
 			h = imx462->cur_mode->vts_def - imx462->cur_mode->height;
 			__v4l2_ctrl_modify_range(imx462->hblank, w, w, 1, w);
-			__v4l2_ctrl_modify_range(imx462->vblank, 0,
+			__v4l2_ctrl_modify_range(imx462->vblank, h,
 				IMX462_VTS_MAX - imx462->cur_mode->height,
 				1, h);
 			dst_link_freq = 0;
-			if (imx462->cur_mode->hdr_mode == NO_HDR)
-				dst_pixel_rate = IMX462_PIXEL_RATE_NORMAL;
-			else
-				dst_pixel_rate = IMX462_PIXEL_RATE_HDR;
+			dst_pixel_rate = IMX462_PIXEL_RATE_NORMAL;
 			__v4l2_ctrl_s_ctrl_int64(imx462->pixel_rate,
 						 dst_pixel_rate);
 			__v4l2_ctrl_s_ctrl(imx462->link_freq,
@@ -1249,7 +1229,12 @@ static int __imx462_halt(struct imx462 *imx462)
 	return ret;
 }
 
-static int __imx462_start_stream(struct imx462 *imx462)
+/*
+ * Spec "Streaming": tables, HCG, then (replay, an s_stream start only)
+ * every control through the handler set-up, the initial HDR exposure, and
+ * the master or slave start. The long-exposure restart passes replay 0.
+ */
+static int __imx462_start_stream(struct imx462 *imx462, bool replay)
 {
 	int ret;
 
@@ -1264,11 +1249,11 @@ static int __imx462_start_stream(struct imx462 *imx462)
 	if (ret)
 		return ret;
 	/* In case these controls are set before streaming */
-	imx462->in_start = true;
-	ret = __v4l2_ctrl_handler_setup(&imx462->ctrl_handler);
-	imx462->in_start = false;
-	if (ret)
-		return ret;
+	if (replay) {
+		ret = __v4l2_ctrl_handler_setup(&imx462->ctrl_handler);
+		if (ret)
+			return ret;
+	}
 	if (imx462->has_init_exp && imx462->cur_mode->hdr_mode != NO_HDR) {
 		ret = imx462_ioctl(&imx462->subdev, PREISP_CMD_SET_HDRAE_EXP,
 			&imx462->init_hdrae_exp);
@@ -1305,7 +1290,7 @@ static int imx462_s_stream(struct v4l2_subdev *sd, int on)
 			goto unlock_and_return;
 		}
 
-		ret = __imx462_start_stream(imx462);
+		ret = __imx462_start_stream(imx462, true);
 		if (ret) {
 			v4l2_err(sd, "start stream failed while write regs\n");
 			pm_runtime_put(&client->dev);
@@ -1482,9 +1467,8 @@ static int imx462_runtime_suspend(struct device *dev)
 /*
  * Apply a valid crop (spec "Window crop"): rewrite the crop table and set
  * the current mode's width, height and VTS = height + 45. It reaches the
- * sensor at the next stream start, after the mode table. In HDR the mode
- * keeps public's doubled VTS convention (ruling); the VMAX register is
- * height + 45 in both.
+ * sensor at the next stream start, after the mode table. Only the current
+ * mode changes, but the crop table is shared by both modes (spec).
  */
 static void imx462_apply_crop(struct imx462 *imx462,
 			      const struct imx462_rect *r)
@@ -1496,7 +1480,7 @@ static void imx462_apply_crop(struct imx462 *imx462,
 	imx462_crop_fill(imx462->crop_regs, r);
 	mode->width = r->width;
 	mode->height = r->height;
-	mode->vts_def = mode->hdr_mode == HDR_X2 ? 2 * vts : vts;
+	mode->vts_def = vts;
 	imx462->cur_vts = mode->vts_def;
 	imx462->crop.left = r->left;
 	imx462->crop.top = r->top;
@@ -1667,19 +1651,6 @@ static const struct v4l2_subdev_ops imx462_subdev_ops = {
 	.pad	= &imx462_pad_ops,
 };
 
-/* The current mode table's 0x300a value (0x1e linear, 0x3c HDR). */
-static u32 imx462_table_blklevel(struct imx462 *imx462)
-{
-	const struct regval *t = imx462->cur_mode->reg_list;
-	u32 v = 0;
-	int i;
-
-	for (i = 0; t[i].addr != REG_NULL; i++)
-		if (t[i].addr == IMX462_REG_BLKLEVEL_L)
-			v = t[i].val;
-	return v;
-}
-
 static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 {
 	struct imx462 *imx462 = container_of(ctrl->handler,
@@ -1739,14 +1710,6 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 				WRITE_ONCE(imx462->vsync_ms, period);
 				gpiod_set_value_cansleep(imx462->master_gpio,
 							 exp.slave);
-				/*
-				 * After a restart the sensor holds the table's
-				 * black level (spec "sysfs"); this restart
-				 * doesn't reload the table, so write it.
-				 */
-				imx462_write_reg(client, IMX462_REG_BLKLEVEL_L,
-					IMX462_REG_VALUE_08BIT,
-					imx462_table_blklevel(imx462));
 			}
 			ret |= imx462_write_reg(client, IMX462_REG_SHS1_H,
 				IMX462_REG_VALUE_08BIT,
@@ -1766,8 +1729,13 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 			ret |= imx462_write_reg(client, IMX462_REG_VTS_L,
 				IMX462_REG_VALUE_08BIT,
 				IMX462_FETCH_LOW_BYTE_VTS(exp.vmax));
+			/*
+			 * The restart runs the start routine without the
+			 * control replay: the tables then overwrite part of
+			 * the above (spec "Long-exposure restart").
+			 */
 			if (restart)
-				ret |= __imx462_go(imx462);
+				ret |= __imx462_start_stream(imx462, false);
 			dev_dbg(&client->dev,
 				"set exposure %d: %s, shs1 %u, vmax %u, vsync %u ms\n",
 				ctrl->val, exp.slave ? "slave" : "master",
@@ -1804,14 +1772,11 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 		imx462->cur_vts = vts;
 		if (imx462->cur_mode->hdr_mode == HDR_X2)
 			vts /= 2;
+		/* 0x3019 (bits 15:8) is not written (spec "Controls") */
 		ret = imx462_write_reg(imx462->client,
 			IMX462_REG_VTS_H,
 			IMX462_REG_VALUE_08BIT,
 			IMX462_FETCH_HIGH_BYTE_VTS(vts));
-		ret |= imx462_write_reg(imx462->client,
-			IMX462_REG_VTS_M,
-			IMX462_REG_VALUE_08BIT,
-			IMX462_FETCH_MID_BYTE_VTS(vts));
 		ret |= imx462_write_reg(imx462->client,
 			IMX462_REG_VTS_L,
 			IMX462_REG_VALUE_08BIT,
@@ -1892,14 +1857,11 @@ static int imx462_initialize_controls(struct imx462 *imx462)
 				      0, 0, link_freq_menu_items);
 
 	dst_link_freq = 0;
-	if (imx462->cur_mode->hdr_mode == NO_HDR)
-		dst_pixel_rate = IMX462_PIXEL_RATE_NORMAL;
-	else
-		dst_pixel_rate = IMX462_PIXEL_RATE_HDR;
+	dst_pixel_rate = IMX462_PIXEL_RATE_NORMAL;
 	__v4l2_ctrl_s_ctrl(imx462->link_freq,
 			   dst_link_freq);
 	imx462->pixel_rate = v4l2_ctrl_new_std(handler, NULL, V4L2_CID_PIXEL_RATE,
-			  0, IMX462_PIXEL_RATE_HDR, 1, dst_pixel_rate);
+			  0, IMX462_PIXEL_RATE_NORMAL, 1, dst_pixel_rate);
 
 	h_blank = mode->hts_def - mode->width;
 

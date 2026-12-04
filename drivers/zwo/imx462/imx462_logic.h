@@ -261,4 +261,44 @@ static inline u32 imx462_hdr_shs1(u32 vts, u32 exposure)
 	return vts - exposure - 1;
 }
 
+/* What set_fmt compares of a mode: its fourcc and current size. */
+struct imx462_mode_key {
+	u32 pix_fmt;
+	u32 width;
+	u32 height;
+};
+
+static inline u32 imx462_absdiff(u32 a, u32 b)
+{
+	return a > b ? a - b : b - a;
+}
+
+/*
+ * set_fmt's mode choice (spec "Format negotiation"): among the n modes
+ * whose pix_fmt (a fourcc) equals code, the one nearest in |dw| + |dh| to
+ * w x h (each mode's current size); a tie goes to the later mode. Mode 0
+ * when none matches.
+ */
+static inline u32 imx462_pick_mode(const struct imx462_mode_key *m, u32 n,
+				   u32 code, u32 w, u32 h)
+{
+	u32 i, best = 0, best_dist = 0;
+	bool found = false;
+
+	for (i = 0; i < n; i++) {
+		u32 dist;
+
+		if (m[i].pix_fmt != code)
+			continue;
+		dist = imx462_absdiff(m[i].width, w) +
+		       imx462_absdiff(m[i].height, h);
+		if (!found || dist <= best_dist) {
+			best = i;
+			best_dist = dist;
+			found = true;
+		}
+	}
+	return best;
+}
+
 #endif /* IMX462_LOGIC_H */

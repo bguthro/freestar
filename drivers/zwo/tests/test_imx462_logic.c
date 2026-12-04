@@ -376,6 +376,54 @@ static void test_lvds_codes(void)
 	CHECK(IMX462_LVDS12_BLK_EAV == 0x2d8 << 2);
 }
 
+#define RG12 0x32314752u	/* V4L2_PIX_FMT_SRGGB12 */
+#define RG10 0x30314752u	/* V4L2_PIX_FMT_SRGGB10 */
+
+/*
+ * set_fmt's mode choice (spec "Format negotiation"): only modes whose
+ * fourcc equals code; nearest |dw| + |dh| against the current size; a tie
+ * goes to the later mode; no match gives mode 0.
+ */
+static void test_pick_mode(void)
+{
+	const struct imx462_mode_key shipped[2] = {
+		{ RG12, 1920, 1080 }, { RG10, 1920, 1080 },
+	};
+	const struct imx462_mode_key cropped[2] = {
+		{ RG12, 640, 480 }, { RG10, 1920, 1080 },
+	};
+	const struct imx462_mode_key same[3] = {
+		{ RG12, 1920, 1080 }, { RG12, 1280, 720 }, { RG10, 100, 100 },
+	};
+	const struct imx462_mode_key tie[3] = {
+		{ RG12, 1000, 1000 }, { RG10, 1100, 1100 }, { RG12, 1200, 1200 },
+	};
+
+	CHECK(imx462_pick_mode(shipped, 2, RG12, 1920, 1080) == 0);
+	CHECK(imx462_pick_mode(shipped, 2, RG12, 1, 1) == 0);
+	CHECK(imx462_pick_mode(shipped, 2, RG10, 1920, 1080) == 1);
+	CHECK(imx462_pick_mode(shipped, 2, RG10, 0, 0) == 1);
+	/* media-bus codes and anything else: mode 0, any size */
+	CHECK(imx462_pick_mode(shipped, 2, 0x3012, 1920, 1080) == 0);
+	CHECK(imx462_pick_mode(shipped, 2, 0x300f, 1920, 1080) == 0);
+	CHECK(imx462_pick_mode(shipped, 2, 0, 0, 0) == 0);
+	/* full size after a crop still selects the RG12 mode */
+	CHECK(imx462_pick_mode(cropped, 2, RG12, 1920, 1080) == 0);
+	/* size decides among same-fourcc modes */
+	CHECK(imx462_pick_mode(same, 3, RG12, 1920, 1080) == 0);
+	CHECK(imx462_pick_mode(same, 3, RG12, 1280, 720) == 1);
+	CHECK(imx462_pick_mode(same, 3, RG12, 1300, 700) == 1);
+	CHECK(imx462_pick_mode(same, 3, RG12, 100, 100) == 1);	/* not RG10 */
+	CHECK(imx462_pick_mode(same, 3, RG10, 1920, 1080) == 2);
+	/* a tie goes to the later mode; |dw| + |dh| both ways */
+	CHECK(imx462_pick_mode(tie, 3, RG12, 1100, 1100) == 2);
+	CHECK(imx462_pick_mode(tie, 3, RG12, 1050, 1150) == 2);	/* 200 each */
+	CHECK(imx462_pick_mode(tie, 3, RG12, 1040, 1150) == 0);	/* 190, 210 */
+	CHECK(imx462_pick_mode(tie, 3, RG12, 1150, 1150) == 2);
+	/* no modes at all: 0 */
+	CHECK(imx462_pick_mode(shipped, 0, RG12, 1920, 1080) == 0);
+}
+
 int main(void)
 {
 	test_f1h();
@@ -394,6 +442,7 @@ int main(void)
 	test_hdr_shs1();
 	test_register_tables();
 	test_lvds_codes();
+	test_pick_mode();
 	printf("test_imx462_logic: %d failures\n", check_failures);
 	return check_exit();
 }
