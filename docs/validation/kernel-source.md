@@ -30,7 +30,9 @@ modules and software unchanged.**
 - **Open replacements** for `eaf`, `pwm_gpio` and `pwrled_gpio`, written
   from the clean-room specs, are in `drivers/zwo/`. Each passed its
   conformance test and an A/B against stock in runtime swaps on the unit
-  (2026-12-02). Stock still loads at boot. See [open-drivers.md](open-drivers.md).
+  (2026-12-02). Stock still loads at boot. An open `zwo-beeper` is there too
+  (2026-12-03), built and host-tested only: this unit has no beeper. See
+  [open-drivers.md](open-drivers.md).
 - **Clean-room specs** for all six (draft) are indexed in
   [`docs/specs/drivers/`](../specs/drivers/README.md#specs). Key finding: ZWO's
   `imx462` implements long exposures (about 3 s or more) in a **slave mode**,
@@ -191,7 +193,9 @@ hosts, and the unpacked firmware update packages in `~/dev/firmware/unpacked/`.
 | `inv_mpu6050(_i2c)`, `industrialio_triggered_buffer`, `videobuf2_*`, `v4l2_fwnode`, USB gadget | GPL | upstream / in-tree | yes: built by `seestar-s50.config`; functions identical to stock's (2026-12-02) |
 
 `zwo-beeper.ko` is not installed on this unit (firmware 7.75). S50 update
-packages ship it from app v3.3.1.
+packages ship it from app v3.3.1. An open clean-room replacement is in
+`drivers/zwo/zwo-beeper/`, built and host-tested but not run on hardware
+([open-drivers.md](open-drivers.md)).
 
 ### Public trees checked
 

@@ -1,18 +1,24 @@
 # Open ZWO misc drivers: provenance and results
 
-Open GPL-2.0 replacements for three ZWO kernel modules on the Seestar S50:
-`pwrled_gpio` (power LED), `eaf` (focuser pulse generator) and `pwm_gpio`
-(GPIO and software-PWM channels, including the dew heater). The sources are in
+Open GPL-2.0 replacements for four ZWO kernel modules on the Seestar S50:
+`pwrled_gpio` (power LED), `eaf` (focuser pulse generator), `pwm_gpio`
+(GPIO and software-PWM channels, including the dew heater) and `zwo-beeper`
+(PWM buzzer, not installed on firmware 7.75). The sources are in
 `drivers/zwo/`. They build out of tree against the gcc6 4.19.111 object tree
 (`tools/kernel/build-zwo-drivers.sh`), and `modinfo -F vermagic` gives stock's
 exact `4.19.111 SMP preempt mod_unload ARMv7 p2v8`.
 
-They were validated on 2026-12-02 and 2026-12-03 by **runtime swaps** on the unit (firmware
+The first three were validated on 2026-12-02 and 2026-12-03 by **runtime swaps** on the unit (firmware
 7.75, app 3.2.0), with the stock kernel. `/lib/modules` and `rc.local` were not
 touched, so a reboot always loads stock. Making the open drivers the default
 is out of scope here.
 
-Plan: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md`. Harness:
+`zwo-beeper` has no stock counterpart on the unit to swap with: the 7.75 S50
+has no beeper DT node and no `zwo-beeper` module. It is built and host-tested
+only; see [`zwo-beeper`](#zwo-beeper-built-not-run-on-the-unit) under Results.
+
+Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
+`docs/superpowers/plans/2026-12-03-open-zwo-beeper.md`. Harness:
 [`tools/validation/drivers/`](../../tools/validation/drivers/README.md).
 
 ## Provenance
@@ -24,6 +30,7 @@ Plan: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md`. Harness:
 | `pwrled_gpio` | [`pwrled_gpio.md`](../specs/drivers/pwrled_gpio.md) (`5584ff2`) | `98194cd` (logic), `460123a` (module) | `460123a`, `cc9bedd`, `7ea23b6` |
 | `eaf` | [`eaf.md`](../specs/drivers/eaf.md) (`5584ff2`) | `cc9bedd` (logic), `4208978` (module), ramp corrected at `52ae858` | `c6a2e77`, `52ae858`, `d557160`, `7ea23b6` |
 | `pwm_gpio` | [`pwm_gpio.md`](../specs/drivers/pwm_gpio.md) (`b48412b`) | `d557160` (logic), `169f579` (module) | `169f579`, `3c936e8`, `f45733b` |
+| `zwo-beeper` | [`zwo-beeper.md`](../specs/drivers/zwo-beeper.md) (`24e6237`) | `24e6237` (logic and module) | `26fa026` (logic), `cc2e71e` (module) |
 
 All three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
 (`68783cc`, pin and channel tables) and the spec rules in
@@ -73,6 +80,14 @@ fact about the imager. The controller, not an implementer, ran `strings` on
 the `zwoair_imager` binary on the unit and learned that the imager relaunches
 the file server (`zwoair_file_server`). That fact was used only for the holder
 tooling (the file-server relaunch wait and fallback), never for any module.
+
+**`zwo-beeper`** (2026-12-03) was written by one implementer session from
+`zwo-beeper.md` as of `24e6237`, the plan's rulings, this repository's other
+open drivers (structure only) and the public 4.19 tree:
+`drivers/input/misc/pwm-beeper.c`, `include/linux/pwm.h` and
+`drivers/pwm/core.c` (the PWM state API, and that `pwm_apply_state` rejects a
+duty above the period). No observed stock results were used: there is no
+stock beeper on the unit to observe. The session did not connect to the unit.
 
 ### Statement
 
@@ -286,6 +301,30 @@ Conformance drives channel 5 (the heater, GPIO 82) only.
   (more cases, and an exit status that no longer wraps at 256 failures);
   the tools suite 414 passed (after fix round 1).
 
+After `zwo-beeper` (`cc2e71e`): `make -C drivers/zwo/tests` gives 0
+failures for all four host tests (`test_beeper_logic` included), and the
+tools suite 415 passed.
+
+### `zwo-beeper` (built, not run on the unit)
+
+Built at `cc2e71e` with `tools/kernel/build-zwo-drivers.sh`. Two consecutive
+builds gave the same sha256 for every module; vermagic
+`4.19.111 SMP preempt mod_unload ARMv7 p2v8`; `modinfo` shows `name:
+zwo_beeper` and `alias: platform:zwo-beeper`, as stock (spec "Sources"). The
+build log has no warnings, and every undefined symbol is a kernel export.
+The other three modules' hashes are unchanged (the table above).
+
+| driver | sha256 |
+|---|---|
+| `zwo-beeper` | `42ff7f6e6538b792ef7b460a6334efc187b73a1c6d5786e38b1f78b6c417e12d` |
+
+On the unit, without a beeper node, only a load-only check is possible:
+`insmod`, confirm that nothing probed (no `/dev/zwo-beeper`, the driver
+listed under `/sys/bus/platform/drivers/zwo-beeper` with no device bound,
+the PWM `ff430020` still unrequested) and that dmesg has no new lines, then
+`rmmod`. Not yet run. The ring, ioctls and sysfs can only be exercised on a
+board with the v3.3.1+ beeper DT node.
+
 ### Unit state after the runs
 
 Stock restored (2026-12-03): `lsmod` shows `pwrled_gpio`, `eaf` and
@@ -452,8 +491,53 @@ Behaviour left different on purpose, or chosen where the spec is silent.
   (spec). `pwrled_gpio`'s platform driver is named `pwrled_gpio`, after the
   module; the spec does not record stock's name, and nothing depends on it.
 
+### `zwo-beeper`
+
+The plan's rulings first, then choices where the spec is silent.
+
+- **A fault while copying an ioctl argument in gives `-EFAULT`.** Stock takes
+  the value as 0 (spec). Ruling.
+- **`beeper-hz` of 0, or outside 20–20000, gives 1000 Hz**, with a warning
+  in dmesg. Stock doesn't validate it, and 0 would divide by zero. Ruling.
+- **A `duration` or `intervals` of 0 means no wait.** A 0 ms tone still
+  switches the PWM on and straight off again. The spec leaves this open.
+  Ruling.
+- **OF match table `compatible = "zwo-beeper"`, platform driver name
+  `zwo-beeper`.** How stock binds is unresolved in the spec. Ruling. There is
+  no `MODULE_DEVICE_TABLE`, so, like stock, the module has no OF modalias and
+  isn't autoloaded; `MODULE_ALIAS("platform:zwo-beeper")` matches stock's
+  modinfo.
+- **SET_STATUS with a value other than 0 or 1 gives `-EINVAL`.** The spec
+  defines only 1 (start) and 0 (stop).
+- **A start with `counts` 0 returns 0** and queues nothing; the status never
+  leaves Unused. The spec says only that it rings nothing.
+- **Stop is synchronous.** It wakes the tone or interval wait, waits for the
+  ring's work item to finish, and switches the PWM off before it returns, so
+  the status is Unused when the ioctl or `echo stop` returns.
+- **A PWM error during a ring ends it** (status Unused, PWM off, a
+  rate-limited warning). For example, duty above 100 keeps the PWM's last
+  duty (spec), and if that is longer than the new period `pwm_apply_state`
+  rejects it. The spec doesn't describe errors while ringing.
+- **Period and duty:** the period is 10⁹ / `freq` ns, truncated (as the
+  public `pwm-beeper`); the duty is rounded to the nearest ns, halves up
+  (spec). Computed in u32, exact for every `freq`.
+- **The setters log at debug level**, not stock's info-level "set_freq: got
+  %d", and an unknown command is logged at debug level too. Nothing parses
+  these messages (spec).
+- **`/dev/zwo-beeper` mode `0666`**, as the other ZWO nodes. Stock's mode is
+  unobserved: no unit has been seen with the device.
+- **Start after removal has begun gives `-ENODEV`.** Remove stops the ring,
+  then removes the sysfs group and the device (spec order); the flag stops a
+  ring starting in between.
+- **The ring runs on `system_long_wq`**, and the misc device is registered
+  last in probe. Bind/unbind through sysfs is suppressed, as in the other
+  three.
+
 ## Not verified
 
+- **`zwo-beeper` on the unit:** not loaded yet (the load-only check above is
+  pending). Its ring, ioctls and sysfs have never run on hardware, since no
+  available unit has the beeper DT node.
 - Ruling 10's gaps (gating, `rmmod eaf` during a train, the STOP-versus-expiry
   race) and Ruling 13's untested build were closed by the 2026-12-03 retest
   (see Results).
