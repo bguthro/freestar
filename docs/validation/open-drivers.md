@@ -439,8 +439,18 @@ upgrade the firmware). `zwoair_imager` itself drove the drivers:
   start/stop cycles: the remote format SRGGB12 (`0x3012`) 1920×1080, no
   "get sensor offset config failed", **no `S_SELECTION` from the imager**
   (so it sets no ROI in these modes), no Oops or WARNING. Each start logs
-  `write reg[53]:0x70012 failed, maybe useless!!!`, a public-driver message;
-  whether stock logs it too was not checked.
+  `write reg[53]:0x70012 failed, maybe useless!!!`, a public-driver message
+  that stock logs too.
+
+**Stock comparison, same day** (OBSERVED; a stock boot, the same script, the
+arm opened and parked the same way): the 1000 ms and 5000 ms views, the
+master/slave, PWM and hrtimer states, and the gain sweep printed lines
+identical to the open build's. The kernel log had the same messages and
+buffer sizes (`0x3012` 1920×1080, `size 3391488`, the `reg[53]` line), and no
+`S_SELECTION` either. The stack's `Initialise` stage lasted from under 10 s
+to over 60 s on both builds; the first stack after the arm opened stayed in
+it for the whole 60 s on both. Once in `Stack`, both dropped one frame every
+10 s.
 
 Not tested: ROI/S_SELECTION (the imager did not use it here), HDR mode
 (the imager stayed in SRGGB12), the `cam_s_*` sysfs attributes, and a stack
