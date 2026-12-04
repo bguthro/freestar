@@ -131,7 +131,12 @@ static enum hrtimer_restart eaf_timer_fn(struct hrtimer *t)
 	gpiod_set_raw_value(c->gpio, c->train.high);
 	spin_unlock_irqrestore(&c->lock, flags);
 
-	/* Relative to the previous expiry, so the train doesn't drift. */
+	/*
+	 * Relative to now, not to the previous expiry: a late callback skips
+	 * the missed edges instead of replaying them in a burst, which is
+	 * gentler on the motor. A late edge stretches that phase; each
+	 * callback is still exactly one edge, so no pulse is dropped.
+	 */
 	hrtimer_forward_now(t, ns_to_ktime(eaf_rearm_ns(next)));
 	return HRTIMER_RESTART;
 }
@@ -396,6 +401,7 @@ static int eaf_remove(struct platform_device *pdev)
 	for (i = 0; i < e->nchan; i++)
 		eaf_halt(&e->ch[i]);
 	mutex_unlock(&e->mutex);
+	mutex_destroy(&e->mutex);
 	return 0;
 }
 

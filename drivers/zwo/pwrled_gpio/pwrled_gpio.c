@@ -252,6 +252,7 @@ static int pwrled_remove(struct platform_device *pdev)
 	hrtimer_cancel(&p->timer);
 	pwrled_drive(p, 0);
 	mutex_unlock(&p->wlock);
+	mutex_destroy(&p->wlock);
 	return 0;
 }
 
@@ -265,8 +266,10 @@ static struct platform_driver pwrled_driver = {
 	.probe	= pwrled_probe,
 	.remove	= pwrled_remove,
 	.driver	= {
-		.name		= "pwrled_gpio",
-		.of_match_table	= pwrled_of_match,
+		.name			= "pwrled_gpio",
+		.of_match_table		= pwrled_of_match,
+		/* No sysfs unbind under an open fd. */
+		.suppress_bind_attrs	= true,
 	},
 };
 module_platform_driver(pwrled_driver);
