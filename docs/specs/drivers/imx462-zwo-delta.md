@@ -29,6 +29,12 @@ of its own and 15 changed in size; the comparison below is by function,
 register table and behaviour (READ: DWARF, symbols, data tables, Ghidra
 output).
 
+The analysis artefacts are in
+`<firmware>/v3.5.0/drivers_decompiled/iscope/S50/imx462/`: `dwarf.json`,
+`symbols.txt` and `ghidra/imx462.ko/`. The LVDS, test-pattern, `cam_s_off` and
+exposure findings (2026-12-04) were also checked against the module's own
+disassembly and `.data`/`.rodata` bytes.
+
 ## Summary of changes
 
 | area | public 00.01.00 | ZWO 00.01.09 |
@@ -44,7 +50,9 @@ output).
 | quick stream | `RKMODULE_SET_QUICK_STREAM` supported | rejected (`-EINVAL`, "not quick stream.") |
 | sensor offset | — | new ioctl reporting the active-area offset (left 0, top 13) |
 | sysfs | `cam_s_cg` | `cam_s_cg`, plus `cam_s_pwr` and `cam_s_off` |
-| black level | table default | default 30 (`0x1e`), adjustable, and restored after a test pattern |
+| black level | table default | linear table default 30 (`0x1e`); `cam_s_off` sets 0–511 (low 8 bits written), restored after a test pattern |
+| test pattern | pattern n − 1; toggles `0x300e` | pattern n; never writes `0x300e` |
+| LVDS sync codes | 10-bit linear codes | 12-bit linear codes (mode 0); HDR codes unchanged |
 
 ## Device-tree binding
 
@@ -78,6 +86,38 @@ the S50 DT OBSERVED in [observations](observations-2026-12.md#imx4621a-on-i2cff5
 
 Mode 0 is the default.
 
+### LVDS configuration (data)
+
+Each mode carries a `struct rkmodule_lvds_cfg` (68 bytes: an `rkmodule_lvds_mode`
+value, then four sync-code groups indexed by `LVDS_CODE_GRP_LINEAR`, `_LONG`,
+`_MEDIUM`, `_SHORT`). `RKMODULE_GET_LVDS_CFG` (`0x804456C7`) copies the
+**current mode's** structure to the caller unchanged, as public does (READ,
+`imx462.ko` `df5ddeb3e415…`, `lvds_supported_modes` in `.data` and
+`imx462_ioctl`; layout from DWARF). The structure has no bit-width field: the
+data width is given only by the mode's bus format (12 bits for mode 0, 10 bits
+for mode 1) (READ, DWARF `rkmodule_lvds_cfg`; DOC, `rk-camera-module.h`).
+
+Sync codes are SAV/EAV pairs. *act* = valid (active) lines, *blk* = invalid
+(blanking) lines; *odd*/*even* = the sensor's frame-ID alternation. Groups
+not listed are all zero.
+
+| mode | `.mode` | group | frame | act SAV | act EAV | blk SAV | blk EAV |
+|---|---|---|---|---|---|---|---|
+| 0 (12-bit linear) | 0 = `LS_FIRST` | LINEAR | odd | `0x800` | `0x9d0` | `0xab0` | `0xb60` |
+| 0 | | LINEAR | even | 0 | 0 | 0 | 0 |
+| 1 (10-bit HDR×2) | 2 = `SONY_DOL_HDR_1` | LONG | odd | `0x001` | `0x075` | `0x0ac` | `0x0d8` |
+| 1 | | LONG | even | `0x101` | `0x175` | `0x1ac` | `0x1d8` |
+| 1 | | SHORT | odd | `0x002` | `0x076` | `0x0ac` | `0x0d8` |
+| 1 | | SHORT | even | `0x102` | `0x176` | `0x1ac` | `0x1d8` |
+
+(READ, same citation.)
+
+- **Mode 0 differs from public.** Public's 10-bit linear mode uses `0x200`,
+  `0x274`, `0x2ac`, `0x2d8` (DOC). ZWO's codes are those values shifted left by
+  2, the same codes expressed in 12 bits (INFERRED from the values).
+- **Mode 1 is identical to public**, including `SONY_DOL_HDR_1` and the
+  LONG/SHORT groups (DOC, public `lvds_supported_modes`).
+
 ### Register tables (data, `{register, value}`)
 
 **Linear mode** (78 entries), against the public 60 fps LVDS table (72 entries):
@@ -102,6 +142,8 @@ Mode 0 is the default.
 
 **HDR×2 mode** (81 entries), against the public table: `0x3002` 0x00 → 0x01,
 `0x309c` 0x21 → 0x22, `0x300e` = 0x00 added, `0x3001` and `0x3009` removed.
+Its *BLKLEVEL* stays at the public `0x300a` = 0x3c (60), so the black level at
+HDR stream start is 60, not 30 (READ, `imx462_hdr2_lvds_regs`).
 
 **Window crop table** (ZWO only, rewritten at runtime, terminated by `0xffff`):
 
@@ -169,23 +211,109 @@ duty 100 ns, and briefly toggled to check it. The unit shows 29,625 ns and
 | `V4L2_CID_EXPOSURE` (lines) | range 2 … VTS default − 4; SHS1 = VTS − exposure − 1 | range 2 … **66,666,666**. Behaviour below |
 | `V4L2_CID_ANALOGUE_GAIN` | `0x3014` | the same |
 | `V4L2_CID_VBLANK` | VTS = height + vblank (halved in HDR) | the same; range 0 … 0x3FFFF − height |
-| `V4L2_CID_TEST_PATTERN` | menu n: `0x308c` = ((n − 1) << 4) \| 1, black level 0; off clears bit 0 | 15 menu entries; `0x308c` = (n << 4) \| 1 (READ, `imx462_set_ctrl`; whether this off-by-one against public is real or a mis-read is **unresolved**), black level 0; off clears bit 0 and **restores the `cam_s_off` black level** |
+| `V4L2_CID_TEST_PATTERN` | menu n: `0x308c` = ((n − 1) << 4) \| 1, `0x300a` = 0, `0x300e` = 0; off: clear bit 0, `0x300a` = 0x3c, `0x300e` = 0x01 | the same 16-entry menu; **`0x300e` is never written**, the pattern number is not decremented, and off restores the `cam_s_off` black level. See [Test pattern](#test-pattern) |
 | `V4L2_CID_HFLIP` / `VFLIP` | `0x3007` bits 0/1 | the same |
 | `V4L2_CID_LINK_FREQ`, `PIXEL_RATE`, `HBLANK` | read-only | the same values for mode 0; the pixel rate is 148.5 MHz |
 
-**Exposure** (READ). Let *L3* = 3,000,000,000 / `f1h_ns`, the number of lines
-in 3 s (about 101,250 for mode 0).
+### Test pattern
 
-- **exposure < *L3*:** master mode (`master-gpios` 0).
-  - VMAX = max(current VTS, exposure + 2);
+Evidence: READ, `imx462.ko` `df5ddeb3e415…`, `imx462_set_ctrl` (control
+`0x009f0903`) and the menu built in `imx462_probe`; public behaviour DOC
+(`imx462_enable_test_pattern`, v2.2.5e).
+
+The menu is the public one: 16 entries, "Disabled" then "Bar Type 1" … "Bar
+Type 15" (maximum 15, default 0). Every write first reads *PGCTRL* `0x308c`
+(1 byte). All writes are single bytes.
+
+**Pattern n (1 … 15):**
+
+| order | register | value |
+|---|---|---|
+| 1 | `0x300a` (*BLKLEVEL* low) | 0x00 |
+| 2 | `0x308c` (*PGCTRL*) | (n × 16) + 1, i.e. n in bits 7:4 and enable bit 0 set. Menu 1 gives 0x11, menu 15 gives 0xF1 |
+
+The value read from `0x308c` is discarded on this path. Public instead writes
+(n − 1) in bits 7:4 (menu 1 gives 0x01) and also writes `0x300e` = 0x00. The
+one-step shift against public is real: the shipped instructions shift the menu
+index by 4 and set bit 0 with no decrement. So ZWO's "Bar Type n" selects
+sensor pattern n, and sensor pattern 0 cannot be selected. Menu 15 selects
+sensor pattern 15.
+
+**Off (n = 0):**
+
+| order | register | value |
+|---|---|---|
+| 1 | `0x300a` (*BLKLEVEL* low) | the stored `cam_s_off` value, low 8 bits (30 = 0x1e after probe) |
+| 2 | `0x308c` (*PGCTRL*) | the value read, with bit 0 cleared (bits 7:4 kept) |
+
+- **`0x300e` is not written on either path.** It keeps the 0x00 from the mode
+  table. Public writes 0x01 on off and 0x00 on on.
+- `0x300b` is not written either.
+- The restored black level is the `cam_s_off` value in both modes, even in
+  HDR×2, whose table loads 60 at stream start.
+
+### Exposure
+
+Evidence: READ, `imx462.ko` `df5ddeb3e415…`, `imx462_set_ctrl` (control
+`V4L2_CID_EXPOSURE`), `__imx462_start_stream`, and `imx462_probe` for `f1h_ns`.
+
+**Line time.** At probe, `f1h_ns` = 33,333,333 ÷ (mode 0 VTS default, 1125),
+integer division: **29,629 ns**. It is computed from mode 0 at probe and is not
+updated by a crop or a mode change. The exposure control uses it in two forms:
+
+- **the 3 s threshold:** *L3* = 3,000,000,000 ÷ `f1h_ns` = **101,252 lines**;
+- **the slave period:** a whole-microsecond line time, *t*µs = `f1h_ns` ÷ 1000,
+  truncated = **29 µs**.
+
+The DT PWM period is not used in either.
+
+- **exposure < *L3*:** master mode.
+  - `master-gpios` 0;
+  - VMAX = the current mode's VTS default (height + 45 after a crop), or
+    exposure + 2 if that is larger;
   - SHS1 = VMAX − exposure − 1;
-  - writes *SHS1* (`0x3020`–`0x3022`) and *VMAX* (`0x3018`–`0x301a`).
-- **exposure ≥ *L3*:** slave mode (`master-gpios` 1).
-  - SHS1 = 2; VMAX is the mode default;
-  - `vsync_ms` = exposure × line time, in ms. The host's XVS pulses define the
-    frame, so the exposure is about the frame period.
-- If streaming, a change of mode (master ↔ slave), or of the slave period,
-  **stops and restarts** the stream around the register writes.
+  - *SHS1* is written as 20 bits: `0x3022` = bits 19:16, `0x3021` = bits
+    15:8, `0x3020` = bits 7:0;
+  - *VMAX* is written as 18 bits: `0x301a` = bits 17:16, `0x3019` = bits
+    15:8, `0x3018` = bits 7:0;
+  - VMAX also becomes the driver's current VTS.
+- **exposure ≥ *L3*:** slave mode.
+  - `master-gpios` 1;
+  - SHS1 = 2 (`0x3022` = 0, `0x3021` = 0, `0x3020` = 2);
+  - VMAX = the current mode's **height** (1080, or the crop height). This is
+    not the VTS default; the host's XVS defines the frame in slave mode;
+  - `vsync_ms` = ⌊ exposure × *t*µs ÷ 1000 ⌋ = ⌊ exposure × 29 ÷ 1000 ⌋ ms,
+    with both divisions truncating. The product fits in 32 bits up to the
+    control maximum (66,666,666 × 29 ≈ 1.93 × 10⁹);
+  - the hrtimer period is `vsync_ms` × 1,000,000 ns (READ,
+    `__imx462_start_stream`).
+- The same truncated ms value is computed in master mode too, and kept as the
+  "last period". In master mode `vsync_ms` is set to 1,000,000 but no timer runs.
+- If streaming, the stream is **stopped**, the registers written, and the
+  stream **restarted** when either:
+  - the mode changes (master ↔ slave); or
+  - the mode stays slave and the new period ≠ the last period.
+
+  Otherwise the registers are written live.
+
+**Effective slave exposure.** With *t*µs = 29 rather than 29.629, the hrtimer
+period is about 2.1 % shorter than the line count implies. The OBSERVED 4833 ms
+for a 5000 ms request (below) needs an exposure of 166,656 to 166,689 lines.
+Two candidate line times on the imager side give:
+
+| line time used by the imager | lines for 5000 ms | `vsync_ms` | matches 4833 ms? |
+|---|---|---|---|
+| 30 µs | 166,666 | 4833 | yes |
+| the true 29.629 µs | 168,754 | 4893 | no |
+
+So the 29/30 hypothesis holds: the driver multiplies by 29 µs, and the imager
+must have converted ms to lines at 30 µs per line. The driver half is READ and
+the imager's 30 µs is INFERRED; the imager was not re-read for this. The slave
+threshold of 101,252 lines then corresponds to a request of about 3.04 s.
+
+An open driver that wants to be compatible with `zwoair_imager` reproduces the
+truncated 29 µs factor. Using the exact line time would lengthen every long
+exposure by about 2 % relative to stock.
 
 So long exposures (3 s to about 33 minutes) are timed by the SoC's hrtimer,
 not by the sensor's frame counter. A replacement must keep this, or it loses
@@ -219,9 +347,12 @@ This confirms, on the hardware:
   set by the exposure control rather than by stop.
 
 Not confirmed: the single-line-time XVS low pulses (about 30 µs, far below the
-sampling interval), and why a 5000 ms request gives a 4833 ms period
-(**unresolved**: the imager's ms-to-lines conversion, or the driver's
-lines-to-ms arithmetic).
+sampling interval).
+
+The 4833 ms period for a 5000 ms request is explained by the driver's
+arithmetic (READ): it truncates the line time to 29 µs, and the imager's
+line count fits a conversion at 30 µs per line (INFERRED). See
+[Exposure](#exposure).
 
 Consumer notes (OBSERVED, same session): scenery view runs auto-exposure
 (about 2.1 s here, so master mode) and caps manual exposure at 1 s
@@ -255,7 +386,38 @@ is presumably the sensor's optical-black / effective-pixel start (INFERRED).
 |---|---|---|---|
 | `cam_s_cg` | write-only | 0 = LCG, 1 = HCG | the same, and kept across stream restarts (step 2 of start) |
 | `cam_s_pwr` | write-only | — | sets `power-gpios` (0 = off, 1 = on); "input 0 for power-down, 1 for power-up" on a bad value |
-| `cam_s_off` | write-only | — | sets the black-level offset: writes *BLKLEVEL* `0x300a` and remembers it for test-pattern off. Default 30 (READ). Its accepted range is **unresolved** (only "wrong offset" is visible) |
+| `cam_s_off` | write-only | — | sets the black-level offset. Details below |
+
+**`cam_s_off`** (READ, `imx462.ko` `df5ddeb3e415…`, `set_brignt_offset`, the
+store handler; the initial value is set in `imx462_probe`):
+
+- **Input:** the buffer is parsed as a signed decimal integer (the kernel's
+  `kstrtoint` rules, base 10 with optional sign and trailing newline). It is
+  accepted when parsing succeeds and the value, taken as unsigned, is below
+  512. So the range is **0 … 511**: negative numbers fail the unsigned test,
+  and so does a parse error.
+- **Rejected input:** logs "wrong offset, %d" at error level. Nothing is
+  written and the stored value is unchanged. The write still returns the full
+  byte count, so `echo` sees success.
+- **Every write** logs "set_brignt_offset %d, %d" (the parsed value and the
+  parse result) at info level.
+- **Accepted input:**
+  - logs "enter imx462_set_conversion_offset, off=%d";
+  - stores the value;
+  - writes **one byte, the low 8 bits of the value, to `0x300a`** at once.
+- **`0x300b`** (on imx290-family sensors, *BLKLEVEL* bit 8, INFERRED) is never
+  written. So a value of 256–511 is stored whole but reaches the sensor as
+  value − 256. The test-pattern-off path writes the same low byte.
+- **The I²C write happens whatever the power or stream state.** Its error is
+  ignored.
+- **Initial value:** probe sets the stored value to **30**.
+- **Scope:** the stored value is a **single module-wide variable**, shared by
+  all `imx462` instances, not per device.
+- **Not re-applied at stream start:** the mode table rewrites `0x300a` (0x1e
+  linear, 0x3c HDR×2). After a stream (re)start, including the stop and
+  restart that a long-exposure change causes, the sensor holds the table value
+  until `cam_s_off` is written again or a test pattern is turned off.
+  `__imx462_start_stream` makes no reference to the stored value (READ).
 
 Consumer: `zwoair_imager` (`img_cam_mipi::SetCamOffset`) runs `sudo sh -c
 'echo N > …/5-001a/cam_s_off'` (READ).
@@ -301,8 +463,23 @@ stock module (READ, sha256 index).
   HWID ≠ 3.
 - Which regulator ZWO's 2-supply list omits, and why `xvclk` isn't used
   (on-module oscillator?).
-- The accepted range of `cam_s_off`.
 - The meaning of `0x309c` and the reserved registers `0x300e` and `0x3013`.
+  The driver writes `0x300e` only through the mode tables, always 0x00. Its
+  effect is **unresolved**.
+- Whether `zwoair_imager` really converts ms to lines at 30 µs per line
+  (INFERRED from the OBSERVED 4833 ms; the imager was not re-read).
+  **unresolved** until confirmed from the imager binary.
+- Whether `zwoair_imager` writes `cam_s_off` again after each stream start.
+  The driver does not re-apply it (see the sysfs section).
+  **unresolved**.
 - Whether HDR×2 is used by any ZWO consumer.
-- Why a 5000 ms continuous exposure gives a 4833 ms slave period (OBSERVED
-  2026-12-02): the imager's conversion or the driver's arithmetic.
+
+Resolved (2026-12-04, READ):
+
+- The `cam_s_off` range is 0–511, written as one byte to `0x300a`. See
+  the sysfs section.
+- The 4833 ms slave period: the driver uses a 29 µs line time. See
+  [Exposure](#exposure).
+- The test-pattern off-by-one against public is real, and `0x300e` is not
+  written. See [Test pattern](#test-pattern).
+- The LVDS sync codes. See [LVDS configuration](#lvds-configuration-data).

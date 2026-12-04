@@ -90,7 +90,7 @@ Each spec opens with:
 | `pwm_gpio` (GPIO / heater / user ports) | [pwm_gpio.md](pwm_gpio.md) | draft | 3 |
 | `pwrled_gpio` (power-button LED) | [pwrled_gpio.md](pwrled_gpio.md) | draft | 3 |
 | `zwo-beeper` (buzzer; not on 7.75) | [zwo-beeper.md](zwo-beeper.md) | draft | 3 |
-| `imx462` (ZWO changes vs public 00.01.00) | [imx462-zwo-delta.md](imx462-zwo-delta.md) | draft | 5 |
+| `imx462` (ZWO changes vs public 00.01.00) | [imx462-zwo-delta.md](imx462-zwo-delta.md) | draft | 6 |
 | `video_rkcif` (ZWO changes vs public v00.01.0a) | [video_rkcif-zwo-delta.md](video_rkcif-zwo-delta.md) | draft | 2 |
 
 Unit observations behind these specs:
