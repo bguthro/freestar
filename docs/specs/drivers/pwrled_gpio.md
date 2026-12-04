@@ -143,6 +143,12 @@ the imager's style was restored. (OBSERVED)
   (expected for a 1 kHz PWM sampled slowly); by eye a slow fade up and down.
 - Colours as in the [table](#purpose-and-hardware): A red, B green, A+B
   yellow/orange, C blue. Only one group lit at a time.
+- The stock conformance run the same day (`pwrled_conf.py`, see
+  [open-drivers](../../validation/open-drivers.md)) confirmed the following.
+  A write of `7` returns 1. `1\n`, `13` and a 21-byte payload each give
+  `EFAULT`. After `5`, the read buffer holds `5` and `read()` returns 0. An
+  invalid write after `2` leaves line 86 high. For `0`, `1`, `2`, `3` and
+  `10`, lines 85/86/87 equal the group mask (raw high = on).
 
 ## Errors and log messages
 

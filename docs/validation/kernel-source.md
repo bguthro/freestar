@@ -3,7 +3,7 @@
 Can we build the S50 kernel and its drivers from source (M2)? What is public,
 what ZWO changed, and what has no source at all. Newest results first.
 
-## Current status (updated 2026-12-02)
+## Current status (updated 2026-12-03)
 
 **A kernel built from public source boots the S50 and runs ZWO's binary
 modules and software unchanged.**
@@ -27,6 +27,10 @@ modules and software unchanged.**
   `pwrled_gpio`, `zwo-beeper`, and ZWO's revisions of `imx462` and
   `video_rkcif`. The `video_rkcif` revision has the same version string as
   public v00.01.0a but differs.
+- **Open replacements** for `eaf`, `pwm_gpio` and `pwrled_gpio`, written
+  from the clean-room specs, are in `drivers/zwo/`. Each passed its
+  conformance test and an A/B against stock in runtime swaps on the unit
+  (2026-12-02). Stock still loads at boot. See [open-drivers.md](open-drivers.md).
 - **Clean-room specs** for all six (draft) are indexed in
   [`docs/specs/drivers/`](../specs/drivers/README.md#specs). Key finding: ZWO's
   `imx462` implements long exposures (about 3 s or more) in a **slave mode**,
@@ -177,9 +181,9 @@ hosts, and the unpacked firmware update packages in `~/dev/firmware/unpacked/`.
 |---|---|---|---|
 | `video_rkcif`, `video_rkisp`, `video_rkispp`, `phy_rockchip_mipi_rx` | GPL v2 / Dual BSD/GPL | Rockchip | yes: the Firefly v2.2.5e tree; `rkcif` v00.01.0a = source v0.1.10 |
 | `imx462` | GPL v2 | Rockchip driver, **ZWO revision** | partly: public copies are version 00.01.00; the unit runs **00.01.09** |
-| `eaf` | GPL | JerryCui (ZWO); "Eaf pwm driver"; built out-of-tree (`…/zwo/sdk/eaf_ko/eaf.c`) | **no** |
-| `pwm_gpio` | GPL | JerryCui (ZWO); "PWM-GPIO Driver" | **no** |
-| `pwrled_gpio` | GPL | wpf (ZWO); "GPIO_TEST Driver" | **no** |
+| `eaf` | GPL | JerryCui (ZWO); "Eaf pwm driver"; built out-of-tree (`…/zwo/sdk/eaf_ko/eaf.c`) | **no** public ZWO source. Open clean-room GPL-2.0 replacement in `drivers/zwo/eaf/`, validated by runtime swap 2026-12-02 ([open-drivers.md](open-drivers.md)) |
+| `pwm_gpio` | GPL | JerryCui (ZWO); "PWM-GPIO Driver" | **no** public ZWO source. Open clean-room GPL-2.0 replacement in `drivers/zwo/pwm_gpio/` (factory command set 1–8), validated by runtime swap 2026-12-02 ([open-drivers.md](open-drivers.md)) |
+| `pwrled_gpio` | GPL | wpf (ZWO); "GPIO_TEST Driver" | **no** public ZWO source. Open clean-room GPL-2.0 replacement in `drivers/zwo/pwrled_gpio/`, validated by runtime swap 2026-12-02 ([open-drivers.md](open-drivers.md)) |
 | `bcmdhd` (WiFi) | GPL and additional rights | Broadcom/AMPAK; version 101.10.361.29, built 2025-10-17 | the SDK has an older release (100.10.545.9); the matching vendor release is not located |
 | `galcore` (`galcore_puma.ko`, NPU) | Dual MIT/GPL | Rockchip/Vivante, out-of-tree, version 6.4.6.5.351518 | not in the kernel tree; a Rockchip prebuilt |
 | `ak09915` (magnetometer) | GPL | InvenSense (Jean-Baptiste Maneyrol); built in ZWO's tree (`intree=Y`) | **no**: not in Firefly v2.2.5e or Rockchip develop-4.19; GitHub code search found nothing (2026-12-02) |

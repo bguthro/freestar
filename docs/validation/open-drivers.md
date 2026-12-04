@@ -1,0 +1,328 @@
+# Open ZWO misc drivers: provenance and results
+
+Open GPL-2.0 replacements for three ZWO kernel modules on the Seestar S50:
+`pwrled_gpio` (power LED), `eaf` (focuser pulse generator) and `pwm_gpio`
+(GPIO and software-PWM channels, including the dew heater). The sources are in
+`drivers/zwo/`. They build out of tree against the gcc6 4.19.111 object tree
+(`tools/kernel/build-zwo-drivers.sh`), and `modinfo -F vermagic` gives stock's
+exact `4.19.111 SMP preempt mod_unload ARMv7 p2v8`.
+
+They were validated on 2026-12-02 by **runtime swaps** on the unit (firmware
+7.75, app 3.2.0), with the stock kernel. `/lib/modules` and `rc.local` were not
+touched, so a reboot always loads stock. Making the open drivers the default
+is out of scope here.
+
+Plan: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md`. Harness:
+[`tools/validation/drivers/`](../../tools/validation/drivers/README.md).
+
+## Provenance
+
+### Inputs
+
+| driver | spec (revision when implemented) | commit named in the source headers | implementation commits |
+|---|---|---|---|
+| `pwrled_gpio` | [`pwrled_gpio.md`](../specs/drivers/pwrled_gpio.md) (`5584ff2`) | `98194cd` (logic), `460123a` (module) | `460123a`, `cc9bedd` |
+| `eaf` | [`eaf.md`](../specs/drivers/eaf.md) (`5584ff2`) | `cc9bedd` (logic), `4208978` (module), ramp corrected at `52ae858` | `c6a2e77`, `52ae858`, `d557160` |
+| `pwm_gpio` | [`pwm_gpio.md`](../specs/drivers/pwm_gpio.md) (`b48412b`) | `d557160` (logic), `169f579` (module) | `169f579`, `3c936e8`, `f45733b` |
+
+All three also used [`observations-2026-12.md`](../specs/drivers/observations-2026-12.md)
+(`68783cc`, pin and channel tables) and the spec rules in
+[`README.md`](../specs/drivers/README.md) (`9b59a93`). The specs did not change
+during implementation: `git diff 98194cd HEAD -- docs/specs/drivers/` is
+empty before this commit. This commit updates `eaf.md` and `pwm_gpio.md` with
+what the runs below showed.
+
+Each implementer worked from:
+
+- the specs in `docs/specs/drivers/` listed above;
+- public kernel source: the public 4.19.111 tree this project builds
+  (Firefly `rv1126_rv1109/linux_release_v2.2.5e`). It was used for kernel API
+  behaviour, for example that `pinctrl_gpio_direction` takes a mutex, and to
+  keep to APIs present in both 4.19 and 6.1 (gpiod descriptors, hrtimer,
+  miscdevice, `devm_*`);
+- **black-box results of the stock modules running on the unit**, which the
+  clean-room rules allow (design D4/A2): the STOP return after a self-ended
+  train (Ruling 9), the ramp timing of 400 pulses at 0.5 ms (Ruling 11), and
+  the GET_PWM default of (1,000,000,000, 0) on `pwm_gpio` channel 5. These
+  went into the code and are recorded in the specs by this commit.
+
+The holder tooling (`swap.sh --stop-holders`, not a driver) also used one fact
+from the controller's read-only notes on the imager: its strings contain a
+launch command for `zwoair_file_server`. It shaped only the file-server
+relaunch wait and fallback, not any module.
+
+### Statement
+
+No decompiler output, unpacked firmware package, or ZWO binary (`.ko` in a
+disassembler or decompiler) was read during implementation. Each driver task
+was given to a fresh agent session that had never loaded decompiler output.
+Those sessions never connected to the unit (Ruling 1), and their dispatches
+carried no ZWO details from outside the specs (Ruling 3), apart from the
+observed stock results and the tooling fact above. Every source file starts
+with `// SPDX-License-Identifier: GPL-2.0` and names the spec and commit it
+was written from.
+
+## Results
+
+Every device run was on 2026-12-02 and was approved by the owner in advance.
+The `eaf` and `pwm_gpio` runs happened overnight, so nobody watched them; the
+`pwrled_gpio` A/B had the owner watching. Hashes are sha256 prefixes of the
+`.ko` actually copied to the unit. The builds are **not bit-reproducible**:
+the random build directory is embedded in the object. A hash therefore
+identifies the file that was tested, not the source.
+
+| driver | stock `.ko` | ours tested | source at HEAD vs tested |
+|---|---|---|---|
+| `pwrled_gpio` | `432c7108f678` | `dcb8680d03eb` (built at `cc9bedd`) | same driver source; later commits only touched the shared `Kbuild` |
+| `eaf` | `7039f119c5c3` | `9d24f873a9ac` (built at `d557160`) | same driver source; later commits only touched `Kbuild` |
+| `pwm_gpio` | `88ff9a7788fc` (factory rootfs build) | `42f0c5d619db` (built at `2c1067e`) | **changed**: `f45733b` (timer comment, `mutex_destroy` in remove) rebuilt it as `de925d608f9b`. **That build was not run on the unit** |
+
+### `pwrled_gpio`
+
+- **Stock conformance:** 7 PASS, 1 SKIP (`rmmod_during_breathe` applies to
+  ours only). The imager's style was restored to `2`. A first attempt aborted
+  before any case because a zombie `zwoair_imager` matched `pgrep`; the stop
+  check was fixed (`8b132af`) and the run repeated.
+- **Ours conformance:** 8/8 PASS, including `rmmod_during_breathe`. At probe,
+  lines 85 and 86 were high and 87 low, as the spec says (Ruling 5).
+- **A/B** (`led_cycle.py`, owner watching): the line states for every command
+  were identical to stock's, and the owner judged the colours and patterns
+  "Same as stock". Only ours was run that session; the stock colours came from
+  the baseline recorded the same day (Ruling 6).
+- Stock was then restored (`432c7108f678`, style `2`).
+
+### `eaf`
+
+- **Holder dry run** (stock to stock, `--stop-holders`): rc 0. The imager
+  relaunched the file server, and the holders (the imager and the `sudo`
+  wrapper) came back.
+- **Stock conformance** (`--gating unconfirmed`, first direction 0, focuser at
+  1563): 12 PASS, 1 FAIL, 1 SKIP (`rmmod_during_train`, Ruling 10).
+  - The FAIL was `count_and_remaining`: STOP after a train that had ended by
+    itself returned 20, not 0. That is the stock behaviour, so the test was
+    changed to expect the configured count (Ruling 9, `4208978`). Stock was
+    **not re-run** with the corrected test.
+  - `ramp_500us_duration`: **359.0 / 359.9 ms** (two legs of 400 pulses at
+    0.5 ms).
+  - `stop_returns_completed`: return 66, 66 counted before STOP, mode 0 after
+    STOP, remaining 334.
+  - Step ledger +0; static outputs restored.
+- **Ours** (`9d24f873a9ac`): `/dev/eaf-misc` was `crw-rw-rw-`, the probe logged
+  13 channels, and the idle line states matched the spec. Conformance gave 13
+  PASS and 1 SKIP (`rmmod_during_train`, Ruling 10).
+  - `ramp_500us_duration`: **359.1 / 359.3 ms** (stock 359.0 / 359.9).
+  - `stop_returns_completed`: return 66, remaining 334 (the same as stock).
+  - Ledger +0; dmesg clean.
+- **A/B, `focuser_move.py`** (+100 and back), ours twice and stock twice in
+  the same session: the trains were identical (1.5 ms period, duty 50, count
+  100, backlash 0, DIR low then high, ENABLE low while moving, end state mode
+  2, remaining 0, STEP `out/lo`). Each train took 0.14–0.16 s.
+  `en_release` was 0.85 s or 1.85 s on **both** stock and ours. That timing is
+  the imager's polling, not the driver. The focuser was back at 1563.
+- **Manual rmmod** (Ruling 10): ours was removed by the swap back to stock,
+  with the train stopped and ENABLE high. dmesg was clean, stock
+  `7039f119c5c3` reloaded, and the holders were restored.
+
+### `pwm_gpio`
+
+Conformance drives channel 5 (the heater, GPIO 82) only.
+
+- **Stock conformance:** 9 PASS, 1 SKIP (`rmmod_during_pwm`, ours only). The
+  heater case read 10.1 % high over 2663 samples, and the START/STOP storm
+  added 0 dmesg lines. Channel 5 was mode 0, GET_PWM (1000000000, 0), `in lo`,
+  before and after.
+- **Holder dry run** (stock to stock, `--stop-holders`, run detached with
+  `setsid`): rc 0. The imager, file server and `air_ble` were restored, and SSH
+  was unaffected.
+  - **Finding:** after the reload, channel 7 `esp` (GPIO 84) stayed `in lo`.
+    It had been `out hi`, and nothing re-drove it, even 60 s later. It was
+    restored by hand (SET_MODE 1, SET_LEVEL 1). All other lines matched. See
+    Ruling 12.
+- **A/B, `heater_duty.py`** (10/20/30/80 %, the percentage of samples high):
+
+  | | 10 % | 20 % | 30 % | 80 % | final line |
+  |---|---|---|---|---|---|
+  | stock | 10.2 | 20.2 | 30.8 | 81.5 | `gpio-82 out lo` |
+  | ours | 10.2 | 20.0 | 30.8 | 80.0 | `gpio-82 out lo` |
+
+- **Swap to ours:** rc 0, holders restored. Compared with the snapshot, two
+  lines differed: 82 went from `out lo` to `in lo` (the same as a stock
+  probe), and 84 (channel 7) was restored per Ruling 12.
+- **Ours conformance:** 9 PASS, 2 SKIP (the `rmmod_*` cases need
+  `--holders-stopped`). The heater read 9.8 % over 2617 samples. dmesg was
+  clean; the storm's "1 new line" was imager start-up noise.
+- **Holders stopped:** `rmmod_during_pwm` PASS, `rmmod_during_pwm_running`
+  PASS (rmmod with the channel-5 PWM running). dmesg was clean and the holders
+  were restored.
+- **Swap back to stock** (`88ff9a7788fc`): rc 0, channel 7 restored. All lines
+  matched the snapshot except 82, which was `in lo`: the boot state (heater
+  never switched on), per the observations.
+
+### Host checks (2026-12-03, at this commit)
+
+- `make -C drivers/zwo/tests clean all`: `test_eaf_logic`, `test_pwm_logic`
+  and `test_pwrled_logic` each report 0 failures.
+- `cd tools && uv run --python 3.13 --with pytest python -m pytest -q`:
+  354 passed.
+
+### Unit state after the runs
+
+Stock restored: <controller fills>
+
+## Rulings
+
+Made during execution, in order.
+
+1. Implementer sessions never connect to the unit. Each on-device step is run
+   by the controller after the owner approves it, and the results go back to
+   the implementer. *Why:* only the owner can approve physical actions.
+2. The tasks with device steps (2, 4 and 6) run in two phases. First the
+   conformance test and tooling are written and run against **stock**; then
+   the module is written and run. *Why:* it keeps the plan's order, where
+   conformance passes on stock before the module exists.
+3. Implementers are told never to read the unpacked firmware or any
+   decompiler output, and their dispatches carry no ZWO details from outside
+   the specs. *Why:* clean room (D4); fresh sessions keep the provenance
+   simple.
+4. `pwrled_gpio` `read_reports_last_cmd` expects `read()` to return the text
+   length on ours and 0 on stock. *Why:* the spec recommends that an open
+   driver return the length.
+5. `pwrled_gpio` probe requests each line `GPIOD_OUT_HIGH` (the logical
+   asserted level), not the plan's `GPIOD_OUT_LOW`. *Why:* the spec says stock
+   drives each line to its asserted level (85/86 raw high, 87 raw low).
+   `GPIOD_OUT_LOW` would have lit blue at load.
+6. The `pwrled_gpio` A/B ran ours only. The stock colours had been observed
+   and recorded the same day.
+7. The plan put the conformance outputs in the module commit's body. They are
+   recorded in the ledger and in this document instead, because the module
+   commit came before the device runs.
+8. `eaf` floors every hrtimer re-arm at 1,000 ns, for the 0 ns phases of
+   duty 100 or a sub-100 ns ramp step. *Why:* it avoids a hardirq re-arm loop
+   and matches the 1 µs floor adopted for `pwm_gpio`. *Cost:* a duty-100 train
+   runs 1 µs per pulse slower than stock.
+9. `eaf` STOP after a train that ended by itself returns configured −
+   remaining, which is the configured count (for example 20).
+   `count_and_remaining` was changed to expect that. OBSERVED on stock, and
+   consistent with the spec's "configured − remaining".
+10. `enable_gating_check` was skipped: the owner was asleep and nobody could
+    watch whether ENABLE high blocks steps. All `eaf` runs used `--gating
+    unconfirmed`. `rmmod_during_train` therefore SKIPs, and a manual ours-only
+    rmmod (train stopped, ENABLE high, dmesg checked) replaced it.
+11. Accepted `d557160`'s change to the `eaf` ramp in `eaf_logic.h` (reviewed
+    Task 3 code). The working period now shrinks on every **second** pulse.
+    Stock took 359.0 / 359.9 ms for 400 pulses at 0.5 ms. The old logic gave
+    319 ms; the new logic gives 359.0 ms on the host and 359.1 / 359.3 ms on
+    the unit. *Cost if wrong:* the model fits one measured point only.
+12. Every `pwm_gpio` swap snapshots the 14 `seestar-gpios` lines before the
+    reload. Afterwards it restores any output among channels 6–13 that the
+    imager does not re-drive (SET_MODE 1, SET_LEVEL). *Why:* the function of
+    channel 7 `esp` is unknown, so leaving it changed is the riskier choice.
+    It was `out hi` at boot, so driving it high is low risk. Automated in
+    `b5c045b` (`pwm_restore.py`). Channels 1–4 are never driven.
+
+Unnumbered decisions:
+
+- **Holder restart method** (Task 4, adopted in `swap.sh`): wait for the
+  imager to relaunch the file server, and fall back to the imager's own launch
+  command, detached. Start `air_ble` directly rather than through
+  `bluetooth.sh`, so `bsa_server` is left alone. *Cost if wrong:* the fallback
+  file server runs without the imager's `killall -2 nginx`.
+- **Carried review fixes:** `.suppress_bind_attrs` in `eaf` and `pwm_gpio`;
+  `resume()` waits for a live imager; the build script checks every module
+  before copying any; `swap.sh` restarts the holders when rmmod aborts; the
+  host scripts use their own remote directory (`/tmp/seestar-validation-host`).
+
+## Differences from stock
+
+Behaviour left different on purpose, or chosen where the spec is silent.
+
+### `pwrled_gpio`
+
+- **`read()` returns the text length** (stock returns 0). Ruling 4. It honours
+  the file position, so a second `read()` on the same fd returns 0 and `cat`
+  ends.
+- **The lines come from the DT by index** (0/1/2 = groups A/B/C), not the
+  fixed Linux GPIOs 85/86/87. On the S50 they are the same lines.
+- **A failed probe removes `/dev/pwrled-misc` again.** Stock registers it
+  before the DT checks and leaves it. This can't be seen on the S50, whose DT
+  is valid.
+- **Remove cancels the timer** and drives all lines low. Stock doesn't
+  explicitly stop a running timer.
+- **"Previous group off" switches all three lines off** before the new
+  pattern starts. The case of an invalid write followed by a valid one was not
+  A/B'd.
+- A payload with an embedded NUL: parity with stock is unspecified.
+
+### `eaf`
+
+- **Re-arm floor of 1 µs** (Ruling 8): a duty-100 train is 1 µs per pulse
+  slower than stock.
+- **Re-arm uses `hrtimer_forward_now`**, not a re-arm from the previous expiry
+  (spec item 7). While on time the two are the same. After a late expiry, ours
+  skips the missed periods instead of replaying them in a burst, which is
+  gentler on the motor. Stock's behaviour when overrun is not specified.
+- **Probe fails** if any DT GPIO can't be requested. Stock logs and skips the
+  line. On the S50 all 13 resolve.
+- **The misc device is registered last** in probe, and bind/unbind through
+  sysfs is suppressed.
+- **STOP's return is clamped to `INT_MAX`**, for an unlimited (0xFFFFFFFF)
+  train.
+- **SET_MODE when the GPIO direction change fails** returns that error and
+  leaves the mode unchanged (the spec says stock returns 0). A failed switch
+  to mode 1 still resets the stored level to 0. Not seen on the unit.
+
+### `pwm_gpio`
+
+- **Commands 9–11 give `-EINVAL`**, as in the factory build that the unit
+  runs. The package build's global PWM is not implemented; the S50 imager uses
+  commands 1–8 only.
+- **Toggle model with a 1 µs floor** (from the package build): a phase shorter
+  than 1 µs stretches that period. The package build computes the level from
+  the time since START modulo the period, which would need a 64-bit division.
+- **The GET_PWM default (1,000,000,000, 0) is applied to every channel.** It
+  was observed on channel 5 only.
+- **SET_LEVEL stores `!!level`**, so GET_LEVEL in mode 1 returns 0 or 1. The
+  factory build returns the last value written; the package build normalises
+  it, as ours does.
+- **SET_MODE to the current mode does nothing.** So SET_MODE 1 on a channel
+  already in mode 1 doesn't drive it low again. This is INFERRED from `eaf`'s
+  READ rule and is unverified for `pwm_gpio`. SET_MODE ≥ 3 while in mode 2 is
+  unspecified.
+- **Remove** cancels every timer, returns running PWM channels to input, and
+  leaves inputs and static outputs as they are (the power ports stay
+  powered). The spec doesn't describe stock's removal, and stock's rmmod
+  wasn't tested.
+- **Probe fails** if any line can't be requested (stock skips it), and the misc
+  device is registered last.
+- **Platform driver name `zwo-pwm-gpio`**, to avoid the in-tree `pwm-gpio`
+  driver of Linux 6.11+. The `compatible` string is unchanged.
+
+## Not verified
+
+- **`enable_gating_check`**: whether ENABLE high blocks focuser steps. Needs the
+  owner watching (Ruling 10).
+- **`rmmod eaf` during an active train.** Only a manual rmmod with the train
+  stopped was run (Ruling 10).
+- **The `pwm_gpio` build `de925d608f9b`** (current source) was not run on the
+  unit. The tested file is `42f0c5d619db`.
+- **Stock `eaf` with the corrected `count_and_remaining`** was not re-run
+  (Ruling 9 came from that run's FAIL).
+- **The STOP-versus-expiry race** in `eaf`'s START/STOP storm. With gating
+  unconfirmed, the storm stops each train only after it has ended.
+- **The `eaf` ramp beyond 400 pulses.** The full ramp from 1 ms to 0.5 ms
+  (about 1000 pulses, about 750 ms) is INFERRED from the host model, which
+  fits one measured point.
+- **Nobody watched** the `eaf` and `pwm_gpio` runs. The evidence is line
+  states, ioctl results and positions.
+- **GET_PWM's default on channels other than 5.**
+- **Who sets channel 7 `esp` (GPIO 84) high at boot.** `rc.local` only
+  inserts the modules. `air_ble` and `zwoair_imager` open the node, but neither
+  re-drove channel 7 when restarted. Possibly a first-boot or one-time path.
+  This is for the owner to find.
+- Conformance gaps, deferred:
+  - `eaf`: GET_LEVEL in mode 2, SET_LEVEL outside mode 1, SET_MODE leaving
+    mode 2, `EFAULT`, count 0;
+  - `pwm_gpio`: `rmmod_during_pwm_running` can't tell a released line from one
+    still driven low;
+  - all three: the dmesg check slices by line count, so a wrapped ring buffer
+    could hide an Oops.

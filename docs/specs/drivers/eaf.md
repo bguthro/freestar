@@ -122,7 +122,7 @@ Argument structures (little-endian `u32` fields, READ from DWARF):
 | 3 | `0x80144503` | `_IOR('E',3,20)` | `pwm_param` out | **GET_PWM.** Returns the stored `period_ns`, `duty`, `cntr` (the **configured** count) and `backlash` (READ) |
 | 4 | `0x40144504` | `_IOW('E',4,20)` | `pwm_param` in | **SET_PWM.** First stops any pulse train on the channel and returns the line to **input**, mode 0 (see STOP). Then, if `duty` ≤ 100, stores `period_ns`, `duty`, `backlash`, and the count (`cntr` = 0 means "unlimited", stored as 0xFFFFFFFF). Otherwise it returns `-EINVAL` ("period_ns = %d, duty = %d") and stores nothing (READ) |
 | 5 | `0x40044505` | `_IOW('E',5,4)` | `u32 index` | **START.** Rejected with `-EINVAL` if the channel is already in mode 2 ("GPIO %d already in PWM mode"), if the stored `period_ns` is 0, or if `duty` is not 1–100 ("period_ns = %d, duty_cycle = %d"). Otherwise it starts a pulse train (see [Behaviour](#pulse-train)) and returns 0 (READ) |
-| 6 | `0x40044506` | `_IOW('E',6,4)` | `u32 index` | **STOP.** If in mode 2, cancels the timer. In every case it then sets the line to **input** and the mode to 0. The ioctl's **return value** is the number of counted pulses completed (configured count minus remaining) when a train was stopped, otherwise 0 (READ) |
+| 6 | `0x40044506` | `_IOW('E',6,4)` | `u32 index` | **STOP.** If in mode 2, cancels the timer. In every case it then sets the line to **input** and the mode to 0. The ioctl's **return value** is the number of counted pulses completed (configured count minus remaining) when a train was stopped, otherwise 0 (READ). This also applies to a train that ended by itself (still mode 2, remaining 0): STOP then returns the configured count, for example 20 (OBSERVED 2026-12-02). After a STOP mid-train, GET_MODE keeps the remaining count: a train of 400 stopped after 66 returned 66, then reported mode 0 with remaining 334 (OBSERVED 2026-12-02) |
 | 7 | `0x40084507` | `_IOW('E',7,8)` (encoded as write, but also copies the result back) | `gpio_level` in/out | **GET_LEVEL.** Mode 2 gives `-EINVAL` ("NOT in GPIO mode"). In mode 0, reads the raw line level (and logs "GPIO[%d] = %d"). In mode 1, returns the last level written. The result is written back into `level` (READ) |
 | 8 | `0x40084508` | `_IOW('E',8,8)` | `gpio_level` in | **SET_LEVEL.** Only in mode 1, otherwise `-EINVAL` ("NOT in GPIO OUTPUT mode"). Drives the raw line to 1 if `level` ≠ 0, else to 0 (READ) |
 
@@ -175,6 +175,18 @@ disassembly):
    1,000,000 ns, the working period shrinks by **1,000 ns** and that pulse
    count restarts. At 1 ms this works out to about one 1 µs decrement per
    millisecond of motion, until the requested period is reached.
+
+   **Refined (OBSERVED 2026-12-02):** the rate sentence above doesn't match
+   the hardware. 400 pulses at a requested 0.5 ms took **359.0 / 359.9 ms**
+   on stock (two runs, polled every ~1 ms). That fits a 1 µs decrement on
+   **every second pulse**: after a change the pulse count restarts at 0, so
+   at about 1 ms it takes two pulses to exceed 1,000,000 ns. That is roughly
+   one decrement per 2 ms near 1 ms. A model that steps on every pulse gives
+   319 ms. The open driver's model gives 359.1 / 359.3 ms on the unit (see
+   [open-drivers](../../validation/open-drivers.md), Ruling 11). Pulses
+   400–1000 of the ramp were not measured. The full ramp from 1 ms to 0.5 ms
+   (about 1000 pulses, about 750 ms) is INFERRED from that model, which fits
+   this one measured point.
 7. The timer is a relative `CLOCK_MONOTONIC` hrtimer, re-armed from its own
    expiry time, so it doesn't drift. If it ever fires while the channel isn't
    in mode 2, it stops and logs "NOT in PWM mode, stop timer now." (READ)

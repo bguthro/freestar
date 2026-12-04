@@ -36,7 +36,7 @@ S50 channel roles (pins from [observations](observations-2026-12.md#seestar-gpio
 |---|---|---|---|
 | 1–4 | GPIO3_B6, B7, C4, C5 | user "ports" (`setting2/imager/gpio/port%d`, with `is_pwm` and `value`) | READ (consumer settings) and INFERRED (the only channels the global PWM gates) |
 | 5 | GPIO2_C2 (DT active-low) | **dew heater** | READ: `Heater_Init` sets channel 5 to mode 2, then STOP |
-| 7 | GPIO2_C4 | named `esp` by the imager | READ (name table); function **unresolved** |
+| 7 | GPIO2_C4 (Linux GPIO 84) | named `esp` by the imager; `out hi` at boot, not re-driven after a module reload (see [Open questions](#open-questions)) | READ (name table), OBSERVED 2026-12-02; function **unresolved** |
 | 10 | GPIO3_A0 | named `reset` by the imager; an input, high at idle | READ (name), OBSERVED; probably the reset button (INFERRED) |
 | 0, 6, 8, 9, 11, 12, 13 | see observations | **unresolved** | |
 
@@ -89,8 +89,8 @@ little-endian `u32` (READ, DWARF, identical in every build):
 | # | number | arg | factory | package |
 |---|---|---|---|---|
 | 1 | `0x80084301` `_IOR('C',1,8)` | `work_mode` out | **GET_MODE** (0/1/2) | the same |
-| 2 | `0x40084302` `_IOW('C',2,8)` | `work_mode` in | **SET_MODE**: 0 = input; 1 = output, driven low; leaving mode 2 stops the PWM. **Mode 2 (or ≥ 3) from another mode is accepted, returns 0 and has no effect**: the line stays as it was and no PWM starts; the PWM is entered only by START. The stock heater init sends SET_MODE 2 | the same for 0, 1 and 2 (mode 2: accepted, returns 0, no effect). Mode ≥ 3 gives `-EINVAL` ("invalid mode") |
-| 3 | `0x800C4303` `_IOR('C',3,12)` | `pwm_param` out | **GET_PWM** | the same |
+| 2 | `0x40084302` `_IOW('C',2,8)` | `work_mode` in | **SET_MODE**: 0 = input; 1 = output, driven low; leaving mode 2 stops the PWM. **Mode 2 (or ≥ 3) from another mode is accepted, returns 0 and has no effect**: the line stays as it was and no PWM starts; the PWM is entered only by START. The stock heater init sends SET_MODE 2. SET_MODE to the **current** mode: treated as a no-op by the open driver, INFERRED from `eaf`'s READ rule ("if the requested mode equals the current one, nothing happens"); not verified for `pwm_gpio` | the same for 0, 1 and 2 (mode 2: accepted, returns 0, no effect). Mode ≥ 3 gives `-EINVAL` ("invalid mode") |
+| 3 | `0x800C4303` `_IOR('C',3,12)` | `pwm_param` out | **GET_PWM**. Before any SET_PWM it returns `period_ns` 1,000,000,000 and `duty_ns` 0 (OBSERVED 2026-12-02, factory build, channel 5 only, on a unit where the heater had not been switched on since boot) | the same (default not checked) |
 | 4 | `0x400C4304` `_IOW('C',4,12)` | `pwm_param` in | **SET_PWM**: stops the channel's PWM, if running, and returns the line to **input**. Then requires `period_ns` ≠ 0 and `duty_ns` ≤ `period_ns`, otherwise `-EINVAL`; stores both | the same, and re-times the global PWM if it is on |
 | 5 | `0x40044305` `_IOW('C',5,4)` | `u32 index` | **START**: `-EINVAL` if already in mode 2, or if the period/duty check fails. Otherwise the line becomes an output and the PWM starts | the same; if the global PWM is on and this is channel 1–4, the global timer drives it instead of a per-channel timer |
 | 6 | `0x40044306` `_IOW('C',6,4)` | `u32 index` | **STOP**: cancels the PWM, sets the line to input and the mode to 0; returns 0 | the same |
@@ -263,6 +263,18 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
 
 - The roles of channels 0, 6, 7 (`esp`), 8, 9, 11, 12 and 13, and confirmation
   that 1–4 are the external power ports.
+- **Who sets channel 7 (`esp`, GPIO 84) at boot.** It is `out hi` after
+  boot. After any reload of the module, stock or open, the probe leaves it
+  an input (`in lo`). Neither `zwoair_imager` nor `air_ble` re-drives it when
+  restarted, and it was still an input 60 s later (OBSERVED 2026-12-02).
+  `rc.local` only inserts the modules. Its boot-time setter is
+  **unresolved**; it may be a first-boot or one-time path. Until it is found,
+  the validation harness restores channel 7 by hand after a reload
+  (`tools/validation/drivers/device/pwm_restore.py`).
+- Whether GET_PWM's default (1,000,000,000, 0) holds for channels other
+  than 5, and in the package build.
+- SET_MODE to the current mode (see the ioctl table): confirm that it does
+  nothing, as in `eaf`.
 - `air_ble`'s use of the device.
 - Confirm the heater is powered by raw high (current draw or a thermal
   check). A first try on 2026-12-02 was inconclusive: on USB power with a full
