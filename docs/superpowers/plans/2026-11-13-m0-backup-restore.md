@@ -74,7 +74,7 @@ Partition/device knowledge lives in `discover.py`; everything else consumes a `D
 
 - [ ] **Step 1: Write the failing test** — `test_sshrunner_builds_argv()`: construct `SSHRunner("seestar.local","bguthro")`, call `.run(["cat","/proc/cmdline"])` with a monkeypatched `subprocess.run` capturing argv; assert argv starts with `["ssh","-o","BatchMode=yes","-o","ConnectTimeout=8","bguthro@seestar.local","--","cat","/proc/cmdline"]`.
 - [ ] **Step 2: Run test to verify it fails** — `cd tools && pytest tests/test_discover.py::test_sshrunner_builds_argv -v` → FAIL (module/class not defined).
-- [ ] **Step 3: Implement** `RunResult`, `CommandRunner`, `SSHRunner`, `DEFAULT_SSH_OPTS` in `ssh.py`; add minimal `pyproject.toml` (name `seestar-recovery`, py≥3.11, `pytest` dev extra, console_scripts `freestar-backup`/`freestar-restore` → `freestar_recovery.cli`). `SSHRunner.run` shells `subprocess.run`; when `binary_out` is set, stream stdout to that file instead of capturing.
+- [ ] **Step 3: Implement** `RunResult`, `CommandRunner`, `SSHRunner`, `DEFAULT_SSH_OPTS` in `ssh.py`; add minimal `pyproject.toml` (name `freestar-recovery`, py≥3.11, `pytest` dev extra, console_scripts `freestar-backup`/`freestar-restore` → `freestar_recovery.cli`). `SSHRunner.run` shells `subprocess.run`; when `binary_out` is set, stream stdout to that file instead of capturing.
 - [ ] **Step 4: Run test to verify it passes** — same command → PASS.
 - [ ] **Step 5: Commit** — `git add tools/freestar_recovery/ssh.py tools/pyproject.toml tools/tests/test_discover.py && git commit -m "feat(recovery): command runner + SSH transport"`
 
