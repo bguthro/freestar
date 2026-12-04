@@ -42,6 +42,11 @@ def _exit_on_signal(signum, frame):
     then leave through SystemExit: every try/finally runs, as on Ctrl-C."""
     for s in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(s, signal.SIG_IGN)
+    if signum == signal.SIGHUP:
+        # The ssh session is gone: a print to its tty would raise EIO and
+        # could cut the teardown short.
+        sys.stdout = open(os.devnull, "w")
+        sys.stderr = open(os.devnull, "w")
     raise SystemExit(128 + signum)
 
 

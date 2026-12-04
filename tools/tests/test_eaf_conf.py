@@ -404,3 +404,53 @@ def test_unlimited_refuses_with_enable_low(fake, monkeypatch, capsys):
     with pytest.raises(conf.Fail, match="ENABLE"):
         ec.unlimited_train_counts_down()
     assert fake.trains == []
+
+
+class DeadTty:
+    """stdout after the ssh session dropped: every write fails."""
+
+    def write(self, s):
+        raise OSError(errno.EIO, "Input/output error")
+
+    def flush(self):
+        raise OSError(errno.EIO, "Input/output error")
+
+
+def test_teardown_reaches_net_zero_when_stdout_is_gone(fake, monkeypatch, capsys):
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="confirmed"))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    ec.enable(True)
+    ec.train(0, 7)  # a leg with ENABLE low, booked, not yet paired
+    ec.enable(False)
+    monkeypatch.setattr(sys, "stdout", DeadTty())
+    ec.teardown()
+    assert net_steps(fake.trains) == 0
+    assert fake.mode[3] == 0 and fake.level[10] == 1 and ec.NET == 0
+
+
+def test_signal_landing_after_a_booked_train_is_not_booked_twice(fake, monkeypatch, capsys):
+    monkeypatch.setattr(ec, "ARGS", argparse.Namespace(first_dir=0, gating="confirmed"))
+    ec.SAVED = ec.save_outputs()
+    ec.restore_outputs(ec.SAVED)
+    real = ec.account
+
+    def account_then_signal(direction, pulses):
+        real(direction, pulses)
+        if ec.ENABLED:
+            raise SystemExit(143)  # right after the success-path booking
+
+    monkeypatch.setattr(ec, "account", account_then_signal)
+    ec.enable(True)
+    with pytest.raises(SystemExit):
+        ec.train(0, 5)
+    monkeypatch.setattr(ec, "account", real)
+    assert ec.NET == 5
+
+
+def test_all_default_cases_pass_with_gating_confirmed(fake, monkeypatch, capsys):
+    code, out = run_cases(monkeypatch, capsys, DEFAULT, gating="confirmed")
+    assert code == 0, out
+    assert ec.NET == 0 and ec.NET_GATED == 0 and "compensating" not in out
+    low = [t for t in fake.trains if t[1] == 0]
+    assert low and net_steps(low) == 0

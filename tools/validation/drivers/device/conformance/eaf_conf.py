@@ -258,16 +258,19 @@ def wait_done(direction, count, backlash=0, timeout=2.0, trace=None):
     account the estimate, mark the ledger suspect and fail."""
     global SUSPECT
     t_end = time.monotonic() + timeout
+    booked = False
     try:
         while True:
             mode, rem = E.get_mode(STEP)
             if trace is not None:
                 trace.append((time.monotonic(), rem))
             if mode == 2 and rem == 0:
+                booked = True  # before account(): an exception now must not book it again
                 account(direction, count + backlash)
                 return
             if mode != 2 or time.monotonic() > t_end:
                 done = E.stop(STEP)
+                booked = True
                 account(direction, stopped_emitted(count, done) + backlash)
                 SUSPECT = True
                 raise Fail("train of %d (dir %d) did not end: mode %d remaining %d after %.1f s; STOP returned %d"
@@ -276,6 +279,8 @@ def wait_done(direction, count, backlash=0, timeout=2.0, trace=None):
     except Fail:
         raise
     except BaseException:
+        if booked:
+            raise
         # SIGTERM/SIGHUP (SystemExit) or Ctrl-C mid-train: STOP and book what
         # it emitted now, while ENABLE is as it was, then let teardown drive
         # it back. Backlash pulses come first and are not counted, so with
@@ -739,20 +744,29 @@ def restore_outputs(saved):
     E.set_mode(DIR, 1)
 
 
+def say(msg):
+    """print, but never raise: after an ssh drop stdout may be a dead tty,
+    and the teardown must still finish."""
+    try:
+        print(msg, flush=True)
+    except Exception:
+        pass
+
+
 def compensate():
     """Drive the ENABLE-low ledger's balance back to zero (bounded, never after
     a timeout). The ENABLE-high balance (NET_GATED) is only reported."""
     if NET_GATED:
-        print("# %+d steps sent with ENABLE high under --gating unconfirmed: NOT driven back "
-              "(if ENABLE high does not block steps, the focuser is off by that much)" % NET_GATED, flush=True)
+        say("# %+d steps sent with ENABLE high under --gating unconfirmed: NOT driven back "
+            "(if ENABLE high does not block steps, the focuser is off by that much)" % NET_GATED)
     if NET == 0:
         return
     if SUSPECT or abs(NET) > MAX_COMPENSATE:
-        print("# NOT compensating a balance of %+d steps (%s); the focuser position may be off"
-              % (NET, "a train timed out" if SUSPECT else "too large"), flush=True)
+        say("# NOT compensating a balance of %+d steps (%s); the focuser position may be off"
+            % (NET, "a train timed out" if SUSPECT else "too large"))
         return
     n, d = abs(NET), (1 if NET > 0 else 0)
-    print("# compensating %+d steps (%d pulses, dir %d)" % (NET, n, d), flush=True)
+    say("# compensating %+d steps (%d pulses, dir %d)" % (NET, n, d))
     enable(True)
     try:
         train(d, n)
@@ -769,14 +783,14 @@ def teardown():
         try:
             fn()
         except Exception as e:  # keep going: the remaining steps matter more
-            print("# teardown %s failed: %r" % (what, e), flush=True)
+            say("# teardown %s failed: %r" % (what, e))
     try:
-        print("# end: outputs %s, STEP mode/remaining %r, step ledger %+d%s"
-              % (sorted((ch, E.get_level(ch)) for ch in range(NCHAN) if ch != STEP and E.get_mode(ch)[0] == 1),
-                 E.get_mode(STEP), NET,
-                 "" if gated() else " (ENABLE high, not driven back: %+d)" % NET_GATED), flush=True)
+        say("# end: outputs %s, STEP mode/remaining %r, step ledger %+d%s"
+            % (sorted((ch, E.get_level(ch)) for ch in range(NCHAN) if ch != STEP and E.get_mode(ch)[0] == 1),
+               E.get_mode(STEP), NET,
+               "" if gated() else " (ENABLE high, not driven back: %+d)" % NET_GATED))
     except Exception as e:
-        print("# end state unreadable: %r" % e, flush=True)
+        say("# end state unreadable: %r" % e)
     E.close()
 
 

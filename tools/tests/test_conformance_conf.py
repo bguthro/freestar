@@ -188,3 +188,12 @@ def test_stock_ref_ours_compares_or_skips():
         conf.stock_ref("ours", "a=1", "a=0")
     with pytest.raises(conf.Skip, match="needs --stock-ref"):
         conf.stock_ref("ours", None, "a=0")
+
+
+def test_sighup_points_stdout_at_devnull(restore_signals, monkeypatch):
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    monkeypatch.setattr(sys, "stderr", sys.stderr)
+    with pytest.raises(SystemExit):
+        conf._exit_on_signal(signal.SIGHUP, None)
+    assert sys.stdout.name == os.devnull and sys.stderr.name == os.devnull
+    print("not an error")  # a dropped ssh tty would raise EIO here
