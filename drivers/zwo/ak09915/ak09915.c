@@ -253,7 +253,7 @@ static ssize_t ak09915_reg_dump_show(struct device *dev,
 						    ak09915_dump_regs[i], 1,
 						    &v);
 		if (ret != 1) {
-			dev_err(dev, "error reading reg\n");
+			dev_err(&data->client->dev, "error reading reg\n");
 			len = ret < 0 ? ret : -EIO;
 			goto out;
 		}
