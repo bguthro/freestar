@@ -100,8 +100,10 @@ identifies the file that was tested, not the source.
   1563): 12 PASS, 1 FAIL, 1 SKIP (`rmmod_during_train`, Ruling 10).
   - The FAIL was `count_and_remaining`: STOP after a train that had ended by
     itself returned 20, not 0. That is the stock behaviour, so the test was
-    changed to expect the configured count (Ruling 9, `4208978`). Stock was
-    **not re-run** with the corrected test.
+    changed to expect the configured count (Ruling 9, `4208978`).
+  - Re-run on stock with the corrected test (2026-12-03, focuser at 1563):
+    13 PASS, 1 SKIP (`rmmod_during_train`). `ramp_500us_duration`
+    359.9 / 360.1 ms; `stop_returns_completed` returned 67; step ledger +0.
   - `ramp_500us_duration`: **359.0 / 359.9 ms** (two legs of 400 pulses at
     0.5 ms).
   - `stop_returns_completed`: return 66, 66 counted before STOP, mode 0 after
@@ -167,7 +169,12 @@ Conformance drives channel 5 (the heater, GPIO 82) only.
 
 ### Unit state after the runs
 
-Stock restored: <controller fills>
+Stock restored (2026-12-03): `lsmod` shows `pwrled_gpio`, `eaf` and
+`pwm_gpio` loaded, each last loaded by `swap.sh` from
+`/lib/modules/4.19.111/kernel/drivers/misc/` with sha256 `432c7108f678`,
+`7039f119c5c3` and `88ff9a7788fc`, the factory files. Every service that holds
+them (the imager, the file server and `air_ble`) is running. The temporary copies
+under `/tmp` on the unit were removed.
 
 ## Rulings
 
