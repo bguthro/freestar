@@ -7,7 +7,7 @@
  * period is at most 10^9 ns (1 Hz).
  *
  * Written from docs/specs/drivers/ak09915.md ("Probe", "Registers used",
- * "IIO interface"), seestar-os commit e33e2ea, and the plan
+ * "IIO interface"), freestar commit e33e2ea, and the plan
  * docs/superpowers/plans/2026-12-04-open-ak09915.md. Clean room: no ZWO code.
  */
 #ifndef AK09915_LOGIC_H

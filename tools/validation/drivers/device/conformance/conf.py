@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-# Written from docs/specs/drivers/pwrled_gpio.md, seestar-os commit 460123a.
+# Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 460123a.
 """Tiny runner for the on-scope driver conformance tests (Python 3.7, stdlib).
 
 A *_conf.py script registers cases with @case(name) and calls run(CASES, only).

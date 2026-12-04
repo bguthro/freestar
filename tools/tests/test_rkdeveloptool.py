@@ -2,10 +2,10 @@ from pathlib import Path
 
 import pytest
 
-from seestar_recovery.discover import DeviceProfile, Partition
-from seestar_recovery.restore import RestoreAction, RestoreError
-from seestar_recovery.rkdeveloptool import RockusbTool, gpt_total_sectors, profile_from_gpt, restore_via_rockusb
-from seestar_recovery.ssh import RunResult
+from freestar_recovery.discover import DeviceProfile, Partition
+from freestar_recovery.restore import RestoreAction, RestoreError
+from freestar_recovery.rkdeveloptool import RockusbTool, gpt_total_sectors, profile_from_gpt, restore_via_rockusb
+from freestar_recovery.ssh import RunResult
 from tests.test_discover import FakeRunner
 
 LD = b"DevNo=1\tVid=0x2207,Pid=0x110b,LocationID=101\tMaskrom\n"  # RV1126: both modes are 0x110b
@@ -401,7 +401,7 @@ class GptTool:
 
 
 def test_profile_via_maskrom_prepares_then_reads_gpt():
-    from seestar_recovery.rkdeveloptool import profile_via_maskrom
+    from freestar_recovery.rkdeveloptool import profile_via_maskrom
     t = GptTool(122159104)
     prof = profile_via_maskrom(t, LOADER)
     assert t.events == ["prepare", "read_gpt"]
@@ -409,6 +409,6 @@ def test_profile_via_maskrom_prepares_then_reads_gpt():
 
 
 def test_profile_via_maskrom_refuses_size_mismatch():
-    from seestar_recovery.rkdeveloptool import profile_via_maskrom
+    from freestar_recovery.rkdeveloptool import profile_via_maskrom
     with pytest.raises(RestoreError, match="65536"):
         profile_via_maskrom(GptTool(65536), LOADER)

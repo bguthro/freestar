@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-# Written from docs/specs/drivers/eaf.md, seestar-os commit c6a2e77.
+# Written from docs/specs/drivers/eaf.md, freestar commit c6a2e77.
 """On the scope, as root, with the imager stopped (imager.sh stop): conformance
 test of the loaded eaf module against docs/specs/drivers/eaf.md.
 

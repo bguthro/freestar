@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Host tests for pwrled_logic.h.
- * Written from docs/specs/drivers/pwrled_gpio.md, seestar-os commit 98194cd.
+ * Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 98194cd.
  */
 #include <string.h>
 

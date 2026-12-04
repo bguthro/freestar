@@ -13,7 +13,7 @@
  * S50 on firmware 7.75 has no beeper node) loading and unloading it touches
  * nothing and logs nothing.
  *
- * Written from docs/specs/drivers/zwo-beeper.md, seestar-os commit 24e6237,
+ * Written from docs/specs/drivers/zwo-beeper.md, freestar commit 24e6237,
  * and the rulings in docs/superpowers/plans/2026-12-03-open-zwo-beeper.md
  * (logic in beeper_logic.h). PWM API usage follows the public 4.19
  * drivers/input/misc/pwm-beeper.c. Clean room: no ZWO code.
@@ -517,6 +517,6 @@ static struct platform_driver zb_driver = {
 module_platform_driver(zb_driver);
 
 MODULE_DESCRIPTION("ZWO PWM beeper driver (open replacement)");
-MODULE_AUTHOR("seestar-os");
+MODULE_AUTHOR("freestar");
 MODULE_LICENSE("GPL");
 MODULE_ALIAS("platform:zwo-beeper");

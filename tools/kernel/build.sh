@@ -10,7 +10,7 @@ set -euo pipefail
 src=$1 config=$2 out=$3
 mkdir -p "$out"
 export ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf-
-export KBUILD_BUILD_USER=seestar-os KBUILD_BUILD_HOST=build
+export KBUILD_BUILD_USER=freestar KBUILD_BUILD_HOST=build
 obj=${OBJ:-/obj}
 # -fcommon: old dtc defines yylloc twice, which GCC >= 10 rejects (host tool only).
 mk() { make -C "$src" O="$obj" -j"$(nproc)" LOCALVERSION= HOSTCFLAGS=-fcommon ${LLVM:+LLVM=1} "$@"; }

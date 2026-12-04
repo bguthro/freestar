@@ -2,7 +2,7 @@ import hashlib
 
 import pytest
 
-from seestar_recovery.bootimage import (fit_images, main, patch_bootargs, replace_image,
+from freestar_recovery.bootimage import (fit_images, main, patch_bootargs, replace_image,
                                         rsce_entries, verify_boot_image)
 from tests.fitbuilder import build_fdt, make_boot_image
 

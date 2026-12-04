@@ -40,6 +40,15 @@ Plans: `docs/superpowers/plans/2026-12-02-open-misc-drivers.md` and
 `docs/superpowers/plans/2026-12-03-open-zwo-beeper.md`. Harness:
 [`tools/validation/drivers/`](../../tools/validation/drivers/README.md).
 
+
+> **Rename (2026-12-04).** The project was renamed from seestar-os to
+> Freestar after these runs. On the unit, the runs used
+> `/home/pi/seestar-open`, `seestar-open-camera.sh`/`.conf` and the kernel-log
+> marker `seestar-os: …`. This document now writes them with the new names
+> (`freestar-open`, `freestar:`). The module hashes recorded below are the
+> builds that ran on the unit, with `MODULE_AUTHOR("seestar-os")`. The rebuilt
+> modules differ only in that string; see "Rebuilt after the rename".
+
 ## Provenance
 
 ### Inputs
@@ -513,7 +522,7 @@ queued for that boot (`camsys.sh`) never started. Unresolved: whether it was
 a kernel hang, `rc.local` blocked after our modules (the ISP drivers, then
 `dhcpcd`, come after the loader), or a network failure unrelated to the
 camera. The loader now leaves `snapshot-<boot_id>.txt` in
-`/home/pi/seestar-open` at 0, 60 and 240 s on every boot with ours
+`/home/pi/freestar-open` at 0, 60 and 240 s on every boot with ours
 (processes with their wait channel, modules, addresses, the kernel log), so
 a repeat says how far the boot got.
 
@@ -584,7 +593,7 @@ unchanged (`e91fc672…`, `d85f77d4…`, `98f2d529…`, `16332af8…`,
 
 ```
 license:        GPL
-author:         seestar-os
+author:         freestar
 description:    AK09915 Compass driver
 alias:          i2c:ak09915
 alias:          of:N*T*Casahi-kasei,ak09915C*
@@ -648,11 +657,11 @@ under `/tmp` on the unit were removed.
 
 Boot hooks removed (2026-12-04, at the owner's request): `uninstall.sh` put
 back the saved `/etc/rc.local` (sha256 check OK, `3a467504d171`, no
-`seestar-open-camera` line), and deleted the blacklist
-`/etc/modprobe.d/seestar-open-camera.conf` and the loader
-`/usr/local/sbin/seestar-open-camera.sh`. The root filesystem is read-only
+`freestar-open-camera` line), and deleted the blacklist
+`/etc/modprobe.d/freestar-open-camera.conf` and the loader
+`/usr/local/sbin/freestar-open-camera.sh`. The root filesystem is read-only
 again. Every boot now loads stock exactly as the factory image does. The
-logs, snapshots and our modules under `/home/pi/seestar-open` were left in
+logs, snapshots and our modules under `/home/pi/freestar-open` were left in
 place.
 
 ## Rulings
@@ -962,7 +971,7 @@ under the boot-time test above have run on the unit):
 - The sysfs attributes are removed again on remove (public leaves them).
 - Remove cancels the slave-mode timer and work, disables the PWM, and
   leaves XVS high and `master-gpios` low (the idle states).
-- The probe log line says "driver version: 00.01.09 (open seestar-os
+- The probe log line says "driver version: 00.01.09 (open freestar
   build)".
 
 ### `video_rkcif`
@@ -1074,11 +1083,11 @@ the spec disagree. None has run on the unit.
    little-endian, both as the spec. Nothing is "fixed". *Cost if wrong:*
    none relative to stock; whichever side is wrong stays wrong in the same
    way, and the imager's calibration keeps matching.
-3. **`MODULE_AUTHOR("seestar-os")`**, not the stock author string the
+3. **`MODULE_AUTHOR("freestar")`**, not the stock author string the
    plan lists. The description (`AK09915 Compass driver`), licence and
    aliases are stock's. *Why:* this is new code; naming a person who did
    not write it would misattribute it, and the other open drivers use
-   `seestar-os`. *Cost if wrong:* one `modinfo` field differs; nothing
+   `freestar`. *Cost if wrong:* one `modinfo` field differs; nothing
    reads it.
 4. **Short I²C block reads are errors.** A block read returning fewer bytes
    than asked (the 2-byte WIA read, the 8-byte data read, a 1-byte dump
@@ -1182,3 +1191,25 @@ of the current-trigger reference; `iio_device_free` drops it).
     still driven low;
   - the dmesg check now compares kernel timestamps, so a wrapped ring buffer
     no longer hides a new line.
+
+### Rebuilt after the rename (2026-12-04)
+
+Rebuilt from the renamed sources with the same container and kernel objects.
+Built with no warnings. Compared section by section with the builds above
+(READ, ELF section hashes):
+
+| module | sha256 | sections that differ from the tested build |
+|---|---|---|
+| `ak09915.ko` | `ab6fb1f7090ede2f59c09dbec6da187932d1dd7c36209677a50d7fe8c172cc40` | .debug_info .modinfo .note.gnu.build-id .rel.debug_info .symtab |
+| `eaf.ko` | `2140ff886a0f57960164935ea9552cfcd108f7ccdf2b5833a0f224d98f5c3bdb` | .debug_info .modinfo .note.gnu.build-id .rel.debug_info .symtab |
+| `imx462.ko` | `29b7ed742a497a85a27fbe25eaa27b2844abd4864b8a9e8795207e22135643c5` | .note.gnu.build-id .rodata.str1.4 |
+| `pwm_gpio.ko` | `70b6a957e787763c72d8167b7faf09c60e67417cf6a3df8225016cc7a1ea7d2b` | .debug_info .modinfo .note.gnu.build-id .rel.debug_info .symtab |
+| `pwrled_gpio.ko` | `1921feb1a4c8ddb690cc6759b65c5272591e0514d221e6a4ab6c3894ffdc21f5` | .debug_info .modinfo .note.gnu.build-id .rel.debug_info .symtab |
+| `video_rkcif.ko` | `0b5569d77685c0e5d3e94285e462eb6913b9a7cf93a60433ff59bde0ccabc09a` | none |
+| `zwo-beeper.ko` | `e14daae87a99e12185969b87d3971afb57f6f5974195713077bdc0cbcc399eed` | .debug_info .modinfo .note.gnu.build-id .rel.debug_info .symtab |
+
+`.text`, `.data` and every other code or data section are byte-identical.
+The differences are `MODULE_AUTHOR` (`.modinfo`), the debug info and
+symbol table entries that refer to it, the build ID, and the `imx462` log line
+"open freestar build" (`.rodata.str1.4`). `video_rkcif` is unchanged. Not
+rerun on the unit (INFERRED equivalent: no code changed).

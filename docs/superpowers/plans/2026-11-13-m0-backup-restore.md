@@ -2,13 +2,13 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A host-side toolkit (`seestar-backup` / `seestar-restore`) that images a Seestar's system partitions to the owner's machine and restores them — the personal "factory image" and the foundation of the never-brick guarantee (design §7, G4/G5).
+**Goal:** A host-side toolkit (`freestar-backup` / `freestar-restore`) that images a Seestar's system partitions to the owner's machine and restores them — the personal "factory image" and the foundation of the never-brick guarantee (design §7, G4/G5).
 
-**Architecture:** A small Python package, `seestar_recovery`, run from the owner's Mac/Linux box. It is **discovery-driven** (reads the live partition layout rather than hard-coding one, so it generalizes across models per G7), images system partitions and the pre-partition/GPT regions over SSH while root is mounted read-only (a consistent snapshot), writes a JSON manifest with SHA-256 per image, and restores either over SSH (`dd`, live device) or over the proven USB-C Rockchip download channel (`rkdeveloptool` in loader mode, for a non-booting device). A hard safety rule — never write the `uboot` partition by default — keeps the USB-C recovery lifeline intact.
+**Architecture:** A small Python package, `freestar_recovery`, run from the owner's Mac/Linux box. It is **discovery-driven** (reads the live partition layout rather than hard-coding one, so it generalizes across models per G7), images system partitions and the pre-partition/GPT regions over SSH while root is mounted read-only (a consistent snapshot), writes a JSON manifest with SHA-256 per image, and restores either over SSH (`dd`, live device) or over the proven USB-C Rockchip download channel (`rkdeveloptool` in loader mode, for a non-booting device). A hard safety rule — never write the `uboot` partition by default — keeps the USB-C recovery lifeline intact.
 
 **Tech Stack:** Python ≥3.11 (stdlib `subprocess`, `dataclasses`, `json`, `hashlib`, `argparse`); `pytest` for tests; external CLIs invoked as subprocesses: `ssh`, `dd`, `sha256sum` (on device), and `rkdeveloptool` (on host, loader-mode restore). No third-party Python runtime deps.
 
-**Spec:** `docs/superpowers/specs/2026-11-13-seestar-os-design.md` (esp. §3.2, §3.5, §7; constraints C5; decisions A5/A6; risks R7/R8).
+**Spec:** `docs/superpowers/specs/2026-11-13-freestar-design.md` (esp. §3.2, §3.5, §7; constraints C5; decisions A5/A6; risks R7/R8).
 
 ## Global Constraints
 
@@ -37,7 +37,7 @@ Inputs/failure modes the spec implies but that no single task's happy-path test 
 ```
 tools/
   pyproject.toml                      # package metadata + console_scripts
-  seestar_recovery/
+  freestar_recovery/
     __init__.py
     ssh.py          # CommandRunner protocol + SSHRunner (host→device cmd exec)
     discover.py     # discover_device() -> DeviceProfile  (parse partitions/blkid/mount/model)
@@ -45,7 +45,7 @@ tools/
     backup.py       # run_backup() -> writes images + manifest
     rkdeveloptool.py# RockusbTool wrapper: enter_loader/list/write_partition/reset
     restore.py      # restore_via_ssh(), restore_via_rockusb(), guards
-    cli.py          # seestar-backup / seestar-restore entry points
+    cli.py          # freestar-backup / freestar-restore entry points
   tests/
     fixtures/       # captured real S50 command outputs (proc_partitions.txt, blkid.txt, ...)
     test_discover.py
@@ -64,7 +64,7 @@ Partition/device knowledge lives in `discover.py`; everything else consumes a `D
 ### Task 1: Command runner abstraction
 
 **Files:**
-- Create: `tools/seestar_recovery/ssh.py`
+- Create: `tools/freestar_recovery/ssh.py`
 - Create: `tools/pyproject.toml`
 - Test: `tools/tests/test_discover.py` (fake runner lives here, reused across tests)
 
@@ -74,16 +74,16 @@ Partition/device knowledge lives in `discover.py`; everything else consumes a `D
 
 - [ ] **Step 1: Write the failing test** — `test_sshrunner_builds_argv()`: construct `SSHRunner("seestar.local","bguthro")`, call `.run(["cat","/proc/cmdline"])` with a monkeypatched `subprocess.run` capturing argv; assert argv starts with `["ssh","-o","BatchMode=yes","-o","ConnectTimeout=8","bguthro@seestar.local","--","cat","/proc/cmdline"]`.
 - [ ] **Step 2: Run test to verify it fails** — `cd tools && pytest tests/test_discover.py::test_sshrunner_builds_argv -v` → FAIL (module/class not defined).
-- [ ] **Step 3: Implement** `RunResult`, `CommandRunner`, `SSHRunner`, `DEFAULT_SSH_OPTS` in `ssh.py`; add minimal `pyproject.toml` (name `seestar-recovery`, py≥3.11, `pytest` dev extra, console_scripts `seestar-backup`/`seestar-restore` → `seestar_recovery.cli`). `SSHRunner.run` shells `subprocess.run`; when `binary_out` is set, stream stdout to that file instead of capturing.
+- [ ] **Step 3: Implement** `RunResult`, `CommandRunner`, `SSHRunner`, `DEFAULT_SSH_OPTS` in `ssh.py`; add minimal `pyproject.toml` (name `seestar-recovery`, py≥3.11, `pytest` dev extra, console_scripts `freestar-backup`/`freestar-restore` → `freestar_recovery.cli`). `SSHRunner.run` shells `subprocess.run`; when `binary_out` is set, stream stdout to that file instead of capturing.
 - [ ] **Step 4: Run test to verify it passes** — same command → PASS.
-- [ ] **Step 5: Commit** — `git add tools/seestar_recovery/ssh.py tools/pyproject.toml tools/tests/test_discover.py && git commit -m "feat(recovery): command runner + SSH transport"`
+- [ ] **Step 5: Commit** — `git add tools/freestar_recovery/ssh.py tools/pyproject.toml tools/tests/test_discover.py && git commit -m "feat(recovery): command runner + SSH transport"`
 
 ---
 
 ### Task 2: Device discovery
 
 **Files:**
-- Create: `tools/seestar_recovery/discover.py`
+- Create: `tools/freestar_recovery/discover.py`
 - Create: `tools/tests/fixtures/{proc_partitions.txt,blkid.txt,mount_root.txt,model.txt,cmdline.txt}` (verbatim captures from the validated S50)
 - Test: `tools/tests/test_discover.py`
 
@@ -104,7 +104,7 @@ Fixture values are the real S50: model `ZWO SeeStar Board V0.1 (Rockchip-RV1126-
 ### Task 3: Backup manifest model
 
 **Files:**
-- Create: `tools/seestar_recovery/manifest.py`
+- Create: `tools/freestar_recovery/manifest.py`
 - Test: `tools/tests/test_manifest.py`
 
 **Interfaces:**
@@ -121,7 +121,7 @@ Fixture values are the real S50: model `ZWO SeeStar Board V0.1 (Rockchip-RV1126-
 ### Task 4: Backup orchestration
 
 **Files:**
-- Create: `tools/seestar_recovery/backup.py`
+- Create: `tools/freestar_recovery/backup.py`
 - Test: `tools/tests/test_backup.py`
 
 **Interfaces:**
@@ -134,14 +134,14 @@ Backup set = `system_partition_names` (+ data if `include_data`) **plus**: `prea
 - [ ] **Step 2: Run tests to verify they fail** — `pytest tests/test_backup.py -v` → FAIL.
 - [ ] **Step 3: Implement** `run_backup` + `BackupError`. The ro-guard and command construction are determined by the tests; the implementer wires `dd`/`sha256sum`/tar streaming through the runner's `binary_out`.
 - [ ] **Step 4: Run tests to verify they pass** — → PASS.
-- [ ] **Step 5: Commit** — `git commit -m "feat(recovery): seestar-backup orchestration with ro-consistency guard"`
+- [ ] **Step 5: Commit** — `git commit -m "feat(recovery): freestar-backup orchestration with ro-consistency guard"`
 
 ---
 
-### Task 5: `seestar-backup` CLI + offline verify
+### Task 5: `freestar-backup` CLI + offline verify
 
 **Files:**
-- Create: `tools/seestar_recovery/cli.py` (backup entry; restore entry stubbed, filled in Task 8)
+- Create: `tools/freestar_recovery/cli.py` (backup entry; restore entry stubbed, filled in Task 8)
 - Test: `tools/tests/test_cli.py`
 
 **Interfaces:**
@@ -151,14 +151,14 @@ Backup set = `system_partition_names` (+ data if `include_data`) **plus**: `prea
 - [ ] **Step 2: Run tests to verify they fail** — `pytest tests/test_cli.py -v` → FAIL.
 - [ ] **Step 3: Implement** `backup_main` (argparse; on normal run build `SSHRunner`→`discover_device`→`run_backup`→write manifest; `--verify-only` loads manifest and calls `verify_images`).
 - [ ] **Step 4: Run tests to verify they pass** — → PASS.
-- [ ] **Step 5: Commit** — `git commit -m "feat(recovery): seestar-backup CLI with offline --verify-only"`
+- [ ] **Step 5: Commit** — `git commit -m "feat(recovery): freestar-backup CLI with offline --verify-only"`
 
 ---
 
 ### Task 6: Restore guards + SSH restore path
 
 **Files:**
-- Create: `tools/seestar_recovery/restore.py`
+- Create: `tools/freestar_recovery/restore.py`
 - Test: `tools/tests/test_restore.py`
 
 **Interfaces:**
@@ -176,7 +176,7 @@ Backup set = `system_partition_names` (+ data if `include_data`) **plus**: `prea
 ### Task 7: `rkdeveloptool` loader-mode restore path
 
 **Files:**
-- Create: `tools/seestar_recovery/rkdeveloptool.py`
+- Create: `tools/freestar_recovery/rkdeveloptool.py`
 - Test: `tools/tests/test_rkdeveloptool.py`
 - Modify: `tools/README.md` (document building/installing `rkdeveloptool`)
 
@@ -193,10 +193,10 @@ Writes use `wl <start_sector>` from each partition's `start_sector` in the profi
 
 ---
 
-### Task 8: `seestar-restore` CLI
+### Task 8: `freestar-restore` CLI
 
 **Files:**
-- Modify: `tools/seestar_recovery/cli.py`
+- Modify: `tools/freestar_recovery/cli.py`
 - Test: `tools/tests/test_cli.py`
 
 **Interfaces:**
@@ -206,7 +206,7 @@ Writes use `wl <start_sector>` from each partition's `start_sector` in the profi
 - [ ] **Step 2: Run tests to verify they fail** — `pytest tests/test_cli.py -v` → FAIL (new tests).
 - [ ] **Step 3: Implement** `restore_main` (load manifest, `plan_restore`, confirmation gate, dispatch to `restore_via_ssh` or `restore_via_rockusb`).
 - [ ] **Step 4: Run tests to verify they pass** — → PASS.
-- [ ] **Step 5: Commit** — `git commit -m "feat(recovery): seestar-restore CLI (ssh/usb, dry-run, confirmation)"`
+- [ ] **Step 5: Commit** — `git commit -m "feat(recovery): freestar-restore CLI (ssh/usb, dry-run, confirmation)"`
 
 ---
 
@@ -218,11 +218,11 @@ Writes use `wl <start_sector>` from each partition's `start_sector` in the profi
 
 **Interfaces:** consumes the finished CLIs.
 
-- [ ] **Step 1: Full backup.** Run `seestar-backup --user bguthro --out <host_dir>` against the live S50; confirm a manifest + one `.img` per system partition + `preamble.img` + `backup_gpt.img` + device files, and that the run aborts cleanly if root is not `ro`.
-- [ ] **Step 2: Offline integrity.** Run `seestar-backup --verify-only <host_dir>`; expected: all images verify, exit 0. Corrupt one byte of a copy and re-run; expected: exit 1 naming the file.
+- [ ] **Step 1: Full backup.** Run `freestar-backup --user bguthro --out <host_dir>` against the live S50; confirm a manifest + one `.img` per system partition + `preamble.img` + `backup_gpt.img` + device files, and that the run aborts cleanly if root is not `ro`.
+- [ ] **Step 2: Offline integrity.** Run `freestar-backup --verify-only <host_dir>`; expected: all images verify, exit 0. Corrupt one byte of a copy and re-run; expected: exit 1 naming the file.
 - [ ] **Step 3: Non-destructive restore readback.** For each system partition, read it back over SSH and compare its live SHA-256 to the manifest (a read-only "would restore match?" check). Expected: all match.
-- [ ] **Step 4: Selective restore — SSH path (low-risk target).** Restore the `pi` partition (`p5`) from the backup via `seestar-restore --via ssh --targets pi` (p5 is the config partition stock itself rebuilds from `/etc/zwo/pi.tgz`, so it is the safe choice). Expected: device boots, config intact.
-- [ ] **Step 5: Selective restore — USB-C path.** Power the scope into loader mode and restore `pi` (`p5`) via `seestar-restore --via usb --targets pi`. Expected: `rkdeveloptool` writes the partition; power-cycle; device boots normally. This exercises the full USB-C lifeline end to end.
+- [ ] **Step 4: Selective restore — SSH path (low-risk target).** Restore the `pi` partition (`p5`) from the backup via `freestar-restore --via ssh --targets pi` (p5 is the config partition stock itself rebuilds from `/etc/zwo/pi.tgz`, so it is the safe choice). Expected: device boots, config intact.
+- [ ] **Step 5: Selective restore — USB-C path.** Power the scope into loader mode and restore `pi` (`p5`) via `freestar-restore --via usb --targets pi`. Expected: `rkdeveloptool` writes the partition; power-cycle; device boots normally. This exercises the full USB-C lifeline end to end.
 - [ ] **Step 6: Document the full-restore procedure** (all partitions) in the README, marked **to be exercised when a second S50 is available (design A5/R7)** — do not perform a full wipe-and-restore on the only unit.
 - [ ] **Step 7: Commit** — `git add tools/README.md && git commit -m "docs(recovery): S50 round-trip validation results + full-restore procedure"`
 

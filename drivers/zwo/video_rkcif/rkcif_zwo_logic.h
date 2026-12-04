@@ -5,7 +5,7 @@
  * (drivers/zwo/tests/test_rkcif_zwo_logic.c).
  *
  * Written from docs/specs/drivers/video_rkcif-zwo-delta.md (sections 1,
- * 2 and 4), seestar-os commits de7ced1 and bcf60b3, and the plan
+ * 2 and 4), freestar commits de7ced1 and bcf60b3, and the plan
  * docs/superpowers/plans/2026-12-03-open-video-rkcif.md. Clean room: no
  * ZWO code.
  */

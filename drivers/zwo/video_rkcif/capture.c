@@ -4,7 +4,7 @@
  *
  * Copyright (C) 2018 Rockchip Electronics Co., Ltd.
  *
- * ZWO revision (seestar-os): the public Firefly v2.2.5e driver with the
+ * ZWO revision (freestar): the public Firefly v2.2.5e driver with the
  * changes in docs/specs/drivers/video_rkcif-zwo-delta.md applied. Clean
  * room: no ZWO code.
  */

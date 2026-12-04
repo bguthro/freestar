@@ -1,12 +1,12 @@
 # M0.5 — USB-C (loader-mode) Backup & Offline Discovery — Design
 
 - **Status:** Approved (2026-11-13) — ready for the plan stage
-- **Parent:** `docs/superpowers/specs/2026-11-13-seestar-os-design.md` (refines §7 recovery model; closes final-review finding I2 from the M0 branch review)
-- **Builds on:** the M0 `seestar_recovery` toolkit (now on `main`).
+- **Parent:** `docs/superpowers/specs/2026-11-13-freestar-design.md` (refines §7 recovery model; closes final-review finding I2 from the M0 branch review)
+- **Builds on:** the M0 `freestar_recovery` toolkit (now on `main`).
 
 ## 1. Intent and why
 
-M0's `seestar-backup` images the device over SSH while it is booted. That path cannot serve two real cases:
+M0's `freestar-backup` images the device over SSH while it is booted. That path cannot serve two real cases:
 
 1. **Backing up a device whose OS will not boot** — the very situation a recovery backup exists for.
 2. **Restoring to a non-booting device** — M0's `--via usb` restore still builds its plan from an SSH *discovery*, so it needs a booting device (final-review finding I2).
@@ -21,8 +21,8 @@ Reading the eMMC in Rockchip **loader mode** over USB-C solves both, and is *saf
 
 ## 3. Goals
 
-- **G1 — `seestar-backup --via usb`:** image the system partitions over USB-C loader mode to a bundle byte-for-byte compatible with the existing `BackupManifest` / bundle format, so any bundle restores through the existing (hardened) restore paths unchanged.
-- **G2 — Offline discovery:** a loader-mode `DeviceProfile` built from `rkdeveloptool ppt` (partition name/start/size), usable by *both* the USB backup and the USB restore planner — so `seestar-restore --via usb` no longer requires SSH (closes I2).
+- **G1 — `freestar-backup --via usb`:** image the system partitions over USB-C loader mode to a bundle byte-for-byte compatible with the existing `BackupManifest` / bundle format, so any bundle restores through the existing (hardened) restore paths unchanged.
+- **G2 — Offline discovery:** a loader-mode `DeviceProfile` built from `rkdeveloptool ppt` (partition name/start/size), usable by *both* the USB backup and the USB restore planner — so `freestar-restore --via usb` no longer requires SSH (closes I2).
 - **G3 — Reuse, not fork:** the manifest, `system_partition_names`, `verify_images`, and all restore guards are shared with M0; only the *acquisition* layer differs (loader-mode `rl`/`ppt` vs SSH `dd`/`blkid`).
 
 ## 4. Non-goals
@@ -37,7 +37,7 @@ Reading the eMMC in Rockchip **loader mode** over USB-C solves both, and is *saf
 - **`ppt` → `DeviceProfile`.** Parse `ppt` output into the *same* `Partition`/`DeviceProfile` dataclasses M0 defines, so downstream code is unchanged. Fields `ppt` cannot supply (fstype, label, root_dev, root_is_ro) are left empty/None; `system_partition_names` already keys on partlabel + a data-partition rule, so it must tolerate a loader-mode profile (verify/adjust the data-partition exclusion when fstype is unknown — e.g. exclude by the known data partlabel).
 - **USB backup = `ppt` discover → per-partition `rl` → manifest.** Default set via `system_partition_names`; include preamble (sectors `0..first_part_start`) and the backup GPT, matching the SSH backup's bundle shape. Host-side SHA-256 per image; record real `start_sector`/size in the manifest (so a later `wl` restore is exact).
 - **Manifest provenance.** Add a field recording acquisition method (`ssh` | `usb-loader`) and that hashing was host-side only, so a reader knows the integrity basis. (Additive, backward-compatible; `from_json` must default it for old bundles.)
-- **Offline restore.** `seestar-restore --via usb --offline` (or auto when SSH is unreachable) builds the plan from `ppt` instead of SSH discovery. **Guard caveat (from the M0 review):** the oversize guard must compare against the *live* partition size from `ppt`, not the manifest's recorded size (which would be tautological). Keep all other restore guards intact.
+- **Offline restore.** `freestar-restore --via usb --offline` (or auto when SSH is unreachable) builds the plan from `ppt` instead of SSH discovery. **Guard caveat (from the M0 review):** the oversize guard must compare against the *live* partition size from `ppt`, not the manifest's recorded size (which would be tautological). Keep all other restore guards intact.
 - **Safety stays centralized.** No new write path: USB restore still goes through the existing hardened `restore_via_rockusb` + `plan_restore` guards. This milestone only adds *reads* (`rl`, `ppt`) and an offline planning source.
 
 ## 6. Constraints
@@ -50,7 +50,7 @@ Reading the eMMC in Rockchip **loader mode** over USB-C solves both, and is *saf
 ## 7. Validation (A6)
 
 - Unit tests stub `rkdeveloptool` (parse real `ppt` output captured from the S50; assert `rl`/`ppt` command shapes and the `DeviceProfile` built from `ppt`).
-- On-device (gated, user-run, non-destructive): enter loader mode, `seestar-backup --via usb`, then verify the USB bundle restores-readback-equal to an SSH bundle of the same device (cross-check the two acquisition paths agree). Destructive restore validation remains the parent's Task-9-style user-gated step.
+- On-device (gated, user-run, non-destructive): enter loader mode, `freestar-backup --via usb`, then verify the USB bundle restores-readback-equal to an SSH bundle of the same device (cross-check the two acquisition paths agree). Destructive restore validation remains the parent's Task-9-style user-gated step.
 
 ## 8. Risks
 

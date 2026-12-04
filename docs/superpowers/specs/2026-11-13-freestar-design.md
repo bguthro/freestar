@@ -1,7 +1,8 @@
-# SeestarOS — Design Document
+# Freestar — Design Document
 
 - **Status:** Approved (2026-11-13) — ready for the planning stage
 - **Date:** 2026-11-13
+- **Name:** written as "SeestarOS"; the project was renamed **Freestar** on 2026-12-04 so it doesn't read as ZWO's. The text now uses the new name.
 - **Target hardware:** the ZWO Seestar family — **S50** and **S30** (Rockchip RV1126, ARMv7l **32-bit**) and **S30 Pro** and **S50 Pro** (**64-bit aarch64**, Rockchip "1126bp"-class SoC, exact silicon unresolved). S30 Plus / S80 are the same two families and likely supportable but not prioritized. **The S50 is the only unit on hand and is the validation vehicle; the other models are designed-for and validated as hardware/testers become available (A6).**
 - **Scope of this document:** the *what* and *why* of an open-source operating system for Seestar devices, the constraints that bound it, and a brick-safe path to get there. It is not an implementation plan; a follow-up plan turns this into steps.
 
@@ -19,12 +20,12 @@ Owner decisions and documented author's-calls from the brainstorming + builder r
 - **D5 — Repo posture.** Designed with community-OSS discipline (clean-room, reproducible builds, contributor-ready), but **developed in a private repo first and opened publicly once it works.**
 - **D6 — Blob bar.** Software-freedom, not blob-purity: every driver is rebuildable source; closed firmware that merely loads into a peripheral (Wi-Fi) is fine, as is the one unavoidable Rockchip DRAM-init/TPL (+ maybe TEE) blob on the main CPU (§3.4).
 - **D7 — Scope.** Parity first, features later; LAN only (no ZWO cloud/remote); stock mount-head firmware kept and driven, not reflashed.
-- **D8 — Multi-model is a design goal, not just S50.** SeestarOS must be architected to run on S50, S30 (32-bit) and S30 Pro, S50 Pro (64-bit aarch64) — the latter two running 64-bit OSes. The architecture must be model- and arch-portable from the start, even though validation begins on the S50 alone.
+- **D8 — Multi-model is a design goal, not just S50.** Freestar must be architected to run on S50, S30 (32-bit) and S30 Pro, S50 Pro (64-bit aarch64) — the latter two running 64-bit OSes. The architecture must be model- and arch-portable from the start, even though validation begins on the S50 alone.
 
 **Author's calls (settle unless the owner objects):**
 - **A1 — `seestar-spec` is a behavioral contract, not just a name catalog** (verified: prose chapters with sequencing/state and error semantics, per-channel reply framing, and catalog entries carrying full JSON Schemas + side-effect tiers; the mount-head serial command set is covered too). ⇒ M1 implements against an existing contract; no spec-writing phase is needed first.
 - **A2 — Device-internal hardware interfaces** (focuser `eaf`, filter wheel, heater, LED/beeper, battery). *Revised 2026-12-02:* ZWO's drivers for these have **no public source** (`docs/validation/kernel-source.md`), although they declare GPL. Their interfaces therefore come from **clean-room behavioural specs** in `docs/specs/drivers/`, written from analysis of the shipped modules. Open drivers are implemented from those specs, public datasheets and public GPL source only, so D4 applies exactly as it does to the daemons. (A GPL source request to ZWO remains open; the owner decides.)
-- **A3 — The SeestarOS updater refuses genuine ZWO OTAs by default.** When the stock app offers a real ZWO firmware update, the SeestarOS updater (ports 4350/4361) **does not install it** (which would revert/brick a non-stock device); it reports "up to date" / declines. Returning to stock is instead an explicit, owner-initiated `seestar-restore` operation (§7). This resolves the tension between updater parity (G1) and the anti-"one update away" intent (§1).
+- **A3 — The Freestar updater refuses genuine ZWO OTAs by default.** When the stock app offers a real ZWO firmware update, the Freestar updater (ports 4350/4361) **does not install it** (which would revert/brick a non-stock device); it reports "up to date" / declines. Returning to stock is instead an explicit, owner-initiated `freestar-restore` operation (§7). This resolves the tension between updater parity (G1) and the anti-"one update away" intent (§1).
 - **A4 — Parity acceptance is measured, not eyeballed.** Protocol parity = the emulator-oracle diff and an on-device conformance suite pass against the pinned baseline (D3). Imaging parity (AG4) = the raw sensor frames match stock characteristics and a stacked reference-target result is within a documented tolerance (e.g. SNR/FWHM) of stock. When G3 (no proprietary on-CPU app code) and AG4 (no quality regression) collide, the resolution is **match the result via open reimplementation**; if a capability provably cannot be matched openly, it is surfaced as a documented per-model limitation rather than silently degraded.
 - **A5 — A second S50 is recommended** for the M2 secure-boot experiment and backup/restore validation (even USB-C recovery carries first-time risk). See R7.
 - **A6 — Design-for-all-models, validate-per-model-as-hardware-allows.** Because only an S50 is on hand, the plan architects for every target model now (runtime model/arch detection, a hardware-abstraction boundary, dual-arch builds, per-model partition/OTA/recovery profiles), develops the non-S50 models against their firmware + `seestar-spec` + the emulator, and gates *on-device* parity claims per model on access to that unit (owned, borrowed, or a community tester). A model is "supported" only once validated on real hardware; until then it is "implemented, unvalidated."
@@ -35,7 +36,7 @@ The owner of a Seestar should be able to run software **they** control on the de
 
 The driving goal is **ownership and durability of capability**, expressed as two commitments:
 
-1. **Parity first.** SeestarOS does *everything the stock device does today*, measured against an independent protocol specification, before it adds anything new.
+1. **Parity first.** Freestar does *everything the stock device does today*, measured against an independent protocol specification, before it adds anything new.
 2. **Openness all the way down, eventually.** The destination is a fully open Linux stack — bootloader, kernel, and drivers all buildable from source — with only the kind of closed firmware blobs any mainstream Linux distribution tolerates (plus the one unavoidable Rockchip boot blob, §3.4). Where secure boot is fused on, the accepted destination is the hybrid end-state (D2) rather than owning the signed boot chain.
 
 New features are explicitly **later**. The value proposition on day one is independence, not novelty.
@@ -46,12 +47,12 @@ New features are explicitly **later**. The value proposition on day one is indep
 
 ### Goals
 - **G1 — Behavioral parity** with stock firmware, measured against the clean-room [`seestar-spec`](https://github.com/) protocol specification: the control protocol (TCP 4700), guider (4400), image/file sockets (4800/4801/4804), video (4554/4555), discovery (UDP 4720), HTTP (80), and the updater (4350/4361).
-- **G2 — Dual client compatibility on the LAN.** Both the **stock ZWO phone app** (on the local network) and **open clients** (`seestar_alp`, INDI, custom) work against SeestarOS, because SeestarOS speaks the same wire protocols on the same ports.
+- **G2 — Dual client compatibility on the LAN.** Both the **stock ZWO phone app** (on the local network) and **open clients** (`seestar_alp`, INDI, custom) work against Freestar, because Freestar speaks the same wire protocols on the same ports.
 - **G3 — Software freedom.** Every driver is source the owner can read, patch, and rebuild. The end-state ships no proprietary on-CPU *application/driver* code (notably not `librkaiq` or `rknn`).
 - **G4 — Never-brick guarantee, with a proven floor.** Any transition is reversible, and there is always a recovery path back to a known-good state that does not require destroying the device to use.
 - **G5 — Full disk backup and restore.** The owner can image the device to their own machine and restore it — a personal "factory image" they hold, independent of ZWO.
 - **G6 — Community-OSS posture, private-first delivery (D5).** Built with community-OSS discipline from day one — clear licensing, documented clean-room provenance (D4), reproducible builds, milestones outside contributors can pick up — but developed in a **private** repo and opened publicly once it works.
-- **G7 — Multi-model, multi-arch portability (D8).** One SeestarOS codebase targets the whole family: S50 and S30 (RV1126, 32-bit armhf) and S30 Pro and S50 Pro (64-bit aarch64). It detects model and architecture at runtime (as the stock single-binary does, via `/proc/device-tree/model`) and selects per-model hardware, pipeline, partition and recovery profiles behind a hardware-abstraction boundary. Builds for both architectures.
+- **G7 — Multi-model, multi-arch portability (D8).** One Freestar codebase targets the whole family: S50 and S30 (RV1126, 32-bit armhf) and S30 Pro and S50 Pro (64-bit aarch64). It detects model and architecture at runtime (as the stock single-binary does, via `/proc/device-tree/model`) and selects per-model hardware, pipeline, partition and recovery profiles behind a hardware-abstraction boundary. Builds for both architectures.
 
 ### Non-goals
 - **NG1 — Cloud/remote access through ZWO's infrastructure.** The Kalay/IOTC remote path (used by the app when away from home) is **out of scope.** Remote access, if wanted, is left to the owner's own VPN/tunnel over the LAN protocols. Rationale: reproducing it means impersonating a licensed device to ZWO's servers (per-device UID, SDK licence) — legally and technically fraught, and not part of "repair."
@@ -60,9 +61,9 @@ New features are explicitly **later**. The value proposition on day one is indep
 - **NG4 — S30 Plus / S80 not prioritized.** They belong to the same two families (32-bit / 64-bit) as the supported models and are likely supportable with little extra work, but are not targets of the initial effort. (This replaces an earlier, now-retired non-goal that deferred *all* non-S50 models — superseded by D8/G7.)
 
 ### Anti-goals (these make the project a failure even if it "works")
-- **AG1 — Any shipped SeestarOS component derived from the decompiled/Ghidra firmware.** The product must be **clean-room from `seestar-spec`**, or it cannot be distributed as open source. Decompiled code is for understanding only, never for copying.
+- **AG1 — Any shipped Freestar component derived from the decompiled/Ghidra firmware.** The product must be **clean-room from `seestar-spec`**, or it cannot be distributed as open source. Decompiled code is for understanding only, never for copying.
 - **AG2 — A transition that can brick a device with no recovery.** If recovery isn't proven for a step, that step doesn't ship.
-- **AG3 — Dependence on ZWO's cloud, account system, or private signing keys.** SeestarOS must never redistribute a ZWO secret, and must never require ZWO servers to function.
+- **AG3 — Dependence on ZWO's cloud, account system, or private signing keys.** Freestar must never redistribute a ZWO secret, and must never require ZWO servers to function.
 - **AG4 — Degrading the core astrophotography result** relative to stock in the name of openness.
 
 ---
@@ -106,7 +107,7 @@ All facts in this section were confirmed by read-only inspection of a running S5
 - The **USB-C port carries the SoC's USB OTG data lines.** Confirmed two ways: the running device presents a USB **mass-storage gadget** over USB-C (`"Linux 4.19.111 with dwc3-gadget"`), and `reboot loader` drops it into Rockchip **rockusb download mode**, enumerating on the host as **`0x2207:0x110B` ("Rockchip / USB download gadget")**.
 - **Correction (validated 2026-11-14 / 2026-12-02):** U-Boot's rockusb mode (`reboot loader`, or the bottom reset button at power-on) can only address the **first 32 MiB** of the eMMC; past that it silently returns `0xCC` with a success code. It is **not** a full-device flashing channel on its own. (The earlier "round-trip validated" claim covered only enter → power-cycle → clean boot, not reading or writing past 32 MiB.)
 - **The working channel is Maskrom, reached by software, no case opening:** reset button + USB (battery out) → U-Boot rockusb → `rkdeveloptool rd 3` → BootROM **Maskrom** (still PID `0x110b`; only `ld`'s `Loader`/`Maskrom` word tells them apart) → `rkdeveloptool db rv1126_loader_v1.16.111.bin` (RAM only). Bare Maskrom refuses `rl`/`wl`; after `db`, the whole eMMC is reachable. Validated on hardware: a full 122,159,104-sector dump SHA-256-matched every system partition of the SSH golden bundle, and a `wl` round-trip on `misc` read back exactly and booted cleanly. See `docs/validation/backup-recovery-validation.md`.
-- **Consequence / rule:** as long as **stock U-Boot (`p1`) is never overwritten**, the owner can reach a full-device PC-flashable mode over USB-C at will — **no case-opening required** — and restore `boot`/`rootfs`/config from a backup. This is the floor under G4. **Rehearsed 2026-12-02:** `rootfs` deliberately broken (no boot), restored with `seestar-restore --via usb --offline`, read back identical, booted, and on-device sha256 identical.
+- **Consequence / rule:** as long as **stock U-Boot (`p1`) is never overwritten**, the owner can reach a full-device PC-flashable mode over USB-C at will — **no case-opening required** — and restore `boot`/`rootfs`/config from a backup. This is the floor under G4. **Rehearsed 2026-12-02:** `rootfs` deliberately broken (no boot), restored with `freestar-restore --via usb --offline`, read back identical, booted, and on-device sha256 identical.
 - **If `p1`/U-Boot itself is damaged**, the `rd 3` route is gone (it needs U-Boot's rockusb). The BootROM should then fall into Maskrom on its own (standard Rockchip behaviour, not tested here); a U-Boot that is corrupt but still half-runs may need the PCB Maskrom test point instead. This remains the open question for M4.
 
 ### 3.6 Other constraints discovered
@@ -118,7 +119,7 @@ All facts in this section were confirmed by read-only inspection of a running S5
 
 ### 3.7 Model matrix and portability (D8 / G7)
 
-The family splits into two architectures and three capture-pipeline tiers. The stock `zwoair_imager` is already *one binary per architecture* that picks its model at runtime from `/proc/device-tree/model`; SeestarOS follows the same pattern behind a hardware-abstraction boundary. Facts below are READ from the 7.32 (S50, validated on device) and 9.75 (32-bit `iscope` + 64-bit `iscope_64`) firmware; non-S50 specifics are *unvalidated on hardware*.
+The family splits into two architectures and three capture-pipeline tiers. The stock `zwoair_imager` is already *one binary per architecture* that picks its model at runtime from `/proc/device-tree/model`; Freestar follows the same pattern behind a hardware-abstraction boundary. Facts below are READ from the 7.32 (S50, validated on device) and 9.75 (32-bit `iscope` + 64-bit `iscope_64`) firmware; non-S50 specifics are *unvalidated on hardware*.
 
 | Model | Arch | ISP / capture | NPU (`rknn`) reliance | OTA / recovery mechanism | Validation |
 |---|---|---|---|---|---|
@@ -135,7 +136,7 @@ Portability consequences the plan must carry:
 
 ---
 
-## 4. Architecture of SeestarOS
+## 4. Architecture of Freestar
 
 Three conceptual layers, replaced from the top down:
 
@@ -144,8 +145,8 @@ Three conceptual layers, replaced from the top down:
 3. **Bootloader + boot chain.** U-Boot and the Rockchip boot images, owned last, and only after BootROM-level recovery is proven.
 
 ### The parity contract and the oracle
-- **Contract:** `seestar-spec` is a **behavioral specification**, not merely a name catalog (A1): prose chapters give sequencing/state (e.g. goto → solve → stack), error semantics, and per-channel reply framing for the image/file/video sockets; the catalog carries full JSON Schemas and side-effect tiers per method/event; and the **mount-head serial command set** is specified too. So M1 builds against an existing contract rather than discovering one. If SeestarOS satisfies the spec at the pinned baseline (D3), existing clients cannot tell the difference. *Device-internal hardware interfaces not visible on the wire (focuser, filter wheel, heater, battery) come from the clean-room driver specs in `docs/specs/drivers/` (A2), inside the clean-room boundary (D4).*
-- **Oracle:** the `seestar_alp` **emulator**, which runs the *real* `zwoair_imager` binary under QEMU with hardware stubbed. SeestarOS daemons can be diffed against the genuine binary's responses to the same client — an automatable parity test (A4), in addition to testing against the real device and the stock app.
+- **Contract:** `seestar-spec` is a **behavioral specification**, not merely a name catalog (A1): prose chapters give sequencing/state (e.g. goto → solve → stack), error semantics, and per-channel reply framing for the image/file/video sockets; the catalog carries full JSON Schemas and side-effect tiers per method/event; and the **mount-head serial command set** is specified too. So M1 builds against an existing contract rather than discovering one. If Freestar satisfies the spec at the pinned baseline (D3), existing clients cannot tell the difference. *Device-internal hardware interfaces not visible on the wire (focuser, filter wheel, heater, battery) come from the clean-room driver specs in `docs/specs/drivers/` (A2), inside the clean-room boundary (D4).*
+- **Oracle:** the `seestar_alp` **emulator**, which runs the *real* `zwoair_imager` binary under QEMU with hardware stubbed. Freestar daemons can be diffed against the genuine binary's responses to the same client — an automatable parity test (A4), in addition to testing against the real device and the stock app.
 
 ---
 
@@ -162,7 +163,7 @@ Three conceptual layers, replaced from the top down:
 
 ---
 
-## 6. Transition: how a device becomes a SeestarOS device
+## 6. Transition: how a device becomes a Freestar device
 
 Install channels, all validated as available:
 - **SSH as a sudo user** (already provisioned on the test device) — the primary development/install path; lay down files, swap the service launcher, flash partitions.
@@ -176,10 +177,10 @@ Install channels, all validated as available:
 ## 7. Recovery and backup/restore (G4, G5)
 
 ### 7.1 Backup/restore as milestone zero
-Before *any* modification, SeestarOS ships a **backup/restore toolkit** the owner runs from their own machine. This is the personal "factory image."
+Before *any* modification, Freestar ships a **backup/restore toolkit** the owner runs from their own machine. This is the personal "factory image."
 
-- **`seestar-backup`** — over SSH (root ro ⇒ consistent snapshot), image every system partition **p1–p7** plus the **GPT** and the **raw region before p1** (idbloader/loader area), and separately capture the **device-unique data** that no generic image can recreate: `/boot/zwoair_license`, `/boot/ASIAIR_Config.txt`, and the `p5` config contents. The 51 GB exFAT data partition (p8) is captured optionally/separately (it's user images, not system state). Expected system footprint ≈ **8 GB** to the host.
-- **`seestar-restore`** — write images back, preferring the **USB-C Maskrom channel** (`rd 3` + `db`; works even on a non-booting device; never plain rockusb, which is 32 MiB-capped) with SSH `dd` as an alternative for individual partitions on a live device. Supports full restore (back to the captured factory state) or selective restore (e.g. just `boot` or just `rootfs`).
+- **`freestar-backup`** — over SSH (root ro ⇒ consistent snapshot), image every system partition **p1–p7** plus the **GPT** and the **raw region before p1** (idbloader/loader area), and separately capture the **device-unique data** that no generic image can recreate: `/boot/zwoair_license`, `/boot/ASIAIR_Config.txt`, and the `p5` config contents. The 51 GB exFAT data partition (p8) is captured optionally/separately (it's user images, not system state). Expected system footprint ≈ **8 GB** to the host.
+- **`freestar-restore`** — write images back, preferring the **USB-C Maskrom channel** (`rd 3` + `db`; works even on a non-booting device; never plain rockusb, which is 32 MiB-capped) with SSH `dd` as an alternative for individual partitions on a live device. Supports full restore (back to the captured factory state) or selective restore (e.g. just `boot` or just `rootfs`).
 
 ### 7.2 The recovery ladder (worst-case floors)
 1. **Reversible config/launcher flip** (M1) — undo userspace changes in place.
@@ -197,7 +198,7 @@ The **release bar** is the fully-open stack *where the hardware permits it* (D2:
 
 **Model tracks (D8/G7/A6).** The milestones below describe the **S50** vehicle, which leads because it is on-hand and its capture path is raw-ish (§3.7). Each other model is a **parallel track that re-runs M0→M3 against its own profile**, gated on hardware access: (a) a one-time **64-bit port** (aarch64 build + emulator-under-`qemu-aarch64` oracle) shared by the Pro models; (b) **per-model device bring-up** — map the partition/OTA/recovery layout (non-S50 models use `updateEngine` full-image OTA with a recovery partition, a different M0/M2 shape) and verify the USB-C lifeline on real silicon; (c) the **ISP/NPU open-pipeline** work (M3) is heaviest on S30/Pro. Until a model is exercised on real hardware it is tracked as *implemented, unvalidated*, never *supported*.
 
-- **M0 — Backup/restore + full-restore validation.** Build §7.1 tooling and *prove a device can be returned to captured-factory state from the owner's own image.* Nothing else starts until this works. Deliverables: `seestar-backup`, `seestar-restore`, a validated golden image of the test S50.
+- **M0 — Backup/restore + full-restore validation.** Build §7.1 tooling and *prove a device can be returned to captured-factory state from the owner's own image.* Nothing else starts until this works. Deliverables: `freestar-backup`, `freestar-restore`, a validated golden image of the test S50.
 - **M1 — Open userspace, stock kernel (the first "it's mine and it works" release).** Clean-room daemons from `seestar-spec` reproducing control/guider/files/video/discovery/updater behavior on the existing ports, launched in place of stock via a reversible launcher swap. May bridge to the stock astro libraries to hit parity (D1). The updater refuses genuine ZWO OTAs (A3). Validated three ways: against the emulator oracle, against the real device, and with **both the stock app (LAN) and open clients** at the pinned baseline (D3). **Zero brick risk.** *(Because this ships to a real user — at least the owner — it needs a usable installer and version handling even though the public open release is later.)*
 - **M2 — Own the kernel + core drivers.** Build the kernel and sensor/capture/focuser/etc. drivers from source; boot by flashing `boot` (p3). Two steps (§3.4): first boot the public 4.19.111 tree with ZWO's binary modules (`docs/superpowers/plans/2026-12-02-m2-kernel-boot-probe.md`), then move to Rockchip `develop-6.1` with open drivers written from the clean-room specs. **Step 1 done 2026-12-02:** a from-source 4.19.111 kernel (GCC 6.5, config reconstructed to match stock's built-ins) booted from p3 with ZWO's DTB and binary modules. All 21 modules loaded, the camera's media topology (`media-ctl -p`) was identical to stock's (imaging itself not tested), and the ASIAIR services ran (`docs/validation/kernel-source.md`). Stock `boot` was then restored. **C1 resolved 2026-12-02: secure boot is not enforced** (a modified unsigned `boot.img` booted). The experiment was originally planned as an unsigned test image in **`recovery`** with a one-time recovery boot. Revised 2026-12-02: the stock images turned out to be unsigned already, and restoring `boot` over USB Maskrom is proven (§3.5), so the test flashes a minimally modified unsigned **`boot`** directly. That is observable over SSH, and a failed boot is undone by the proven USB restore. If U-Boot accepts it, secure boot is not enforced (own the kernel freely); if it refuses, secure boot is enforced and the project settles into the **hybrid end-state (D2)**: stock-signed kernel, open out-of-tree modules, open rootfs/userspace. Recovery = USB-C reflash. **Result: U-Boot accepted it.** **Open misc drivers, 2026-12-02:** clean-room GPL-2.0 replacements for `pwrled_gpio`, `eaf` and `pwm_gpio` (`drivers/zwo/`) passed their conformance tests and an A/B against stock in runtime swaps on the stock kernel; stock still loads at boot (`docs/validation/open-drivers.md`).
 - **M3 — Own the full rootfs + open capture/compute pipeline.** Replace `rootfs` (p6) with a from-source userland; raw capture via `rkcif` feeding the **open** processing/stacking/solve/autofocus pipeline that retires the M1 stock-library bridge (no `librkaiq`/`rknn`); neuter stock `rc.local` self-heal (C3). Acceptance per A4. Recovery = USB-C reflash. This is the first **fully-open** release and the public-open candidate (D5).

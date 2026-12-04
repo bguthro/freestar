@@ -1,13 +1,13 @@
 # Freestar userspace: base OS, the stock-daemon world, and image updates
 
 Design, 2026-12-04. Extends
-[`2026-11-13-seestar-os-design.md`](2026-11-13-seestar-os-design.md) (the
+[`2026-11-13-freestar-design.md`](2026-11-13-freestar-design.md) (the
 project design, "the main design" below). It settles that document's §10
 items "build system for the OS image" and "packaging/installer format".
 
-**Name.** The project is being renamed from seestar-os to **Freestar**
-(owner, 2026-12-04), so it doesn't read as ZWO's. This document uses the new
-name. Renaming the repository, paths and tools is a separate step.
+**Name.** The project was renamed from seestar-os to **Freestar** (owner,
+2026-12-04), so it doesn't read as ZWO's. The repository, tools and paths
+were renamed with it.
 Describing Freestar as "an open OS for ZWO Seestar telescopes" is fine.
 
 ## 1. Intent
@@ -67,7 +67,7 @@ is later, and out of scope here.
      the images partition);
   2. getting SSH access on a stock scope (`setup_ssh_key.py` from
      seestar-api-research, or whatever replaces it), and checking it;
-  3. installing the tools (`seestar-backup`, `seestar-restore`, `zstd`) and
+  3. installing the tools (`freestar-backup`, `freestar-restore`, `zstd`) and
      `rkdeveloptool`;
   4. getting the RV1126 loader file from a public source, pinned by
      sha256 in the guide;
@@ -404,7 +404,7 @@ The owner chose this route so that Freestar releases are never signed with
 ZWO's key, except one small bootstrap package.
 
 **Preconditions:** the tester has a full backup made with the PC-side
-`seestar-backup`, and can restore over USB-C. The first release's
+`freestar-backup`, and can restore over USB-C. The first release's
 `update_package.sh` requires a matching backup marker before it acts; the
 backup tool writes that marker to p5. The exact form is the builder's
 call.

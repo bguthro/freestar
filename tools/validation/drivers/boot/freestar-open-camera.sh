@@ -1,8 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0
 # Boot-time loader for the open camera drivers (imx462, video_rkcif).
-# Installed as /usr/local/sbin/seestar-open-camera.sh and run from rc.local,
-# before rc.local loads video_rkisp. /etc/modprobe.d/seestar-open-camera.conf
+# Installed as /usr/local/sbin/freestar-open-camera.sh and run from rc.local,
+# before rc.local loads video_rkisp. /etc/modprobe.d/freestar-open-camera.conf
 # blacklists the two modules, so udev no longer autoloads stock's.
 #
 # Stock is loaded on every boot, unless OPEN_DIR/armed exists. In that case
@@ -12,7 +12,7 @@
 #
 # Runtime reload of the camera stack is unsafe (it took the unit offline on
 # 2026-12-03, docs/validation/kernel-source.md), so this is the test path.
-OPEN_DIR=${OPEN_DIR:-/home/pi/seestar-open}
+OPEN_DIR=${OPEN_DIR:-/home/pi/freestar-open}
 MEDIA_DIR=${MEDIA_DIR:-/lib/modules/$(uname -r)/kernel/drivers/media}
 BOOT_ID_FILE=${BOOT_ID_FILE:-/proc/sys/kernel/random/boot_id}
 WAIT_S=${WAIT_S:-20}
@@ -27,7 +27,7 @@ while [ ! -d "$OPEN_DIR" ] && [ $i -lt $((WAIT_S * 10)) ]; do
 done
 
 log() {
-  echo "seestar-open-camera: $*"
+  echo "freestar-open-camera: $*"
   [ -d "$OPEN_DIR" ] && echo "$boot $*" >> "$OPEN_DIR/boot.log"
 }
 

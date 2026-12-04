@@ -7,7 +7,7 @@ verified backup, a rehearsed USB recovery path, and a backup marker on the
 scope, by following one guide literally.
 
 **Architecture:**
-- **The marker:** `seestar-backup` writes a small JSON file to the scope
+- **The marker:** `freestar-backup` writes a small JSON file to the scope
   after a verified backup. It records the backup's hashes, so that Freestar's
   first install (plan P4) can prove that a backup of this exact unit exists.
 - **The loader:** a script rebuilds the RV1126 USB loader from Rockchip's
@@ -17,7 +17,7 @@ scope, by following one guide literally.
 - **The walkthrough:** the guide is followed literally on the owner's unit,
   and the result is recorded.
 
-**Tech stack:** Python ≥ 3.11, standard library only (`tools/seestar_recovery`);
+**Tech stack:** Python ≥ 3.11, standard library only (`tools/freestar_recovery`);
 pytest; POSIX shell; `rkdeveloptool`.
 
 **Spec:** `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (U7,
@@ -52,12 +52,10 @@ starts from what the last one learned on the unit.
   ```
 - Tests: `cd tools && uv run --python 3.13 --with pytest python -m pytest -q`
   (424 pass before P1). It must stay green.
-- The project is being renamed to Freestar.
-  - **New** names in P1 use `freestar`: the marker path
-    `/home/pi/freestar/backup-marker.json`, `docs/guides/`.
-  - **Existing** tool names stay as they are (`seestar-backup`,
-    `seestar-restore`, `seestar_recovery`). Renaming them is a separate
-    step.
+- The project is Freestar (renamed from seestar-os on 2026-12-04). The
+  tools are `freestar-backup`, `freestar-restore` (package
+  `freestar_recovery`), and the marker path is
+  `/home/pi/freestar/backup-marker.json`.
 - Evidence labels in `docs/validation/`: READ / OBSERVED (date) / INFERRED /
   DOC / unresolved.
 
@@ -83,8 +81,8 @@ starts from what the last one learned on the unit.
 ### Task 1: The backup marker
 
 **Files:**
-- Create: `tools/seestar_recovery/marker.py`
-- Modify: `tools/seestar_recovery/cli.py` (`backup_main`)
+- Create: `tools/freestar_recovery/marker.py`
+- Modify: `tools/freestar_recovery/cli.py` (`backup_main`)
 - Test: `tools/tests/test_marker.py`
 
 **Interfaces:**
@@ -108,7 +106,7 @@ starts from what the last one learned on the unit.
   - CLI:
     - an SSH backup writes the marker after the manifest. `--no-marker`
       skips it;
-    - `seestar-backup --write-marker BUNDLE_DIR --user U [--host H]` checks
+    - `freestar-backup --write-marker BUNDLE_DIR --user U [--host H]` checks
       the bundle (deep), then writes its marker over SSH, for bundles made
       over USB.
 
@@ -138,7 +136,7 @@ starts from what the last one learned on the unit.
 
 - [ ] **Step 2: Run them and watch them fail**
   Run: `cd tools && uv run --python 3.13 --with pytest python -m pytest -q tests/test_marker.py`
-  Expected: FAIL (`ModuleNotFoundError: seestar_recovery.marker`).
+  Expected: FAIL (`ModuleNotFoundError: freestar_recovery.marker`).
 
 - [ ] **Step 3: Implement** `marker.py`, the `--no-marker` and
   `--write-marker` options, and the call after
@@ -161,7 +159,7 @@ starts from what the last one learned on the unit.
 
 - [ ] **Step 6: Commit**
   ```bash
-  git add tools/seestar_recovery/marker.py tools/seestar_recovery/cli.py tools/tests/test_marker.py tools/README.md
+  git add tools/freestar_recovery/marker.py tools/freestar_recovery/cli.py tools/tests/test_marker.py tools/README.md
   git commit -m "feat(backup): write a backup marker to the scope after a verified backup"
   ```
 
@@ -231,7 +229,7 @@ The known-good loader (OBSERVED, used for every Maskrom operation since
 **Files:**
 - Create: `docs/guides/backup.md`
 - Modify: `README.md` (repo root: one line linking the guide),
-  `docs/superpowers/specs/2026-11-13-seestar-os-design.md` (§3.6, the OTA
+  `docs/superpowers/specs/2026-11-13-freestar-design.md` (§3.6, the OTA
   bullet)
 - Test: `tools/tests/test_guide_backup.py`
 
@@ -260,14 +258,14 @@ form), **You should see** (literal output or a description of it), and
      repo, and `zstd`;
    - `rkdeveloptool`: Homebrew on macOS, the distro package or a source
      build on Linux;
-   - checks: `seestar-backup --help` and `rkdeveloptool -v`.
+   - checks: `freestar-backup --help` and `rkdeveloptool -v`.
 4. **Get the loader:** run `tools/loader/build-rv1126-loader.sh
    ~/freestar-loader`, and expect `OK`.
 5. **Take the backup:**
-   `seestar-backup --user pi --host <HOST> --out ~/freestar-backup --compress`.
+   `freestar-backup --user pi --host <HOST> --out ~/freestar-backup --compress`.
    What a good run prints, about how long it takes, and that it ends by
    writing the backup marker.
-6. **Check it:** `seestar-backup --verify-only ~/freestar-backup --deep`.
+6. **Check it:** `freestar-backup --verify-only ~/freestar-backup --deep`.
    Exit 0 and no problems listed.
 7. **Keep a second copy:** a `tar`+`zstd` archive and a `.sha256` file on
    another disk or machine, then check the hash there. Warn against copying
@@ -277,13 +275,13 @@ form), **You should see** (literal output or a description of it), and
    - battery out; hold the reset button; plug in USB-C; keep holding about
      5 s;
    - `rkdeveloptool ld` must say `Loader` or `Maskrom`;
-   - then `seestar-backup --via usb --out ~/freestar-usb-check --loader
+   - then `freestar-backup --via usb --out ~/freestar-usb-check --loader
      ~/freestar-loader/rv1126_loader_v1.16.111.bin`;
    - compare its `boot` and `uboot` sha256 with the SSH bundle's manifest
      (equal is success);
    - then `rkdeveloptool rd`, battery in, power on.
    - **If `ld` shows nothing:** cable and port checks, then stop.
-   - **Never** use `seestar-restore` in this rehearsal.
+   - **Never** use `freestar-restore` in this rehearsal.
 9. **The backup marker:**
    - check `ssh pi@<HOST> cat /home/pi/freestar/backup-marker.json`;
    - what it's for (Freestar's first install refuses to run without a
@@ -292,13 +290,13 @@ form), **You should see** (literal output or a description of it), and
 10. **For AI agents following this guide:**
     - run steps in order;
     - stop at any **If not** that doesn't resolve;
-    - never run `seestar-restore`, `rkdeveloptool wl`, `wlx`, `ef` or
+    - never run `freestar-restore`, `rkdeveloptool wl`, `wlx`, `ef` or
       `db` with any file other than the pinned loader;
     - never write to the scope's partitions;
     - ask the human for every physical step.
 
 - [ ] **Step 1: Write the failing test** `test_guide_flags_exist`:
-  - parse every fenced `seestar-backup …` and `seestar-restore …` command in
+  - parse every fenced `freestar-backup …` and `freestar-restore …` command in
     `docs/guides/backup.md`;
   - for each `--flag`, assert it's a known option of `backup_main`'s or
     `restore_main`'s parser (build the parser, or catch `SystemExit` from
@@ -322,7 +320,7 @@ form), **You should see** (literal output or a description of it), and
 
 - [ ] **Step 5: Commit**
   ```bash
-  git add docs/guides/backup.md README.md tools/tests/test_guide_backup.py docs/superpowers/specs/2026-11-13-seestar-os-design.md
+  git add docs/guides/backup.md README.md tools/tests/test_guide_backup.py docs/superpowers/specs/2026-11-13-freestar-design.md
   git commit -m "docs(guides): step-by-step backup guide for testers and their agents"
   ```
 

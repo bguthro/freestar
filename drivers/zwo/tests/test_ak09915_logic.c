@@ -2,7 +2,7 @@
 /*
  * Host tests for ak09915_logic.h.
  * Written from docs/specs/drivers/ak09915.md ("Probe", "Registers used",
- * "IIO interface"), seestar-os commit e33e2ea, and the plan
+ * "IIO interface"), freestar commit e33e2ea, and the plan
  * docs/superpowers/plans/2026-12-04-open-ak09915.md.
  */
 #include <string.h>

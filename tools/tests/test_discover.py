@@ -1,8 +1,8 @@
 import subprocess
 from pathlib import Path
 
-from seestar_recovery.discover import discover_device
-from seestar_recovery.ssh import RunResult, SSHRunner
+from freestar_recovery.discover import discover_device
+from freestar_recovery.ssh import RunResult, SSHRunner
 
 FIX = Path(__file__).parent / "fixtures"
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-"""tools/validation/drivers/boot/seestar-open-camera.sh: the boot-time loader
+"""tools/validation/drivers/boot/freestar-open-camera.sh: the boot-time loader
 for the open camera drivers. The arm file covers exactly one boot; ours falls
 back to stock; with no arm, stock always loads. Run with fake insmod and
 modprobe commands that record their calls."""
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parent.parent / "validation" / "drivers" / "boot" / "seestar-open-camera.sh"
+SCRIPT = Path(__file__).resolve().parent.parent / "validation" / "drivers" / "boot" / "freestar-open-camera.sh"
 
 
 @pytest.fixture

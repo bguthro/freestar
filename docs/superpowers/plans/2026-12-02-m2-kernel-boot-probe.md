@@ -16,23 +16,23 @@ recovery reuse the proven SSH/USB-Maskrom restore path from the secure-boot test
 
 **Tech Stack:** Docker (x86_64 Linux build container), Linaro GCC
 6.3-2017.05 `arm-linux-gnueabihf`, Python ≥3.11 standard library + pytest
-(`tools/seestar_recovery`), `rkdeveloptool` + the RV1126 loader (fallback).
+(`tools/freestar_recovery`), `rkdeveloptool` + the RV1126 loader (fallback).
 
 **Spec:** `docs/validation/kernel-source.md` (base tree, module and vermagic
 facts) and `docs/validation/secure-boot.md` (`boot.img` layout, test method);
-design doc `docs/superpowers/specs/2026-11-13-seestar-os-design.md` M2.
+design doc `docs/superpowers/specs/2026-11-13-freestar-design.md` M2.
 
 ## Global Constraints
 
 - Base tree: `https://gitlab.com/firefly-linux/kernel.git`, tag `rv1126_rv1109/linux_release_v2.2.5e`, shallow clone. Record the commit SHA in the build log.
 - Toolchain: `gcc-linaro-6.3.1-2017.05-x86_64_arm-linux-gnueabihf` (same compiler family as stock: "Linaro GCC 6.3-2017.05").
 - The built kernel must report `uname -r` = `4.19.111` exactly (no `LOCALVERSION`, `CONFIG_LOCALVERSION_AUTO=n`). Its vermagic must be `4.19.111 SMP preempt mod_unload ARMv7 p2v8`, with `CONFIG_MODVERSIONS=n`. `rc.local` loads `/lib/modules/$(uname -r)/…`.
-- Identify our build: `KBUILD_BUILD_USER=seestar-os`, `KBUILD_BUILD_HOST=build`, so `uname -v`/`/proc/version` show it is ours.
+- Identify our build: `KBUILD_BUILD_USER=freestar`, `KBUILD_BUILD_HOST=build`, so `uname -v`/`/proc/version` show it is ours.
 - Write only the `boot` partition: p3, PARTUUID `43784a32-a03d-4ade-92c6-ede64ff9b794`, 67,108,864 bytes. Never `uboot` (p1). Never write OTP/efuse.
 - Stock `boot.img` sha256 `b61262ba5b910857889b9081378fca3209e330289b815a76213f84489e11dc8c`, taken from the NAS bundle `/volume1/bguthro/Seestar/backup-2026-11-14/seestar-bk-ssh-20261114.tar.zst` (stream over `ssh bguthro@nas`; the NAS has no zstd).
 - Work directory `~/seestar-kernel-probe/` (not committed: it holds ZWO binaries). Build scripts and tests are committed under `tools/kernel/`.
 - The user explicitly approves the flash step before it runs. Commit and push directly to `main`.
-- Run the CLIs from `tools/`: `python -m seestar_recovery.bootimage …`, and `python3 -c "import sys; from seestar_recovery.cli import restore_main; sys.exit(restore_main(sys.argv[1:]))" …`.
+- Run the CLIs from `tools/`: `python -m freestar_recovery.bootimage …`, and `python3 -c "import sys; from freestar_recovery.cli import restore_main; sys.exit(restore_main(sys.argv[1:]))" …`.
 
 ## Review Focus
 
@@ -47,12 +47,12 @@ design doc `docs/superpowers/specs/2026-11-13-seestar-os-design.md` M2.
 ### Task 1: `replace_image` in the `bootimage` module
 
 **Files:**
-- Modify: `tools/seestar_recovery/bootimage.py`
+- Modify: `tools/freestar_recovery/bootimage.py`
 - Modify: `tools/tests/test_bootimage.py`
 
 **Interfaces:**
 - Consumes: `fit_images`, `verify_boot_image` (existing).
-- Produces: `replace_image(img: bytes, name: str, data: bytes, *, total_size: int | None = None) -> bytes`. It replaces the named image's payload, re-lays-out later payloads at 512-byte alignment in their original order, and rewrites the `data-size`, `data-position` (4-byte, in place) and sha256 of every moved or changed image. The output is padded with zeros to `total_size` when given, and `ValueError` is raised if it would exceed it. CLI: `python -m seestar_recovery.bootimage replace IN OUT --image kernel --data FILE [--total-size N]`.
+- Produces: `replace_image(img: bytes, name: str, data: bytes, *, total_size: int | None = None) -> bytes`. It replaces the named image's payload, re-lays-out later payloads at 512-byte alignment in their original order, and rewrites the `data-size`, `data-position` (4-byte, in place) and sha256 of every moved or changed image. The output is padded with zeros to `total_size` when given, and `ValueError` is raised if it would exceed it. CLI: `python -m freestar_recovery.bootimage replace IN OUT --image kernel --data FILE [--total-size N]`.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_replace_same_size`: verifies; only the kernel bytes and its hash change.
@@ -120,8 +120,8 @@ design doc `docs/superpowers/specs/2026-11-13-seestar-os-design.md` M2.
 
 - [ ] **Step 1: Flash** (after explicit user approval): `dd` `boot-ours.img` → p3 over SSH, then check the read-back sha256.
 - [ ] **Step 2: Reboot and wait up to 3 min for SSH. Classify:**
-  - **A, full boot:** SSH works. `/proc/version` shows `seestar-os@build`, `uname -r` = `4.19.111`. Compare `lsmod` with the stock baseline, and check `dmesg` for module load errors (`disagrees about version`, `Unknown symbol`, `Invalid module format`). Check the camera nodes exist: `ls /dev/video*`, `media-ctl -p` if present.
-  - **B, booted, no network:** no SSH. Restore stock `boot` over USB Maskrom (`seestar-restore --targets boot --via usb --offline --i-understand-foreign-device --yes --loader ~/seestar-loader/rv1126_loader_v1.16.111.bin`). Boot stock and read `/home/pi/bootprobe/*.log` for our boot: `/proc/version`, `lsmod`, `dmesg`.
+  - **A, full boot:** SSH works. `/proc/version` shows `freestar@build`, `uname -r` = `4.19.111`. Compare `lsmod` with the stock baseline, and check `dmesg` for module load errors (`disagrees about version`, `Unknown symbol`, `Invalid module format`). Check the camera nodes exist: `ls /dev/video*`, `media-ctl -p` if present.
+  - **B, booted, no network:** no SSH. Restore stock `boot` over USB Maskrom (`freestar-restore --targets boot --via usb --offline --i-understand-foreign-device --yes --loader ~/seestar-loader/rv1126_loader_v1.16.111.bin`). Boot stock and read `/home/pi/bootprobe/*.log` for our boot: `/proc/version`, `lsmod`, `dmesg`.
   - **C, no boot:** USB restore as in B. There is no new log in `/home/pi/bootprobe/`, so the kernel never reached userspace. Without a serial console, the failure point is not observable: record that, and treat it as the trigger for serial-console work.
 
 ### Task 7: Return to stock and record

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-2.0
 # Build the open ZWO driver modules (drivers/zwo) against the S50 kernel.
-# Written from docs/specs/drivers/pwrled_gpio.md, seestar-os commit 460123a.
+# Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 460123a.
 # Run inside the seestar-kernel-build:gcc6 container, after build.sh has
 # prepared OBJ (the 4.19.111 object tree with Module.symvers):
 #   build-zwo-drivers.sh SRC_DIR OUT

@@ -16,7 +16,7 @@
  * running a PWM to input (STOP), and leaves inputs and static outputs as
  * they are.
  *
- * Written from docs/specs/drivers/pwm_gpio.md, seestar-os commit 169f579
+ * Written from docs/specs/drivers/pwm_gpio.md, freestar commit 169f579
  * (PWM logic in pwm_logic.h, from commit d557160).
  * Clean room: no ZWO code.
  */
@@ -428,5 +428,5 @@ static struct platform_driver pg_driver = {
 module_platform_driver(pg_driver);
 
 MODULE_DESCRIPTION("PWM-GPIO channels (open replacement)");
-MODULE_AUTHOR("seestar-os");
+MODULE_AUTHOR("freestar");
 MODULE_LICENSE("GPL");

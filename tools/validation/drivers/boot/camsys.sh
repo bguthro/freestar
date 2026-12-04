@@ -5,9 +5,9 @@
 # on whichever imx462 is loaded, with the arm closed (dark frames). The imager
 # is stopped (lib.sh) and resumed at the end; the attributes are write-only,
 # so the imager's own values are only restored by a reboot afterwards.
-# Usage: camsys.sh TAG   Log: /home/pi/seestar-open/camsys-TAG.log
+# Usage: camsys.sh TAG   Log: /home/pi/freestar-open/camsys-TAG.log
 here=$(cd "$(dirname "$0")" && pwd)
-O=/home/pi/seestar-open
+O=/home/pi/freestar-open
 A=/sys/bus/i2c/devices/5-001a
 mkdir -p $O
 exec > "$O/camsys-${1:?tag}.log" 2>&1

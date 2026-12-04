@@ -71,7 +71,7 @@ forces:
 - `LOCALVERSION=""` and `LOCALVERSION_AUTO=n`, so `uname -r` = `4.19.111`;
 - `MODVERSIONS=n`;
 - `SMP`, `PREEMPT`, `MODULE_UNLOAD`;
-- `KBUILD_BUILD_USER=seestar-os`, `KBUILD_BUILD_HOST=build`, so
+- `KBUILD_BUILD_USER=freestar`, `KBUILD_BUILD_HOST=build`, so
   `/proc/version` shows the kernel is ours.
 
 Outputs in `/out`: `zImage`, `System.map`, `config`, `modules.builtin`,
@@ -81,13 +81,13 @@ build fails unless the release is exactly `4.19.111`.
 ## Making a bootable image
 
 The S50 boots a FIT image from `boot` (p3). Start from the stock partition
-(for example `boot.img` from a `seestar-backup` bundle) and replace only the
+(for example `boot.img` from a `freestar-backup` bundle) and replace only the
 kernel payload. The DTB and resource stay ZWO's:
 
 ```sh
-cd tools && python -m seestar_recovery.bootimage replace stock/boot.img ../out/boot-ours.img \
+cd tools && python -m freestar_recovery.bootimage replace stock/boot.img ../out/boot-ours.img \
   --image kernel --data ../out/zImage
-python -m seestar_recovery.bootimage verify ../out/boot-ours.img
+python -m freestar_recovery.bootimage verify ../out/boot-ours.img
 ```
 
 `replace` re-lays out the payloads and rewrites every position, size and
@@ -106,7 +106,7 @@ symbols instead:
 ```sh
 ssh pi@seestar.local 'cat /lib/modules/4.19.111/modules.builtin' > stock/modules.builtin
 ssh pi@seestar.local 'sudo cat /proc/kallsyms' > stock/kallsyms
-cd tools && python -m seestar_kernel.configdiff --stock-builtin ../stock/modules.builtin \
+cd tools && python -m freestar_kernel.configdiff --stock-builtin ../stock/modules.builtin \
   --stock-kallsyms ../stock/kallsyms --ours-builtin ../out/modules.builtin --ours-map ../out/System.map
 ```
 

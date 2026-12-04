@@ -5,8 +5,8 @@
  * they can be tested on the host. Safe for hardirq context: no allocation,
  * u32 arithmetic only, divisions only by constants.
  * Written from docs/specs/drivers/eaf.md ("ioctls" and "Pulse train"),
- * seestar-os commit cc9bedd; ramp restart corrected to the stock
- * measurement at seestar-os commit 52ae858.
+ * freestar commit cc9bedd; ramp restart corrected to the stock
+ * measurement at freestar commit 52ae858.
  */
 #ifndef EAF_LOGIC_H
 #define EAF_LOGIC_H

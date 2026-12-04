@@ -33,7 +33,7 @@ docker run --rm -v seestar-kernel-src:/src -v "$here/patches":/patches:ro seesta
   for p in \"\${patches[@]}\"; do
     git apply \"\$p\"
     git add -A
-    git -c user.name=seestar-os -c user.email=build@localhost commit -qm \"seestar-os: \$(basename \"\$p\" .patch)\"
+    git -c user.name=freestar -c user.email=build@localhost commit -qm \"freestar: \$(basename \"\$p\" .patch)\"
   done
   git log --oneline -n \$(( \${#patches[@]} + 1 ))
 "

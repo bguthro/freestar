@@ -157,7 +157,7 @@ output, and the module is an AP6255 (BCM43455) rather than an AP6256
 
 - **Our kernel (Firefly v2.2.5e + 0001 + 0002) targets this unit's board**
   (non-ext32k, AP6256, `CLK_32K_IOE`). Nothing in the ext32k image changes that.
-- **ext32k boards:** a seestar-os image for them would need the ext32k DTB, and
+- **ext32k boards:** a freestar image for them would need the ext32k DTB, and
   the AP6255 firmware and NVRAM (the BCM43455 files). Patch 0002 is harmless
   there. Our config builds `CONFIG_COMMON_CLK_RK808=y` (as stock does:
   `rk808_clkout*` in kallsyms), which provides `rk808-clkout2`, so the clock
@@ -181,13 +181,13 @@ output, and the module is an AP6255 (BCM43455) rather than an AP6256
 | `misc.img` | — | `76d7fcd2f52d` | same |
 | loader | — | `bb8c2b63dc87` | same |
 
-All three boot FITs pass `python -m seestar_recovery.bootimage verify` (READ).
+All three boot FITs pass `python -m freestar_recovery.bootimage verify` (READ).
 
 ## Method
 
 - `RKFW`/`RKAF` unpacking: header and item table parsed with a throwaway
   script; items written by name.
-- FIT components: `seestar_recovery.bootimage.fit_images`. The kernel payload is
+- FIT components: `freestar_recovery.bootimage.fit_images`. The kernel payload is
   an ARM `zImage` with an LZ4 (legacy-frame) body.
 - DTBs: decompiled with `dtc -I dtb -O dts -s` in the `seestar-kernel-build`
   container, then diffed with phandle values masked.

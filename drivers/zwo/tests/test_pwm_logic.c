@@ -2,7 +2,7 @@
 /*
  * Host tests for pwm_logic.h.
  * Written from docs/specs/drivers/pwm_gpio.md ("ioctls", "Per-channel PWM"
- * and "Limits enforced"), seestar-os commit d557160.
+ * and "Limits enforced"), freestar commit d557160.
  */
 #include "check.h"
 #include "../pwm_gpio/pwm_logic.h"

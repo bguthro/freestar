@@ -129,13 +129,13 @@ were reloaded afterwards. Rootfs was not touched.
 ## 2026-12-02 — boot probe: outcome A (full boot)
 
 Stock `boot.img` with only the FIT `kernel` payload replaced by our `zImage`
-(`python -m seestar_recovery.bootimage replace`). The DTB and resource payloads
+(`python -m freestar_recovery.bootimage replace`). The DTB and resource payloads
 were byte-identical to stock's. FIT `load`/`entry` are `0xffffff01` (U-Boot
 chooses the address). The image (sha256 `edf0557d…62e2b2`) was flashed to p3,
 and a one-line hook in `asiair.sh` logged `/proc/version`, `lsmod` and `dmesg`
 at boot.
 
-- **Kernel:** `Linux version 4.19.111 (seestar-os@build) … gcc version 6.5.0
+- **Kernel:** `Linux version 4.19.111 (freestar@build) … gcc version 6.5.0
   (Ubuntu/Linaro 6.5.0-2ubuntu1~18.04) #8 SMP PREEMPT Wed Dec 2 22:50:19 UTC
   2026`. SSH was back 51 s after the reboot.
 - **Modules:** the same 21 as stock at boot, including all of ZWO's: `eaf`,
@@ -179,7 +179,7 @@ Built in the GCC 6.5 container (`tools/kernel/`) from Firefly v2.2.5e plus
 `patches/0001`, which drops Firefly's closed `mmc_blk_data` blob. The blob is
 absent from stock, which suggests ZWO's base was Rockchip's own RV1126 SDK
 kernel rather than Firefly's. The config was reconstructed with
-`python -m seestar_kernel.configdiff`
+`python -m freestar_kernel.configdiff`
 (see `tools/kernel/README.md`).
 
 - **Built-in drivers:** identical to stock (400).

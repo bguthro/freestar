@@ -2,7 +2,7 @@
 /*
  * Minimal host test helper for the open ZWO driver logic headers.
  * Written for docs/specs/drivers/ (pwrled_gpio.md, eaf.md, pwm_gpio.md),
- * seestar-os commit 98194cd.
+ * freestar commit 98194cd.
  */
 #ifndef ZWO_TESTS_CHECK_H
 #define ZWO_TESTS_CHECK_H

@@ -1,6 +1,6 @@
 # Backup & recovery path validation — Seestar S50
 
-On-hardware validation of `seestar-backup`/`seestar-restore` acquisition and
+On-hardware validation of `freestar-backup`/`freestar-restore` acquisition and
 recovery paths against a real Seestar S50 (`ZWO SeeStar Board V0.1
 (Rockchip-RV1126-Linux)`, armv7l, SAMSUNG eMMC 122,159,104 sectors / 59,648 MB,
 SoC chip tag `6211` = RV1126). Newest results first; the original 2026-11-14
@@ -12,11 +12,11 @@ record is kept at the end for history.
 |---|---|
 | **SSH (`dd` over SSH)** | **PASS**: complete, integrity-verified golden backup (2026-11-14) |
 | **USB, plain rockusb (`reboot loader` / reset button, `ld` says `Loader`)** | **FAIL, by design unusable**: can't address past 32 MiB; silently returns `0xCC`. The tool now refuses to read or write in this mode |
-| **USB Maskrom (`rd 3` + `db` loader), `seestar-backup`/`seestar-restore --via usb`** | **PASS**: reachable on a healthy unit with no case opening; full-eMMC dump, write round-trip, tool backup, and a **real brick recovery** (deliberately broken `rootfs` restored and booted) all verified on hardware |
+| **USB Maskrom (`rd 3` + `db` loader), `freestar-backup`/`freestar-restore --via usb`** | **PASS**: reachable on a healthy unit with no case opening; full-eMMC dump, write round-trip, tool backup, and a **real brick recovery** (deliberately broken `rootfs` restored and booted) all verified on hardware |
 
 **Bottom line:** a scope whose Linux won't boot, as long as U-Boot (p1) is
 intact, is recoverable over USB-C: battery out, hold reset, plug in, then
-`seestar-restore --via usb --offline --loader <loader> …`. Still open, M4 only:
+`freestar-restore --via usb --offline --loader <loader> …`. Still open, M4 only:
 reaching Maskrom if U-Boot itself is broken.
 
 Details and evidence: [2026-12-02](#2026-12-02--software-only-maskrom-validated) below. The
@@ -159,7 +159,7 @@ drives `rd 3` + `db` itself):
 | **break**: `wl 1277952` 1 MiB of zeros | read back all-zero; ext4 magic gone |
 | `rd`, battery in, power | **no boot**: power LED yellow, no USB device, no `Seestar` disk, `seestar.local` unresolvable for 2.5+ min |
 | battery out, hold reset, plug in USB-C | `ld` → `Loader` (U-Boot intact, so rockusb still reachable) |
-| `seestar-restore --bundle seestar-bk-ssh-20261114 --targets rootfs --via usb --offline --dry-run --loader …` | `rd 3` + `db` done by the tool; plan `rootfs` → p6, 5 GiB |
+| `freestar-restore --bundle seestar-bk-ssh-20261114 --targets rootfs --via usb --offline --dry-run --loader …` | `rd 3` + `db` done by the tool; plan `rootfs` → p6, 5 GiB |
 | same, with `--i-understand-foreign-device --yes` | `restore complete`, rc=0, **6:14** (~14 MB/s) |
 | `rl 1277952 10485760` (full read-back, 4:53) | sha256 `32219027…c55369` = golden image = manifest |
 | `rd`, battery in, power | three beeps, **booted**: `Seestar` disk mounted, SSH up, `/` = p6 ro, `/home/pi` = p5 rw |
@@ -185,9 +185,9 @@ inside the NAS archive above.
 - Done: `--via usb` now drives `rd 3` + `db` itself (`prepare_maskrom`, new
   `--loader` option), refuses anything but Loader→Maskrom, and cross-checks the
   `rfi` flash size against the GPT. Validated on hardware 2026-12-02:
-  `seestar-restore --via usb --offline --dry-run` from `Loader` (rd 3 + db + GPT
+  `freestar-restore --via usb --offline --dry-run` from `Loader` (rd 3 + db + GPT
   read) and again from an already-prepared Maskrom (only `ld`, `rfi`, `rl 0`
-  issued); `seestar-backup --via usb` (5:45, `--verify-only` OK) SHA-256-matched
+  issued); `freestar-backup --via usb` (5:45, `--verify-only` OK) SHA-256-matched
   the 11-14 SSH bundle for preamble, uboot, misc, boot, recovery, rootfs and
   backup_gpt, with only the read-write `pi` differing.
 - Done: brick-recovery rehearsal (`rootfs` deliberately broken, restored over
@@ -293,7 +293,7 @@ had only tested the worst one:
 - **`rockusb`** — the mode we tested; `rockusb … ; rbrom` falls back to BootROM
   only on failure. This is the one with the 32 MiB read cap.
 
-**Implication for the tool:** `seestar-backup --via usb` / `seestar-restore --via
+**Implication for the tool:** `freestar-backup --via usb` / `freestar-restore --via
 usb` use `rkdeveloptool` rockusb (`rl`/`wl` by sector) — the single mode with the
 32 MiB wart. The project should pivot the USB path to **UMS** (full-device `dd`,
 both directions, read-back verifiable) or **fastboot** for writes.
@@ -322,7 +322,7 @@ system-recovery path**, and it is read-write so eject cleanly before unplugging.
 specific to U-Boot's rockusb (`0x110b`) — the mode we kept entering. The community
 recovery script (`cgobat/seestar-s50_img`'s `canOPENER.sh`, a fork of
 apolloscharge) backs up with **`rkdeveloptool rl 0 122159104 dump_seestar.img`**
-(the *entire* eMMC) and restores with **`wl 0 seestarOS.img`**, in **bare Maskrom
+(the *entire* eMMC) and restores with **`wl 0 Freestar.img`**, in **bare Maskrom
 with no `db` step at all**. So on this SoC the BootROM services full-device
 `rl`/`wl` directly — which also means **the `rv1126_loader` we built via
 `boot_merger` was unnecessary for this path** (kept for reference regardless).
@@ -361,10 +361,10 @@ never actually exercised here, and the specific `--via usb` rockusb path the too
 uses is the wrong, 32 MiB-limited mode. For a scope that still boots, **UMS/fastboot**
 (see above) is the full-device path; for a dead bootloader, **Maskrom** is.
 
-### Recovery model — can we un-brick a bad rootfs write? (OPEN — blocks SeestarOS)
+### Recovery model — can we un-brick a bad rootfs write? (OPEN — blocks Freestar)
 
 > **Resolved (2026-12-02): yes.** A deliberately broken `rootfs` was restored
-> over USB Maskrom with `seestar-restore --via usb --offline` and the scope booted.
+> over USB Maskrom with `freestar-restore --via usb --offline` and the scope booted.
 > See [Brick-recovery rehearsal](#brick-recovery-rehearsal-rootfs--pass).
 
 This is the question that matters for the project's "never brick it" principle:

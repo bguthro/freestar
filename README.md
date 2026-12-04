@@ -1,4 +1,4 @@
-# SeestarOS
+# Freestar
 
 An open-source operating system for ZWO Seestar smart telescopes — a **right-to-repair / software-freedom** project. The goal is a Seestar that answers to its owner and does everything the stock device does today, with a path to owning the full Linux stack over time.
 
@@ -6,7 +6,7 @@ An open-source operating system for ZWO Seestar smart telescopes — a **right-t
 
 ## Start here
 
-- **[Design document](docs/superpowers/specs/2026-11-13-seestar-os-design.md)** — intent, goals/non-goals, validated hardware facts (S50 / Rockchip RV1126), the parity contract, the brick-safe transition and recovery model (backup/restore + the proven USB-C download-mode lifeline), and the staged roadmap.
+- **[Design document](docs/superpowers/specs/2026-11-13-freestar-design.md)** — intent, goals/non-goals, validated hardware facts (S50 / Rockchip RV1126), the parity contract, the brick-safe transition and recovery model (backup/restore + the proven USB-C download-mode lifeline), and the staged roadmap.
 
 ## Principles
 

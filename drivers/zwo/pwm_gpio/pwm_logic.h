@@ -5,7 +5,7 @@
  * hardirq context (the module calls pwm_step from its hrtimer callback):
  * pure state and u32 arithmetic, no allocation, no division.
  * Written from docs/specs/drivers/pwm_gpio.md ("ioctls", "Per-channel PWM"
- * and "Limits enforced"), seestar-os commit d557160.
+ * and "Limits enforced"), freestar commit d557160.
  */
 #ifndef PWM_LOGIC_H
 #define PWM_LOGIC_H

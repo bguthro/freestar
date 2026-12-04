@@ -122,7 +122,7 @@ def compare(stock_builtin: set[str], ours_builtin: set[str],
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m seestar_kernel.configdiff")
+    ap = argparse.ArgumentParser(prog="python -m freestar_kernel.configdiff")
     ap.add_argument("--stock-builtin", required=True)
     ap.add_argument("--stock-kallsyms", required=True)
     ap.add_argument("--ours-builtin", required=True)

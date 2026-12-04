@@ -8,12 +8,12 @@
 
 **Tech Stack:** C (Linux 4.19 kernel module API, also valid on 6.1), host C tests (`cc`, make), Python 3 on the scope (conformance), Docker toolchain `seestar-kernel-build:gcc6` (`tools/kernel/`).
 
-**Spec:** `docs/specs/drivers/pwrled_gpio.md`, `docs/specs/drivers/eaf.md`, `docs/specs/drivers/pwm_gpio.md` (the behaviour), `docs/specs/drivers/observations-2026-12.md` (the S50's DT), `docs/specs/drivers/README.md` (clean-room rules), design doc `docs/superpowers/specs/2026-11-13-seestar-os-design.md` D4, A2 and §3.4. Validation harness and stock baselines: `tools/validation/drivers/README.md`.
+**Spec:** `docs/specs/drivers/pwrled_gpio.md`, `docs/specs/drivers/eaf.md`, `docs/specs/drivers/pwm_gpio.md` (the behaviour), `docs/specs/drivers/observations-2026-12.md` (the S50's DT), `docs/specs/drivers/README.md` (clean-room rules), design doc `docs/superpowers/specs/2026-11-13-freestar-design.md` D4, A2 and §3.4. Validation harness and stock baselines: `tools/validation/drivers/README.md`.
 
 ## Global Constraints
 
 - **Clean room (D4, A2).** Implement only from `docs/specs/drivers/`, public datasheets and public GPL kernel source (the Firefly `v2.2.5e` tree in the `seestar-kernel-src` volume, Rockchip `develop-6.1`). **Never open** `~/dev/firmware/unpacked/*/drivers_decompiled/`, ZWO's `.ko` files in a disassembler or decompiler, or any decompiler output. Running stock modules on the unit and observing them is allowed. Recommended: execute this plan in a **fresh session** that never loaded decompiler output, so the provenance record is simple.
-- **Provenance.** Every source file starts with `// SPDX-License-Identifier: GPL-2.0` and a comment naming the spec file(s) and the seestar-os commit it was written from. Task 7 records the inputs in `docs/validation/open-drivers.md`.
+- **Provenance.** Every source file starts with `// SPDX-License-Identifier: GPL-2.0` and a comment naming the spec file(s) and the freestar commit it was written from. Task 7 records the inputs in `docs/validation/open-drivers.md`.
 - **Drop-in compatibility with stock.** The module name, the `compatible` string, the device-node name, mode `0666`, the ioctl magic, numbers and argument layouts, and the errno values must be identical to the spec's:
   - `pwrled_gpio`: `zwo,pwrkeyled`, `/dev/pwrled-misc`;
   - `eaf`: `zwo,eaf`, `/dev/eaf-misc`, magic `'E'`;
@@ -345,7 +345,7 @@ static void test_floor(void) {
 
 **Files:**
 - Create: `docs/validation/open-drivers.md`
-- Modify: `docs/validation/kernel-source.md` (module table: the three open replacements), `docs/superpowers/specs/2026-11-13-seestar-os-design.md` (M2 status line, one sentence)
+- Modify: `docs/validation/kernel-source.md` (module table: the three open replacements), `docs/superpowers/specs/2026-11-13-freestar-design.md` (M2 status line, one sentence)
 
 - [ ] **Step 1: Write `open-drivers.md`:**
   - **Provenance:** for each driver, the spec files and their commit, the public sources consulted, and a statement that no decompiler output or ZWO binary was read during implementation.

@@ -1,4 +1,4 @@
-"""Per-image zstd compression for backup bundles (`seestar-backup --compress`).
+"""Per-image zstd compression for backup bundles (`freestar-backup --compress`).
 
 A compressed image is stored as `<name>.img.zst`. Its manifest entry keeps
 `sha256` and `size_bytes` for the **raw** partition content (what was read from,

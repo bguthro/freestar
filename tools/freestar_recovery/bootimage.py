@@ -278,7 +278,7 @@ def replace_image(img: bytes, name: str, data: bytes, *, total_size: int | None 
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m seestar_recovery.bootimage")
+    ap = argparse.ArgumentParser(prog="python -m freestar_recovery.bootimage")
     sub = ap.add_subparsers(dest="cmd", required=True)
     v = sub.add_parser("verify", help="check every FIT sha256 and RSCE SHA-1")
     v.add_argument("image")

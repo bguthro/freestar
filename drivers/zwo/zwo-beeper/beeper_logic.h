@@ -10,7 +10,7 @@
  * serialises the calls (the module holds a spinlock).
  *
  * Written from docs/specs/drivers/zwo-beeper.md ("Device-tree binding",
- * "Userspace interface" and "Behaviour"), seestar-os commit 24e6237, and the
+ * "Userspace interface" and "Behaviour"), freestar commit 24e6237, and the
  * rulings in docs/superpowers/plans/2026-12-03-open-zwo-beeper.md.
  * Clean room: no ZWO code.
  */

@@ -5,7 +5,7 @@
  * open imx462 driver and, per the spec, by ZWO's video_rkcif.
  *
  * Written from docs/specs/drivers/imx462-zwo-delta.md ("ioctls"),
- * seestar-os commit 437b979. The struct layout and the ioctl number
+ * freestar commit 437b979. The struct layout and the ioctl number
  * (0x800856D4) are from the spec; the macro name is ours. Clean room: no
  * ZWO code.
  */

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Host tests for eaf_logic.h.
- * Written from docs/specs/drivers/eaf.md, seestar-os commit cc9bedd.
+ * Written from docs/specs/drivers/eaf.md, freestar commit cc9bedd.
  */
 #include "check.h"
 #include "../eaf/eaf_logic.h"

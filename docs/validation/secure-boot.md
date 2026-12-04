@@ -43,7 +43,7 @@ internal pads, not USB-C). The boot test makes it unnecessary for C1.
 ## 2026-12-02 — modified `boot.img` boot test — PASS
 
 Plan: [`docs/superpowers/plans/2026-12-02-secure-boot-confirmation-test.md`](../superpowers/plans/2026-12-02-secure-boot-confirmation-test.md).
-Tool: `python -m seestar_recovery.bootimage` (`tools/seestar_recovery/bootimage.py`).
+Tool: `python -m freestar_recovery.bootimage` (`tools/freestar_recovery/bootimage.py`).
 
 **Image.** From the stock `boot.img` (sha256 `b61262ba5b910857889b9081378fca3209e330289b815a76213f84489e11dc8c`,
 2026-11-14 bundle) `bootimage patch` changed `earlycon=uart8250,mmio32,0xff570000`
@@ -67,7 +67,7 @@ the 20-byte RSCE SHA-1 (0x67aae0), and 2 marker bytes in the resource DTB
    `earlycon=uart8250,mmio32,0xFF570000`. `androidboot.mode=normal`, root
    `/dev/mmcblk0p6`, and p3 still held the test image, so this was the normal
    boot path running the modified image, not a fallback to `recovery`.
-5. Restored stock with `seestar-restore --targets boot` over SSH. p3 sha256
+5. Restored stock with `freestar-restore --targets boot` over SSH. p3 sha256
    = `b61262ba…`, then a reboot; `/proc/cmdline` is identical to the pre-test
    line.
 

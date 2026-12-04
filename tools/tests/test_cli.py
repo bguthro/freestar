@@ -1,9 +1,9 @@
 import hashlib
 from pathlib import Path
 
-from seestar_recovery import cli
-from seestar_recovery.cli import backup_main
-from seestar_recovery.manifest import BackupManifest, PartitionImage
+from freestar_recovery import cli
+from freestar_recovery.cli import backup_main
+from freestar_recovery.manifest import BackupManifest, PartitionImage
 
 
 def _bundle(tmp_path):
@@ -44,7 +44,7 @@ def test_restore_stub_resolves():
 # --- restore CLI -----------------------------------------------------------
 from types import SimpleNamespace
 
-from seestar_recovery.discover import DeviceProfile, Partition
+from freestar_recovery.discover import DeviceProfile, Partition
 
 
 class _Runner:
@@ -81,7 +81,7 @@ def test_restore_cli_requires_confirmation(tmp_path, monkeypatch, capsys):
     b = _bundle(tmp_path)
     runner = _patch_device(monkeypatch)
     called = []
-    monkeypatch.setattr("seestar_recovery.restore.restore_via_ssh",
+    monkeypatch.setattr("freestar_recovery.restore.restore_via_ssh",
                         lambda *a, **k: called.append(1))
     monkeypatch.setattr("sys.stdin", io.StringIO("no\n"))
     rc = cli.restore_main(["--bundle", str(b), "--targets", "rootfs"])
@@ -93,7 +93,7 @@ def test_restore_cli_yes_dispatches_ssh(tmp_path, monkeypatch):
     b = _bundle(tmp_path)
     _patch_device(monkeypatch)
     seen = {}
-    monkeypatch.setattr("seestar_recovery.restore.restore_via_ssh",
+    monkeypatch.setattr("freestar_recovery.restore.restore_via_ssh",
                         lambda runner, actions, root_dev, **k: seen.update(
                             n=len(actions), root=root_dev, k=k))
     assert cli.restore_main(["--bundle", str(b), "--targets", "rootfs", "--yes"]) == 0
@@ -130,7 +130,7 @@ def _patch_device2(monkeypatch):
     runner = _Runner()
     monkeypatch.setattr(cli, "_connect", lambda host, user: (runner, prof))
     seen = {"plan": [], "ssh": [], "usb": []}
-    import seestar_recovery.restore as R
+    import freestar_recovery.restore as R
     real_plan = R.plan_restore
 
     def plan(manifest, profile, targets, **k):
@@ -140,7 +140,7 @@ def _patch_device2(monkeypatch):
     monkeypatch.setattr(R, "restore_via_ssh",
                         lambda runner, actions, root_dev, **k: seen["ssh"].append(
                             (actions, root_dev, k)))
-    import seestar_recovery.rkdeveloptool as K
+    import freestar_recovery.rkdeveloptool as K
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: "TOOL")
     monkeypatch.setattr(K, "restore_via_rockusb",
                         lambda *a, **k: seen["usb"].append((a, k)))
@@ -274,7 +274,7 @@ class _StubTool:
     def prepare_maskrom(self, loader, timeout_s=60):
         self.calls.append("prepare")
         if not self.present:
-            from seestar_recovery.restore import RestoreError
+            from freestar_recovery.restore import RestoreError
             raise RestoreError("no Rockchip device found; hold the reset button")
         return self.sectors
 
@@ -287,8 +287,8 @@ class _StubTool:
 
 
 def test_backup_cli_via_usb(tmp_path, monkeypatch):
-    import seestar_recovery.backup as B
-    import seestar_recovery.rkdeveloptool as K
+    import freestar_recovery.backup as B
+    import freestar_recovery.rkdeveloptool as K
     tool = _StubTool()
     seen = {}
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: tool)
@@ -309,7 +309,7 @@ def test_backup_cli_via_usb(tmp_path, monkeypatch):
 
 
 def test_backup_cli_via_usb_no_device(tmp_path, monkeypatch, capsys):
-    import seestar_recovery.rkdeveloptool as K
+    import freestar_recovery.rkdeveloptool as K
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: _StubTool(present=False))
     assert backup_main(["--via", "usb", "--out", str(tmp_path),
                         "--loader", str(_ldr(tmp_path))]) == 1
@@ -318,8 +318,8 @@ def test_backup_cli_via_usb_no_device(tmp_path, monkeypatch, capsys):
 
 
 def _patch_offline(monkeypatch, tool):
-    import seestar_recovery.restore as R
-    import seestar_recovery.rkdeveloptool as K
+    import freestar_recovery.restore as R
+    import freestar_recovery.rkdeveloptool as K
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: tool)
 
     def no_ssh(*a, **k):
@@ -388,7 +388,7 @@ def test_restore_cli_offline_bad_gpt_clean_error(tmp_path, monkeypatch, capsys):
 
 
 def test_backup_cli_usb_bad_gpt_clean_error(tmp_path, monkeypatch, capsys):
-    import seestar_recovery.rkdeveloptool as K
+    import freestar_recovery.rkdeveloptool as K
     monkeypatch.setattr(K, "RockusbTool", lambda *a, **k: _StubTool(gpt=b"\0" * 17408))
     assert backup_main(["--via", "usb", "--out", str(tmp_path),
                         "--loader", str(_ldr(tmp_path))]) == 1

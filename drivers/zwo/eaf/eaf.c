@@ -11,7 +11,7 @@
  * Every channel is an input at probe: the consumer (zwoair_imager) sets
  * its static outputs itself with SET_MODE and SET_LEVEL.
  *
- * Written from docs/specs/drivers/eaf.md, seestar-os commit 4208978
+ * Written from docs/specs/drivers/eaf.md, freestar commit 4208978
  * (pulse-train logic in eaf_logic.h, from commit c6a2e77).
  * Clean room: no ZWO code.
  */
@@ -428,5 +428,5 @@ static struct platform_driver eaf_driver = {
 module_platform_driver(eaf_driver);
 
 MODULE_DESCRIPTION("Focuser GPIO pulse generator (open replacement)");
-MODULE_AUTHOR("seestar-os");
+MODULE_AUTHOR("freestar");
 MODULE_LICENSE("GPL");

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0
 # Written from docs/specs/drivers/pwm_gpio.md and observations-2026-12.md,
-# seestar-os commit 169f579.
+# freestar commit 169f579.
 """Pure parts of device/pwm_restore.py: the debugfs parse, the diff and the
 restore plan (channels 1-5 are never restored)."""
 import itertools

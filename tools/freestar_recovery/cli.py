@@ -75,7 +75,7 @@ def _backup_usb(out: Path, include_data: bool, loader: Path, compress: bool = Fa
 
 
 def backup_main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="seestar-backup")
+    ap = argparse.ArgumentParser(prog="freestar-backup")
     ap.add_argument("--via", choices=["ssh", "usb"], default="ssh",
                     help="ssh (default) or usb (Maskrom via rd 3 + db, no --user)")
     ap.add_argument("--loader", help="with --via usb: RV1126 loader to download (db)")
@@ -144,7 +144,7 @@ def _connect(host: str, user: str | None):
 
 
 def restore_main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="seestar-restore")
+    ap = argparse.ArgumentParser(prog="freestar-restore")
     ap.add_argument("--bundle", required=True, help="backup bundle directory")
     ap.add_argument("--targets", default="all",
                     help="comma-separated partition names, or 'all' (default)")
@@ -208,7 +208,7 @@ def restore_main(argv: list[str] | None = None) -> int:
 
     import tempfile
     try:
-        scratch_cm = tempfile.TemporaryDirectory(prefix="seestar-restore-", dir=args.scratch_dir)
+        scratch_cm = tempfile.TemporaryDirectory(prefix="freestar-restore-", dir=args.scratch_dir)
     except OSError as e:
         print(f"error: cannot use scratch directory: {e}", file=sys.stderr)
         return 2

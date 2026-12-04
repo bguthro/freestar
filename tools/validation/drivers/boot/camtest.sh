@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0
 # On the scope, as root: test the loaded camera drivers (stock or ours) without
 # unloading anything. Imager and file server stopped (lib.sh), arm closed.
-# Usage: camtest.sh TAG   Log: /home/pi/seestar-open/camtest-TAG.log (persistent).
+# Usage: camtest.sh TAG   Log: /home/pi/freestar-open/camtest-TAG.log (persistent).
 # Checks: which modules are loaded (srcversion), probe messages, media graph,
 # sensor controls, a short-exposure capture (frame stats and interval), and a
 # long exposure past the 3 s slave threshold (master GPIO, XHS PWM, hrtimer,
 # frame interval; expected period = exposure x 29 us, imx462-zwo-delta.md).
 here=$(cd "$(dirname "$0")" && pwd)
-O=/home/pi/seestar-open
+O=/home/pi/freestar-open
 mkdir -p $O
 exec > "$O/camtest-${1:?tag}.log" 2>&1
 . "$here/lib.sh"

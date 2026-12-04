@@ -7,7 +7,7 @@
  * by writing a decimal command to /dev/pwrled-misc. Raw line levels only:
  * raw high = on on all three lines, whatever the DT's active-low flags.
  *
- * Written from docs/specs/drivers/pwrled_gpio.md, seestar-os commit 460123a.
+ * Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 460123a.
  * Clean room: no ZWO code.
  */
 #include <linux/err.h>
@@ -286,5 +286,5 @@ static struct platform_driver pwrled_driver = {
 module_platform_driver(pwrled_driver);
 
 MODULE_DESCRIPTION("Power-button LED patterns (open replacement)");
-MODULE_AUTHOR("seestar-os");
+MODULE_AUTHOR("freestar");
 MODULE_LICENSE("GPL");

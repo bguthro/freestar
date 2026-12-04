@@ -11,7 +11,7 @@
  * are, followed by a CLOCK_BOOTTIME timestamp plus 4.5 ms. No IRQ, GPIO or
  * regulator is used, and only the "mount-matrix" DT property is read.
  *
- * Written from docs/specs/drivers/ak09915.md, seestar-os commit e33e2ea,
+ * Written from docs/specs/drivers/ak09915.md, freestar commit e33e2ea,
  * the plan docs/superpowers/plans/2026-12-04-open-ak09915.md, and the
  * rulings in docs/validation/open-drivers.md (logic in ak09915_logic.h). IIO
  * API usage follows the public 4.19 IIO core and headers (Firefly v2.2.5e).
@@ -533,5 +533,5 @@ static struct i2c_driver ak09915_driver = {
 module_i2c_driver(ak09915_driver);
 
 MODULE_DESCRIPTION("AK09915 Compass driver");
-MODULE_AUTHOR("seestar-os");
+MODULE_AUTHOR("freestar");
 MODULE_LICENSE("GPL");

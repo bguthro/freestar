@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
 # Out-of-tree build of the open ZWO drivers (tools/kernel/build-zwo-drivers.sh).
 # Written from docs/specs/drivers/pwrled_gpio.md (460123a), eaf.md (4208978),
-# pwm_gpio.md (169f579) and zwo-beeper.md (24e6237), seestar-os; imx462 is
+# pwm_gpio.md (169f579) and zwo-beeper.md (24e6237), freestar; imx462 is
 # the public Firefly v2.2.5e driver with imx462-zwo-delta.md (437b979)
 # applied; video_rkcif (its own Kbuild) is the public Firefly v2.2.5e
 # rockchip/cif driver with video_rkcif-zwo-delta.md (de7ced1) applied;

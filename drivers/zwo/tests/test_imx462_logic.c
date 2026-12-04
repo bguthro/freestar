@@ -2,7 +2,7 @@
 /*
  * Host tests for imx462_logic.h.
  * Written from docs/specs/drivers/imx462-zwo-delta.md ("Device-tree
- * binding", "Window crop", "Streaming", "Controls" and "sysfs"), seestar-os
+ * binding", "Window crop", "Streaming", "Controls" and "sysfs"), freestar
  * commit 437b979, and the plan
  * docs/superpowers/plans/2026-12-03-open-imx462.md.
  */

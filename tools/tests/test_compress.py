@@ -5,11 +5,11 @@ from collections import namedtuple
 
 import pytest
 
-from seestar_recovery import cli, compress
-from seestar_recovery.backup import run_backup, run_backup_usb
-from seestar_recovery.compress import CompressError, compress_image, decompress_image
-from seestar_recovery.manifest import BackupManifest, PartitionImage, verify_images
-from seestar_recovery.restore import RestoreError, plan_restore
+from freestar_recovery import cli, compress
+from freestar_recovery.backup import run_backup, run_backup_usb
+from freestar_recovery.compress import CompressError, compress_image, decompress_image
+from freestar_recovery.manifest import BackupManifest, PartitionImage, verify_images
+from freestar_recovery.restore import RestoreError, plan_restore
 from test_backup import _LOADER, BackupFake, FakeRockusb, _profile
 from test_restore import _img, _manifest
 from test_restore import _profile as _restore_profile
@@ -80,7 +80,7 @@ def test_ssh_backup_compress(tmp_path):
 
 
 def test_usb_backup_compress_wiring(tmp_path, monkeypatch):
-    import seestar_recovery.backup as B
+    import freestar_recovery.backup as B
     monkeypatch.setattr(B, "_sha256_file", lambda p: "ab" * 32)  # the fake's images are GB-sized sparse files
     seen = []
 
@@ -171,7 +171,7 @@ def test_plan_restore_checks_free_space_first(tmp_path, monkeypatch):
     b, s = tmp_path / "b", tmp_path / "s"
     b.mkdir(), s.mkdir()
     im = _zst(b, data=b"p" * 1024)
-    import seestar_recovery.restore as R
+    import freestar_recovery.restore as R
     monkeypatch.setattr(R.shutil, "disk_usage", lambda p: namedtuple("U", "total used free")(0, 0, 100))
     with pytest.raises(RestoreError, match="free"):
         plan_restore(_manifest(im), _restore_profile(), ["pi"], bundle_dir=b, scratch_dir=s)
@@ -194,7 +194,7 @@ def test_restore_cli_scratch_outlives_planning_and_is_removed(tmp_path, monkeypa
     b.mkdir(), s.mkdir()
     im = _zst(b, data=b"p" * 1024)
     (b / "manifest.json").write_text(_manifest(im).to_json())
-    import seestar_recovery.restore as R
+    import freestar_recovery.restore as R
     seen = {}
     monkeypatch.setattr(cli, "_connect", lambda host, user: (object(), _restore_profile()))
 

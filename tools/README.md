@@ -1,7 +1,7 @@
-# seestar_recovery tools
+# freestar_recovery tools
 
-Host-side backup/restore for a Seestar's eMMC: `seestar-backup` images the
-system partitions to your machine; `seestar-restore` writes them back, over SSH
+Host-side backup/restore for a Seestar's eMMC: `freestar-backup` images the
+system partitions to your machine; `freestar-restore` writes them back, over SSH
 (`dd`) or over the USB-C Rockchip download channel (`rkdeveloptool`). Python
 ≥3.11, standard library only (plus `rkdeveloptool` on `PATH` for USB restore).
 
@@ -9,7 +9,7 @@ system partitions to your machine; `seestar-restore` writes them back, over SSH
 
 From the repo root:
 
-    python3 -m pip install -e tools/     # provides `seestar-backup` and `seestar-restore`
+    python3 -m pip install -e tools/     # provides `freestar-backup` and `freestar-restore`
 
 (Or run without installing from `tools/`: the package imports via `conftest.py`
 for tests; for real use, install it so the console commands are on your `PATH`.)
@@ -39,13 +39,13 @@ for tests; for real use, install it so the console commands are on your `PATH`.)
     # Full system backup — the system partitions (p1–p6) + GPT + the pre-partition
     # region + device-unique files. Excludes the ~51 GB exFAT data partition and
     # the swap partition (p7).
-    seestar-backup --user <user> --host seestar.local --out ~/seestar-backup
+    freestar-backup --user <user> --host seestar.local --out ~/freestar-backup
 
     # Also include the data (images) partition:
-    seestar-backup --user <user> --out ~/seestar-backup --include-data
+    freestar-backup --user <user> --out ~/freestar-backup --include-data
 
     # Verify an existing bundle offline (no device needed); exit 1 on any mismatch:
-    seestar-backup --verify-only ~/seestar-backup
+    freestar-backup --verify-only ~/freestar-backup
 
 Notes:
 - The device's root filesystem **must be mounted read-only** (stock state). The
@@ -69,7 +69,7 @@ By default each partition is one raw `.img`. An S50 system bundle is about
 That's about 2.4× smaller overall: rootfs to about 40 %, zero and boot regions
 to about 9 %. It works with `--via ssh` and `--via usb`:
 
-    seestar-backup --user <user> --out ~/seestar-backup --compress
+    freestar-backup --user <user> --out ~/freestar-backup --compress
 
 - Each image is read and checked against the device's hash as usual, then
   compressed. The `.zst` is decompressed again and must reproduce that hash
@@ -77,10 +77,10 @@ to about 9 %. It works with `--via ssh` and `--via usb`:
 - In `manifest.json`, `sha256` and `size_bytes` still describe the **raw**
   partition content. `compression` (`"zstd"`) and `stored_sha256` (the `.zst`
   file) are added. Manifests without these fields are uncompressed bundles.
-- `seestar-backup --verify-only DIR` checks each `.zst` against
+- `freestar-backup --verify-only DIR` checks each `.zst` against
   `stored_sha256` without decompressing. Add `--deep` to also decompress and
   check the raw content.
-- `seestar-restore` decompresses each target into a scratch directory, with
+- `freestar-restore` decompresses each target into a scratch directory, with
   the free space checked first, and checks the raw sha256 and size **before
   any write**. Then it writes and removes the scratch copy. Use `--scratch-dir`
   when the system temp directory is small, or when the bundle is on a network
@@ -89,14 +89,14 @@ to about 9 %. It works with `--via ssh` and `--via usb`:
 
 An existing uncompressed bundle can still be archived by hand:
 
-    tar -C ~ -cf - seestar-backup | zstd -3 -T0 -o seestar-backup.tar.zst
-    shasum -a 256 seestar-backup.tar.zst > seestar-backup.tar.zst.sha256
+    tar -C ~ -cf - freestar-backup | zstd -3 -T0 -o freestar-backup.tar.zst
+    shasum -a 256 freestar-backup.tar.zst > freestar-backup.tar.zst.sha256
 
 ### Backup over USB-C (Maskrom)
 
     # No --user needed. Battery out, hold reset, plug in USB-C (~5 s), then:
-    seestar-backup --via usb --out ~/seestar-usb-backup --loader rv1126_loader_v1.16.111.bin
-    seestar-backup --via usb --out ~/seestar-usb-backup --loader <loader> --include-data
+    freestar-backup --via usb --out ~/seestar-usb-backup --loader rv1126_loader_v1.16.111.bin
+    freestar-backup --via usb --out ~/seestar-usb-backup --loader <loader> --include-data
 
 The tool prepares the device itself (`prepare_maskrom`): it waits for the
 Rockchip device; if `ld` says `Loader` it runs `rd 3` and waits for `Maskrom`; if
@@ -147,16 +147,16 @@ Differences from the SSH backup:
 >   (expected, not tested). `uboot`/p1 restore stays refused by default.
 
     # Show the plan, write nothing:
-    seestar-restore --bundle ~/seestar-backup --targets pi --dry-run
+    freestar-restore --bundle ~/freestar-backup --targets pi --dry-run
 
     # Restore one partition over SSH (prompts for a typed `yes`; add --yes to skip):
-    seestar-restore --bundle ~/seestar-backup --targets pi --user <user>
+    freestar-restore --bundle ~/freestar-backup --targets pi --user <user>
 
     # Restore over the USB-C download channel (see the detailed flow below):
-    seestar-restore --bundle ~/seestar-backup --targets pi --via usb --user <user> --loader <loader>
+    freestar-restore --bundle ~/freestar-backup --targets pi --via usb --user <user> --loader <loader>
 
     # Restore over USB with no SSH (plans from the raw GPT read with `rl 0 34` in Maskrom):
-    seestar-restore --bundle ~/seestar-backup --targets pi --via usb --offline --dry-run --loader <loader>
+    freestar-restore --bundle ~/freestar-backup --targets pi --via usb --offline --dry-run --loader <loader>
 
 `--targets` takes a comma list or `all` (default). Safety guards refuse: a
 foreign device (model / `partuuid` / `start_sector` mismatch — override
@@ -169,7 +169,7 @@ over SSH it always includes `rootfs`, which is refused as the live root — rest
 ## USB-C restore (rkdeveloptool, Maskrom)
 
 The USB-C path is the recovery lifeline for a device whose OS will not boot.
-By default `seestar-restore --via usb` builds its restore plan from an SSH
+By default `freestar-restore --via usb` builds its restore plan from an SSH
 discovery of the device (needs a booting device). With `--offline` it instead
 plans from the device's own GPT (read raw with `rkdeveloptool rl 0 34` and parsed by the tool; `ppt` text output is not used because it has no sizes), so it works
 on a device that will not boot; see "Offline restore" below. The manual
@@ -241,7 +241,7 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 
 ### Flow (CLI, device still reachable over SSH)
 
-1. Run SSH discovery while the device still boots (`seestar-restore --via usb`
+1. Run SSH discovery while the device still boots (`freestar-restore --via usb`
    does this first), or use `--offline`.
 2. When prompted, put the device into rockusb: battery out, hold reset, plug in
    USB-C (~5 s). (`ssh <user>@<host> sudo reboot loader` also reaches rockusb;
@@ -254,7 +254,7 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
 
 ### Offline restore (`--via usb --offline`)
 
-    seestar-restore --bundle <bundle> --targets <names> --via usb --offline --dry-run
+    freestar-restore --bundle <bundle> --targets <names> --via usb --offline --dry-run
 
 - Requires `--via usb` and `--loader`; the device must be connected in rockusb
   or Maskrom (the tool brings it to Maskrom with the loader). It needs no SSH or
@@ -274,7 +274,7 @@ On Linux you may need a udev rule for vendor `2207` or to run with sudo.
   without `--yes` you still get the typed-`yes` confirmation.
 - All destructive-write guards still apply (`uboot` refusal unless
   `--i-understand-bootloader-risk`, oversize vs. live size, etc.).
-- Bundles from `seestar-backup --via usb` work here like any other bundle.
+- Bundles from `freestar-backup --via usb` work here like any other bundle.
   Caveat: a `usb-loader` bundle's manifest has empty model/arch, so restoring it
   over SSH requires `--i-understand-foreign-device`; it is not literally
   restorable "unchanged" over SSH.
@@ -310,9 +310,9 @@ device can re-enter Maskrom and the restore can be retried.
 User-gated; writes nothing to the device. Proves the USB (Maskrom) acquisition
 agrees with the SSH path:
 
-1. `seestar-backup --user <user> --out ~/bk-ssh`
+1. `freestar-backup --user <user> --out ~/bk-ssh`
 2. Battery out, hold reset, plug in USB-C, then
-   `seestar-backup --via usb --out ~/bk-usb --loader <loader>`
+   `freestar-backup --via usb --out ~/bk-usb --loader <loader>`
 3. Compare the per-image `sha256` in the two `manifest.json` files. The static
    partitions (`rootfs` (read-only), `boot`, `recovery`, `uboot`, `misc`) should
    match exactly. `pi` (p5, mounted read-write) is read live over SSH but static

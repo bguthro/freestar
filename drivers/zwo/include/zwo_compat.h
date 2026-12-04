@@ -3,7 +3,7 @@
  * Types and errno shared by the open ZWO driver logic headers, so the
  * same headers build in the kernel and in host tests.
  * Written for docs/specs/drivers/ (pwrled_gpio.md, eaf.md, pwm_gpio.md),
- * seestar-os commit 98194cd.
+ * freestar commit 98194cd.
  */
 #ifndef ZWO_COMPAT_H
 #define ZWO_COMPAT_H

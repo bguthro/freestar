@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0
 # Shared by swap.sh and imager.sh (sourced, not run): pause/resume
 # zwoair_daemon.sh and stop the imager, as swap.sh always did.
-# Written from docs/specs/drivers/pwrled_gpio.md, seestar-os commit 460123a.
+# Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 460123a.
 # Defines functions only; sourcing it has no side effects.
 # OBSERVED 2026-12-02: zwoair_daemon.sh restarts zwoair_imager every 2 s, so
 # it is paused with SIGSTOP (pgrep still finds a stopped process).
@@ -54,7 +54,7 @@ holders() {
 }
 
 # --- Holder procedure (swap.sh --stop-holders) -------------------------------
-# Written from docs/specs/drivers/eaf.md, seestar-os commit c6a2e77.
+# Written from docs/specs/drivers/eaf.md, freestar commit c6a2e77.
 # OBSERVED 2026-12-02 (controller, read-only): besides the imager,
 # /dev/eaf-misc is held by the file server: `sudo .../zwoair_file_server`
 # (root, ppid 1; it inherited the imager's descriptors and survives an imager

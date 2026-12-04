@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-# Written from docs/specs/drivers/pwrled_gpio.md, seestar-os commit 460123a.
+# Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 460123a.
 """pwrled_conf.py's previous_group_off against a fake /dev/pwrled-misc."""
 import argparse
 import errno

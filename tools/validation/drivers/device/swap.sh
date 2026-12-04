@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0
 # On the scope, as root: replace a loaded ZWO misc driver with stock or ours.
-# --stop-holders written from docs/specs/drivers/eaf.md, seestar-os commit c6a2e77.
+# --stop-holders written from docs/specs/drivers/eaf.md, freestar commit c6a2e77.
 #
 #   swap.sh MODULE stock|ours [OURS_KO] [--stop-holders]
 #

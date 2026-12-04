@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0
-# Written from docs/specs/drivers/pwm_gpio.md, seestar-os commit 169f579.
+# Written from docs/specs/drivers/pwm_gpio.md, freestar commit 169f579.
 """On the scope, as root, with the imager stopped (imager.sh stop): conformance
 test of the loaded pwm_gpio module against docs/specs/drivers/pwm_gpio.md.
 

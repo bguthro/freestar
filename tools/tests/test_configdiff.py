@@ -1,4 +1,4 @@
-from seestar_kernel.configdiff import (Report, compare, config_actions, config_symbol_for, main,
+from freestar_kernel.configdiff import (Report, compare, config_actions, config_symbol_for, main,
                                        parse_builtin, parse_kallsyms, stock_has_data_symbols,
                                        parse_system_map)
 

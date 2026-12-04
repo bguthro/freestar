@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0
-# Written from docs/specs/drivers/pwrled_gpio.md, seestar-os commit 460123a.
+# Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 460123a.
 """device/lib.sh's imager helpers with a fake pgrep, sleep and /proc: a zombie
 zwoair_imager never counts as the running imager."""
 import os

@@ -2,10 +2,10 @@ import hashlib
 
 import pytest
 
-from seestar_recovery.discover import DeviceProfile, Partition
-from seestar_recovery.manifest import BackupManifest, PartitionImage
-from seestar_recovery.restore import RestoreError, plan_restore, restore_via_ssh
-from seestar_recovery.ssh import RunResult
+from freestar_recovery.discover import DeviceProfile, Partition
+from freestar_recovery.manifest import BackupManifest, PartitionImage
+from freestar_recovery.restore import RestoreError, plan_restore, restore_via_ssh
+from freestar_recovery.ssh import RunResult
 from test_discover import FakeRunner
 
 ROOT = "/dev/mmcblk0p6"
@@ -159,7 +159,7 @@ def test_restore_via_ssh_refuses_dev_root_mount(tmp_path):
 
 
 def test_restore_via_ssh_reguards_handbuilt_uboot(tmp_path):
-    from seestar_recovery.restore import RestoreAction
+    from freestar_recovery.restore import RestoreAction
 
     a = RestoreAction("uboot", tmp_path / "uboot.img", "/dev/mmcblk0p1", 512)
     r = FakeRunner({"cat /proc/swaps": RunResult(0, SWAPS_NONE, b""), "mount": RunResult(0, b"", b"")})
@@ -215,7 +215,7 @@ def test_plan_fails_closed_without_bootloader_partition(tmp_path):
 
 
 def test_restore_via_ssh_refuses_whole_disk_and_unknown_dev(tmp_path):
-    from seestar_recovery.restore import RestoreAction
+    from freestar_recovery.restore import RestoreAction
 
     r = FakeRunner({"cat /proc/swaps": RunResult(0, SWAPS_NONE, b""),
                     "mount": RunResult(0, b"", b"")})
@@ -230,7 +230,7 @@ def test_restore_via_ssh_refuses_whole_disk_and_unknown_dev(tmp_path):
 
 
 def test_restore_via_ssh_refuses_active_swap(tmp_path):
-    from seestar_recovery.restore import RestoreAction
+    from freestar_recovery.restore import RestoreAction
 
     swaps = SWAPS_NONE + b"/dev/mmcblk0p7 partition 1024 0 -2\n"
     r = FakeRunner({"cat /proc/swaps": RunResult(0, swaps, b""),
@@ -247,7 +247,7 @@ import struct as _struct  # noqa: E402
 import uuid as _uuid  # noqa: E402
 from pathlib import Path  # noqa: E402
 
-from seestar_recovery.rkdeveloptool import profile_from_gpt  # noqa: E402
+from freestar_recovery.rkdeveloptool import profile_from_gpt  # noqa: E402
 
 _FIXTURES = Path(__file__).parent / "fixtures"
 _GPT = (_FIXTURES / "gpt_s50.img").read_bytes()

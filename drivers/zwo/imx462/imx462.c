@@ -5,9 +5,9 @@
  * Copyright (C) 2020 Rockchip Electronics Co., Ltd.
  * v1.0x01.0x00 first version
  *
- * seestar-os: the ZWO revision (00.01.09) of this driver, rebuilt in the
+ * freestar: the ZWO revision (00.01.09) of this driver, rebuilt in the
  * open. This file is the public Firefly v2.2.5e imx462.c with the changes
- * of docs/specs/drivers/imx462-zwo-delta.md (seestar-os commit 437b979)
+ * of docs/specs/drivers/imx462-zwo-delta.md (freestar commit 437b979)
  * applied, and the rulings recorded in docs/validation/open-drivers.md.
  * Pure logic is in imx462_logic.h. Clean room: no ZWO code.
  */
@@ -2048,7 +2048,7 @@ static int imx462_probe(struct i2c_client *client,
 	int i;
 	struct device_node *endpoint;
 
-	dev_info(dev, "driver version: %02x.%02x.%02x (open seestar-os build)\n",
+	dev_info(dev, "driver version: %02x.%02x.%02x (open freestar build)\n",
 		DRIVER_VERSION >> 16,
 		(DRIVER_VERSION & 0xff00) >> 8,
 		DRIVER_VERSION & 0x00ff);

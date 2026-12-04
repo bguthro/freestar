@@ -6,7 +6,7 @@
  *
  * Derived from the public Firefly v2.2.5e imx462.c LVDS tables (copyright
  * Rockchip Electronics Co., Ltd., GPL-2.0) with the changes of
- * docs/specs/drivers/imx462-zwo-delta.md ("Register tables"), seestar-os
+ * docs/specs/drivers/imx462-zwo-delta.md ("Register tables"), freestar
  * commit 437b979. Clean room: no ZWO code.
  */
 #ifndef IMX462_REGS_H

@@ -12,11 +12,11 @@ dependencies = []
 dev = ["pytest"]
 
 [project.scripts]
-seestar-backup = "seestar_recovery.cli:backup_main"
-seestar-restore = "seestar_recovery.cli:restore_main"
+freestar-backup = "freestar_recovery.cli:backup_main"
+freestar-restore = "freestar_recovery.cli:restore_main"
 
 [tool.setuptools]
-packages = ["seestar_recovery", "seestar_kernel"]
+packages = ["freestar_recovery", "freestar_kernel"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

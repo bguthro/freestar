@@ -22,7 +22,7 @@ These are the plan's Global Constraints, verbatim
     names, ioctl numbers, DT property names, sysfs and parameter names, log
     message text.
   - Decompiler output stays under `~/dev/firmware/unpacked/<version>/drivers_decompiled/`,
-    never in seestar-os.
+    never in freestar.
 - **Evidence labels on every claim,** as in seestar-spec `CONVENTIONS.md`:
   - **READ** (from the binary; cite the module, version and function or
     address);
@@ -30,7 +30,7 @@ These are the plan's Global Constraints, verbatim
   - **INFERRED**;
   - **DOC** (public datasheet or kernel source);
   - **unresolved**.
-- **Specs are private in seestar-os for now.** Use no home paths or serial
+- **Specs are private in freestar for now.** Use no home paths or serial
   numbers. ZWO developer names and build paths from the binaries may be cited
   as provenance.
 - **Reference binaries:**

@@ -4,9 +4,9 @@ from dataclasses import replace
 
 import pytest
 
-from seestar_recovery.backup import BackupError, run_backup
-from seestar_recovery.discover import discover_device
-from seestar_recovery.ssh import RunResult
+from freestar_recovery.backup import BackupError, run_backup
+from freestar_recovery.discover import discover_device
+from freestar_recovery.ssh import RunResult
 from test_discover import FakeRunner, s50_runner
 
 TOTAL_SECTORS = 61079552 * 2
@@ -176,8 +176,8 @@ def test_truncated_partition_detected_by_size(tmp_path):
 # ---- USB loader-mode backup ----
 from pathlib import Path as _Path
 
-from seestar_recovery.backup import run_backup_usb
-from seestar_recovery.rkdeveloptool import profile_from_gpt
+from freestar_recovery.backup import run_backup_usb
+from freestar_recovery.rkdeveloptool import profile_from_gpt
 
 _GPT = (_Path(__file__).parent / "fixtures" / "gpt_s50.img").read_bytes()
 _TOTAL = 122159104
@@ -213,7 +213,7 @@ class FakeRockusb:
 
 @pytest.fixture(autouse=True)
 def _cheap_sha(monkeypatch):
-    import seestar_recovery.backup as b
+    import freestar_recovery.backup as b
 
     orig = b._sha256_file
     monkeypatch.setattr(

@@ -14,10 +14,10 @@ marker is checked in `/proc/cmdline`, then stock `boot` is restored. A failed
 boot is undone with the proven USB Maskrom restore.
 
 **Tech Stack:** Python ≥3.11, standard library only (existing `tools/` package
-`seestar_recovery`), pytest; `rkdeveloptool` + RV1126 loader for the fallback.
+`freestar_recovery`), pytest; `rkdeveloptool` + RV1126 loader for the fallback.
 
 **Spec:** `docs/validation/secure-boot.md` (findings, `boot.img` layout) and
-`docs/superpowers/specs/2026-11-13-seestar-os-design.md` §3.3, M2, R1.
+`docs/superpowers/specs/2026-11-13-freestar-design.md` §3.3, M2, R1.
 
 ## Global Constraints
 
@@ -28,7 +28,7 @@ boot is undone with the proven USB Maskrom restore.
 - Marker edit: `earlycon=uart8250,mmio32,0xff570000` → `earlycon=uart8250,mmio32,0xFF570000` (same length, same address).
 - Loader: `~/seestar-loader/rv1126_loader_v1.16.111.bin`. Work directory: `~/seestar-secureboot-test/`.
 - Commit and push directly to `main`.
-- `seestar-restore` / `seestar-backup` are not installed on the host: run them from `tools/` as `python3 -c "import sys; from seestar_recovery.cli import restore_main; sys.exit(restore_main(sys.argv[1:]))" <args>` (or `pip install -e tools` first). `python -m seestar_recovery.bootimage` also runs from `tools/`.
+- `freestar-restore` / `freestar-backup` are not installed on the host: run them from `tools/` as `python3 -c "import sys; from freestar_recovery.cli import restore_main; sys.exit(restore_main(sys.argv[1:]))" <args>` (or `pip install -e tools` first). `python -m freestar_recovery.bootimage` also runs from `tools/`.
 
 ## Review Focus
 
@@ -43,7 +43,7 @@ boot is undone with the proven USB Maskrom restore.
 ### Task 1: `bootimage` module — verify and same-length patch of a FIT boot image
 
 **Files:**
-- Create: `tools/seestar_recovery/bootimage.py`
+- Create: `tools/freestar_recovery/bootimage.py`
 - Create: `tools/tests/fitbuilder.py` (test utility: builds a minimal external-data FIT plus RSCE resource)
 - Test: `tools/tests/test_bootimage.py`
 
@@ -55,7 +55,7 @@ boot is undone with the proven USB Maskrom restore.
   - `rsce_entries(res: bytes) -> list[RsceEntry]`
   - `verify_boot_image(img: bytes) -> list[str]`: problems (empty = OK): each FIT image's sha256 vs its `hash/value`; each RSCE entry's SHA-1; any non-sha256 hash algo is a problem
   - `patch_bootargs(img: bytes, old: bytes, new: bytes) -> bytes`: same-length replace in `fdt` and `rk-kernel.dtb`, updating the RSCE SHA-1 and the FIT `fdt` and `resource` sha256 values
-  - CLI: `python -m seestar_recovery.bootimage verify IMG` (exit 0/1) and `python -m seestar_recovery.bootimage patch IN OUT --old S --new S`
+  - CLI: `python -m freestar_recovery.bootimage verify IMG` (exit 0/1) and `python -m freestar_recovery.bootimage patch IN OUT --old S --new S`
 
 - [ ] **Step 1: Write `tests/fitbuilder.py`.** `make_boot_image(dtb: bytes, kernel: bytes, logo: bytes, *, header_size: int = 0x600) -> bytes` emits an FDT header with `/images/{fdt,kernel,resource}` (each `data-position`, `data-size`, `hash { algo = "sha256"; value = <sha256> }`) and `/configurations/conf/signature` with no `value`, followed by the payloads at 512-aligned positions. The `resource` payload is `RSCE` + `ENTR` records for `rk-kernel.dtb` (= `dtb`) and `logo.bmp`, with SHA-1 at +224. It mirrors the real layout described in `docs/validation/secure-boot.md`.
 
@@ -73,14 +73,14 @@ boot is undone with the proven USB Maskrom restore.
 - [ ] **Step 3: Run the tests; they fail** (module missing).
   Run: `cd tools && pytest -q tests/test_bootimage.py` → `ModuleNotFoundError` / failures.
 
-- [ ] **Step 4: Implement `seestar_recovery/bootimage.py`** with the interfaces above. Read-only FDT walking only: hash values are fixed-size, so patching overwrites bytes in place and never re-serialises the FDT. `patch_bootargs` order: verify input (else `"does not verify"`) → length check → count occurrences in the whole file and per region (must be exactly 1 in `fdt` and 1 in `rk-kernel.dtb`, 2 total) → replace both → rewrite the RSCE SHA-1 → rewrite the `fdt` and `resource` sha256 values → assert `verify_boot_image(out) == []`.
+- [ ] **Step 4: Implement `freestar_recovery/bootimage.py`** with the interfaces above. Read-only FDT walking only: hash values are fixed-size, so patching overwrites bytes in place and never re-serialises the FDT. `patch_bootargs` order: verify input (else `"does not verify"`) → length check → count occurrences in the whole file and per region (must be exactly 1 in `fdt` and 1 in `rk-kernel.dtb`, 2 total) → replace both → rewrite the RSCE SHA-1 → rewrite the `fdt` and `resource` sha256 values → assert `verify_boot_image(out) == []`.
 
 - [ ] **Step 5: Run the tests; they pass. Run the full suite.**
   Run: `cd tools && pytest -q` → all pass (108 + new).
 
 - [ ] **Step 6: Commit**
   ```bash
-  git add tools/seestar_recovery/bootimage.py tools/tests/fitbuilder.py tools/tests/test_bootimage.py
+  git add tools/freestar_recovery/bootimage.py tools/tests/fitbuilder.py tools/tests/test_bootimage.py
   git commit -m "feat(boot): verify and same-length patch of FIT boot images"
   ```
 
@@ -95,11 +95,11 @@ boot is undone with the proven USB Maskrom restore.
 - [ ] **Step 1: Fetch the stock bundle images.** Stream the NAS archive over SSH (the NAS has no zstd) and extract only `manifest.json` and `boot.img` into `stock-bundle/`:
   `ssh bguthro@nas 'cat /volume1/bguthro/Seestar/backup-2026-11-14/seestar-bk-ssh-20261114.tar.zst' | zstd -dc | tar -x -C ~/seestar-secureboot-test --strip-components=1 seestar-bk-ssh-20261114/manifest.json seestar-bk-ssh-20261114/boot.img`, then move both into `stock-bundle/`.
   Check: `shasum -a 256 stock-bundle/boot.img` = `b61262ba…dc8c`.
-- [ ] **Step 2: Verify stock.** `python -m seestar_recovery.bootimage verify stock-bundle/boot.img` → exit 0, no problems. (If the stock image doesn't verify, stop: the layout assumptions are wrong.)
-- [ ] **Step 3: Patch.** `python -m seestar_recovery.bootimage patch stock-bundle/boot.img boot-test.img --old 'earlycon=uart8250,mmio32,0xff570000' --new 'earlycon=uart8250,mmio32,0xFF570000'`, then `verify boot-test.img` → exit 0. Write `boot-test.img.sha256`.
+- [ ] **Step 2: Verify stock.** `python -m freestar_recovery.bootimage verify stock-bundle/boot.img` → exit 0, no problems. (If the stock image doesn't verify, stop: the layout assumptions are wrong.)
+- [ ] **Step 3: Patch.** `python -m freestar_recovery.bootimage patch stock-bundle/boot.img boot-test.img --old 'earlycon=uart8250,mmio32,0xff570000' --new 'earlycon=uart8250,mmio32,0xFF570000'`, then `verify boot-test.img` → exit 0. Write `boot-test.img.sha256`.
 - [ ] **Step 4: Inspect the diff.** `cmp -l stock-bundle/boot.img boot-test.img | wc -l` should be small: 4 marker bytes + 20 SHA-1 bytes + up to 64 sha256 bytes. List the differing offsets and confirm they fall in `fdt` (0x800…), the RSCE header/dtb (0x67a800…) and the FIT header (<0x600).
 - [ ] **Step 5: Dry-run the restore path** while the scope is booted:
-  `seestar-restore --bundle ~/seestar-secureboot-test/stock-bundle --targets boot --user pi --dry-run` → plan `boot` → `/dev/mmcblk0p3`, 67108864 bytes, no errors. (This confirms the partial bundle is accepted.)
+  `freestar-restore --bundle ~/seestar-secureboot-test/stock-bundle --targets boot --user pi --dry-run` → plan `boot` → `/dev/mmcblk0p3`, 67108864 bytes, no errors. (This confirms the partial bundle is accepted.)
 
 ### Task 3: Pre-flight on the device (read-only)
 
@@ -118,24 +118,24 @@ boot is undone with the proven USB Maskrom restore.
 - [ ] **Step 1: Reboot.** `ssh pi@seestar.local 'sudo reboot'` (USB-C left connected). Watch for up to 3 min for the `Seestar` volume or SSH.
 - [ ] **Step 2: Classify the outcome:**
   - **A, boots with marker:** `/proc/cmdline` contains `0xFF570000`. → **Secure boot not enforced; U-Boot accepted a modified unsigned image.** Save `cmdline-after.txt`. Go to Task 6 (SSH restore).
-  - **B, no boot** (nothing on USB or network after 3 min): U-Boot refused the image. → USB restore: battery out, hold reset, plug in USB-C, then `seestar-restore --bundle ~/seestar-secureboot-test/stock-bundle --targets boot --via usb --offline --i-understand-foreign-device --yes --loader ~/seestar-loader/rv1126_loader_v1.16.111.bin`; read back `rl 32768 131072` and compare the sha256 with stock; `rkdeveloptool rd`; battery in; power on. Then go to Task 6 Step 2.
+  - **B, no boot** (nothing on USB or network after 3 min): U-Boot refused the image. → USB restore: battery out, hold reset, plug in USB-C, then `freestar-restore --bundle ~/seestar-secureboot-test/stock-bundle --targets boot --via usb --offline --i-understand-foreign-device --yes --loader ~/seestar-loader/rv1126_loader_v1.16.111.bin`; read back `rl 32768 131072` and compare the sha256 with stock; `rkdeveloptool rd`; battery in; power on. Then go to Task 6 Step 2.
   - **C, boots without marker:** the cmdline still shows `0xff570000`. U-Boot may have fallen back to `recovery` or rejected only the DTB. Record `/proc/cmdline`, `cat /proc/device-tree/chosen/bootargs`, and whether root is p6; do not conclude C1. Restore via Task 6 and investigate.
 
 ### Task 6: Return to stock
 
-- [ ] **Step 1: Restore** (outcomes A and C): `seestar-restore --bundle ~/seestar-secureboot-test/stock-bundle --targets boot --user pi --yes`.
+- [ ] **Step 1: Restore** (outcomes A and C): `freestar-restore --bundle ~/seestar-secureboot-test/stock-bundle --targets boot --user pi --yes`.
 - [ ] **Step 2: Verify.** The on-device sha256 of p3 = `b61262ba…dc8c`. Reboot; the scope comes up and `/proc/cmdline` matches `cmdline-before.txt`.
 
 ### Task 7: Record the result
 
 **Files:**
 - Modify: `docs/validation/secure-boot.md`: rewrite "Current status" with the outcome (A/B/C), and add a dated section with the commands, hashes, and before/after cmdline.
-- Modify: `docs/superpowers/specs/2026-11-13-seestar-os-design.md`: §3.3 heading/bullets, C1 row, R1 update, M2 (mark C1 resolved or not).
+- Modify: `docs/superpowers/specs/2026-11-13-freestar-design.md`: §3.3 heading/bullets, C1 row, R1 update, M2 (mark C1 resolved or not).
 
 - [ ] **Step 1: Update both docs** with the observed outcome only; outcome C stays "unresolved".
 - [ ] **Step 2: Commit and push**
   ```bash
-  git add docs/validation/secure-boot.md docs/superpowers/specs/2026-11-13-seestar-os-design.md
+  git add docs/validation/secure-boot.md docs/superpowers/specs/2026-11-13-freestar-design.md
   git commit -m "docs(secure-boot): on-device result of the modified boot.img test"
   git push origin main
   ```

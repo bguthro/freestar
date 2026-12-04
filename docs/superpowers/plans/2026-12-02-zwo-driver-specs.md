@@ -13,7 +13,7 @@ unstripped with DWARF, decompiled with Ghidra 12.1.4 (the
 do against observation on the unit and against how the stock daemons use them.
 Decompiler output stays outside this repo. The specs (behaviour, interfaces,
 timing, labelled evidence) live privately in `docs/specs/drivers/` in
-seestar-os. Implementers later work only from those specs, public datasheets
+freestar. Implementers later work only from those specs, public datasheets
 and public GPL source (design D4).
 
 **Tech Stack:** Ghidra 12.1.4 headless (`~/.local/ghidra_12.1.4_PUBLIC`,
@@ -23,7 +23,7 @@ from the boot-probe plan (to build public reference modules), SSH read-only on
 the unit.
 
 **Spec:** `docs/validation/kernel-source.md` (module inventory, origins,
-versions); design doc `docs/superpowers/specs/2026-11-13-seestar-os-design.md`
+versions); design doc `docs/superpowers/specs/2026-11-13-freestar-design.md`
 D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
 
 ## Global Constraints
@@ -36,7 +36,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
     names, ioctl numbers, DT property names, sysfs and parameter names, log
     message text.
   - Decompiler output stays under `~/dev/firmware/unpacked/<version>/drivers_decompiled/`,
-    never in seestar-os.
+    never in freestar.
 - **Evidence labels on every claim,** as in seestar-spec `CONVENTIONS.md`:
   - **READ** (from the binary; cite the module, version and function or
     address);
@@ -44,7 +44,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
   - **INFERRED**;
   - **DOC** (public datasheet or kernel source);
   - **unresolved**.
-- **Specs are private in seestar-os for now.** Use no home paths or serial
+- **Specs are private in freestar for now.** Use no home paths or serial
   numbers. ZWO developer names and build paths from the binaries may be cited
   as provenance.
 - **Reference binaries:**
@@ -60,7 +60,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
 - **Design for all models (A6):** each spec has a "Model variants" section
   (S30/S50P/S30 Pro builds of the same module, where they exist). Only S50 is
   spec'd in full now.
-- Commit and push to seestar-os `main`. Tooling added to seestar-api-research
+- Commit and push to freestar `main`. Tooling added to seestar-api-research
   follows that repo's conventions.
 
 ## Review Focus
@@ -128,7 +128,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
   - `test_identical_binaries_grouped_across_versions`
   - `test_modinfo_parsed` (a hand-built `.modinfo` section)
 - [ ] **Step 2: Run, fail; implement; run, pass.**
-- [ ] **Step 3: Run it on v2.6.1…v3.5.0.** Record in the seestar-os ledger which
+- [ ] **Step 3: Run it on v2.6.1…v3.5.0.** Record in the freestar ledger which
   modules changed between versions (sha groups). Expected: the S50 `eaf`,
   `imx462` and `video_rkcif` are stable across recent versions, matching the
   sha256 comparison above.

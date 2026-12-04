@@ -1,7 +1,7 @@
 import hashlib
 
-from seestar_recovery.discover import DeviceProfile, Partition
-from seestar_recovery.manifest import (
+from freestar_recovery.discover import DeviceProfile, Partition
+from freestar_recovery.manifest import (
     BackupManifest,
     PartitionImage,
     system_partition_names,
