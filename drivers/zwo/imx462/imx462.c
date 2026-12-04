@@ -108,7 +108,7 @@
 #define IMX462_REG_SF_GAIN		0x30f2
 
 #define IMX462_GAIN_MIN			0x00
-#define IMX462_GAIN_MAX			0xee
+#define IMX462_GAIN_MAX			0xf0	/* 240, spec "Controls" */
 #define IMX462_GAIN_STEP		1
 #define IMX462_GAIN_DEFAULT		0x00
 
