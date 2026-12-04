@@ -8,6 +8,7 @@
  */
 #include "check.h"
 #include "../imx462/imx462_logic.h"
+#include "../imx462/imx462_regs.h"
 
 /* f1h_ns = 33,333,333 / VTS default (spec "Streaming"). */
 static void test_f1h(void)
@@ -240,15 +241,115 @@ static void test_pwm(void)
 	CHECK(IMX462_XHS_DUTY_NS == 100);
 }
 
-/* cam_s_off: 0..0xFFF accepted (ruling), default 30. */
+/*
+ * cam_s_off: 0..0x1FF accepted (ruling: 0x300a and bit 0 of 0x300b),
+ * default 30. 0x300b is read-modify-written: only bit 0 changes.
+ */
 static void test_black_level(void)
 {
 	CHECK(IMX462_BLKLEVEL_DEFAULT == 30);
 	CHECK(imx462_blklevel_valid(0));
 	CHECK(imx462_blklevel_valid(30));
-	CHECK(imx462_blklevel_valid(0xfff));
-	CHECK(!imx462_blklevel_valid(0x1000));
+	CHECK(imx462_blklevel_valid(0x1ff));
+	CHECK(!imx462_blklevel_valid(0x200));
+	CHECK(!imx462_blklevel_valid(0xfff));
 	CHECK(!imx462_blklevel_valid(-1));
+
+	CHECK(imx462_blklevel_h(0x00, 30) == 0x00);
+	CHECK(imx462_blklevel_h(0x00, 0x1ff) == 0x01);
+	CHECK(imx462_blklevel_h(0x01, 0xff) == 0x00);	/* clears bit 0 */
+	CHECK(imx462_blklevel_h(0xfe, 0x100) == 0xff);	/* keeps bits 1-7 */
+	CHECK(imx462_blklevel_h(0xff, 0x0ff) == 0xfe);
+}
+
+/* HDR exposure: SHS1 = VTS - exposure - 1, never below 2 (ruling). */
+static void test_hdr_shs1(void)
+{
+	CHECK(imx462_hdr_shs1(2250, 1000) == 1249);
+	CHECK(imx462_hdr_shs1(2250, 2247) == 2);
+	CHECK(imx462_hdr_shs1(2250, 2248) == 2);	/* would be 1 */
+	CHECK(imx462_hdr_shs1(2250, 2249) == 2);	/* would be 0 */
+	CHECK(imx462_hdr_shs1(2250, 5000) == 2);	/* would wrap */
+	CHECK(imx462_hdr_shs1(0, 0) == 2);
+	CHECK(imx462_hdr_shs1(100, 0xFFFFFFFFu) == 2);
+}
+
+/* The value of the last write to addr in a table, or -1 if none. */
+static int tbl_val(const struct regval *t, u16 addr)
+{
+	int i, v = -1;
+
+	for (i = 0; t[i].addr != REG_NULL; i++)
+		if (t[i].addr == addr)
+			v = t[i].val;
+	return v;
+}
+
+static int tbl_count(const struct regval *t, u16 addr)
+{
+	int i, n = 0;
+
+	for (i = 0; t[i].addr != REG_NULL; i++)
+		n += t[i].addr == addr;
+	return n;
+}
+
+/* Entries including REG_DELAY and the REG_NULL end, as the spec counts. */
+static int tbl_len(const struct regval *t)
+{
+	int i;
+
+	for (i = 0; t[i].addr != REG_NULL; i++)
+		;
+	return i + 1;
+}
+
+/*
+ * Pin both mode tables against the spec's "Register tables": the entry
+ * counts (78, 81) and every row it adds, changes or removes.
+ */
+static void test_register_tables(void)
+{
+	const struct regval *lin = imx462_linear_1920x1080_30fps_lvds_regs;
+	const struct regval *hdr = imx462_hdr2_1920x1080_lvds_regs;
+	static const struct regval lin_rows[] = {
+		/* changed */
+		{0x3002, 0x01}, {0x3005, 0x01}, {0x300a, 0x1e},
+		{0x301c, 0x30}, {0x301d, 0x11}, {0x3046, 0xe1},
+		{0x309c, 0x22}, {0x3129, 0x00}, {0x317c, 0x00},
+		{0x31ec, 0x0e},
+		/* added */
+		{0x3007, 0x40}, {0x3018, 0x65}, {0x3019, 0x04},
+		{0x305d, 0x00}, {0x305f, 0x01}, {0x3444, 0x20},
+		{0x3445, 0x25}, {0x300e, 0x00}, {0x3013, 0x00},
+		/* unchanged public rows, spot checks */
+		{0x3003, 0x01}, {0x3000, 0x01}, {0x3480, 0x49},
+	};
+	static const struct regval hdr_rows[] = {
+		{0x3002, 0x01}, {0x309c, 0x22}, {0x300e, 0x00},
+		{0x3003, 0x01}, {0x3000, 0x01}, {0x300c, 0x11},
+		{0x3480, 0x49},
+	};
+	size_t i;
+
+	CHECK(tbl_len(lin) == 78);
+	CHECK(tbl_len(hdr) == 81);
+	for (i = 0; i < sizeof(lin_rows) / sizeof(lin_rows[0]); i++) {
+		CHECK(tbl_val(lin, lin_rows[i].addr) == lin_rows[i].val);
+		CHECK(tbl_count(lin, lin_rows[i].addr) == 1);
+	}
+	for (i = 0; i < sizeof(hdr_rows) / sizeof(hdr_rows[0]); i++) {
+		CHECK(tbl_val(hdr, hdr_rows[i].addr) == hdr_rows[i].val);
+		CHECK(tbl_count(hdr, hdr_rows[i].addr) == 1);
+	}
+	/* removed: REGHOLD, FRSEL */
+	CHECK(tbl_val(lin, 0x3001) == -1);
+	CHECK(tbl_val(lin, 0x3009) == -1);
+	CHECK(tbl_val(hdr, 0x3001) == -1);
+	CHECK(tbl_val(hdr, 0x3009) == -1);
+	/* the reset, then the 0x10 ms wait, start each table */
+	CHECK(lin[0].addr == 0x3003 && lin[1].addr == REG_DELAY);
+	CHECK(hdr[0].addr == 0x3003 && hdr[1].addr == REG_DELAY);
 }
 
 int main(void)
@@ -266,6 +367,8 @@ int main(void)
 	test_test_pattern();
 	test_pwm();
 	test_black_level();
+	test_hdr_shs1();
+	test_register_tables();
 	printf("test_imx462_logic: %d failures\n", check_failures);
 	return check_exit();
 }

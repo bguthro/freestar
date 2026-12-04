@@ -38,6 +38,7 @@
 #include <linux/rk-preisp.h>
 
 #include "imx462_logic.h"
+#include "imx462_regs.h"
 #include "zwo_rkmodule.h"
 
 /* ZWO's version (spec "Sources"); this is the open build of it */
@@ -98,7 +99,7 @@
 #define	IMX462_EXPOSURE_STEP		1
 #define IMX462_VTS_MAX			0x3ffff		/* 18-bit VMAX */
 
-/* BLKLEVEL, low and high byte (0x300b INFERRED, mainline imx290) */
+/* BLKLEVEL: low byte, and bit 8 in 0x300b bit 0 (INFERRED, mainline imx290) */
 #define IMX462_REG_BLKLEVEL_L		0x300a
 #define IMX462_REG_BLKLEVEL_H		0x300b
 
@@ -127,9 +128,6 @@
 #define IMX462_FETCH_HIGH_BYTE_VTS(VAL)	(((VAL) >> 16) & 0x03)
 #define IMX462_FETCH_MID_BYTE_VTS(VAL)	(((VAL) >> 8) & 0xFF)
 #define IMX462_FETCH_LOW_BYTE_VTS(VAL)	((VAL) & 0xFF)
-
-#define REG_NULL			0xFFFF
-#define REG_DELAY			0xFFFE
 
 #define IMX462_REG_VALUE_08BIT		1
 #define IMX462_REG_VALUE_16BIT		2
@@ -244,188 +242,6 @@ struct imx462 {
  * Xclk 37.125Mhz
  */
 static const struct regval imx462_global_regs[] = {
-	{REG_NULL, 0x00},
-};
-
-/*
- * Xclk 37.125Mhz
- * max_framerate 30fps, 12-bit
- * lvds_datarate per lane 445.5Mbps 4 lane
- * ZWO revision (spec "Register tables"): 12-bit A/D and output, black
- * level 30, HMAX 4400, VMAX 1125, window cropping, INCKSEL2/4 and
- * EXTCK_FREQ added; REGHOLD and FRSEL removed; master start held
- * (0x3002 = 1) until stream start.
- */
-static const struct regval imx462_linear_1920x1080_30fps_lvds_regs[] = {
-	{0x3003, 0x01},
-	{REG_DELAY, 0x10},
-	{0x3000, 0x01},
-	{0x3002, 0x01},
-	{0x3005, 0x01},
-	{0x3007, 0x40},
-	{0x300A, 0x1E},
-	{0x300E, 0x00},
-	{0x300F, 0x00},
-	{0x3010, 0x21},
-	{0x3011, 0x02},
-	{0x3012, 0x64},
-	{0x3013, 0x00},
-	{0x3016, 0x09},
-	{0x3018, 0x65},
-	{0x3019, 0x04},
-	{0x301C, 0x30},
-	{0x301D, 0x11},
-	{0x3020, 0x02},
-	{0x3046, 0xE1},
-	{0x305C, 0x18},
-	{0x305D, 0x00},
-	{0x305E, 0x20},
-	{0x305F, 0x01},
-	{0x3070, 0x02},
-	{0x3071, 0x11},
-	{0x309B, 0x10},
-	{0x309C, 0x22},
-	{0x30A2, 0x02},
-	{0x30A6, 0x20},
-	{0x30A8, 0x20},
-	{0x30AA, 0x20},
-	{0x30AC, 0x20},
-	{0x30B0, 0x43},
-	{0x3119, 0x9E},
-	{0x311C, 0x1E},
-	{0x311E, 0x08},
-	{0x3128, 0x05},
-	{0x3129, 0x00},
-	{0x313D, 0x83},
-	{0x3150, 0x03},
-	{0x315E, 0x1A},
-	{0x3164, 0x1A},
-	{0x317C, 0x00},
-	{0x317E, 0x00},
-	{0x31EC, 0x0E},
-	{0x3257, 0x03},
-	{0x3264, 0x1A},
-	{0x3265, 0xB0},
-	{0x3266, 0x02},
-	{0x326B, 0x10},
-	{0x3274, 0x1B},
-	{0x3275, 0xA0},
-	{0x3276, 0x02},
-	{0x32B8, 0x50},
-	{0x32B9, 0x10},
-	{0x32BA, 0x00},
-	{0x32BB, 0x04},
-	{0x32C8, 0x50},
-	{0x32C9, 0x10},
-	{0x32CA, 0x00},
-	{0x32CB, 0x04},
-	{0x332C, 0xD3},
-	{0x332D, 0x10},
-	{0x332E, 0x0D},
-	{0x3358, 0x06},
-	{0x3359, 0xE1},
-	{0x335A, 0x11},
-	{0x3360, 0x1E},
-	{0x3361, 0x61},
-	{0x3362, 0x10},
-	{0x33B0, 0x50},
-	{0x33B2, 0x1A},
-	{0x33B3, 0x04},
-	{0x3444, 0x20},
-	{0x3445, 0x25},
-	{0x3480, 0x49},
-	{REG_NULL, 0x00},
-};
-
-/*
- * Xclk 37.125Mhz
- * max_framerate 30fps
- * lvds_datarate per lane 445.5Mbps 4 lane
- * ZWO revision (spec "Register tables"): 0x309c = 0x22, 0x300e = 0x00
- * added, REGHOLD and FRSEL removed; master start held (0x3002 = 1) until
- * stream start.
- */
-static const struct regval imx462_hdr2_1920x1080_lvds_regs[] = {
-	{0x3003, 0x01},
-	{REG_DELAY, 0x10},
-	{0x3000, 0x01},
-	{0x3002, 0x01},
-	{0x3005, 0x00},
-	{0x300A, 0x3C},
-	{0x300C, 0x11},
-	{0x300E, 0x00},
-	{0x300F, 0x00},
-	{0x3010, 0x21},
-	{0x3011, 0x02},
-	{0x3012, 0x64},
-	{0x3016, 0x09},
-	{0x301C, 0x98},
-	{0x301D, 0x08},
-	{0x3020, 0x02},
-	{0x3024, 0xE1},
-	{0x3030, 0x09},
-	{0x3045, 0x03},
-	{0x3046, 0xE0},
-	{0x305C, 0x18},
-	{0x305E, 0x20},
-	{0x3070, 0x02},
-	{0x3071, 0x11},
-	{0x309B, 0x10},
-	{0x309C, 0x22},
-	{0x30A2, 0x02},
-	{0x30A6, 0x20},
-	{0x30A8, 0x20},
-	{0x30AA, 0x20},
-	{0x30AC, 0x20},
-	{0x30B0, 0x43},
-	{0x3106, 0x91},
-	{0x3119, 0x9E},
-	{0x311C, 0x1E},
-	{0x311E, 0x08},
-	{0x3128, 0x05},
-	{0x3129, 0x1D},
-	{0x313D, 0x83},
-	{0x3150, 0x03},
-	{0x315E, 0x1A},
-	{0x3164, 0x1A},
-	{0x31A0, 0xB4},
-	{0x31A1, 0x02},
-	{0x317C, 0x12},
-	{0x317E, 0x00},
-	{0x31EC, 0x37},
-	{0x3257, 0x03},
-	{0x3264, 0x1A},
-	{0x3265, 0xB0},
-	{0x3266, 0x02},
-	{0x326B, 0x10},
-	{0x3274, 0x1B},
-	{0x3275, 0xA0},
-	{0x3276, 0x02},
-	{0x32B8, 0x50},
-	{0x32B9, 0x10},
-	{0x32BA, 0x00},
-	{0x32BB, 0x04},
-	{0x32C8, 0x50},
-	{0x32C9, 0x10},
-	{0x32CA, 0x00},
-	{0x32CB, 0x04},
-	{0x332C, 0xD3},
-	{0x332D, 0x10},
-	{0x332E, 0x0D},
-	{0x3358, 0x06},
-	{0x3359, 0xE1},
-	{0x335A, 0x11},
-	{0x3360, 0x1E},
-	{0x3361, 0x61},
-	{0x3362, 0x10},
-	{0x33B0, 0x50},
-	{0x33B2, 0x1A},
-	{0x33B3, 0x04},
-	{0x3415, 0x00},
-	{0x3418, 0xB2},
-	{0x3419, 0x08},
-	{0x347B, 0x23},
-	{0x3480, 0x49},
 	{REG_NULL, 0x00},
 };
 
@@ -782,18 +598,26 @@ static int imx462_enum_frame_sizes(struct v4l2_subdev *sd,
 }
 
 /*
- * Write a black level: BLKLEVEL low byte to 0x300a (spec) and the high
- * bits to 0x300b (ruling: cam_s_off accepts 0..0xFFF).
+ * Write a black level (0..0x1FF): the low byte to 0x300a (spec) and bit 8
+ * to bit 0 of 0x300b by read-modify-write, leaving its other bits alone
+ * (ruling).
  */
 static int imx462_write_blklevel(struct imx462 *imx462, u32 level)
 {
+	u32 cur = 0;
 	int ret;
 
 	ret = imx462_write_reg(imx462->client, IMX462_REG_BLKLEVEL_L,
 			       IMX462_REG_VALUE_08BIT, level & 0xff);
-	ret |= imx462_write_reg(imx462->client, IMX462_REG_BLKLEVEL_H,
-				IMX462_REG_VALUE_08BIT, (level >> 8) & 0x0f);
-	return ret;
+	if (ret)
+		return ret;
+	ret = imx462_read_reg(imx462->client, IMX462_REG_BLKLEVEL_H,
+			      IMX462_REG_VALUE_08BIT, &cur);
+	if (ret)
+		return ret;
+	return imx462_write_reg(imx462->client, IMX462_REG_BLKLEVEL_H,
+				IMX462_REG_VALUE_08BIT,
+				imx462_blklevel_h(cur, level));
 }
 
 #ifdef USED_TEST_PATTERN
@@ -1350,9 +1174,13 @@ static void imx462_xvs_work(struct work_struct *work)
 static enum hrtimer_restart imx462_hrtimer(struct hrtimer *timer)
 {
 	struct imx462 *imx462 = container_of(timer, struct imx462, timer);
+	u32 period_ms = READ_ONCE(imx462->vsync_ms);
 
+	/* never re-arm with a 0 period: that would fire continuously */
+	if (!period_ms)
+		return HRTIMER_NORESTART;
 	schedule_work(&imx462->xvs_work);
-	hrtimer_forward_now(timer, ms_to_ktime(READ_ONCE(imx462->vsync_ms)));
+	hrtimer_forward_now(timer, ms_to_ktime(period_ms));
 	return HRTIMER_RESTART;
 }
 
@@ -1370,13 +1198,27 @@ static int imx462_xhs_enable(struct imx462 *imx462, bool on)
  * "Streaming"). Master: the sensor drives sync. Slave: the master is held,
  * the hrtimer paces XVS every vsync_ms and the PWM supplies XHS.
  */
+/* Stop slave-mode pacing: PWM off, timer and work cancelled, XVS high. */
+static void imx462_slave_teardown(struct imx462 *imx462)
+{
+	imx462_xhs_enable(imx462, false);
+	hrtimer_cancel(&imx462->timer);
+	cancel_work_sync(&imx462->xvs_work);
+	if (imx462->xvs_gpio)
+		gpiod_set_value_cansleep(imx462->xvs_gpio, 1);
+	imx462->running_slave = false;
+}
+
 static int __imx462_go(struct imx462 *imx462)
 {
 	struct i2c_client *client = imx462->client;
 	int ret;
 
 	imx462->f1h_ns = imx462_mode_f1h_ns(imx462);
-	if (!imx462->slave) {
+	/* HDR always runs in master mode (ruling) */
+	if (!imx462->slave || imx462->cur_mode->hdr_mode != NO_HDR) {
+		/* a slave choice left from linear mode must not stick in HDR */
+		gpiod_set_value_cansleep(imx462->master_gpio, 0);
 		ret = imx462_write_reg(client, IMX462_REG_XVS_XHS_OUT,
 			IMX462_REG_VALUE_08BIT, IMX462_XVS_XHS_OUT_MASTER);
 		ret |= imx462_write_reg(client, IMX462_REG_CTRL_MODE,
@@ -1398,16 +1240,21 @@ static int __imx462_go(struct imx462 *imx462)
 	if (ret)
 		return ret;
 	msleep(IMX462_STANDBY_SETTLE_MS);
+	if (!imx462->vsync_ms)
+		return -EINVAL;
 	imx462->running_slave = true;
-	hrtimer_start(&imx462->timer,
-		      ms_to_ktime(max_t(u32, imx462->vsync_ms, 1)),
-		      HRTIMER_MODE_REL);
+	/* the PWM first: the timer is armed only once XHS runs */
 	ret = imx462_xhs_enable(imx462, true);
-	if (ret)
+	if (ret) {
 		dev_err(&client->dev, "Failed to enable the XHS pwm (%d)\n",
 			ret);
+		imx462_slave_teardown(imx462);
+		return ret;
+	}
+	hrtimer_start(&imx462->timer, ms_to_ktime(imx462->vsync_ms),
+		      HRTIMER_MODE_REL);
 	imx462_xvs_pulse(imx462);
-	return ret;
+	return 0;
 }
 
 /*
@@ -1426,12 +1273,7 @@ static int __imx462_halt(struct imx462 *imx462)
 		return ret | imx462_write_reg(client, IMX462_REG_MASTER_START,
 			IMX462_REG_VALUE_08BIT, 1);
 
-	imx462_xhs_enable(imx462, false);
-	hrtimer_cancel(&imx462->timer);
-	cancel_work_sync(&imx462->xvs_work);
-	if (imx462->xvs_gpio)
-		gpiod_set_value_cansleep(imx462->xvs_gpio, 1);
-	imx462->running_slave = false;
+	imx462_slave_teardown(imx462);
 	return ret;
 }
 
@@ -1881,9 +1723,14 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 			  (exp.slave != imx462->slave ||
 			   (exp.slave && exp.vsync_ms != imx462->vsync_ms));
 		imx462->slave = exp.slave;
-		WRITE_ONCE(imx462->vsync_ms, exp.vsync_ms);
-		if (!restart)
+		/*
+		 * A running slave timer reads vsync_ms: on a restart it is
+		 * stored only after the halt has cancelled the timer.
+		 */
+		if (!restart) {
+			WRITE_ONCE(imx462->vsync_ms, exp.vsync_ms);
 			gpiod_set_value_cansleep(imx462->master_gpio, exp.slave);
+		}
 	}
 
 	if (!pm_runtime_get_if_in_use(&client->dev))
@@ -1894,6 +1741,7 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 		if (linear) {
 			if (restart) {
 				ret = __imx462_halt(imx462);
+				WRITE_ONCE(imx462->vsync_ms, exp.vsync_ms);
 				gpiod_set_value_cansleep(imx462->master_gpio,
 							 exp.slave);
 			}
@@ -1923,8 +1771,8 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 				exp.shs1, exp.vmax, exp.vsync_ms);
 			break;
 		}
-		/* HDR: as public (ruling) */
-		shs1 = imx462->cur_vts - (ctrl->val + 1);
+		/* HDR: as public, clamped so it can't wrap (ruling) */
+		shs1 = imx462_hdr_shs1(imx462->cur_vts, ctrl->val);
 		ret = imx462_write_reg(imx462->client,
 			IMX462_REG_SHS1_H,
 			IMX462_REG_VALUE_08BIT,
@@ -2314,6 +2162,8 @@ static int imx462_probe(struct i2c_client *client,
 		return PTR_ERR(imx462->xvs_gpio);
 	}
 
+	/* the id lines may be pulled up from the module rail: let it settle */
+	msleep(10);
 	ret = imx462_check_hwid(dev);
 	if (ret)
 		return ret;
@@ -2431,9 +2281,8 @@ static int imx462_remove(struct i2c_client *client)
 #endif
 	v4l2_async_unregister_subdev(sd);
 	/* a slave-mode stream may still be pacing XVS and XHS */
-	hrtimer_cancel(&imx462->timer);
-	cancel_work_sync(&imx462->xvs_work);
-	imx462_xhs_enable(imx462, false);
+	imx462_slave_teardown(imx462);	/* XVS back to idle high */
+	gpiod_set_value_cansleep(imx462->master_gpio, 0);	/* idle: master */
 #if defined(CONFIG_MEDIA_CONTROLLER)
 	media_entity_cleanup(&sd->entity);
 #endif

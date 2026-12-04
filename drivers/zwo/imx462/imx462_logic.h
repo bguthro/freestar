@@ -47,9 +47,15 @@ struct regval {
 /* Test-pattern menu: "Disabled" and 14 patterns (spec "Controls"). */
 #define IMX462_TEST_PATTERN_ENTRIES	15
 
-/* cam_s_off: default 30; 0..0xFFF accepted (ruling, 12-bit output). */
+/*
+ * cam_s_off: default 30; 0..0x1FF accepted (ruling): 0x300a holds the low
+ * byte and bit 0 of 0x300b the ninth bit.
+ */
 #define IMX462_BLKLEVEL_DEFAULT		30
-#define IMX462_BLKLEVEL_MAX		0xFFF
+#define IMX462_BLKLEVEL_MAX		0x1FF
+
+/* HDR exposure: the lowest SHS1 (as public's HDR AE path). */
+#define IMX462_HDR_SHS1_MIN		2
 
 /* Window crop limits (spec "Window crop"). */
 #define IMX462_CROP_MAX_LEFT		1920
@@ -229,10 +235,30 @@ static inline u32 imx462_pwm_period_ns(u32 f1h_ns, u32 dt_period_ns)
 	return f1h_ns > dt_period_ns ? f1h_ns : dt_period_ns;
 }
 
-/* cam_s_off accepts 0..0xFFF (ruling). */
+/* cam_s_off accepts 0..0x1FF (ruling). */
 static inline bool imx462_blklevel_valid(int v)
 {
 	return v >= 0 && v <= IMX462_BLKLEVEL_MAX;
+}
+
+/*
+ * The new 0x300b value for a black level, given its current value cur:
+ * only bit 0 (the level's bit 8) changes; the other bits are kept.
+ */
+static inline u32 imx462_blklevel_h(u32 cur, u32 level)
+{
+	return ((cur & ~1u) | ((level >> 8) & 1u)) & 0xFF;
+}
+
+/*
+ * SHS1 for an exposure in HDR mode, as public (VTS - exposure - 1), but
+ * never below 2, so it can't wrap (ruling).
+ */
+static inline u32 imx462_hdr_shs1(u32 vts, u32 exposure)
+{
+	if (exposure >= vts || vts - exposure - 1 < IMX462_HDR_SHS1_MIN)
+		return IMX462_HDR_SHS1_MIN;
+	return vts - exposure - 1;
 }
 
 #endif /* IMX462_LOGIC_H */
