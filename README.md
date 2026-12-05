@@ -2,12 +2,87 @@
 
 An open-source operating system for ZWO Seestar smart telescopes — a **right-to-repair / software-freedom** project. The goal is a Seestar that answers to its owner and does everything the stock device does today, with a path to owning the full Linux stack over time.
 
-> **Status:** private, pre-implementation. Design approved; not yet built. Will be opened publicly once it works.
+> **Status:** private and experimental. Freestar boots, updates and rolls back on one S50 (2026-12-05, [`docs/validation/updates.md`](docs/validation/updates.md)). There are no published releases yet: you build it yourself. Will be opened publicly once it works for others.
 
 ## Start here
 
 - **[Back up your scope](docs/guides/backup.md)** — do this first: a step-by-step guide, for you or your AI agent, from a stock S50 to a checked backup, a second copy, a rehearsed USB recovery, and the backup marker Freestar's installer requires.
+- **[Install Freestar](#install-freestar)**, below.
 - **[Design document](docs/superpowers/specs/2026-11-13-freestar-design.md)** — intent, goals/non-goals, validated hardware facts (S50 / Rockchip RV1126), the parity contract, the brick-safe transition and recovery model (backup/restore + the proven USB-C download-mode lifeline), and the staged roadmap.
+
+## Install Freestar
+
+Freestar runs beside the stock system, not over it. Its root image lives in a
+folder on the stock root partition (`/freestar/`). The only stock partition it
+replaces is `boot` (p3), and there it changes only the kernel, using your own
+scope's boot image. Stock stays bootable, and you can switch back at any time.
+
+> **Never open the Seestar phone app while Freestar is installed:** it forces
+> a firmware upgrade. Under Freestar, never accept a firmware update.
+
+**You need:** a Seestar S50; a Mac or Linux computer with Docker running; SSH
+access to the scope as `pi`; and about 10 GB free on the computer (kernel
+source and build trees). Commands run
+from the repository root. `HOST` is the scope's address (for example
+`seestar.local`).
+
+1. **Back up the scope** with [the backup guide](docs/guides/backup.md), all of
+   it, including the rehearsed USB recovery. Then unpack your scope's own boot
+   image from the backup; step 5 starts from it:
+   `mkdir -p out/stock && zstd -d ~/freestar-backup/boot.img.zst -o out/stock/boot.img`.
+2. **Build the kernel and modules** with
+   [`tools/kernel/README.md`](tools/kernel/README.md) (toolchain image, source
+   volume, then `build.sh` into `out/p2`, plus `build-exfat.sh` and
+   `build-zwo-drivers.sh` into `out/p2/extra`). This is a one-time setup;
+   after it you only rebuild when the kernel changes.
+3. **Make your release key** (once). Your scopes will accept updates signed
+   only with it. Back up the private key it prints; it never goes in the
+   repository.
+   ```sh
+   uv run --with cryptography python os/update/freestar-release keygen
+   ```
+4. **Build the root image, then a kernel with the Freestar initramfs:**
+   ```sh
+   os/build.sh out/p2 out/os            # out/os/root-<version>.sqfs
+   os/initramfs/build.sh out/os/busybox out/initramfs
+   docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
+     -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/out/initramfs":/initramfs:ro \
+     -v "$PWD/out/osk":/out -e INITRAMFS_CPIO=/initramfs/initramfs.list \
+     seestar-kernel-build:gcc6 /cfg/build.sh /src/v2.2.5e /cfg/seestar-s50.config /out
+   ```
+5. **Make the boot image:** your stock `boot.img` with only the kernel
+   replaced.
+   ```sh
+   (cd tools && python -m freestar_recovery.bootimage replace ../out/stock/boot.img \
+     ../out/boot-freestar.img --image kernel --data ../out/osk/zImage)
+   ```
+6. **Install it:** copy the root to the scope, then write the boot image to p3
+   (checked to be the `boot` partition and read back).
+   ```sh
+   os/dev/install-dev.sh HOST out/os/root-<version>.sqfs --flash-boot out/boot-freestar.img
+   ```
+   The scope still boots stock until you choose otherwise.
+7. **Try one boot.** If anything goes wrong, the next power-up boots stock.
+   ```sh
+   ssh pi@HOST 'mkdir -p ~/freestar && touch ~/freestar/boot-freestar && sync && sudo reboot'
+   ssh pi@HOST freestar status     # after about a minute: tries 0 means it confirmed
+   ```
+8. **Boot Freestar by default:**
+   `ssh pi@HOST touch /home/pi/freestar/enabled`.
+
+**Afterwards:**
+- **Update:** build a signed release
+  ([`os/README.md`](os/README.md#updates-and-rollback-p3)), copy it to
+  `/home/pi/` on the scope, and run `sudo freestar install <file>`. A
+  release that never confirms rolls back on its own after two boots.
+- **Go back one release:** `sudo freestar rollback`.
+- **Back to stock:** `sudo freestar stock`. That stops Freestar booting. To
+  restore the stock kernel too:
+  `os/dev/install-dev.sh HOST - --flash-boot out/stock/boot.img`.
+- **If the scope won't come up:** power-cycle it. With Freestar enabled, it
+  falls back after two failed boots (to the previous release, or to stock),
+  so power-cycle it twice more if needed. If it still won't, use the USB
+  recovery you rehearsed in the backup guide.
 
 ## Principles
 
