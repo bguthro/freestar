@@ -25,3 +25,41 @@ install_modules() {
   mkdir -p "$m/updates"
   cp "$1"/extra/*.ko "$m/updates/"
 }
+
+# align_gids ROOT: give the groups pi shares with the stock world stock's
+# gids (docs/research/stock-host-contract.md §6), so that device nodes and
+# sockets the host makes are usable by pi inside the world. Fails if another
+# group already holds a target gid. NO_CHGRP=1 skips re-owning files (tests).
+STOCK_GIDS="input:105 netdev:109 gpio:997 i2c:998 spi:999"
+align_gids() {
+  g="$1/etc/group"
+  for pair in $STOCK_GIDS; do
+    name=${pair%:*} want=${pair#*:}
+    cur=$(awk -F: -v n="$name" '$1 == n { print $3 }' "$g")
+    if [ -z "$cur" ]; then
+      echo "ERROR: align_gids: no group $name" >&2; return 1
+    fi
+    [ "$cur" = "$want" ] && continue
+    other=$(awk -F: -v w="$want" '$3 == w { print $1 }' "$g")
+    if [ -n "$other" ]; then
+      echo "ERROR: align_gids: gid $want (stock's $name) is taken by $other" >&2; return 1
+    fi
+    awk -F: -v OFS=: -v n="$name" -v w="$want" '$1 == n { $3 = w } { print }' "$g" > "$g.new"
+    cat "$g.new" > "$g" && rm -f "$g.new"
+    if [ -z "${NO_CHGRP:-}" ]; then
+      find "$1" -xdev -gid "$cur" -exec chgrp -h "$want" {} +
+    fi
+  done
+}
+
+# reserve_gids ROOT: create the groups of STOCK_GIDS with stock's gids, if
+# missing. Run before systemd is installed (mmdebstrap's essential hook):
+# otherwise systemd's own groups take 997-999 (OBSERVED in the first image).
+reserve_gids() {
+  for pair in $STOCK_GIDS; do
+    name=${pair%:*} want=${pair#*:}
+    grep -q "^$name:" "$1/etc/group" && continue
+    echo "$name:x:$want:" >> "$1/etc/group"
+    echo "$name:!::" >> "$1/etc/gshadow"
+  done
+}

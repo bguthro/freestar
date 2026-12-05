@@ -113,3 +113,58 @@ def test_install_modules_lands_under_krel(tmp_path):
     b = (OS / "build.sh").read_text()
     assert "install_modules" in b
     assert "industrialio-triggered-buffer.ko" in b
+
+
+STOCK_GIDS = {"input": 105, "netdev": 109, "gpio": 997, "i2c": 998, "spi": 999}  # contract §6
+
+
+def _align(tmp_path, group_text):
+    root = tmp_path / "root"
+    (root / "etc").mkdir(parents=True)
+    (root / "etc" / "group").write_text(group_text)
+    r = subprocess.run(["sh", "-c", '. "$1"; NO_CHGRP=1 align_gids "$2"', "sh",
+                        str(OS / "lib.sh"), str(root)], capture_output=True, text=True)
+    return r, (root / "etc" / "group").read_text()
+
+
+def test_align_gids_to_stock(tmp_path):
+    # OBSERVED 2026-12-05: host netdev was 102, stock's 109, so pi inside the
+    # stock world was refused wpa_supplicant's socket (the app's station
+    # state came back empty).
+    r, g = _align(tmp_path, "root:x:0:\nnetdev:x:102:pi\ninput:x:995:\ngpio:x:987:pi\n"
+                            "i2c:x:988:pi\nspi:x:989:pi\npi:x:1000:\n")
+    assert r.returncode == 0, r.stderr
+    got = {l.split(":")[0]: int(l.split(":")[2]) for l in g.splitlines()}
+    for name, gid in STOCK_GIDS.items():
+        assert got[name] == gid, name
+    assert got["root"] == 0 and got["pi"] == 1000
+    assert "netdev:x:109:pi\n" in g
+
+
+def test_align_gids_refuses_a_collision(tmp_path):
+    r, _ = _align(tmp_path, "input:x:105:\nnetdev:x:102:pi\nsystemd-journal:x:109:\n")
+    assert r.returncode != 0 and "109" in r.stderr
+    assert "align_gids" in (OS / "build.sh").read_text()
+
+
+def test_reserve_gids_before_systemd(tmp_path):
+    # On the unit's first image, systemd's dynamic groups took 997-999 (stock's
+    # gpio, i2c, spi), so the groups are made with stock's gids before
+    # systemd is installed (mmdebstrap's essential hook).
+    root = tmp_path / "root"
+    (root / "etc").mkdir(parents=True)
+    (root / "etc" / "group").write_text("root:x:0:\nusers:x:100:\n")
+    (root / "etc" / "gshadow").write_text("root:*::\nusers:*::\n")
+    run = lambda: subprocess.run(["sh", "-c", '. "$1"; reserve_gids "$2"', "sh",
+                                  str(OS / "lib.sh"), str(root)], capture_output=True, text=True)
+    r = run()
+    assert r.returncode == 0, r.stderr
+    r = run()  # idempotent
+    assert r.returncode == 0, r.stderr
+    g = (root / "etc" / "group").read_text()
+    for name, gid in STOCK_GIDS.items():
+        assert g.count(f"{name}:x:{gid}:\n") == 1, name
+    gs = (root / "etc" / "gshadow").read_text()
+    for name in STOCK_GIDS:
+        assert gs.count(f"{name}:!::\n") == 1, name
+    assert 'essential-hook' in (OS / "build.sh").read_text() and "reserve_gids" in (OS / "build.sh").read_text()

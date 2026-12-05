@@ -36,11 +36,13 @@ pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed '
 
 mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
   --aptopt='Acquire::Check-Valid-Until "false"' \
+  --essential-hook='. /os/lib.sh; reserve_gids "$1"' \
   --customize-hook='cp -a /os/overlay/. "$1"/ && chmod 0440 "$1"/etc/sudoers.d/010_pi-nopasswd' \
   --customize-hook='chroot "$1" sh -c "
       for g in spi i2c gpio; do getent group \$g >/dev/null || groupadd -r \$g; done
       useradd -u 1000 -U -M -d /home/pi -s /bin/bash \
         -G adm,dialout,cdrom,sudo,audio,video,plugdev,users,input,netdev,spi,i2c,gpio pi"' \
+  --customize-hook='. /os/lib.sh; align_gids "$1"' \
   --customize-hook='mkdir -p "$1"/home/pi "$1"/boot/Image "$1"/vendor/etc
       ln -s /run/freestar/stock-p6/lib/firmware "$1"/vendor/etc/firmware' \
   --customize-hook=". /os/lib.sh; install_modules $kout \"\$1\" $krel
