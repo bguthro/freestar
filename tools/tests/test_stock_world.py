@@ -76,18 +76,32 @@ def test_stock_dev_excludes_block_and_otp(tmp_path):
     keep = ["video0", "media0", "ttyFIQ0", "null", "zero", "urandom", "galcore", "eaf-misc",
             "pwm-gpio-misc", "pwrled-misc", "i2c-0", "mpp_service", "rga", "dri/card0",
             "snd/controlC0", "bus/usb/001/001", "v4l-subdev0", "net/tun", "rfkill"]
-    drop = ["mmcblk0", "mmcblk0p1", "mmcblk0p3", "mmcblk0p6", "mmcblk0p8", "mmcblk0boot0",
+    drop = ["mmcblk0", "mmcblk0p1", "mmcblk0p3", "mmcblk0p6", "mmcblk0boot0",
             "mmcblk0boot1", "mmcblk0rpmb", "loop0", "loop7", "loop-control", "mem", "kmem",
             "port", "mtd0", "nvmem0", "disk/by-partlabel/uboot", "block/179:1", "char/241:0"]
     for n in keep + drop:
         (host / n).parent.mkdir(parents=True, exist_ok=True)
         (host / n).write_text(n)
+    host_p8 = host / "mmcblk0p8"
+    host_p8.write_text("p8")
+    # The one block device the world gets: the partition named "seestar"
+    # (p8, the owner's images), found by name. The imager exports it over
+    # USB-C with g_mass_storage file=/dev/mmcblk0p8, as on stock.
+    sysfs = tmp_path / "sysfs"
+    for dev, name in (("mmcblk0p1", "uboot"), ("mmcblk0p3", "boot"), ("mmcblk0p5", "pi"),
+                      ("mmcblk0p6", "rootfs"), ("mmcblk0p8", "seestar")):
+        (sysfs / "class" / "block" / dev).mkdir(parents=True)
+        (sysfs / "class" / "block" / dev / "uevent").write_text(
+            f"MAJOR=179\nDEVNAME={dev}\nDEVTYPE=partition\nPARTNAME={name}\n")
     dst = tmp_path / "devout"
-    run(tmp_path, "stock-world.sh", ["copy-dev", str(dst)], {"HOSTDEV": str(host)})
+    run(tmp_path, "stock-world.sh", ["copy-dev", str(dst)], {"HOSTDEV": str(host), "SYSFS": str(sysfs)})
     for n in keep:
         assert (dst / n).exists(), n
     for n in drop:
         assert not (dst / n).exists(), n
+    assert (dst / "mmcblk0p8").read_text() == "p8"
+    blocks = [p.name for p in dst.iterdir() if p.name.startswith("mmcblk")]
+    assert blocks == ["mmcblk0p8"], blocks
 
 
 def test_stock_world_starts_daemon_path_not_rc_local(tmp_path):

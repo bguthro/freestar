@@ -11,7 +11,8 @@
 #                                raw memory and OTP
 #   stock-world.sh refresh-dev   copy newly added device nodes (udev)
 #
-# The world never sees: the eMMC (mmcblk*, loop*), raw memory, the OTP
+# The world never sees: the eMMC (mmcblk*, loop*) except p8, the owner's
+# images (for the USB-C export), raw memory, the OTP
 # (masked with /dev/null), Freestar's files on p6, or /run/freestar. Writes
 # land in a tmpfs upper layer and vanish at stop, as stock runs with its root
 # read-only. Binds are never recursive, so submounts (such as the read-write
@@ -22,6 +23,7 @@ STOCK=${STOCK:-/run/freestar/stock-p6}
 W=${W:-/run/freestar/stock-world}
 T=${T:-/run/freestar/stock-tmp}
 HOSTDEV=${HOSTDEV:-/dev}
+SYSFS=${SYSFS:-/sys}
 ZLOG=${ZLOG:-/tmp/zwo/log}
 OTP=${OTP:-/sys/bus/nvmem/devices/rockchip-otp0/nvmem}
 
@@ -32,12 +34,27 @@ excluded() {
   return 1
 }
 
+# images_dev: the device name of the partition named "seestar" (p8, the
+# owner's images), by PARTNAME, never by number.
+images_dev() {
+  for u in "$SYSFS"/class/block/*/uevent; do
+    grep -qx 'PARTNAME=seestar' "$u" 2>/dev/null && sed -n 's/^DEVNAME=//p' "$u" && return 0
+  done
+  return 1
+}
+
 copy_dev() {  # copy_dev DST
   for e in "$HOSTDEV"/*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
     excluded "${e##*/}" && continue
     cp -an "$e" "$1"/
   done
+  # The one block device the world gets: p8, which the imager exports over
+  # USB-C (g_mass_storage file=/dev/mmcblk0p8), as on stock. The world
+  # already writes p8 through its /boot/Image mount.
+  if p8=$(images_dev) && [ -e "$HOSTDEV/$p8" ]; then
+    cp -an "$HOSTDEV/$p8" "$1"/
+  fi
 }
 
 # bind SRC DST: a bind that receives the host's mount events but never sends
