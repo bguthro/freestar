@@ -149,8 +149,17 @@ def test_units_order():
 
 
 def test_new_devices_reach_the_stock_world():
+    # Review I3: udev runs RUN+= programs in its own mount namespace, where
+    # $W/dev is not a mountpoint, so the copy must run from a host unit. The
+    # NPU's /dev/galcore appears only after the world starts (S60NPU_init).
     r = (OVERLAY / "etc" / "udev" / "rules.d" / "61-freestar-stock-dev.rules").read_text()
-    assert 'ACTION=="add"' in r and "stock-world.sh refresh-dev" in r
+    rule = next(l for l in r.splitlines() if l.startswith("ACTION"))
+    assert 'ACTION=="add"' in rule and 'SUBSYSTEM!="block"' in rule
+    assert "/usr/bin/systemctl --no-block start freestar-stock-dev.service" in rule
+    assert "stock-world.sh" not in rule
+    u = (UNITS / "freestar-stock-dev.service").read_text()
+    assert "ExecStart=/usr/lib/freestar/stock-world.sh refresh-dev" in u
+    assert "Type=oneshot" in u
 
 
 def test_samba_shares_images_like_stock():

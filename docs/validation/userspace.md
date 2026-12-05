@@ -19,7 +19,7 @@ from a new folder, `p6:/freestar/` (`os/README.md`).
 | `p6:/freestar/roots/p2-20261204-5050821.sqfs` | `939c6358cb0ea5f4131cf5adceac60110a99fb648fd852e75e0edd7e012e71bf` | Debian 13 armhf, 101,638,144 bytes, built from commit `5050821`. Two builds from one commit give the same bytes. Checked on the scope before use. |
 
 Before the flash, p3 read back as stock (`b61262ba…`). The stock `boot` is
-staged for restore: a bundle at `~/freestar-recovery/backup`, extracted from
+staged for restore: a bundle (`<bundle>` below), extracted from
 the NAS copy, with a `freestar-restore --dry-run` OK.
 
 ### Unarmed boot: stock with our kernel (OBSERVED)
@@ -100,12 +100,12 @@ P3's boot work.
 
 ### Recovery, staged and not needed
 
-- **Over SSH:** `freestar-restore --bundle ~/freestar-recovery/backup
+- **Over SSH:** `freestar-restore --bundle <bundle>
   --targets boot --via ssh --host seestar.local --user pi`, or
   `os/dev/install-dev.sh seestar.local - --flash-boot out/stock/boot.img`.
-- **Over USB** (Maskrom): `freestar-restore --bundle ~/freestar-recovery/backup
+- **Over USB** (Maskrom): `freestar-restore --bundle <bundle>
   --targets boot --via usb --offline --loader
-  ~/seestar-loader/rv1126_loader_v1.16.111.bin`.
+  <loader>/rv1126_loader_v1.16.111.bin`.
 
 **State left on the unit:** p3 holds our `boot.img`, which boots stock
 unless armed. `p6:/freestar/` holds the root image.
@@ -182,6 +182,9 @@ The phone app was not used: opening it starts a firmware upgrade.
   Writing them back in a form stock can read is P3 work.
 - **p6 isn't unmounted cleanly** at Freestar shutdown, so stock replays p6's
   ext4 journal at its next boot (Task 5). This is P3 work.
+- **No update guard.** A firmware update accepted while Freestar runs would
+  persist only partly: p5 would be updated, p6 and p3 would not. See the
+  warning in `os/README.md`. Refusing updates under Freestar is P3 work.
 - **App parity wasn't tested.** Opening the app starts a firmware upgrade.
   `get_device_state` was the check instead.
 - **Our `ak09915`** has never run on the unit. It isn't used in P2.

@@ -1,0 +1,7 @@
+[Unit]
+Description=Freestar: copy newly added device nodes into the stock world
+After=freestar-stock-world.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/freestar/stock-world.sh refresh-dev

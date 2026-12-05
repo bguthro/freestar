@@ -45,6 +45,8 @@ echo "$2" > "$1.map"
 ''',
     "switch_root": 'echo "switch_root $*" >> "$CALLS"\n[ -e "$1$2" ] && echo "init-present" >> "$CALLS"\n',
     "sync": 'echo "sync" >> "$CALLS"\n',
+    # rm-flag: the flag survives (EIO, or ext4 gone read-only after an error).
+    "rm": 'case " $FAKE_FAIL " in *" rm-flag "*) case "$*" in *boot-freestar*) exit 1;; esac;; esac\nexec /bin/rm "$@"\n',
     "sleep": "",
     "date": 'echo 2026-12-04T00:00:00Z\n',
 }
@@ -203,3 +205,27 @@ def test_initramfs_build_writes_a_kernel_file_list(tmp_path):
         assert f"dir {d} 0755 0 0" in lst, d
     assert (out / "init").read_bytes() == INIT.read_bytes()
     assert (out / "busybox").read_bytes() == bb.read_bytes()
+
+
+def test_init_flag_that_survives_is_not_armed(tmp_path):
+    # Review I1: if the flag cannot be removed, a hang would repeat on every
+    # power-up. Then it is an ordinary (stock) boot.
+    s = make_tree(tmp_path, armed=True)
+    calls, log = run(tmp_path, s, "rm-flag")
+    assert (s / "dev" / "mmcblk0p5" / "freestar" / "boot-freestar").exists()
+    assert not any("squashfs" in c or "overlay" in c for c in calls)
+    assert not any(c.startswith("mount -t ext4 -o rw") for c in calls)
+    assert stock_mount_ro(calls, s)
+    assert "flag not consumed" in log
+
+
+@pytest.mark.parametrize("fail", ["losetup", "mount-squashfs", "mount-overlay"])
+def test_init_fallback_leaves_p6_read_only(tmp_path, fail):
+    # Review I2: an umount of p6 that fails would leave it rw, and the 4.19
+    # kernel refuses the stock ro mount (EBUSY): the boot would stop.
+    s = make_tree(tmp_path, armed=True)
+    calls, _ = run(tmp_path, s, fail)
+    ro = calls.index(f"mount -o remount,ro {s}/mnt/p6")
+    stock = next(i for i, c in enumerate(calls)
+                 if c.startswith("mount -t ext4 -o ro") and c.endswith(f"{s}/newroot"))
+    assert ro < stock

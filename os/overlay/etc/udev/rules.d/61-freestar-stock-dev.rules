@@ -1,3 +1,5 @@
-# Devices added after the stock world started (USB cameras, focusers,
-# filter wheels) are copied into its /dev.
-ACTION=="add", ENV{DEVNAME}=="?*", SUBSYSTEM=="usb|video4linux|media|misc|sound|i2c-dev|input|hidraw|tty", RUN+="/usr/lib/freestar/stock-world.sh refresh-dev"
+# Devices added after the stock world started (the NPU's /dev/galcore from
+# S60NPU_init, USB cameras, focusers, filter wheels) are copied into its
+# /dev. By a host unit: udev runs RUN+= programs in its own mount namespace,
+# where the world's /dev is not visible. Block devices are never copied.
+ACTION=="add", SUBSYSTEM!="block", ENV{DEVNAME}=="?*", RUN+="/usr/bin/systemctl --no-block start freestar-stock-dev.service"

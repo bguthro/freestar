@@ -58,6 +58,9 @@ undo_freestar() {
   umount "$S/mnt/lower" 2>/dev/null
   [ -n "$loopdev" ] && losetup -d "$loopdev" 2>/dev/null
   umount "$S/mnt/p6" 2>/dev/null
+  # If p6 is still mounted (an umount above failed), it must be read-only, or
+  # the stock mount below is refused (EBUSY) and the boot stops.
+  mount -o remount,ro "$S/mnt/p6" 2>/dev/null
 }
 
 fail() { log "FALLBACK $*"; undo_freestar; return 1; }
@@ -115,6 +118,12 @@ if p5=$(part_dev pi) && mount -t ext4 -o ro "$p5" "$S/mnt/pi"; then
     armed=1
     rm -f "$S/mnt/pi/freestar/boot-freestar"
     sync
+    # A flag that survives (an I/O error, ext4 gone read-only) would make a
+    # hang repeat on every power-up: then this is an ordinary boot.
+    if [ -e "$S/mnt/pi/freestar/boot-freestar" ]; then
+      armed=0
+      log "flag not consumed"
+    fi
   else
     umount "$S/mnt/pi"
   fi
