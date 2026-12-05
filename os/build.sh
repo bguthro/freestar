@@ -14,7 +14,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 if [ ! -f /.dockerenv ]; then
   kout=$(cd "$1" && pwd)
   mkdir -p "$2"; out=$(cd "$2" && pwd)
-  version="p2-$(date -u +%Y%m%d)-$(git -C "$here" rev-parse --short=7 HEAD)"
+  . "$here/lib.sh"
+  version=$(freestar_version "$here")
   docker build -q -t freestar-os-build "$here" >/dev/null
   exec docker run --rm --privileged -e VERSION="$version" \
     -v "$here":/os:ro -v "$kout":/kout:ro -v "$out":/out \
@@ -55,7 +56,7 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       echo localhost > "$1"/etc/hostname
       echo "$VERSION" > "$1"/etc/freestar-version' \
   --customize-hook='# Stock'"'"'s host keys are used instead (freestar-stock-identity.service).
-      rm -f "$1"/etc/ssh/ssh_host_*
+      . /os/lib.sh; strip_nondeterminism "$1"
       chmod 0755 "$1"/usr/lib/freestar/*.sh
       chroot "$1" systemctl unmask hostapd.service
       chroot "$1" systemctl disable hostapd.service
@@ -69,7 +70,8 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
 img=$out/root-$VERSION.sqfs
 rm -f "$img"
 # mksquashfs takes every timestamp from SOURCE_DATE_EPOCH.
-mksquashfs "$root" "$img" -comp zstd -noappend -quiet
+mksquashfs "$root" "$img" -comp zstd -noappend -quiet \
+  -all-time "$SOURCE_DATE_EPOCH" -mkfs-time "$SOURCE_DATE_EPOCH"
 size_gate "$img"
 (cd "$out" && sha256sum "$(basename "$img")" > "$(basename "$img").sha256")
 cp "$root/bin/busybox" "$out/busybox"

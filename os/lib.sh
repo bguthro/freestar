@@ -63,3 +63,27 @@ reserve_gids() {
     echo "$name:!::" >> "$1/etc/gshadow"
   done
 }
+
+# freestar_version DIR: <commit date YYYYMMDD>-<sha7>[-dirty], from the git
+# tree at DIR. The commit's date, not today's: rebuilding a commit gives the
+# same version, and the same bytes.
+freestar_version() {
+  v="$(git -C "$1" show -s --format=%cd --date=format:%Y%m%d HEAD)-$(git -C "$1" rev-parse --short=7 HEAD)"
+  [ -z "$(git -C "$1" status --porcelain --untracked-files=no)" ] || v="$v-dirty"
+  echo "$v"
+}
+
+# freestar_commit_time DIR: the commit time of HEAD, seconds since the epoch.
+freestar_commit_time() { git -C "$1" show -s --format=%ct HEAD; }
+
+# strip_nondeterminism ROOT: remove what differs between two builds of the
+# same inputs (machine ids, host keys, caches, logs, bytecode).
+strip_nondeterminism() {
+  : > "$1/etc/machine-id"
+  rm -f "$1/var/lib/dbus/machine-id" "$1"/etc/ssh/ssh_host_* \
+    "$1/var/cache/ldconfig/aux-cache" "$1"/var/cache/apt/*.bin "$1"/var/cache/debconf/*-old
+  find "$1/var/log" -type f -delete 2>/dev/null
+  find "$1" -xdev -name '*.pyc' -delete
+  find "$1" -xdev -type d -name __pycache__ -empty -delete
+  return 0
+}

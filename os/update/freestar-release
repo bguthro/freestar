@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0
+"""freestar-release: make the release key, build and check release packages.
+  freestar-release keygen [--pub PATH]
+  freestar-release build --zimage Z --root R --out DIR [--version V] [--mtime N] [--key PEM]
+  freestar-release verify PKG [--pub PATH]
+The private key lives in ~/.config/freestar/release-key.pem (0600) and never
+enters the repo or an image."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from freestar_update.release_cli import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:]))
