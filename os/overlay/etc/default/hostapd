@@ -1,4 +1,6 @@
-# As on stock (docs/research/stock-host-contract.md §4). ZWO's asiair.sh
+# As on stock (docs/research/stock-host-contract.md §4), but the
+# configuration is a copy of ZWO's /home/pi/wlan0.conf, made before each
+# start by hostapd-conf.sh (hostapd.service.d/freestar.conf). ZWO's asiair.sh
 # restarts hostapd.service after it creates uap0.
-DAEMON_CONF="/home/pi/wlan0.conf"
+DAEMON_CONF="/run/freestar/hostapd.conf"
 DAEMON_OPTS="-t -f /tmp/zwo/log/hostapd.log"

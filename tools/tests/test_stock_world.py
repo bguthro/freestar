@@ -199,3 +199,38 @@ def test_stock_world_never_propagates_to_the_host():
                         "debian:trixie", "bash", "-c", PROPAGATION],
                        capture_output=True, text=True, timeout=300)
     assert r.returncode == 0 and r.stdout.strip().endswith("OK"), r.stdout + r.stderr
+
+
+def test_world_systemctl_reaches_the_host(tmp_path):
+    # Stock's systemctl (241) ignores requests in a chroot (OBSERVED
+    # 2026-12-05: "Running in chroot, ignoring request"), so asiair.sh's
+    # restarts of hostapd and dnsmasq were dropped. The override has to
+    # survive sudo (sudo -u pi asiair.sh, then its own sudo systemctl).
+    w, env = world_env(tmp_path)
+    calls = run(tmp_path, "stock-world.sh", ["run"], env)
+    for c in (c for c in calls if c.startswith("chroot")):
+        assert "SYSTEMD_IGNORE_CHROOT=1" in c, c
+    (tmp_path / "hostdev").mkdir()
+    run(tmp_path, "stock-world.sh", ["mount"], env)
+    keep = w / "etc" / "sudoers.d" / "freestar-stock-world"
+    assert keep.read_text() == 'Defaults env_keep += "SYSTEMD_IGNORE_CHROOT"\n'
+    assert oct(keep.stat().st_mode & 0o777) == "0o440"
+
+
+def test_hostapd_conf_from_stock(tmp_path):
+    # Debian 13's hostapd rejects stock's lowercase country_code (OBSERVED
+    # 2026-12-05: "Invalid country_code 'us'"); ZWO's file is never changed.
+    src = tmp_path / "wlan0.conf"
+    src.write_text("interface=uap0\ncountry_code=us\nssid=S50_test\nwpa_passphrase=secret\n")
+    dst = tmp_path / "run" / "hostapd.conf"
+    r = subprocess.run(["sh", str(LIB / "hostapd-conf.sh")], capture_output=True, text=True,
+                       env=dict(os.environ, SRC=str(src), DST=str(dst)))
+    assert r.returncode == 0, r.stderr
+    assert dst.read_text() == "interface=uap0\ncountry_code=US\nssid=S50_test\nwpa_passphrase=secret\n"
+    assert oct(dst.stat().st_mode & 0o777) == "0o600"
+    assert src.read_text().count("country_code=us") == 1
+    d = (UNITS / "hostapd.service.d" / "freestar.conf").read_text()
+    assert "ConditionFileNotEmpty=\nConditionFileNotEmpty=/home/pi/wlan0.conf" in d
+    assert "ExecStartPre=/usr/lib/freestar/hostapd-conf.sh" in d
+    default = (OVERLAY / "etc" / "default" / "hostapd").read_text()
+    assert 'DAEMON_CONF="/run/freestar/hostapd.conf"' in default

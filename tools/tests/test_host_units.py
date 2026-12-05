@@ -120,7 +120,7 @@ def test_wifi_station_runs_from_the_host():
     assert "After=freestar-early-modules.service" in w
     assert "sys-subsystem-net-devices-wlan0.device" in w
     hostapd = (OVERLAY / "etc" / "default" / "hostapd").read_text()
-    assert 'DAEMON_CONF="/home/pi/wlan0.conf"' in hostapd
+    assert 'DAEMON_CONF="/run/freestar/hostapd.conf"' in hostapd  # from /home/pi/wlan0.conf
     assert "/tmp/zwo/log/hostapd.log" in hostapd
     tmpf = (OVERLAY / "etc" / "tmpfiles.d" / "freestar.conf").read_text()
     assert re.search(r"^d /tmp/zwo/log 0777", tmpf, re.M)

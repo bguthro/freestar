@@ -56,6 +56,12 @@ do_mount() {
   mkdir -p "$T/upper" "$T/work" "$W"
   mount -t overlay -o "lowerdir=$STOCK,upperdir=$T/upper,workdir=$T/work" overlay "$W"
   mount --make-private "$W"
+  # Stock's systemctl ignores requests in a chroot; the override reaches the
+  # host's systemd (hostapd, dnsmasq, smbd, nmbd, ssh: the contract's §10)
+  # and has to survive asiair.sh's sudo. In the RAM layer only.
+  mkdir -p "$W/etc/sudoers.d"
+  echo 'Defaults env_keep += "SYSTEMD_IGNORE_CHROOT"' > "$W/etc/sudoers.d/freestar-stock-world"
+  chmod 0440 "$W/etc/sudoers.d/freestar-stock-world"
   for d in /proc /sys /run /tmp /home/pi /boot/Image; do
     mkdir -p "$W$d"
     bind "$d" "$W$d"
@@ -75,7 +81,7 @@ do_mount() {
 
 ch() {
   chroot "$W" /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-    HOME=/root LANG=C.UTF-8 "$@"
+    HOME=/root LANG=C.UTF-8 SYSTEMD_IGNORE_CHROOT=1 "$@"
 }
 
 do_run() {
