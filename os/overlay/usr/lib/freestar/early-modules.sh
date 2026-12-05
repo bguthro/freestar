@@ -4,8 +4,8 @@
 # (freestar-camera.service). docs/research/stock-host-contract.md §3.
 #
 # Wi-Fi is the unit's own bcmdhd from stock p6 (its firmware is found through
-# /vendor/etc/firmware, a link to stock p6's /lib/firmware), unless this boot
-# tries ours: /home/pi/freestar/try-open (one module name per line) lists
+# /vendor/etc/firmware -> /run/freestar/wifi-firmware, wifi-firmware.sh),
+# unless this boot tries ours: /home/pi/freestar/try-open (one module name per line) lists
 # open drivers to load for this boot only. The list is consumed, and synced,
 # before any module loads, so a driver that hangs the boot is not tried
 # again; it is handed on in /run for the camera unit (ak09915). If ours
@@ -29,6 +29,10 @@ if [ -f "$TRY" ]; then
   fi
 fi
 trying() { [ -f "$TRYOPEN" ] && grep -qx "$1" "$TRYOPEN"; }
+
+# Where bcmdhd finds its firmware: stock p6's, or Freestar's own copy of the
+# unit's files for a boot that lists wifi-firmware. Never fails.
+TRYOPEN=$TRYOPEN sh "${WIFI_FW:-/usr/lib/freestar/wifi-firmware.sh}"
 
 modprobe exfat
 if trying bcmdhd; then

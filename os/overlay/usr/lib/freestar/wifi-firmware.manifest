@@ -1,0 +1,12 @@
+# The Wi-Fi/BT firmware files Freestar keeps its own copy of (P3 Task 11),
+# copied from the unit's stock p6 /lib/firmware into p6:/freestar/firmware/
+# by wifi-firmware.sh. No public copy of these exists (searched 2026-12-05,
+# docs/validation/updates.md), so they are never fetched or shipped: each
+# unit's own are used. The sha256 values are the test S50's (firmware 7.75,
+# OBSERVED 2026-12-05); a unit whose files differ keeps its own, and the
+# difference is logged.
+#    name                  sha256                                                            size
+file fw_bcm43456c5_ag.bin  4e0d27ab7486d419f2e2c2ef473dad775df9a046428cf0bd2c46fbd80c5c7da9 606190  # Wi-Fi chip firmware 7.45.96.125
+file nvram_ap6256.txt      5296a5d739f28a2a4467b7bfa25bf6ec1331abfcdf12265f72d72aad5ea2eecd 2874    # the chip's board settings
+file BCM4345C5.hcd         75c05deecd707bdb174b6706e3aa84cffef0f4e29fd47f3200434465f51df2a6 59708   # Bluetooth; the stock world still reads its own
+link nvram.txt nvram_ap6256.txt   # stock's driver asks for nvram.txt

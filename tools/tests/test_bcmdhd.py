@@ -175,10 +175,12 @@ def early(tmp_path, try_text=None, fail=()):
         f'echo "insmod $1 ($s)" >> "{calls}"\ngrep -qxF "$1" "{failf}" && exit 1\nexit 0\n')
     (bin_ / "modprobe").write_text(f'#!/bin/sh\necho "modprobe $*" >> "{calls}"\n')
     (bin_ / "sync").write_text(f'#!/bin/sh\necho sync >> "{calls}"\n')
+    (bin_ / "wifi-fw").write_text(f'#!/bin/sh\necho "wifi-firmware $TRYOPEN" >> "{calls}"\n')
     for f in bin_.iterdir():
         f.chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", STOCK="/stockp6",
-               TRY=str(tryf), TRYOPEN=str(tmp_path / "run" / "try-open"), OPEN="/open")
+               TRY=str(tryf), TRYOPEN=str(tmp_path / "run" / "try-open"), OPEN="/open",
+               WIFI_FW=str(bin_ / "wifi-fw"))
     r = subprocess.run(["sh", str(LIB / "early-modules.sh")], env=env, capture_output=True, text=True)
     return r, (calls.read_text().splitlines() if calls.exists() else []), tryf
 

@@ -84,6 +84,13 @@ from the unit's own stock root (p6).
     load, the unit's loads instead. Ours sits outside `/lib/modules`, so
     nothing else ever loads it.
   - `ak09915`: the camera unit loads our compass driver instead of stock's.
+  - `wifi-firmware`: Wi-Fi reads its firmware from Freestar's own copy of
+    the unit's files (`p6:/freestar/firmware/`), instead of from stock p6.
+    The copy is made from stock p6 on the first boot without one, checked
+    against its `SHA256SUMS` every boot, and made again if it fails; the
+    files and the test S50's checksums are listed in
+    `/usr/lib/freestar/wifi-firmware.manifest`. No public copy of these
+    files exists, so each unit's own are used.
 
   ```sh
   ssh pi@HOST 'echo bcmdhd > ~/freestar/try-open && sync && sudo reboot'

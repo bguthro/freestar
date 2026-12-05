@@ -45,7 +45,7 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         -G adm,dialout,cdrom,sudo,audio,video,plugdev,users,input,netdev,spi,i2c,gpio pi"' \
   --customize-hook='. /os/lib.sh; align_gids "$1"' \
   --customize-hook='mkdir -p "$1"/home/pi "$1"/boot/Image "$1"/vendor/etc
-      ln -s /run/freestar/stock-p6/lib/firmware "$1"/vendor/etc/firmware' \
+      ln -s /run/freestar/wifi-firmware "$1"/vendor/etc/firmware' \
   --customize-hook=". /os/lib.sh; install_modules $kout \"\$1\" $krel
       chroot \"\$1\" depmod -a $krel
       # Fail if depmod did not see the kernel tree (2026-12-04: it saw only updates/).

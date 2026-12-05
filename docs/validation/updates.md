@@ -26,7 +26,25 @@ Evidence labels as elsewhere in `docs/validation/`.
   that route an upload from `zwoair_updater` to the gate are not built. A
   release is delivered over SSH instead: copy it to the scope, then
   `sudo freestar install PKG` (same gate, same installer).
-- **The firmware manifest (Task 11).** Facts gathered for it are below.
+- **The firmware manifest (Task 11) on the unit.** Built and host-tested
+  (below).
+
+## Wi-Fi/BT firmware (Task 11)
+
+- No public copy of the unit's files was found (2026-12-05): Armbian,
+  Radxa, Orange Pi, CoreELEC, LibreELEC and Joshua-Riek firmware repos with
+  their file history, and about 30 public `rkwifibt` copies, every branch.
+  Public Wi-Fi firmware versions: 7.45.96.2, .27, .34, .61, .68, .91, .150,
+  .201, .203; the unit's is .125 (Jan 2022). No public `nvram_ap6256.txt`
+  (2,874 bytes, dated Mar 2023 on the unit) or `BCM4345C5.hcd` (59,708
+  bytes) matches. The one match is `fw_bcm43456c5_ag_apsta.bin` (.61), which
+  the unit has but doesn't load. The unit has no `clm_bcm43456c5_ag.blob`.
+- So Freestar copies the unit's own files (owner's choice): `wifi-firmware.sh`
+  makes `p6:/freestar/firmware/` from stock p6, and
+  `/usr/lib/freestar/wifi-firmware.manifest` records the names and the test
+  S50's checksums. Nothing is fetched or shipped.
+- The copy is used only for a boot whose `try-open` lists `wifi-firmware`;
+  stock p6's files stay the default.
 
 ## `bcmdhd` from public source (Task 10)
 
