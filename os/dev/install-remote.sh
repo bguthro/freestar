@@ -24,7 +24,7 @@ root)
   trap 'sync; mount -o remount,ro "$R/"' EXIT
   mount -o remount,rw "$R/"
   d=$R/freestar
-  mkdir -p "$d/roots" "$d/overlay"
+  mkdir -p "$d/roots"
   tmp=$d/roots/.$v.sqfs.tmp
   head -c "$size" > "$tmp"
   got=$(sha < "$tmp")

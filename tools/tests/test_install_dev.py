@@ -47,6 +47,8 @@ def test_root_install(tmp_path):
     assert p.returncode == 0, p.stderr
     assert (r / "freestar" / "roots" / "v1.sqfs").read_bytes() == data
     assert (r / "freestar" / "current").read_text() == "v1\n"
+    # P3: each release makes its own overlays/<v>; P2's overlay/ is not made.
+    assert not (r / "freestar" / "overlay").exists()
     c = calls.read_text().splitlines()
     assert c[0] == f"mount -o remount,rw {r}/" and c[-1] == f"mount -o remount,ro {r}/"
     # Nothing outside /freestar was written.

@@ -28,8 +28,6 @@ Evidence labels as elsewhere in `docs/validation/`.
   `sudo freestar install PKG` (same gate, same installer).
 - **`bcmdhd` from source and the firmware manifest (Tasks 10 and 11).**
   Facts gathered for them are below.
-- **On the unit (Task 13).** Release A is installed but has not booted:
-  see the next section.
 
 ## The unit, 2026-12-05 (OBSERVED)
 
@@ -45,8 +43,8 @@ Evidence labels as elsewhere in `docs/validation/`.
 - p3 = the unit's stock `boot.img` with A's kernel (P3 initramfs), sha256
   `9752a118fd452a750ab51c3852ca40484f7fab22ab9910422f7e1977d9bbd695`, read
   back OK. p6 is 86% full (672 MB free).
-- **Not armed and not rebooted.** The scope was still running stock. The next
-  boot runs our kernel and, unarmed, boots stock p6 (the P2-validated path).
+- `os/dev/install-remote.sh` (P2) still made an empty `overlay/`; removed
+  from the script and the unit.
 
 ## Wi-Fi on stock (OBSERVED 2026-12-05, runtime only)
 
@@ -67,19 +65,25 @@ Evidence labels as elsewhere in `docs/validation/`.
 - Stock `wpa_supplicant` v2.8.20260317.
 - 4.19's partition uevent has `PARTN` and `PARTNAME`, no `PARTUUID`.
 
-## Next, with the owner present
+## On the unit, owner present (OBSERVED 2026-12-05)
 
-1. Arm one boot and reboot:
-   `ssh pi@HOST 'touch /home/pi/freestar/boot-freestar && sync && sudo reboot'`.
-   Expected: SSH back within about 2 minutes, then `freestar status` shows
-   `current: 20261204-b357e80`, `tries: 0` (confirmed), and `seestar_alp`
-   answers as in P2.
-2. If good: `touch /home/pi/freestar/enabled`, then reboot. Expected: Freestar
-   again, with nothing armed.
-3. Release B (the current commit): copy `freestar-<v>.iscope.sign` to the
-   scope (into `/home/pi`, not `/tmp`, which is RAM), then
-   `sudo freestar install /home/pi/freestar-<v>.iscope.sign`. Expected: it
-   reboots into B; `freestar status` shows B confirmed, `previous` A.
-4. `sudo freestar rollback`. Expected: A, confirmed.
-5. The end state is the owner's: stay on Freestar, or `sudo freestar stock`
-   and restore stock p3 (`b61262ba…`).
+Times are from the scope's clock; "confirmed" means `freestar status` showed
+`tries: 0` and `pending: no`, and the confirm unit had finished.
+
+| step | result |
+|---|---|
+| One armed boot of A (`b357e80`) | Freestar (Debian 13), `boot.log`: `FREESTAR 20261204-b357e80 (try 1)`. SSH about 30 s after the reboot; confirm unit finished 19 s after boot; wlan0 and uap0 up; `zwoair_imager` running. Flag consumed. |
+| `touch enabled`, reboot, nothing armed | Freestar again, confirmed. p6 mounted with no journal recovery: the shutdown pivot left it clean. |
+| B (`93e3181`, package sha256 `c6f377fe…8b51`) copied with `scp` (the scope has no `rsync`), `sudo freestar install` | gate and install took 20 s (`INSTALL` 13:33:57, `INSTALLED` 13:34:17); `pending: yes`, `previous` A; rebooted itself. B booted (try 1) and logged `CONFIRMED` 36 s after the install finished. The prune removed the unbooted `13cedd0` and P2 roots. |
+| `sudo freestar rollback` | `ROLLBACK 93e3181 -> b357e80`; A booted and confirmed. |
+| `sudo freestar rollback` again (roll forward) | B booted and confirmed; no failed units. |
+
+Not exercised on the unit: automatic rollback after two unconfirmed boots,
+the 10-minute watchdog, the stock-once fallback, and Wi-Fi write-back (all
+covered by host tests only).
+
+End state: B (`20261204-93e3181`) current and confirmed, A previous,
+`enabled` set (Freestar boots by default). p6 599 MB free, p5 252 MB free.
+To go back to stock: `sudo freestar stock`, then restore stock p3
+(`os/dev/install-dev.sh HOST - --flash-boot out/stock/boot.img`, sha256
+`b61262ba…`).
