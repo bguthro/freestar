@@ -202,6 +202,9 @@ def test_init_armed_boots_freestar(tmp_path):
     ("loop fails", {}, "losetup"),
     ("squashfs mount fails", {}, "mount-squashfs"),
     ("overlay mount fails", {}, "mount-overlay"),
+    ("/run tmpfs fails", {}, "mount-tmpfs"),           # P3 Task 12
+    ("stock-p6 view fails", {}, "mount-p6"),
+    ("system bind fails", {}, "mount-freestar"),
 ])
 def test_init_every_failure_falls_back_to_stock(tmp_path, case, tree, fail):
     armed = tree.get("p5", True)
@@ -449,3 +452,15 @@ def test_shutdown_unmounts_p6_then_acts(tmp_path, verb, act):
     ro = calls.index("mount -o remount,ro /oldroot/run/freestar/p6")
     assert ro < calls.index("umount -l /oldroot") < calls.index(f"losetup -d {s}/dev/loop0")
     assert calls[-2:] == ["sync", act]
+
+
+def test_init_gives_up_waiting_for_rootfs(tmp_path):
+    # No partition named rootfs: after 60 s (600 waits of 0.1 s) it logs
+    # FATAL instead of waiting forever. 4.19 has no PARTUUID in the uevent
+    # (OBSERVED 2026-12-05), so root=PARTUUID= cannot be matched there.
+    s = make_tree(tmp_path, enabled=True)
+    (s / "sys" / "class" / "block" / "mmcblk0p6").joinpath("uevent").write_text(
+        "DEVNAME=mmcblk0p6\nPARTNAME=other\n")
+    calls, log = run(tmp_path, s)
+    assert "FATAL no rootfs partition" in log
+    assert not any(c.startswith("switch_root") for c in calls)

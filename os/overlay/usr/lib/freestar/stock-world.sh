@@ -26,6 +26,7 @@ HOSTDEV=${HOSTDEV:-/dev}
 SYSFS=${SYSFS:-/sys}
 ZLOG=${ZLOG:-/tmp/zwo/log}
 OTP=${OTP:-/sys/bus/nvmem/devices/rockchip-otp0/nvmem}
+IMAGES=/boot/Image
 
 excluded() {
   case $1 in
@@ -43,10 +44,17 @@ images_dev() {
   return 1
 }
 
+# is_block NAME: a block device, by kind or by the kernel's list, whatever
+# its name (the name filter above is only the first line of defence).
+is_block() {
+  [ -b "$HOSTDEV/$1" ] || [ -e "$SYSFS/class/block/$1" ]
+}
+
 copy_dev() {  # copy_dev DST
   for e in "$HOSTDEV"/*; do
     [ -e "$e" ] || [ -L "$e" ] || continue
     excluded "${e##*/}" && continue
+    is_block "${e##*/}" && continue
     cp -an "$e" "$1"/
   done
   # The one block device the world gets: p8, which the imager exports over
@@ -67,6 +75,11 @@ bind() {
 }
 
 do_mount() {
+  # Without p8 at /boot/Image, the world's images would land on p6.
+  if ! mountpoint -q "$IMAGES"; then
+    echo "stock-world: p8 is not mounted at $IMAGES; not starting" >&2
+    exit 1
+  fi
   mkdir -p "$T"
   mount -t tmpfs -o mode=0755 tmpfs "$T"
   mount --make-private "$T"

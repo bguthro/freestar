@@ -212,8 +212,12 @@ mount -t proc proc "$S/proc"
 mount -t sysfs sysfs "$S/sys"
 mount -t devtmpfs devtmpfs "$S/dev"
 
-# rootwait: wait for the eMMC as long as it takes, as the kernel would.
+# rootwait, by GPT name: 4.19's uevent has no PARTUUID (OBSERVED 2026-12-05),
+# so root=PARTUUID= cannot be matched here. Give up after 60 s.
+n=0
 until p6=$(part_dev rootfs); do
+  n=$((n + 1))
+  [ "$n" -ge 600 ] && { p6=; break; }
   sleep 0.1
 done
 

@@ -19,8 +19,8 @@ def fakes(tmp_path, extra=None):
     calls = tmp_path / "calls"
     for f in LOG_FAKES:
         body = f'echo "{f} $*" >> "{calls}"\n'
-        if f == "mountpoint":
-            body += "exit 1\n"
+        if f == "mountpoint":  # p8 is mounted; nothing else is
+            body += 'case "$*" in *" /boot/Image") exit 0;; esac\nexit 1\n'
         (bin_ / f).write_text("#!/bin/sh\n" + body)
         os.chmod(bin_ / f, 0o755)
     for name, body in (extra or {}).items():
@@ -191,6 +191,7 @@ set -e
 mount --make-rshared /
 mount -t tmpfs tmpfs /run && mount --make-shared /run
 mkdir -p /run/freestar/system /home/pi /boot/Image /run/credentials
+mount -t tmpfs tmpfs /boot/Image  # p8, as on the unit: the world needs it mounted
 echo keep > /run/freestar/system/marker
 mkdir -p /run/freestar/stock-p6
 for d in proc sys run tmp dev home/pi boot/Image freestar usr/bin bin; do mkdir -p /run/freestar/stock-p6/$d; done
@@ -257,3 +258,55 @@ def test_hostapd_conf_from_stock(tmp_path):
     assert "ExecStartPre=/usr/lib/freestar/hostapd-conf.sh" in d
     default = (OVERLAY / "etc" / "default" / "hostapd").read_text()
     assert 'DAEMON_CONF="/run/freestar/hostapd.conf"' in default
+
+
+# --- P3 Task 12: P2 review leftovers ----------------------------------------
+
+def test_stock_world_needs_p8_mounted(tmp_path):
+    # Without p8 at /boot/Image the world's images would land on p6.
+    w, env = world_env(tmp_path)
+    (tmp_path / "hostdev").mkdir()
+    bin_, calls = fakes(tmp_path, {"mountpoint": 'echo "mountpoint $*" >> "$CALLS"\nexit 1\n'})
+    e = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", CALLS=str(calls), **env)
+    for cmd in ("mount", "start"):
+        r = subprocess.run(["sh", str(LIB / "stock-world.sh"), cmd], env=e, capture_output=True,
+                           text=True)
+        assert r.returncode != 0 and "/boot/Image" in r.stderr, cmd
+    assert not any(c.startswith("mount ") for c in calls.read_text().splitlines())
+    u = (UNITS / "freestar-stock-world.service").read_text()
+    assert "Requires=home-pi.mount boot-Image.mount" in u
+
+
+def test_stock_dev_skips_every_block_device_but_p8(tmp_path):
+    # By kind, not only by name: any block device the host has (here an
+    # unexpected "sda" and "zram0") stays out; p8 alone goes in.
+    host = tmp_path / "hostdev"
+    host.mkdir()
+    sysfs = tmp_path / "sysfs"
+    for dev, name in (("mmcblk0p8", "seestar"), ("sda", None), ("zram0", None)):
+        (host / dev).write_text(dev)
+        d = sysfs / "class" / "block" / dev
+        d.mkdir(parents=True)
+        (d / "uevent").write_text(f"DEVNAME={dev}\n" + (f"PARTNAME={name}\n" if name else ""))
+    (host / "video0").write_text("v")
+    dst = tmp_path / "out"
+    run(tmp_path, "stock-world.sh", ["copy-dev", str(dst)], {"HOSTDEV": str(host), "SYSFS": str(sysfs)})
+    assert sorted(p.name for p in dst.iterdir()) == ["mmcblk0p8", "video0"]
+
+
+def test_ak09915_try_open(tmp_path):
+    sysfs = tmp_path / "sys"
+    for p in ("module/video_rkcif/parameters/clr_unready_dev",
+              "module/video_rkisp/parameters/clr_unready_dev",
+              "devices/platform/rkcif_mipi_lvds/compact_test"):
+        (sysfs / p).parent.mkdir(parents=True, exist_ok=True)
+        (sysfs / p).write_text("0\n")
+    tryopen = tmp_path / "try-open"
+    modinfo = {"modinfo": 'case "$*" in *ak09915*) echo industrialio;; *) echo;; esac\n'}
+    env = {"STOCK": "/stockp6", "SYSFS": str(sysfs), "OURS": "/ours", "TRYOPEN": str(tryopen)}
+    calls = run(tmp_path, "camera-modules.sh", [], env, modinfo)
+    assert calls[-1] == "modprobe -d /stockp6 ak09915"
+    tryopen.write_text("bcmdhd\nak09915\n")
+    (tmp_path / "calls").unlink()
+    calls = run(tmp_path, "camera-modules.sh", [], env, modinfo)
+    assert calls[-2:] == ["modprobe -d /stockp6 industrialio", "insmod /ours/ak09915.ko"]
