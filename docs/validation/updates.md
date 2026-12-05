@@ -27,8 +27,6 @@ Evidence labels as elsewhere in `docs/validation/`.
   release is delivered over SSH instead: copy it to the scope, then
   `sudo freestar install PKG` (same gate, same installer).
 - **The firmware manifest (Task 11).** Facts gathered for it are below.
-- **`bcmdhd` from source (Task 10) on the unit.** Built and host-tested
-  (below); not yet tried on the unit.
 
 ## `bcmdhd` from public source (Task 10)
 
@@ -50,7 +48,29 @@ Evidence labels as elsewhere in `docs/validation/`.
   config); and its chip table maps 4345 rev 9 to `bcm43456c5_ag`, which is
   the `fw_bcm43456c5_ag.bin` stock loads.
 - Loaded only for a boot whose `~/freestar/try-open` lists `bcmdhd`
-  (`os/README.md`), so it is opt-in until it has run on the unit.
+  (`os/README.md`), so it is opt-in.
+
+### On the unit, owner present (OBSERVED 2026-12-05)
+
+Release C (`20261205-bab0a82`) installed with `install-dev.sh`, p3 = B's
+boot image (sha256 `9752a118…`, read back OK; the initramfs is unchanged
+since B). Three armed boots: ZWO's driver, ours, ZWO's again.
+
+| | ZWO's (101.10.361.29) | ours (101.10.361.28) |
+|---|---|---|
+| loaded by | `early-modules.sh`, stock p6 | `early-modules.sh`: "bcmdhd: ours (/usr/lib/freestar/modules/bcmdhd.ko), this boot only"; `try-open` consumed from p5 |
+| chip firmware | 7.45.96.125 (`g9814eece`) | same |
+| files | — | `fw_bcm43456c5_ag.bin`, `nvram_ap6256.txt`, `clm_bcm43456c5_ag.blob` (stock's `nvram.txt` is a link to `nvram_ap6256.txt`: the same file) |
+| MAC addresses | wlan0 `c0:f5:…`, uap0 `c2:f5:…` | same |
+| wlan0 | 5 GHz (5240 MHz), 180 Mbit/s, same IPv4 | same |
+| uap0 (the scope's AP) | up, channel 48, 40 MHz | same |
+| wpa_supplicant | connected, then disconnected by the scope (reason 3) about 5.5 s later as hostapd started, reconnected 2.5 s after | same, both times |
+| ping (20) | 0% loss, avg 64 ms | 0% loss, avg 80 ms (min 32, max 158: power-save spread) |
+| 40 MB over SSH, to / from the scope | 4.0 s / 8.8 s | 4.0 s / 9.0 s |
+| release confirmed, `zwoair_imager` running, no failed units | yes | yes |
+| driver errors at load | `config.txt` missing (ignored), preserve log, country-code event, 6 GHz bw_cap, roamscan | `config.txt` missing, preserve log, country-code event, rtt proxd |
+
+The next boot after ours loaded ZWO's again, as designed.
 - Found on the way: nothing copied `~/freestar/try-open` to `/run`, so the
   one-boot `ak09915` trial never took effect. `early-modules.sh` does it now.
 
