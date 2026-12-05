@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/freestar-logo.png" alt="Freestar logo: two gold stars joined by a streak, inside a white ring" width="200"></p>
+
 # Freestar
 
 An open-source operating system for ZWO Seestar smart telescopes — a **right-to-repair / software-freedom** project. The goal is a Seestar that answers to its owner and does everything the stock device does today, with a path to owning the full Linux stack over time.
