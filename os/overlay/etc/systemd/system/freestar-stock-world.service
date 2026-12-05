@@ -9,6 +9,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/freestar/stock-world.sh start
 ExecStop=/usr/lib/freestar/stock-world.sh stop
+ExecStopPost=/usr/lib/freestar/stock-world.sh stop
 TimeoutStartSec=180
 
 [Install]

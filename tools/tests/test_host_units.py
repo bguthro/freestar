@@ -94,7 +94,10 @@ def test_camera_modules_do_not_autoload():
     t = (OVERLAY / "etc" / "modprobe.d" / "freestar-camera.conf").read_text()
     # The ISP modules too: stock loads them from rc.local, never by alias, and
     # once the kernel tree is indexed ours could autoload before the network.
-    for m in ("imx462", "video_rkcif", "ak09915", "video_rkisp", "video_rkispp"):
+    # Likewise the MIPI PHY (camera path) and the IMU: once the kernel tree is
+    # indexed, our builds of them would autoload, and only stock's have run.
+    for m in ("imx462", "video_rkcif", "ak09915", "video_rkisp", "video_rkispp",
+              "phy_rockchip_mipi_rx", "inv_mpu6050_i2c"):
         assert re.search(rf"^blacklist {m}$", t, re.M), m
 
 

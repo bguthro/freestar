@@ -116,6 +116,7 @@ def test_camera_modules_order(tmp_path):
                 {"modinfo": 'case "$*" in *imx462*) echo v4l2-fwnode;; *video_rkcif*) echo videobuf2-dma-contig,v4l2-fwnode;; *) echo;; esac\n'})
     seq = [c for c in calls if c.startswith(("modprobe", "insmod", "sleep"))]
     assert seq == [
+        "modprobe -d /stockp6 phy-rockchip-mipi-rx",
         "modprobe -d /stockp6 v4l2-fwnode",
         "insmod /ours/imx462.ko",
         "modprobe -d /stockp6 videobuf2-dma-contig",
@@ -124,7 +125,10 @@ def test_camera_modules_order(tmp_path):
         "modprobe -d /stockp6 video_rkisp",
         "modprobe -d /stockp6 video_rkispp",
         "sleep 3",
-        "modprobe ak09915",
+        # Stock's: our ak09915 has never run on the unit, and the camera path
+        # is only stock binaries plus the two validated open drivers.
+        "modprobe -d /stockp6 inv-mpu6050-i2c",
+        "modprobe -d /stockp6 ak09915",
     ], seq
     assert (sysfs / "module/video_rkcif/parameters/clr_unready_dev").read_text() == "1\n"
     assert (sysfs / "module/video_rkisp/parameters/clr_unready_dev").read_text() == "1\n"
@@ -138,6 +142,8 @@ def test_units_order():
     assert "After=freestar-camera.service" in sw and "Requires=home-pi.mount" in sw
     assert "ExecStart=/usr/lib/freestar/stock-world.sh start" in sw
     assert "ExecStop=/usr/lib/freestar/stock-world.sh stop" in sw
+    # A oneshot whose start fails never runs ExecStop: unmount anyway.
+    assert "ExecStopPost=/usr/lib/freestar/stock-world.sh stop" in sw
     b = (OVERLAY.parent / "build.sh").read_text()
     assert "freestar-camera.service" in b and "freestar-stock-world.service" in b
 

@@ -63,6 +63,14 @@ Armed with `touch ~/freestar/boot-freestar`, then rebooted. **Pass.**
 | modules | `bcmdhd` (the unit's own, from stock p6), `exfat`, `eaf`, `pwm_gpio`, `pwrled_gpio`. `imx462`, `video_rkcif` and `ak09915` stay unloaded, as intended (blacklisted from autoload until the late camera unit) |
 | `boot.log` | `FREESTAR p2-20261204-5050821`, and the flag is gone (one-shot) |
 
+**Correction (2026-12-05):** the module set on this boot wasn't the result
+of the blacklist. The build had installed the kernel's module tree at
+`/usr/lib/modules/kernel/` instead of `/usr/lib/modules/4.19.111/kernel/`,
+so `depmod` indexed only `updates/` (our open drivers). No in-tree module
+could load. This was fixed in `dc1589b`, and the build now fails if `depmod`
+misses the kernel tree. The `Failed to find module` warnings below have the
+same cause.
+
 **Warnings in the journal, none blocking:**
 - systemd says the kernel is older than its 5.4 baseline (expected);
 - `autofs4` is missing;
