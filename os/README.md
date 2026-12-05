@@ -32,8 +32,9 @@ from the unit's own stock root (p6).
    This writes `out/os/root-<version>.sqfs` with its `.sha256`, and
    `out/os/busybox`.
    - It fails above 400 MiB (spec §7.1). The first build was 97 MiB.
-   - Two builds from the same commit give the same bytes. The version
-     includes the build date, so builds on the same day match.
+   - Two builds from the same commit give the same bytes (OBSERVED
+     2026-12-05; `os/check-reproducible.sh` checks it). The version is
+     `<commit date>-<sha7>`, with `-dirty` for an uncommitted tree.
 3. **Initramfs, then a kernel with it embedded:**
    ```sh
    os/initramfs/build.sh out/os/busybox out/initramfs
@@ -104,3 +105,30 @@ ssh pi@seestar.local sudo reboot
 - **Back to stock:** power-cycle, or reboot without arming. To restore stock
   p3 as well: `os/dev/install-dev.sh seestar.local - --flash-boot out/stock/boot.img`
   (stock sha256 `b61262ba…`), or `freestar-restore`.
+
+## Updates and rollback (P3)
+
+`docs/superpowers/plans/2026-12-05-freestar-p3-updates-and-wifi.md`,
+`docs/validation/updates.md`.
+
+- **Boot Freestar by default:** `touch /home/pi/freestar/enabled`. The
+  initramfs counts boots in `p6:/freestar/tries`; `freestar-confirm.service`
+  resets the count once the stock world is up and wlan0 or uap0 has an
+  address. After two unconfirmed boots, a new release rolls back to the
+  previous one; a confirmed release boots stock instead. A new release
+  still unconfirmed 10 minutes after boot reboots itself.
+- **Commands on the scope:** `freestar status`, `sudo freestar rollback`,
+  `sudo freestar stock` (stop booting Freestar, reboot), and
+  `sudo freestar install PKG`.
+- **Making a release** (on the computer; the key is
+  `~/.config/freestar/release-key.pem`, back it up):
+  ```sh
+  os/update/freestar-release build --zimage out/p3i/zImage \
+    --root out/os/root-<version>.sqfs --out out/release
+  os/update/freestar-release verify out/release/freestar-<version>.iscope.sign
+  ```
+  Deliver it over SSH: copy it to `/home/pi/` and run `sudo freestar install`.
+  The OTA route through ZWO's updater is not built yet.
+- **Leaving the stock fallback** (a confirmed release that failed twice keeps
+  booting stock): under stock, `sudo mount -o remount,rw /`,
+  `sudo rm /freestar/tries`, `sudo mount -o remount,ro /`, reboot.

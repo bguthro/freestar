@@ -1,0 +1,83 @@
+# Freestar P3: updates, rollback, and the unit
+
+Plan: `docs/superpowers/plans/2026-12-05-freestar-p3-updates-and-wifi.md`.
+Evidence labels as elsewhere in `docs/validation/`.
+
+## What is done and how it was checked
+
+| item | evidence |
+|---|---|
+| Boot counter, automatic rollback, per-release overlays (initramfs) | host tests, `tools/tests/test_initramfs.py` |
+| Shutdown pivot: p6 remounted read-only, loop released, before reboot | host tests (fakes); not yet seen on the unit |
+| Release packages (`freestar-release keygen/build/verify`), Ed25519 manifest | host tests, `test_release_package.py` |
+| The gate: refuses bad signature, hash, model, arch, size, layout; names ZWO packages and runs nothing in them | host tests, `test_gate.py` |
+| Installer from the unit's own p3; every step atomic or repeatable; `freestar rollback` | host tests, `test_install.py` |
+| `freestar status/confirm/rollback/stock/install`, confirm unit, 10-minute unconfirmed watchdog | host tests, `test_freestar_cli.py` |
+| Wi-Fi saves written back to p5 in stock's form, merged if p5 changed | host tests, `test_wpa.py` |
+| P2 review leftovers (p8 required, block-device filter, rootfs wait limit) | host tests |
+| Root image byte-reproducible | OBSERVED (2026-12-05): two builds of `a6a1f8a` both gave sha256 `d8a7a200f14596c22e9b8faab6a8537e7125605857ccc2562edcb37929bc4c46` (100,728,832 bytes) |
+
+601 host tests pass at `b0e9eb7`.
+
+## Not done
+
+- **The OTA route (Tasks 1 and 7).** The research for the update path was
+  stopped by an automated safeguard before it wrote anything, so the stand-ins
+  that route an upload from `zwoair_updater` to the gate are not built. A
+  release is delivered over SSH instead: copy it to the scope, then
+  `sudo freestar install PKG` (same gate, same installer).
+- **`bcmdhd` from source and the firmware manifest (Tasks 10 and 11).**
+  Facts gathered for them are below.
+- **On the unit (Task 13).** Release A is installed but has not booted:
+  see the next section.
+
+## The unit, 2026-12-05 (OBSERVED)
+
+- Old P2 roots removed from `p6:/freestar/roots/` (all but
+  `p2-20261205-36a2de4`) to free space: 397 MB → 880 MB free on p6.
+- P2's writable layer moved aside to `p6:/freestar/overlay.p2` (kept). It held
+  the P2 root's `ld.so.cache` and dpkg state; a new release starts empty
+  (spec §5.2).
+- Release A, root `20261204-13cedd0` (108,920,832 bytes), installed with
+  `os/dev/install-dev.sh`; `current` = `20261204-13cedd0`.
+- p3 = the unit's stock `boot.img` with A's kernel (P3 initramfs), sha256
+  `2c0017a498eb62d7a5c3e4a578f2d0c8f2b3cd1d81d2d8384abada908d629e7c`, read
+  back OK.
+- **Not armed and not rebooted.** The scope was still running stock. The next
+  boot runs our kernel and, unarmed, boots stock p6 (the P2-validated path).
+
+## Wi-Fi on stock (OBSERVED 2026-12-05, runtime only)
+
+- `bcmdhd` 101.10.361.29 (`wlan=r892223-20221214-2`, `20251017-ACS`), built from
+  `drivers/net/wireless/rockchip_wlan/rkwifi/bcmdhd_wifi6`. Module parameters
+  `firmware_path`, `nvram_path`, `clm_path` empty; `op_mode=0`.
+- Chip 4345 rev 9; firmware 7.45.96.125 (`g9814eece`); CLM 9.2.9.
+- Paths the driver chose: firmware `/vendor/etc/firmware/fw_bcm43456c5_ag.bin`
+  (606,190 bytes, sha256 `4e0d27ab7486d419f2e2c2ef473dad775df9a046428cf0bd2c46fbd80c5c7da9`),
+  nvram `/vendor/etc/firmware/nvram.txt` (2,874 bytes, `#AP6256_NVRAM_V1.4_06112021`),
+  CLM `clm_bcm43456c5_ag.blob`, config `config.txt`.
+- Other files: `fw_bcm43456c5_ag_apsta.bin` sha256
+  `7978727a783db09f44de2e87b3348adf0fa0b1c6f85ee093545f94f0e57f180f`;
+  `nvram_ap6256.txt` sha256
+  `5296a5d739f28a2a4467b7bfa25bf6ec1331abfcdf12265f72d72aad5ea2eecd`;
+  `BCM4345C5.hcd` sha256
+  `75c05deecd707bdb174b6706e3aa84cffef0f4e29fd47f3200434465f51df2a6`.
+- Stock `wpa_supplicant` v2.8.20260317.
+- 4.19's partition uevent has `PARTN` and `PARTNAME`, no `PARTUUID`.
+
+## Next, with the owner present
+
+1. Arm one boot and reboot:
+   `ssh pi@HOST 'touch /home/pi/freestar/boot-freestar && sync && sudo reboot'`.
+   Expected: SSH back within about 2 minutes, then `freestar status` shows
+   `current: 20261204-13cedd0`, `tries: 0` (confirmed), and `seestar_alp`
+   answers as in P2.
+2. If good: `touch /home/pi/freestar/enabled`, then reboot. Expected: Freestar
+   again, with nothing armed.
+3. Release B (the current commit): copy `freestar-<v>.iscope.sign` to the
+   scope (into `/home/pi`, not `/tmp`, which is RAM), then
+   `sudo freestar install /home/pi/freestar-<v>.iscope.sign`. Expected: it
+   reboots into B; `freestar status` shows B confirmed, `previous` A.
+4. `sudo freestar rollback`. Expected: A, confirmed.
+5. The end state is the owner's: stay on Freestar, or `sudo freestar stock`
+   and restore stock p3 (`b61262ba…`).
