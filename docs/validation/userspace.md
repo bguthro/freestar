@@ -193,18 +193,20 @@ The phone app was not used: opening it starts a firmware upgrade.
   This is the route `seestar_alp` uses to fetch images.
 - **systemd:** `running`, with no failed units.
 
-**USB-C to a Mac: no drive appears, on Freestar or on stock.** With a
-cable to the Mac, the controller sees a host (`USB_SDP_CHARGER`). It then
-logs 36 `device reset`s and stays in `default` state at full speed, and the
-Mac shows no disk. The result was identical in three configurations, with
-the same cable and the same Mac:
-1. Freestar (our kernel and root);
-2. stock's software on our kernel (an unarmed boot);
-3. stock's own kernel (stock p3 restored).
-
-So the failure isn't Freestar's. Whether stock's USB-C export works with
-another cable or another computer is unresolved. Freestar's setup matches
-stock's (same module, same partition, export loaded).
+**USB-C to a Mac works, on Freestar as on stock.**
+- **The first attempts failed, and not because of Freestar.** The cable
+  was the owner's usual one. The controller saw the Mac as a plain port
+  (`USB_SDP_CHARGER`), logged 36 `device reset`s and stayed in `default` at
+  full speed. That was identical in three configurations: Freestar, stock's
+  software on our kernel, and stock's own kernel.
+- **After a replug, stock worked:** the controller saw `USB_CDP_CHARGER`,
+  reached `configured` at high speed (`Linux File-Backed Storage`), and the
+  Mac mounted the drive `Seestar` (exFAT, 54.4 GB).
+- **Freestar, armed with the cable left untouched:** `configured` at high
+  speed, and the Mac mounted `Seestar` with `MyWorks` visible. The drive was
+  ejected from the Mac before every reboot.
+- **Conclusion:** the export depends on the connection (port or seating),
+  not on Freestar.
 
 **End state:** stock p3 restored (`b61262ba…`, read back), the stock kernel
 running, the home network joined, and `/home/pi/wpa_supplicant.conf`
