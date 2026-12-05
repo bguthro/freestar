@@ -38,11 +38,13 @@ Evidence labels as elsewhere in `docs/validation/`.
 - P2's writable layer moved aside to `p6:/freestar/overlay.p2` (kept). It held
   the P2 root's `ld.so.cache` and dpkg state; a new release starts empty
   (spec §5.2).
-- Release A, root `20261204-13cedd0` (108,920,832 bytes), installed with
-  `os/dev/install-dev.sh`; `current` = `20261204-13cedd0`.
+- Release A, root `20261204-b357e80` (with the final-review fixes),
+  installed with `os/dev/install-dev.sh`; `current` = `20261204-b357e80`.
+  (An earlier A, `20261204-13cedd0`, was installed first and replaced before
+  it ever booted; its root is still in `roots/` and the next install prunes it.)
 - p3 = the unit's stock `boot.img` with A's kernel (P3 initramfs), sha256
-  `2c0017a498eb62d7a5c3e4a578f2d0c8f2b3cd1d81d2d8384abada908d629e7c`, read
-  back OK.
+  `9752a118fd452a750ab51c3852ca40484f7fab22ab9910422f7e1977d9bbd695`, read
+  back OK. p6 is 86% full (672 MB free).
 - **Not armed and not rebooted.** The scope was still running stock. The next
   boot runs our kernel and, unarmed, boots stock p6 (the P2-validated path).
 
@@ -70,7 +72,7 @@ Evidence labels as elsewhere in `docs/validation/`.
 1. Arm one boot and reboot:
    `ssh pi@HOST 'touch /home/pi/freestar/boot-freestar && sync && sudo reboot'`.
    Expected: SSH back within about 2 minutes, then `freestar status` shows
-   `current: 20261204-13cedd0`, `tries: 0` (confirmed), and `seestar_alp`
+   `current: 20261204-b357e80`, `tries: 0` (confirmed), and `seestar_alp`
    answers as in P2.
 2. If good: `touch /home/pi/freestar/enabled`, then reboot. Expected: Freestar
    again, with nothing armed.
