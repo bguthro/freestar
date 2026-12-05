@@ -26,8 +26,6 @@ Evidence labels as elsewhere in `docs/validation/`.
   that route an upload from `zwoair_updater` to the gate are not built. A
   release is delivered over SSH instead: copy it to the scope, then
   `sudo freestar install PKG` (same gate, same installer).
-- **The firmware manifest (Task 11) on the unit.** Built and host-tested
-  (below).
 
 ## Wi-Fi/BT firmware (Task 11)
 
@@ -46,6 +44,28 @@ Evidence labels as elsewhere in `docs/validation/`.
 - The copy is used only for a boot whose `try-open` lists `wifi-firmware`;
   stock p6's files stay the default.
 
+### On the unit, owner present (OBSERVED 2026-12-05)
+
+Release D (`20261205-f299622`), installed with `install-dev.sh` from stock
+(p3 unchanged, `9752a118…`).
+
+| boot | result |
+|---|---|
+| armed, nothing listed | "wifi-firmware: copied the unit's files to /run/freestar/system/firmware": the three files and the `nvram.txt` link, all three checksums equal to the manifest's. Wi-Fi from stock p6's files (`/run/freestar/wifi-firmware` → stock p6) with ZWO's driver; wlan0 and uap0 up; confirmed; no failed units. |
+| armed, `try-open`: `bcmdhd`, `wifi-firmware` | both "ours, this boot only"; `/run/freestar/wifi-firmware` → `/run/freestar/system/firmware`; our driver (101.10.361.28) loaded the copy's `fw_bcm43456c5_ag.bin` (7.45.96.125) and `nvram_ap6256.txt`. wlan0 on 5240 MHz at 162 Mbit/s, uap0 on channel 48; the usual reconnect as hostapd starts; confirmed; no failed units. 20 pings 0% loss, avg 29 ms; 40 MB over SSH 4.0 s to the scope, 7.4 s from it. `try-open` consumed. |
+
+So with both listed, Wi-Fi reads nothing from stock p6. Not yet run: ZWO's
+driver with the copy (its `nvram.txt` link).
+
+Incident, same session: with the scope on stock software, `sudo rm -rf
+/freestar` (a command I had written for a Freestar boot, where `/freestar`
+is a stray folder in the release's writable layer) deleted p6:/freestar:
+releases A, B and C with their boot images, their writable layers,
+`overlay.p2` and the log. Nothing else on p6 or p5 changed, p3 kept our
+kernel, and the next boots were stock. D was then installed fresh. Lesson:
+`install-dev.sh` is for a scope on stock software (under Freestar it writes
+into the release's writable layer); and a command naming `/freestar` means
+different folders under stock and Freestar.
 ## `bcmdhd` from public source (Task 10)
 
 - Stock's is 101.10.361.29 (`r892223-20221214-2`). No public tree with it
