@@ -1,0 +1,8 @@
+[Unit]
+Description=Freestar: watch the host's Wi-Fi config for saves
+
+[Path]
+PathChanged=/run/freestar/wpa_supplicant.conf
+
+[Install]
+WantedBy=multi-user.target

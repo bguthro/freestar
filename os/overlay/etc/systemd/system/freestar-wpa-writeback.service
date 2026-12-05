@@ -1,0 +1,10 @@
+[Unit]
+Description=Freestar: write Wi-Fi saves back to p5, in a form stock reads
+Requires=home-pi.mount
+After=home-pi.mount
+
+[Service]
+Type=oneshot
+# The one host writer of /home/pi/wpa_supplicant.conf: stock-readable keys
+# only, previous file kept (freestar_update/wpa.py).
+ExecStart=/usr/bin/freestar wpa-writeback
