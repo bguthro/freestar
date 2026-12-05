@@ -109,3 +109,30 @@ P3's boot work.
 
 **State left on the unit:** p3 holds our `boot.img`, which boots stock
 unless armed. `p6:/freestar/` holds the root image.
+
+## 2026-12-05: incident, stock's Wi-Fi settings rewritten by a Freestar boot
+
+**What happened (OBSERVED).** Armed boot #3 (Task 7, root `f423996`) ran
+ZWO's daemons inside Freestar. ZWO's `network.sh` ran `wpa_cli save`, and
+the save went to the **host's** `wpa_supplicant` (Debian 13). That process
+was running on stock's own file, `/home/pi/wpa_supplicant.conf` (p5). It
+rewrote the file with one new line in the network block, `mesh_fwding=1`.
+Stock's older `wpa_supplicant` rejects that line. After the reboot, stock
+couldn't join the home network: `wlan0` had only a `169.254.x` address, and
+the app's station switch kept turning itself off. The AP still worked.
+
+**Recovery.** No app setup, no firmware change:
+1. A computer joined the scope's AP and used SSH at `10.0.0.1`.
+2. The file was restored from the p5 backup, and its sha256 checked on the
+   scope.
+3. The scope was rebooted.
+4. Stock rejoined the network at its usual address. The damaged copy is
+   kept on p5 as `/home/pi/freestar/wpa_supplicant.conf.freestar-broken`.
+
+**Fix.** The host's `wpa_supplicant` now runs from
+`/run/freestar/wpa_supplicant.conf`, a copy made once per boot
+(`wpa-conf.sh`). Saves made under Freestar last until the next reboot and
+never reach p5. A test holds the general rule: no host daemon runs on a p5
+file, only on copies. Host daemons are newer than stock's, so anything they
+write might not be readable by stock. Writing saves back to p5 in a form
+stock can read is P3 work.

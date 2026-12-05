@@ -8,7 +8,10 @@ Before=network.target
 Wants=network.target
 
 [Service]
-ExecStart=/usr/sbin/wpa_supplicant -iwlan0 -c/home/pi/wpa_supplicant.conf -t -f/tmp/zwo/log/wpa_supplicant.log
+# A copy of stock's /home/pi/wpa_supplicant.conf: saves (ZWO's wpa_cli save)
+# land in it and never reach p5, where stock could not read them.
+ExecStartPre=/usr/lib/freestar/wpa-conf.sh
+ExecStart=/usr/sbin/wpa_supplicant -iwlan0 -c/run/freestar/wpa_supplicant.conf -t -f/tmp/zwo/log/wpa_supplicant.log
 Restart=on-failure
 
 [Install]

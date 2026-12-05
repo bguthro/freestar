@@ -116,7 +116,10 @@ def test_mount_units_match_stock():
 
 def test_wifi_station_runs_from_the_host():
     w = unit("freestar-wifi.service")
-    assert "-iwlan0" in w and "-c/home/pi/wpa_supplicant.conf" in w
+    # A copy: Debian 13's wpa_supplicant rewrote stock's file on a save
+    # (OBSERVED 2026-12-05, "mesh_fwding=1"), and stock then failed to join.
+    assert "-iwlan0" in w and "-c/run/freestar/wpa_supplicant.conf" in w
+    assert "ExecStartPre=/usr/lib/freestar/wpa-conf.sh" in w
     assert "After=freestar-early-modules.service" in w
     assert "sys-subsystem-net-devices-wlan0.device" in w
     hostapd = (OVERLAY / "etc" / "default" / "hostapd").read_text()
@@ -140,3 +143,33 @@ def test_hostapd_waits_for_zwo():
     t = (OVERLAY.parent / "build.sh").read_text()
     assert "systemctl unmask hostapd.service" in t
     assert "systemctl disable hostapd.service" in t
+
+
+def test_wpa_conf_is_a_copy_made_once_per_boot(tmp_path):
+    src = tmp_path / "wpa_supplicant.conf"
+    src.write_text('update_config=1\nnetwork={\n\tssid="home"\n}\n')
+    dst = tmp_path / "run" / "wpa_supplicant.conf"
+    env = dict(os.environ, SRC=str(src), DST=str(dst))
+    r = subprocess.run(["sh", str(LIB / "wpa-conf.sh")], env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert dst.read_text() == src.read_text()
+    assert oct(dst.stat().st_mode & 0o777) == "0o600"
+    # A save during the session lands in the copy, and survives a restart of
+    # the unit within the boot; stock's file is never written.
+    dst.write_text("saved by wpa_cli\n")
+    subprocess.run(["sh", str(LIB / "wpa-conf.sh")], env=env, check=True)
+    assert dst.read_text() == "saved by wpa_cli\n"
+    assert src.read_text() == 'update_config=1\nnetwork={\n\tssid="home"\n}\n'
+
+
+def test_no_host_daemon_runs_on_a_p5_file():
+    # Host daemons are newer than stock's: anything they write to p5 must be
+    # readable by stock. So they only ever get copies of p5 configuration.
+    for p in UNITS.rglob("*"):
+        if p.is_file():
+            for line in p.read_text().splitlines():
+                if line.startswith(("ExecStart=", "ExecStartPre=", "ExecReload=")):
+                    assert "/home/pi/" not in line, (p, line)
+    for f in (OVERLAY / "etc" / "default").glob("*"):
+        assert "/home/pi/" not in "".join(l for l in f.read_text().splitlines(True)
+                                          if not l.startswith("#")), f
