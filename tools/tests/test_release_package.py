@@ -180,7 +180,9 @@ def test_build_strips_nondeterministic_files(tmp_path):
 def test_build_sh_pins_squashfs_times():
     s = (REPO / "os" / "build.sh").read_text()
     assert 'strip_nondeterminism "$1"' in s
-    assert '-all-time "$SOURCE_DATE_EPOCH"' in s and '-mkfs-time "$SOURCE_DATE_EPOCH"' in s
+    # mksquashfs takes every time from SOURCE_DATE_EPOCH, and refuses
+    # -all-time/-mkfs-time alongside it (OBSERVED 2026-12-05).
+    assert "export SOURCE_DATE_EPOCH=" in s and "-all-time" not in s.split("mksquashfs", 1)[1]
 
 
 # --- the freestar-release command ---------------------------------------------

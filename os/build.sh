@@ -70,8 +70,8 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
 img=$out/root-$VERSION.sqfs
 rm -f "$img"
 # mksquashfs takes every timestamp from SOURCE_DATE_EPOCH.
-mksquashfs "$root" "$img" -comp zstd -noappend -quiet \
-  -all-time "$SOURCE_DATE_EPOCH" -mkfs-time "$SOURCE_DATE_EPOCH"
+# (It refuses -all-time/-mkfs-time when SOURCE_DATE_EPOCH is set.)
+mksquashfs "$root" "$img" -comp zstd -noappend -quiet
 size_gate "$img"
 (cd "$out" && sha256sum "$(basename "$img")" > "$(basename "$img").sha256")
 cp "$root/bin/busybox" "$out/busybox"
