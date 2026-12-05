@@ -226,7 +226,7 @@ def test_init_logs_armed_boots_to_p5(tmp_path):
 BUILD = INIT.parent / "build.sh"
 APPLETS = ("sh", "mount", "umount", "losetup", "switch_root", "sync", "rm", "sleep", "date",
            "cat", "grep", "sed", "tail", "mv", "mkdir", "dd", "head", "wc", "sha256sum", "cut",
-           "reboot")
+           "reboot", "cp", "chmod", "ln")
 
 
 def test_initramfs_build_writes_a_kernel_file_list(tmp_path):
@@ -237,6 +237,7 @@ def test_initramfs_build_writes_a_kernel_file_list(tmp_path):
     assert r.returncode == 0, r.stderr
     lst = (out / "initramfs.list").read_text().splitlines()
     assert "file /init /ifs/init 0755 0 0" in lst
+    assert "file /shutdown /ifs/shutdown 0755 0 0" in lst
     assert "file /bin/busybox /ifs/busybox 0755 0 0" in lst
     assert "nod /dev/console 0600 0 0 c 5 1" in lst
     for a in APPLETS:
@@ -371,3 +372,80 @@ def test_init_enabled_only_writes_p5_for_the_log(tmp_path):
     run(tmp_path, s)
     pi = sorted(p.name for p in (s / "dev" / "mmcblk0p5" / "freestar").iterdir())
     assert pi == ["boot.log", "enabled"]
+
+
+# --- P3 Task 3: shutdown pivot ---------------------------------------------
+
+def test_init_installs_shutdown_pivot(tmp_path):
+    s = make_tree(tmp_path, enabled=True)
+    (s / "bin").mkdir(exist_ok=True)
+    (s / "bin" / "busybox").write_bytes(b"\x7fELF fake")
+    (s / "shutdown").write_text("#!/bin/sh\n")
+    calls, _ = run(tmp_path, s)
+    ird = s / "newroot" / "run" / "initramfs"
+    assert (ird / "shutdown").read_text() == "#!/bin/sh\n"
+    assert (ird / "bin" / "busybox").read_bytes() == b"\x7fELF fake"
+    for a in ("sh", "umount", "losetup", "mount", "sync", "reboot", "poweroff", "halt"):
+        assert os.readlink(ird / "bin" / a) == "busybox", a
+    # p6 and the root image's lower are moved where the shutdown can see them
+    assert f"mount --move {s}/mnt/p6 {s}/newroot/run/freestar/p6" in calls
+    assert f"mount --move {s}/mnt/lower {s}/newroot/run/freestar/lower" in calls
+    mv = calls.index(f"mount --move {s}/mnt/p6 {s}/newroot/run/freestar/p6")
+    assert calls.index(f"switch_root {s}/newroot /sbin/init") > mv
+
+
+def test_init_boots_without_shutdown_pivot_files(tmp_path):
+    # A missing pivot is logged, not fatal: the boot goes on.
+    s = make_tree(tmp_path, enabled=True)
+    calls, log = run(tmp_path, s)
+    assert switch(calls) == f"switch_root {s}/newroot /sbin/init"
+    assert "no shutdown pivot" in log
+
+
+SHUTDOWN = INIT.parent / "shutdown"
+
+
+@pytest.mark.parametrize("verb,act", [("reboot", "reboot -f"), ("poweroff", "poweroff -f"),
+                                      ("halt", "halt -f"), ("kexec", "reboot -f")])
+def test_shutdown_unmounts_p6_then_acts(tmp_path, verb, act):
+    s = tmp_path / "pivot"
+    (s / "proc").mkdir(parents=True)
+    (s / "dev").mkdir()
+    (s / "dev" / "loop0").write_text("")
+    (s / "proc" / "mounts").write_text(
+        "overlay /oldroot overlay rw 0 0\n"
+        "tmpfs /oldroot/run tmpfs rw 0 0\n"
+        "/dev/mmcblk0p6 /oldroot/run/freestar/p6 ext4 ro 0 0\n"
+        "/dev/loop0 /oldroot/run/freestar/lower squashfs ro 0 0\n"
+        "/dev/mmcblk0p6 /oldroot/run/freestar/system ext4 rw 0 0\n"
+        "/dev/mmcblk0p5 /oldroot/home/pi ext4 rw 0 0\n")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    fakes = {
+        # umount fails for anything still holding p6 open, as on the unit
+        "umount": 'echo "umount $*" >> "$CALLS"\ncase "$*" in -l*) exit 0;; *run/freestar/p6*|*/oldroot) exit 1;; esac\n',
+        "mount": 'echo "mount $*" >> "$CALLS"\n',
+        "losetup": 'echo "losetup $*" >> "$CALLS"\n',
+        "sync": 'echo sync >> "$CALLS"\n',
+        "reboot": 'echo "reboot $*" >> "$CALLS"\n',
+        "poweroff": 'echo "poweroff $*" >> "$CALLS"\n',
+        "halt": 'echo "halt $*" >> "$CALLS"\n',
+        "mkdir": "",
+    }
+    for n, b in fakes.items():
+        (bin_ / n).write_text("#!/bin/sh\n" + b)
+        os.chmod(bin_ / n, 0o755)
+    calls_f = tmp_path / "calls"
+    env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", SYSROOT=str(s), CALLS=str(calls_f))
+    r = subprocess.run(["sh", str(SHUTDOWN), verb], env=env, capture_output=True, text=True, timeout=20)
+    assert r.returncode == 0, r.stderr
+    calls = calls_f.read_text().splitlines()
+    um = [c for c in calls if c.startswith("umount ") and not c.startswith("umount -l")]
+    # deepest first
+    assert um.index("umount /oldroot/run/freestar/system") < um.index("umount /oldroot/run")
+    assert um.index("umount /oldroot/run") < um.index("umount /oldroot")
+    # p6's superblock goes read-only (a clean journal) while the path still
+    # exists; then the tree is detached and the loop released.
+    ro = calls.index("mount -o remount,ro /oldroot/run/freestar/p6")
+    assert ro < calls.index("umount -l /oldroot") < calls.index(f"losetup -d {s}/dev/loop0")
+    assert calls[-2:] == ["sync", act]

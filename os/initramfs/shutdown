@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0
+# Freestar shutdown pivot (P3 Task 3). The initramfs copies this file and
+# busybox to /run/initramfs; at the end of shutdown systemd-shutdown pivots
+# there, with the old root at /oldroot, and runs `/shutdown VERB`.
+#
+# The Freestar root is an overlay whose upper layer and squashfs both live on
+# p6, so systemd cannot unmount p6 from inside the root. Here, outside it:
+# 1. unmount everything under /oldroot, deepest first (failures are normal);
+# 2. remount whatever is left read-only: that makes p6's ext4 journal clean;
+# 3. detach the rest lazily, release the loop devices, sync;
+# 4. reboot, power off or halt, as asked.
+# $SYSROOT (default empty) prefixes /proc and /dev for the host tests.
+S=${SYSROOT:-}
+PATH=${PATH:-/bin}
+
+mkdir -p "$S/proc" "$S/dev"
+[ -e "$S/proc/mounts" ] || mount -t proc proc "$S/proc"
+[ -e "$S/dev/null" ] || mount -t devtmpfs devtmpfs "$S/dev"
+
+below() { while read -r _ m _; do case $m in /oldroot/*) echo "$m";; esac; done < "$S/proc/mounts"; }
+deepest_first() { awk '{ print length($0) " " $0 }' | sort -rn | cut -d' ' -f2-; }
+
+left=
+for m in $(below | deepest_first); do
+  umount "$m" 2>/dev/null || left="$left $m"
+done
+umount /oldroot 2>/dev/null || left="$left /oldroot"
+for m in $left; do
+  mount -o remount,ro "$m" 2>/dev/null
+done
+umount -l /oldroot 2>/dev/null
+for l in "$S"/dev/loop[0-9]*; do
+  [ -e "$l" ] && losetup -d "$l" 2>/dev/null
+done
+sync
+case $1 in
+  poweroff) poweroff -f;;
+  halt) halt -f;;
+  *) reboot -f;;
+esac

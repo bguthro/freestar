@@ -116,7 +116,23 @@ cmdline_arg() {  # cmdline_arg KEY DEFAULT
   echo "$2"
 }
 
+# install_pivot: /shutdown and busybox to the new root's /run/initramfs.
+install_pivot() {
+  ird=$S/newroot/run/initramfs
+  if [ -f "$S/shutdown" ] && [ -f "$S/bin/busybox" ]; then
+    mkdir -p "$ird/bin" && cp "$S/shutdown" "$ird/shutdown" && cp "$S/bin/busybox" "$ird/bin/busybox" &&
+      chmod 755 "$ird/shutdown" "$ird/bin/busybox" || { log "no shutdown pivot (copy failed)"; return 0; }
+    for a in sh mount umount losetup sync reboot poweroff halt mkdir cat sort cut awk; do
+      ln -sf busybox "$ird/bin/$a"
+    done
+  else
+    log "no shutdown pivot"
+  fi
+}
+
 undo_freestar() {
+  umount "$S/newroot/run/freestar/lower" 2>/dev/null
+  umount "$S/newroot/run/freestar/p6" 2>/dev/null
   umount "$S/newroot/run/freestar/system" 2>/dev/null
   umount "$S/newroot/run/freestar/stock-p6" 2>/dev/null
   umount "$S/newroot/run" 2>/dev/null
@@ -170,6 +186,15 @@ try_freestar() {
     mount -o remount,bind,ro "$S/newroot/run/freestar/stock-p6" ||
     { fail "stock-p6 read-only view"; return 1; }
   mount --bind "$sys" "$S/newroot/run/freestar/system" || { fail "bind /freestar"; return 1; }
+  # p6 and the root's lower, where the shutdown pivot can reach them (they
+  # would be hidden under the new root otherwise). The p6 view stays
+  # read-only; only the shutdown remounts its superblock.
+  mkdir -p "$S/newroot/run/freestar/p6" "$S/newroot/run/freestar/lower"
+  mount --move "$S/mnt/p6" "$S/newroot/run/freestar/p6" &&
+    mount -o remount,bind,ro "$S/newroot/run/freestar/p6" &&
+    mount --move "$S/mnt/lower" "$S/newroot/run/freestar/lower" ||
+    { fail "move p6 for shutdown"; return 1; }
+  install_pivot
   log "FREESTAR $version (try $((tries + 1)))"
   p6_log
   return 0
