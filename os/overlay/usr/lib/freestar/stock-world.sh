@@ -23,7 +23,7 @@ W=${W:-/run/freestar/stock-world}
 T=${T:-/run/freestar/stock-tmp}
 HOSTDEV=${HOSTDEV:-/dev}
 ZLOG=${ZLOG:-/tmp/zwo/log}
-OTP=/sys/bus/nvmem/devices/rockchip-otp0/nvmem
+OTP=${OTP:-/sys/bus/nvmem/devices/rockchip-otp0/nvmem}
 
 excluded() {
   case $1 in
@@ -40,14 +40,25 @@ copy_dev() {  # copy_dev DST
   done
 }
 
+# bind SRC DST: a bind that receives the host's mount events but never sends
+# any back. The host's mounts are shared (systemd), and a plain bind joins
+# their peer group: on 2026-12-04 the tmpfs below at $W/run/freestar
+# propagated onto the host's /run/freestar and hid it.
+bind() {
+  mount --bind "$1" "$2"
+  mount --make-slave "$2"
+}
+
 do_mount() {
   mkdir -p "$T"
   mount -t tmpfs -o mode=0755 tmpfs "$T"
+  mount --make-private "$T"
   mkdir -p "$T/upper" "$T/work" "$W"
   mount -t overlay -o "lowerdir=$STOCK,upperdir=$T/upper,workdir=$T/work" overlay "$W"
+  mount --make-private "$W"
   for d in /proc /sys /run /tmp /home/pi /boot/Image; do
     mkdir -p "$W$d"
-    mount --bind "$d" "$W$d"
+    bind "$d" "$W$d"
   done
   mkdir -p "$W/freestar" "$W/run/freestar"
   mount -t tmpfs -o mode=0755,size=4k tmpfs "$W/freestar"
@@ -58,8 +69,8 @@ do_mount() {
   mount -t tmpfs -o mode=0755,size=1m tmpfs "$W/dev"
   copy_dev "$W/dev"
   mkdir -p "$W/dev/pts" "$W/dev/shm"
-  mount --bind /dev/pts "$W/dev/pts"
-  mount --bind /dev/shm "$W/dev/shm"
+  bind /dev/pts "$W/dev/pts"
+  bind /dev/shm "$W/dev/shm"
 }
 
 ch() {

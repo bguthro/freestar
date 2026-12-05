@@ -58,12 +58,12 @@ def test_overlay_has_user_pi():
 
 
 def test_module_tree_swaps_in_open_drivers():
-    t = (OS / "build.sh").read_text()
+    t = (OS / "build.sh").read_text() + (OS / "lib.sh").read_text()
     # In-tree modules that must not autoload ahead of the unit's own bcmdhd
     # or our open drivers.
     for m in ("bcmdhd.ko", "imx462.ko", "video_rkcif.ko"):
         assert m in t
-    assert "/lib/modules/4.19.111/updates" in t
+    assert "updates" in t and "install_modules" in t
     assert "depmod" in t
 
 
@@ -71,3 +71,45 @@ def test_build_pins_hostname():
     # Two builds differed only in /etc/hostname (the container's name) on
     # 2026-12-04; stock-identity.sh replaces "localhost" with stock's at boot.
     assert 'echo localhost > "$1"/etc/hostname' in (OS / "build.sh").read_text()
+
+
+def test_install_modules_lands_under_krel(tmp_path):
+    # 2026-12-04: cp into a missing lib/modules put the tree at
+    # /usr/lib/modules/kernel, so depmod indexed only updates/ and ak09915's
+    # dependency (industrialio-triggered-buffer) could not be found.
+    kout = tmp_path / "kout"
+    src = kout / "modules" / "lib" / "modules" / "4.19.111"
+    for ko in ("kernel/drivers/iio/buffer/industrialio-triggered-buffer.ko",
+               "kernel/drivers/net/wireless/rockchip_wlan/rkwifi/bcmdhd/bcmdhd.ko",
+               "kernel/drivers/media/i2c/imx462.ko",
+               "kernel/drivers/media/platform/rockchip/cif/video_rkcif.ko",
+               "kernel/drivers/media/platform/rockchip/isp/video_rkisp.ko"):
+        (src / ko).parent.mkdir(parents=True, exist_ok=True)
+        (src / ko).write_text(ko)
+    (src / "modules.builtin").write_text("")
+    os.symlink("/obj", src / "build")
+    os.symlink("/src", src / "source")
+    (kout / "extra").mkdir()
+    for ko in ("ak09915.ko", "imx462.ko"):
+        (kout / "extra" / ko).write_text("ours")
+    root = tmp_path / "root"
+    (root / "usr" / "lib").mkdir(parents=True)
+    os.symlink("usr/lib", root / "lib")  # merged-usr, as Debian 13
+    r = subprocess.run(["sh", "-c", '. "$1"; install_modules "$2" "$3" 4.19.111',
+                        "sh", str(OS / "lib.sh"), str(kout), str(root)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    m = root / "usr" / "lib" / "modules" / "4.19.111"
+    assert (m / "kernel/drivers/iio/buffer/industrialio-triggered-buffer.ko").is_file()
+    assert (m / "kernel/drivers/media/platform/rockchip/isp/video_rkisp.ko").is_file()
+    assert (m / "modules.builtin").is_file()
+    assert not (root / "usr" / "lib" / "modules" / "kernel").exists()
+    for gone in ("net/wireless/rockchip_wlan/rkwifi/bcmdhd/bcmdhd.ko", "media/i2c/imx462.ko",
+                 "media/platform/rockchip/cif/video_rkcif.ko"):
+        assert not (m / "kernel/drivers" / gone).exists(), gone
+    assert (m / "updates" / "ak09915.ko").read_text() == "ours"
+    assert not (m / "build").exists() and not (m / "source").exists()
+    # And the build uses it, then checks depmod saw the kernel tree.
+    b = (OS / "build.sh").read_text()
+    assert "install_modules" in b
+    assert "industrialio-triggered-buffer.ko" in b

@@ -54,6 +54,11 @@ def test_stock_world_mount_plan(tmp_path):
     binds = {c.split()[-2]: c.split()[-1] for c in calls if c.startswith("mount --bind")}
     for src in ("/proc", "/sys", "/run", "/tmp", "/home/pi", "/boot/Image", "/dev/pts", "/dev/shm"):
         assert binds.get(src) == f"{w}{src}", (src, binds)
+        # Slave at once, before anything is mounted beneath it.
+        i = calls.index(f"mount --bind {src} {w}{src}")
+        assert calls[i + 1] == f"mount --make-slave {w}{src}", calls[i:i + 2]
+    assert calls[calls.index(f"mount -t overlay -o lowerdir=/run/freestar/stock-p6,upperdir={t}/upper,"
+                             f"workdir={t}/work overlay {w}") + 1] == f"mount --make-private {w}"
     # Never recursive: /run's and /sys's submounts (the rw /run/freestar/system) stay out.
     assert not any("--rbind" in c for c in calls)
     # Hidden inside the world: Freestar's own files on p6, and its /run/freestar.
@@ -150,3 +155,41 @@ def test_samba_shares_images_like_stock():
                  "browseable = yes", "create mask = 0600", "directory mask = 0700"):
         assert line in share, line
     assert "map to guest = bad user" in t
+
+
+PROPAGATION = r'''
+set -e
+mount --make-rshared /
+mount -t tmpfs tmpfs /run && mount --make-shared /run
+mkdir -p /run/freestar/system /home/pi /boot/Image /run/credentials
+echo keep > /run/freestar/system/marker
+mkdir -p /run/freestar/stock-p6
+for d in proc sys run tmp dev home/pi boot/Image freestar usr/bin bin; do mkdir -p /run/freestar/stock-p6/$d; done
+before=$(findmnt -rn -o TARGET | grep -v '^/run/freestar/stock-' | sort)
+OTP=/sys/kernel/uevent_seqnum sh /os/overlay/usr/lib/freestar/stock-world.sh mount
+# A host mount made after the world started must not be hidden or broken.
+mount -t tmpfs tmpfs /run/credentials
+test -f /run/freestar/system/marker || { echo "HOST /run/freestar HIDDEN"; exit 3; }
+test -d /run/freestar/stock-p6/sys || { echo "HOST stock-p6 HIDDEN"; exit 3; }
+test "$(cat /sys/kernel/uevent_seqnum)" != "" || { echo "HOST sysfs masked"; exit 3; }
+sh /os/overlay/usr/lib/freestar/stock-world.sh stop
+umount /run/credentials
+after=$(findmnt -rn -o TARGET | grep -v '^/run/freestar/stock-' | sort)
+test "$before" = "$after" || { echo "HOST MOUNTS CHANGED"; diff <(echo "$before") <(echo "$after"); exit 4; }
+test -f /run/freestar/system/marker || { echo "HOST /run/freestar HIDDEN after stop"; exit 5; }
+echo OK
+'''
+
+
+def test_stock_world_never_propagates_to_the_host():
+    # 2026-12-04, on the unit: /run is shared (systemd), so the world's /run
+    # bind joined its peer group and the 4k tmpfs mounted at
+    # $W/run/freestar covered the host's /run/freestar.
+    import shutil
+    import pytest
+    if not shutil.which("docker") or subprocess.run(["docker", "info"], capture_output=True).returncode:
+        pytest.skip("needs Docker")
+    r = subprocess.run(["docker", "run", "--rm", "--privileged", "-v", f"{OVERLAY.parent}:/os:ro",
+                        "debian:trixie", "bash", "-c", PROPAGATION],
+                       capture_output=True, text=True, timeout=300)
+    assert r.returncode == 0 and r.stdout.strip().endswith("OK"), r.stdout + r.stderr

@@ -92,7 +92,9 @@ def test_early_modules_loads_wifi_from_stock(tmp_path):
 
 def test_camera_modules_do_not_autoload():
     t = (OVERLAY / "etc" / "modprobe.d" / "freestar-camera.conf").read_text()
-    for m in ("imx462", "video_rkcif", "ak09915"):
+    # The ISP modules too: stock loads them from rc.local, never by alias, and
+    # once the kernel tree is indexed ours could autoload before the network.
+    for m in ("imx462", "video_rkcif", "ak09915", "video_rkisp", "video_rkispp"):
         assert re.search(rf"^blacklist {m}$", t, re.M), m
 
 

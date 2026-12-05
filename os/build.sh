@@ -43,16 +43,10 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         -G adm,dialout,cdrom,sudo,audio,video,plugdev,users,input,netdev,spi,i2c,gpio pi"' \
   --customize-hook='mkdir -p "$1"/home/pi "$1"/boot/Image "$1"/vendor/etc
       ln -s /run/freestar/stock-p6/lib/firmware "$1"/vendor/etc/firmware' \
-  --customize-hook="
-      m=\"\$1\"/lib/modules/$krel
-      cp -a $kout/modules/lib/modules/$krel \"\$1\"/lib/modules/
-      rm -f \"\$m\"/build \"\$m\"/source
-      # In-tree modules that must not autoload ahead of the unit's own bcmdhd
-      # (loaded from stock p6) or our open drivers:
-      find \"\$m\"/kernel \( -name bcmdhd.ko -o -name imx462.ko -o -name video_rkcif.ko \) -delete
-      mkdir -p \"\$1\"/lib/modules/4.19.111/updates
-      cp $kout/extra/*.ko \"\$1\"/lib/modules/4.19.111/updates/
-      chroot \"\$1\" depmod -a $krel" \
+  --customize-hook=". /os/lib.sh; install_modules $kout \"\$1\" $krel
+      chroot \"\$1\" depmod -a $krel
+      # Fail if depmod did not see the kernel tree (2026-12-04: it saw only updates/).
+      grep -q '^kernel/drivers/iio/buffer/industrialio-triggered-buffer.ko:' \"\$1\"/lib/modules/$krel/modules.dep" \
   --customize-hook='printf "deb http://deb.debian.org/debian trixie main\ndeb http://deb.debian.org/debian trixie-updates main\ndeb http://security.debian.org/debian-security trixie-security main\n" > "$1"/etc/apt/sources.list
       rm -f "$1"/etc/apt/sources.list.d/*
       : > "$1"/etc/machine-id
