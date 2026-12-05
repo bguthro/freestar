@@ -79,3 +79,17 @@ def split(path: Path) -> tuple[int, bytes]:
     with open(path, "rb") as f:
         f.seek(size - TRAILER_LEN)
         return size - TRAILER_LEN, f.read()
+
+
+class Limited:
+    """A read-only view of the next n bytes of a file: the tar, not the trailer."""
+
+    def __init__(self, f, n: int):
+        self.f, self.left = f, n
+
+    def read(self, size: int = -1) -> bytes:
+        if size is None or size < 0 or size > self.left:
+            size = self.left
+        b = self.f.read(size)
+        self.left -= len(b)
+        return b

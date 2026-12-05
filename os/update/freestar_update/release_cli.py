@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import os
 import subprocess
 import sys
-import tarfile
 from pathlib import Path
 
-from . import manifest, package
+from . import package
 
 REPO = Path(__file__).resolve().parents[3]
 DEFAULT_PUB = REPO / "os" / "overlay" / "usr" / "share" / "freestar" / "release-key.pub"
@@ -64,50 +62,16 @@ def build(a) -> int:
 
 
 def verify(a) -> int:
-    pkg = Path(a.package)
-    try:
-        n, tr = package.split(pkg)
-        if tr != package.trailer():
-            raise ValueError("not a Freestar trailer")
-        got, want, mb, sig = {}, None, None, None
-        with open(pkg, "rb") as f:
-            with tarfile.open(fileobj=_Limited(f, n), mode="r|bz2") as t:
-                for m in t:
-                    data = t.extractfile(m) if m.isfile() else None
-                    if data is None:
-                        raise ValueError(f"unexpected member {m.name}")
-                    if m.name == "manifest.json":
-                        mb = data.read()
-                    elif m.name == "manifest.sig":
-                        sig = data.read()
-                    else:
-                        h = hashlib.sha256()
-                        for b in iter(lambda: data.read(1 << 20), b""):
-                            h.update(b)
-                        got[m.name] = h.hexdigest()
-        if mb is None or sig is None or not manifest.verify(mb, sig, Path(a.pub).read_bytes()):
-            raise ValueError("signature does not verify")
-        want = manifest.Manifest.from_bytes(mb)
-        if got != want.files:
-            raise ValueError("payload hashes do not match the manifest")
-    except (OSError, ValueError, tarfile.TarError) as e:
-        print(f"FAIL {pkg}: {e}", file=sys.stderr)
+    """The scope's own check (the gate), run here."""
+    import tempfile
+    from . import gate
+    with tempfile.TemporaryDirectory() as d:
+        v = gate.check(Path(a.package), Path(a.pub).read_bytes(), Path(d))
+    if v.kind != "freestar":
+        print(f"FAIL {a.package}: {v.reason}", file=sys.stderr)
         return 1
-    print(f"OK {want.version}")
+    print(f"OK {v.manifest.version}")
     return 0
-
-
-class _Limited:
-    """A read-only view of the first n bytes of a file (the tar, not the trailer)."""
-    def __init__(self, f, n):
-        self.f, self.left = f, n
-
-    def read(self, size=-1):
-        if size < 0 or size > self.left:
-            size = self.left
-        b = self.f.read(size)
-        self.left -= len(b)
-        return b
 
 
 def main(argv: list[str]) -> int:
