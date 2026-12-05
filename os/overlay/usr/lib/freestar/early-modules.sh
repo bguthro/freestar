@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Wi-Fi before anything else: the unit's own bcmdhd from stock p6 (its
 # firmware is found through /vendor/etc/firmware, a link to stock p6's
 # /lib/firmware), and exfat for p8. The camera stack loads later

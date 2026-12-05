@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Written from docs/specs/drivers/pwm_gpio.md, freestar commit 169f579.
 """Pure helpers and the channel guard of pwm_gpio_conf.py, and its cases run
 against a fake driver that follows docs/specs/drivers/pwm_gpio.md (factory

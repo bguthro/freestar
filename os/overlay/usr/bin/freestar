@@ -1,4 +1,4 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # freestar status | confirm | rollback [--no-reboot] | stock   (P3)
 PYTHONPATH=/usr/lib/freestar/python exec python3 -m freestar_update.cli "$@"

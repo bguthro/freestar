@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The camera stack, late (after the network and SSH), in stock's order with
 # stock's parameters (docs/research/stock-host-contract.md §1, §3). The set is
 # the one validated on 2026-12-03/04: our open imx462 and video_rkcif; all

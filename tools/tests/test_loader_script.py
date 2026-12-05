@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """tools/loader/build-rv1126-loader.sh rebuilds the RV1126 USB loader from
 Rockchip's public rkbin, pinned to one commit, and accepts the result only if
 its sha256 is the loader every Maskrom operation has used since 2026-12-02."""

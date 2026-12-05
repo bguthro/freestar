@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Freestar shutdown pivot (P3 Task 3). The initramfs copies this file and
 # busybox to /run/initramfs; at the end of shutdown systemd-shutdown pivots
 # there, with the old root at /oldroot, and runs `/shutdown VERB`.

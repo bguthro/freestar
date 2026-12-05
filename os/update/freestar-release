@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """freestar-release: make the release key, build and check release packages.
   freestar-release keygen [--pub PATH]
   freestar-release build --zimage Z --root R --out DIR [--version V] [--mtime N] [--key PEM]

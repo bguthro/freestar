@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # P2 development install, from a computer, over SSH (owner present):
 #   os/dev/install-dev.sh HOST ROOT_SQFS|- [--flash-boot BOOT_IMG]
 # ROOT_SQFS '-' skips the root image (for example, to put stock p3 back).

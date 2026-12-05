@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # On-scope half of the P2 development install (run as root by install-dev.sh,
 # data on stdin). docs/superpowers/plans/2026-12-04-freestar-p2-first-boot.md, Task 5.
 #   install-remote.sh root VERSION SHA256 SIZE   root image -> /freestar/roots/VERSION.sqfs,

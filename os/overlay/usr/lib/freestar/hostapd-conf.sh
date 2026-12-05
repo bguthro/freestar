@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # hostapd's configuration, from stock's (ZWO writes /home/pi/wlan0.conf, and
 # may rewrite it before restarting hostapd). Debian 13's hostapd rejects the
 # lowercase country_code stock's accepted (OBSERVED 2026-12-05), so the copy

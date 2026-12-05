@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """tools/validation/drivers/boot/freestar-open-camera.sh: the boot-time loader
 for the open camera drivers. The arm file covers exactly one boot; ours falls
 back to stock; with no arm, stock always loads. Run with fake insmod and

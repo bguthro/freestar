@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The stock world (ZWO's daemons in stock p6, chrooted, sharing the host's
 namespaces) and the late camera stack (P2, Task 6). Facts from
 docs/research/stock-host-contract.md."""

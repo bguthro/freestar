@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # On the scope, as root: test the loaded camera drivers (stock or ours) without
 # unloading anything. Imager and file server stopped (lib.sh), arm closed.
 # Usage: camtest.sh TAG   Log: /home/pi/freestar-open/camtest-TAG.log (persistent).

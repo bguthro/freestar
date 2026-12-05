@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Boot-time loader for the open camera drivers (imx462, video_rkcif).
 # Installed as /usr/local/sbin/freestar-open-camera.sh and run from rc.local,
 # before rc.local loads video_rkisp. /etc/modprobe.d/freestar-open-camera.conf

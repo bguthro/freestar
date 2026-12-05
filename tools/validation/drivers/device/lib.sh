@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Shared by swap.sh and imager.sh (sourced, not run): pause/resume
 # zwoair_daemon.sh and stop the imager, as swap.sh always did.
 # Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 460123a.

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """p6:/freestar state: current, previous, pending, tries (plan, Shared names).
 Every write is a temp file, fsync, rename, then a directory fsync."""
 from __future__ import annotations

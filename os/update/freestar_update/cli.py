@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """`freestar`, on the scope (P3 Task 8).
   freestar status                 releases, the counter, the boot mode, the log
   freestar confirm                this boot is good (freestar-confirm.service)

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The S50 kernel config carries what a Freestar root needs (P2, Task 2)."""
 import re
 from pathlib import Path

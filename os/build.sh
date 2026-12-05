@@ -1,5 +1,5 @@
 #!/bin/bash
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build the Freestar root image: Debian 13 armhf, as a zstd squashfs.
 #   os/build.sh KERNEL_OUT OUT
 # KERNEL_OUT  a tools/kernel/build.sh output directory: modules/ (the in-tree

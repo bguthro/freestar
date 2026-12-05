@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """P3 Task 6: the host installer and rollback, with a fake p3 and p6."""
 import hashlib
 import sys

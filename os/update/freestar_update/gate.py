@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The gate (spec §7.2 step 2), on the host: verify a package and classify it.
 
 A Freestar release passes only if its trailer is ours, its manifest is signed

@@ -146,3 +146,23 @@ whether or not those damages were foreseeable.
 ### Not affiliated with ZWO
 
 This project is independent and not affiliated with, endorsed by, or supported by ZWO. "Seestar" and "ZWO" are trademarks of their owners, used only to identify what is described.
+
+## License
+
+- **Kernel code: GPL-2.0-only**
+  ([`LICENSES/GPL-2.0-only.txt`](LICENSES/GPL-2.0-only.txt)). This covers
+  everything under [`drivers/`](drivers/) (open kernel drivers, some built from
+  GPL Linux sources) and [`tools/kernel/`](tools/kernel/) (the kernel
+  configuration and build). The Linux kernel is GPL-2.0-only, so this code
+  must be too.
+- **Everything else: GPL-3.0-or-later** ([`LICENSE`](LICENSE)). This covers the
+  OS image build, the initramfs, the update and rollback tools, the backup and
+  recovery tools, and the documentation.
+
+Source files say which applies in their `SPDX-License-Identifier` line; a file
+without one follows the directory rule above. New files take the licence of
+the directory they are in.
+
+The Freestar images also contain other people's software (the Linux kernel,
+BusyBox, Debian packages), each under its own licence.
+

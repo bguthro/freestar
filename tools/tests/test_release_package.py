@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """P3 Task 4: Freestar release packages (os/update/freestar_update)."""
 import hashlib
 import io

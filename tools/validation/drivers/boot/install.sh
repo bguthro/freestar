@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # On the scope, as root, from the directory holding this file: install the
 # open-camera boot loader. Changes the read-only root filesystem (remounted rw
 # only for the writes):

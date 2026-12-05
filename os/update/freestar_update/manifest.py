@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """A release's manifest.json and its Ed25519 signature (manifest.sig)."""
 from __future__ import annotations
 

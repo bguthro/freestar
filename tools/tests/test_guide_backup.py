@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """docs/guides/backup.md is followed literally by testers and their agents, so
 its commands must match the tools, and its sections must stay in order."""
 import contextlib

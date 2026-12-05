@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """os/dev/install-remote.sh, the on-scope half of the P2 development install
 (Task 5): a root image into p6:/freestar, and optionally our boot.img to p3.
 Run locally with $R as the scope's / and fake mount/df/blockdev/sync."""

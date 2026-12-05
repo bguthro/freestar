@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The host installer (spec §7.2 step 3) and rollback.
 
 install() runs STEPS in order. Every step is atomic or repeatable, and the

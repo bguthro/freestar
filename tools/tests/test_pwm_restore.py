@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Written from docs/specs/drivers/pwm_gpio.md and observations-2026-12.md,
 # freestar commit 169f579.
 """Pure parts of device/pwm_restore.py: the debugfs parse, the diff and the

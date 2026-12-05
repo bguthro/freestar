@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Rebuild the RV1126 USB loader (rv1126_loader_v1.16.111.bin) from Rockchip's
 # public rkbin, pinned to one commit, and accept it only if its sha256 is the
 # loader every Maskrom backup and restore has used since 2026-12-02.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The Wi-Fi station's configuration (ExecStartPre of freestar-wifi.service,
 # so on every start, including ZWO's restarts). Debian 13's wpa_supplicant
 # rewrites its file on a save, adding lines stock's rejects (2026-12-05:

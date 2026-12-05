@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The freestar-release command (Mac side). See os/update/freestar-release."""
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The backup marker: freestar-backup writes /home/pi/freestar/backup-marker.json
 to the scope after a verified backup, so Freestar's first install can check
 that a backup of this exact unit exists (userspace design §7.3)."""

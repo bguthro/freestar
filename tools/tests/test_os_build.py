@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """os/: the Freestar root image build (P2, Task 3)."""
 import os
 import re

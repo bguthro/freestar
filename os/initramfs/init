@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Freestar initramfs /init, embedded in the zImage (P2 development layout:
 # docs/superpowers/plans/2026-12-04-freestar-p2-first-boot.md, Task 4).
 #

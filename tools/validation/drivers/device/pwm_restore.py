@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Written from docs/specs/drivers/pwm_gpio.md and observations-2026-12.md,
 # freestar commit 169f579.
 """On the scope, as root: put back the pwm_gpio static outputs that a module

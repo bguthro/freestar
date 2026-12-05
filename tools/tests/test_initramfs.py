@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """os/initramfs/init, the Freestar initramfs (P2, Task 4), run under sh with
 fake mount/umount/losetup/switch_root/sync/rm/sleep and a fake /sys.
 

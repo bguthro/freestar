@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Write Wi-Fi changes made under Freestar back to p5, in a form stock reads.
 
 The host's wpa_supplicant (Debian 13) runs on a /run copy of p5's

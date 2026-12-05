@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Package the Freestar initramfs as a kernel file list (gen_init_cpio format),
 # for tools/kernel/build.sh's INITRAMFS_CPIO (CONFIG_INITRAMFS_SOURCE). A file
 # list needs no root and gives the same archive every time.

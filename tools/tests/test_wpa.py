@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """P3 Task 9: Wi-Fi changes made under Freestar go back to p5 in stock's form."""
 import os
 import sys

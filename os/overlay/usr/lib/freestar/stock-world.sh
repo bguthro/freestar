@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # The stock world: ZWO's daemons, unchanged, in stock p6 run as a chroot that
 # shares the host's network, PID and IPC namespaces, /proc, /sys, /run and
 # /tmp (design §6). docs/research/stock-host-contract.md is the contract.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # On the scope, as root: arm the next boot (only that one) to load our camera
 # drivers. Usage: arm.sh IMX462_KO VIDEO_RKCIF_KO
 set -eu

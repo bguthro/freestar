@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Freestar release packages, in ZWO's iscope layout: a bzip2 tar, then a
 128-byte trailer. Ours is FREESTAR-RELEASE-1 padded with NULs; the real
 check is manifest.sig (Ed25519), verified by the gate on the scope."""

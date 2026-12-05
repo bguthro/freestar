@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """P3 Task 5: the gate verifies and classifies packages before any write."""
 import bz2
 import hashlib

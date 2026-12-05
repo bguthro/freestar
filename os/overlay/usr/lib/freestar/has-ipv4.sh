@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Wait up to 120 s for an IPv4 address on wlan0 (station) or uap0 (the AP).
 i=0
 while [ "$i" -lt 120 ]; do

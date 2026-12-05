@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # A new release that boots but never confirms (no network, no stock world)
 # would sit there until a power cycle. Reboot it instead: after two such
 # boots the initramfs rolls back to the previous release. A confirmed

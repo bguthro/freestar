@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Give the Freestar host stock's identity, so clients see the same scope:
 # SSH host keys, hostname and timezone (docs/research/stock-host-contract.md
 # §6, §4). Copies from stock p6 (read-only view) only what is missing, so a

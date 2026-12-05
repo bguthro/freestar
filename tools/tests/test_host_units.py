@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 """The Freestar host's boot-to-SSH units and scripts (P2, Task 4).
 Facts come from docs/research/stock-host-contract.md."""
 import os

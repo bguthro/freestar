@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Build the root image twice from the same commit and compare (spec U1).
 #   os/check-reproducible.sh KERNEL_OUT WORK_DIR
 # Prints both sha256s; exits 1 if they differ (then diffoscope the two

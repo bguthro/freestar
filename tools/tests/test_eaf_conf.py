@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Written from docs/specs/drivers/eaf.md, freestar commit c6a2e77.
 """Pure helpers of eaf_conf.py, and its cases run against a fake driver that
 follows docs/specs/drivers/eaf.md (ioctls, Pulse train), on the host."""

@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # On the scope, as root: undo install.sh. rc.local is restored from the saved
 # original (its sha256 is checked); the blacklist and the loader are removed.
 # /home/pi/freestar-open (our modules, logs) is left for the caller to delete.

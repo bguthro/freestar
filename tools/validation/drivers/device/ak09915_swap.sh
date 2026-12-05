@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # On the scope, as root: swap the open ak09915 (magnetometer) in for stock at
 # runtime, compare everything a consumer can see, then put stock back.
 # Usage: [HOLD_S=N] ak09915_swap.sh OURS_KO (holds N s on ours, imager running)

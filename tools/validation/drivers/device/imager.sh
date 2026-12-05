@@ -1,5 +1,5 @@
 #!/bin/sh
-# SPDX-License-Identifier: GPL-2.0
+# SPDX-License-Identifier: GPL-3.0-or-later
 # On the scope, as root: stop or restart ZWO's app around a conformance test.
 # Written from docs/specs/drivers/pwrled_gpio.md, freestar commit 460123a.
 #
