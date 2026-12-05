@@ -82,8 +82,17 @@ Not exercised on the unit: automatic rollback after two unconfirmed boots,
 the 10-minute watchdog, the stock-once fallback, and Wi-Fi write-back (all
 covered by host tests only).
 
-End state: B (`20261204-93e3181`) current and confirmed, A previous,
+Then (same day): B (`20261204-93e3181`) current and confirmed, A previous,
 `enabled` set (Freestar boots by default). p6 599 MB free, p5 252 MB free.
 To go back to stock: `sudo freestar stock`, then restore stock p3
 (`os/dev/install-dev.sh HOST - --flash-boot out/stock/boot.img`, sha256
 `b61262ba…`).
+
+Back to stock afterwards, at the owner's request: `sudo freestar stock`
+(the scope then booted stock userspace on our kernel), then stock p3
+written back with `install-dev.sh` (read back `b61262ba…`) and a reboot.
+OBSERVED: Raspbian 10, ZWO's kernel (`jerry@ubuntu`, gcc 6.3.1), no
+`/run/freestar`, wlan0 and uap0 up, `zwoair_imager` running, p3 sha256
+`b61262ba…`. `p6:/freestar/` is left in place (B and A, `overlay.p2`);
+`touch /home/pi/freestar/enabled` alone does nothing until p3 holds our
+kernel again.
