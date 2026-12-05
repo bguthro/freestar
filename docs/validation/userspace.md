@@ -179,7 +179,36 @@ The phone app was not used: opening it starts a firmware upgrade.
   world's `/dev` had no `mmcblk0p8`. The owner decided it should work as on
   stock (2026-12-05). Since `36a2de4`, the world's `/dev` gets
   exactly one block node: the partition named `seestar` (p8, found by
-  `PARTNAME`). Not yet verified on the unit.
+  `PARTNAME`).
+
+## 2026-12-05: image access, the USB-C export and the NPU device (boot #6)
+
+**Freestar** (root `36a2de4`, boot image `71c1b22c…`, owner present, OBSERVED):
+- **The world's `/dev`:** it gets `mmcblk0p8` and no other eMMC or loop
+  node. `galcore` is present too (review fix I3).
+- **The export:** the imager's `insmod g_mass_storage` succeeds
+  (`g_mass_storage ready`).
+- **The SMB share `EMMC Images`:** a Mac lists it as guest, mounts it, and
+  downloads `MyWorks/…/…_thn.jpg` byte-identical to the scope's copy.
+  This is the route `seestar_alp` uses to fetch images.
+- **systemd:** `running`, with no failed units.
+
+**USB-C to a Mac: no drive appears, on Freestar or on stock.** With a
+cable to the Mac, the controller sees a host (`USB_SDP_CHARGER`). It then
+logs 36 `device reset`s and stays in `default` state at full speed, and the
+Mac shows no disk. The result was identical in three configurations, with
+the same cable and the same Mac:
+1. Freestar (our kernel and root);
+2. stock's software on our kernel (an unarmed boot);
+3. stock's own kernel (stock p3 restored).
+
+So the failure isn't Freestar's. Whether stock's USB-C export works with
+another cable or another computer is unresolved. Freestar's setup matches
+stock's (same module, same partition, export loaded).
+
+**End state:** stock p3 restored (`b61262ba…`, read back), the stock kernel
+running, the home network joined, and `/home/pi/wpa_supplicant.conf`
+unchanged (`f93efad1…`).
 - **Wi-Fi changes made under Freestar** last until reboot (`wpa-conf.sh`).
   Writing them back in a form stock can read is P3 work.
 - **p6 isn't unmounted cleanly** at Freestar shutdown, so stock replays p6's
