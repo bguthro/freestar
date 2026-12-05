@@ -177,7 +177,7 @@ The phone app was not used: opening it starts a firmware upgrade.
 - **USB export of p8** (USB-C mass storage). On boot #3 the imager's
   `insmod g_mass_storage file=/dev/mmcblk0p8` failed with `-2`, because the
   world's `/dev` had no `mmcblk0p8`. The owner decided it should work as on
-  stock (2026-12-05). Since `d038c88`'s successor, the world's `/dev` gets
+  stock (2026-12-05). Since `36a2de4`, the world's `/dev` gets
   exactly one block node: the partition named `seestar` (p8, found by
   `PARTNAME`). Not yet verified on the unit.
 - **Wi-Fi changes made under Freestar** last until reboot (`wpa-conf.sh`).
