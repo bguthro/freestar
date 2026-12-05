@@ -1,0 +1,16 @@
+[Unit]
+Description=Freestar: confirm this boot once the stock world and the network are up
+# The initramfs counts every Freestar boot (p6:/freestar/tries); this resets
+# it, and confirms a new release (removes pending). If it never runs, the
+# initramfs rolls a new release back after 2 boots, or boots stock.
+Requires=freestar-stock-world.service network-online.target
+After=freestar-stock-world.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/usr/lib/freestar/has-ipv4.sh
+ExecStart=/usr/bin/freestar confirm
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

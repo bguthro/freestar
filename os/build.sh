@@ -57,12 +57,16 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       echo "$VERSION" > "$1"/etc/freestar-version' \
   --customize-hook='# Stock'"'"'s host keys are used instead (freestar-stock-identity.service).
       . /os/lib.sh; strip_nondeterminism "$1"
-      chmod 0755 "$1"/usr/lib/freestar/*.sh
+      chmod 0755 "$1"/usr/lib/freestar/*.sh "$1"/usr/bin/freestar
+      mkdir -p "$1"/usr/lib/freestar/python
+      cp -a /os/update/freestar_update "$1"/usr/lib/freestar/python/
+      find "$1"/usr/lib/freestar/python -name __pycache__ -prune -exec rm -rf {} +
       chroot "$1" systemctl unmask hostapd.service
       chroot "$1" systemctl disable hostapd.service
       chroot "$1" systemctl enable home-pi.mount boot-Image.mount freestar-stock-identity.service \
         freestar-early-modules.service freestar-wifi.service freestar-camera.service \
-        freestar-stock-world.service' \
+        freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer \
+        freestar-wpa-writeback.path' \
   "$SUITE" "$root" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"

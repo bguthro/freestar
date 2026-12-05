@@ -27,3 +27,6 @@ procps
 iputils-ping
 # For the initramfs (copied out by build.sh)
 busybox-static
+# Updates and the freestar command (P3)
+python3
+python3-cryptography

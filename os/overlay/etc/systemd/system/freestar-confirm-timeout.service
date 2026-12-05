@@ -1,0 +1,7 @@
+[Unit]
+Description=Freestar: reboot an unconfirmed release (two such boots roll it back)
+ConditionPathExists=/run/freestar/system/pending
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/freestar/confirm-timeout.sh

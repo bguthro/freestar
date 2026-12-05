@@ -1,0 +1,106 @@
+# SPDX-License-Identifier: GPL-2.0
+"""`freestar`, on the scope (P3 Task 8).
+  freestar status                 releases, the counter, the boot mode, the log
+  freestar confirm                this boot is good (freestar-confirm.service)
+  freestar rollback [--no-reboot] back to the previous release, kernel included
+  freestar stock                  stop booting Freestar, reboot to stock
+  freestar wpa-writeback          (units) Wi-Fi saves back to p5, in stock's form
+Paths can be moved for tests: FREESTAR_SYSTEM (/run/freestar/system),
+FREESTAR_HOME (/home/pi), FREESTAR_SYSFS (/sys), FREESTAR_DEV (/dev)."""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Callable, Mapping
+
+from . import install, state
+
+
+def find_partition(name: str, sysfs: Path, dev: Path) -> Path | None:
+    for u in sorted((Path(sysfs) / "class" / "block").glob("*/uevent")):
+        lines = u.read_text().splitlines()
+        if f"PARTNAME={name}" in lines:
+            d = next((x.split("=", 1)[1] for x in lines if x.startswith("DEVNAME=")), None)
+            return Path(dev) / (d or u.parent.name)
+    return None
+
+
+def _reboot() -> None:
+    subprocess.run(["systemctl", "reboot"], check=False)
+
+
+def main(argv: list[str], environ: Mapping[str, str] = os.environ,
+         reboot: Callable[[], None] = _reboot) -> int:
+    ap = argparse.ArgumentParser(prog="freestar")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("status")
+    sub.add_parser("confirm")
+    r = sub.add_parser("rollback")
+    r.add_argument("--no-reboot", action="store_true")
+    sub.add_parser("stock")
+    w = sub.add_parser("wpa-writeback")  # freestar-wpa-writeback.service, wpa-conf.sh
+    w.add_argument("paths", nargs="*")
+    a = ap.parse_args(argv)
+    sysdir = Path(environ.get("FREESTAR_SYSTEM", "/run/freestar/system"))
+    flags = Path(environ.get("FREESTAR_HOME", "/home/pi")) / "freestar"
+    sysfs = Path(environ.get("FREESTAR_SYSFS", "/sys"))
+    dev = Path(environ.get("FREESTAR_DEV", "/dev"))
+    try:
+        if a.cmd == "status":
+            return status(sysdir, flags)
+        if a.cmd == "confirm":
+            return confirm(sysdir)
+        if a.cmd == "rollback":
+            p3 = find_partition("boot", sysfs, dev)
+            if p3 is None:
+                raise install.InstallError("no partition named boot")
+            print(install.rollback(sysdir, p3, sysfs, (lambda: None) if a.no_reboot else reboot))
+            return 0
+        if a.cmd == "wpa-writeback":
+            from . import wpa
+            return wpa.main(a.paths)
+        if a.cmd == "stock":
+            for f in ("enabled", "boot-freestar"):
+                (flags / f).unlink(missing_ok=True)
+            os.sync()
+            print("Freestar is off: the scope boots stock from now on. "
+                  "To turn it back on: touch /home/pi/freestar/enabled")
+            reboot()
+            return 0
+    except (install.InstallError, OSError) as e:
+        print(f"freestar {a.cmd}: {e}", file=sys.stderr)
+        return 1
+    return 2
+
+
+def confirm(sysdir: Path) -> int:
+    st = state.read(sysdir)
+    if st.pending:
+        state.set_pending(sysdir, False)
+        install.log(sysdir, f"CONFIRMED {st.current}")
+    if st.tries != 0 or not (Path(sysdir) / "tries").exists():
+        state.write_tries(sysdir, 0)
+    return 0
+
+
+def status(sysdir: Path, flags: Path) -> int:
+    st = state.read(sysdir)
+    mode = ("enabled" if (flags / "enabled").exists() else
+            "one-shot (next boot only)" if (flags / "boot-freestar").exists() else
+            "stock (Freestar not enabled)")
+    print(f"current:  {st.current}\nprevious: {st.previous}\n"
+          f"pending:  {'yes (unconfirmed)' if st.pending else 'no'}\n"
+          f"tries:    {st.tries}\nmode:     {mode}")
+    log = Path(sysdir) / "log"
+    if log.exists():
+        print("log:")
+        for line in log.read_text().splitlines()[-10:]:
+            print(f"  {line}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

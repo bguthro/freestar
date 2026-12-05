@@ -134,7 +134,9 @@ def test_units_are_enabled_by_the_build():
     for u in ("home-pi.mount", "boot-Image.mount", "freestar-stock-identity.service",
               "freestar-early-modules.service", "freestar-wifi.service"):
         assert u in t, u
-    assert "rm -f \"$1\"/etc/ssh/ssh_host_" in t  # stock's keys are used instead
+    # stock's keys are used instead: the build removes Debian's
+    assert 'strip_nondeterminism "$1"' in t
+    assert '"$1"/etc/ssh/ssh_host_*' in (OVERLAY.parent / "lib.sh").read_text()
 
 
 def test_hostapd_waits_for_zwo():
@@ -145,21 +147,41 @@ def test_hostapd_waits_for_zwo():
     assert "systemctl disable hostapd.service" in t
 
 
-def test_wpa_conf_is_a_copy_made_once_per_boot(tmp_path):
+def test_wpa_conf_copy_is_private_and_fresh(tmp_path):
+    # P3: the copy is made on every start (after any write-back, see
+    # test_wpa.py); stock's file is never the one the host daemon runs on.
     src = tmp_path / "wpa_supplicant.conf"
     src.write_text('update_config=1\nnetwork={\n\tssid="home"\n}\n')
     dst = tmp_path / "run" / "wpa_supplicant.conf"
-    env = dict(os.environ, SRC=str(src), DST=str(dst))
+    env = dict(os.environ, SRC=str(src), DST=str(dst), WRITEBACK="true",
+               PREV=str(tmp_path / "prev"))
     r = subprocess.run(["sh", str(LIB / "wpa-conf.sh")], env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert dst.read_text() == src.read_text()
     assert oct(dst.stat().st_mode & 0o777) == "0o600"
-    # A save during the session lands in the copy, and survives a restart of
-    # the unit within the boot; stock's file is never written.
-    dst.write_text("saved by wpa_cli\n")
+    src.write_text('update_config=1\nnetwork={\n\tssid="edited on p5"\n}\n')
     subprocess.run(["sh", str(LIB / "wpa-conf.sh")], env=env, check=True)
-    assert dst.read_text() == "saved by wpa_cli\n"
-    assert src.read_text() == 'update_config=1\nnetwork={\n\tssid="home"\n}\n'
+    assert dst.read_text() == src.read_text()
+
+
+def test_wpa_conf_keeps_the_copy_if_write_back_fails(tmp_path):
+    src = tmp_path / "wpa_supplicant.conf"
+    src.write_text("update_config=1\n")
+    dst = tmp_path / "wpa.conf"
+    dst.write_text("saved this boot\n")
+    env = dict(os.environ, SRC=str(src), DST=str(dst), WRITEBACK="false",
+               PREV=str(tmp_path / "prev"))
+    r = subprocess.run(["sh", str(LIB / "wpa-conf.sh")], env=env, capture_output=True, text=True)
+    assert r.returncode == 0 and "write-back" in r.stderr
+    assert dst.read_text() == "saved this boot\n" and src.read_text() == "update_config=1\n"
+
+
+def test_p5_wifi_writer_is_only_the_write_back():
+    # The only host units that write /home/pi/wpa_supplicant.conf are the
+    # write-back (stock's form, previous kept) and the copy's ExecStartPre.
+    writers = sorted(p.name for p in UNITS.rglob("*") if p.is_file()
+                     and ("wpa-writeback" in p.read_text() or "wpa-conf.sh" in p.read_text()))
+    assert writers == ["freestar-wifi.service", "freestar-wpa-writeback.service"]
 
 
 def test_no_host_daemon_runs_on_a_p5_file():

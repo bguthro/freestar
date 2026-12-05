@@ -1,0 +1,8 @@
+[Unit]
+Description=Freestar: reboot a release still unconfirmed 10 minutes after boot
+
+[Timer]
+OnBootSec=10min
+
+[Install]
+WantedBy=timers.target
