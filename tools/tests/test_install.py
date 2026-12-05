@@ -242,3 +242,25 @@ def test_bootimage_copy_is_identical():
     a = (REPO / "tools" / "freestar_recovery" / "bootimage.py").read_bytes()
     b = (REPO / "os" / "update" / "freestar_update" / "bootimage.py").read_bytes()
     assert a == b
+
+
+def test_install_refuses_while_pending(tmp_path):
+    # Final review I3: installing over an unconfirmed release would make it
+    # previous and prune the last confirmed one.
+    u = Unit(tmp_path, current="old", previous="older")
+    state.set_pending(u.sys, True)
+    with pytest.raises(install.InstallError, match="not confirmed"):
+        u.install(u.verdict("new"))
+    assert state.read(u.sys).current == "old"
+    assert (u.sys / "roots" / "older.sqfs").exists()
+
+
+def test_rollback_writes_current_before_previous(tmp_path, monkeypatch):
+    u = Unit(tmp_path, current="old")
+    u.install(u.verdict("new"))
+    def boom(*a):
+        raise OSError("power lost")
+    monkeypatch.setattr(state, "write_previous", boom)
+    with pytest.raises(OSError):
+        u.rollback()
+    assert state.read(u.sys).current == "old"

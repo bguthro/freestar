@@ -49,6 +49,7 @@ echo "$2" > "$1.map"
     # rm-flag: the flag survives (EIO, or ext4 gone read-only after an error).
     "rm": 'case " $FAKE_FAIL " in *" rm-flag "*) case "$*" in *boot-freestar*) exit 1;; esac;; esac\nexec /bin/rm "$@"\n',
     "sleep": "",
+    "mv": 'case " $FAKE_FAIL " in *" mv-previous "*) case "$*" in *"/previous") exit 1;; esac;; esac\nexec /bin/mv "$@"\n',
     # dd if=SRC of=DST ...: a plain copy; dd-corrupt writes garbage instead.
     "dd": r'''
 echo "dd $*" >> "$CALLS"
@@ -334,13 +335,24 @@ def test_init_unconfirmed_without_good_previous_boots_stock(tmp_path, case, tree
         assert not any(c.startswith("dd ") for c in calls)
 
 
-def test_init_confirmed_release_failing_boots_stock(tmp_path):
+def test_init_confirmed_release_failing_boots_stock_once(tmp_path):
+    # Final review I4: two interrupted boots of a confirmed release must not
+    # switch Freestar off for good. Stock this once, then Freestar again.
     s = make_tree(tmp_path, enabled=True, tries=2, previous="v0")
     calls, log = run(tmp_path, s)
     assert stock_mount_ro(calls, s)
     assert "FALLBACK confirmed release failing" in log
     assert not any(c.startswith("dd ") for c in calls)
     assert p6fs(s).joinpath("current").read_text().strip() == "v1"
+    assert not p6fs(s).joinpath("tries").exists()
+
+
+def test_init_rollback_writes_current_before_previous(tmp_path):
+    # Final review I1: a crash between the two must never leave both naming
+    # the bad release. Here the write of previous fails.
+    s = make_tree(tmp_path, enabled=True, pending=True, tries=2, previous="v0")
+    run(tmp_path, s, "mv-previous")
+    assert p6fs(s).joinpath("current").read_text().strip() == "v0"
 
 
 @pytest.mark.parametrize("content", [None, ""])
@@ -362,12 +374,14 @@ def test_init_uses_overlays_by_version(tmp_path):
     assert f"upperdir={sys_}/overlays/v1/upper" in ov and f"workdir={sys_}/overlays/v1/work" in ov
 
 
-def test_init_migrates_p2_overlay(tmp_path):
+def test_init_leaves_p2_overlay_alone(tmp_path):
+    # Final review I5: P2's overlay/ carries the P2 root's state; a release
+    # starts with its own, empty layer (spec §5.2).
     s = make_tree(tmp_path, enabled=True, legacy_overlay=True)
     run(tmp_path, s)
     fs = p6fs(s)
-    assert not fs.joinpath("overlay").exists()
-    assert fs.joinpath("overlays", "v1", "upper", "kept").read_text() == "x"
+    assert fs.joinpath("overlay", "upper", "kept").read_text() == "x"
+    assert not any(fs.joinpath("overlays", "v1", "upper").iterdir())
 
 
 def test_init_enabled_only_writes_p5_for_the_log(tmp_path):

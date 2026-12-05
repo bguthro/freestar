@@ -194,6 +194,10 @@ def install(verdict: Verdict, sysdir: Path, p3: Path, sysfs: Path,
     v = verdict.manifest.version
     if v == st.current:
         raise InstallError(f"{v} is the running release; nothing to do")
+    if st.pending:
+        raise InstallError(f"{st.current} is not confirmed yet; installing over it would drop "
+                           f"the last confirmed release ({st.previous}). Boot it until it "
+                           "confirms, or roll back first")
     check_p3(p3, sysfs)
     need = 2 * os.path.getsize(p3) if Path(p3).is_file() else 2 * 64 * 1024 * 1024
     if free_bytes(sysdir) < need + HEADROOM:
@@ -221,9 +225,10 @@ def rollback(sysdir: Path, p3: Path, sysfs: Path, reboot: Callable[[], None]) ->
     write_p3(p3, sysfs, img)
     (sysdir / "overlays" / st.previous / "upper").mkdir(parents=True, exist_ok=True)
     (sysdir / "overlays" / st.previous / "work").mkdir(exist_ok=True)
+    # current first: a crash between the two never names the failed release twice
+    state.write_current(sysdir, st.previous)
     if st.current:
         state.write_previous(sysdir, st.current)
-    state.write_current(sysdir, st.previous)
     state.set_pending(sysdir, False)
     (sysdir / "tries").unlink(missing_ok=True)
     log(sysdir, f"ROLLBACK {st.current} -> {st.previous}")

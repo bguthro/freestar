@@ -17,7 +17,7 @@ Evidence labels as elsewhere in `docs/validation/`.
 | P2 review leftovers (p8 required, block-device filter, rootfs wait limit) | host tests |
 | Root image byte-reproducible | OBSERVED (2026-12-05): two builds of `a6a1f8a` both gave sha256 `d8a7a200f14596c22e9b8faab6a8537e7125605857ccc2562edcb37929bc4c46` (100,728,832 bytes) |
 
-601 host tests pass at `b0e9eb7`.
+601 host tests pass at `b0e9eb7`; the final-review fixes add more (see git log).
 
 ## Not done
 

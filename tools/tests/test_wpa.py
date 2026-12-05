@@ -117,3 +117,15 @@ def test_restart_recopies_p5(tmp_path):
     assert run.read_text() == p5.read_text()          # then a fresh copy
     assert base.read_text() == p5.read_text()
     assert run.stat().st_mode & 0o777 == 0o600
+
+
+def test_writeback_keeps_the_owner(tmp_path, monkeypatch):
+    # Final review I6: stock's scripts edit the file as pi.
+    p5, run, base, prev = setup(tmp_path)
+    run.write_text(STOCK + 'network={\n\tssid="new"\n}\n')
+    st = p5.stat()
+    owners = []
+    monkeypatch.setattr(os, "chown", lambda path, uid, gid: owners.append((str(path), uid, gid)))
+    wpa.write_back(run, p5, base, prev)
+    assert any(o[1:] == (st.st_uid, st.st_gid) and "wpa_supplicant.conf" in o[0]
+               and ".prev" not in o[0] for o in owners), owners

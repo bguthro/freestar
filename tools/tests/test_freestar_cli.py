@@ -18,7 +18,8 @@ def env(u, tmp_path):
     home = tmp_path / "home"
     (home / "freestar").mkdir(parents=True, exist_ok=True)
     return {"FREESTAR_SYSTEM": str(u.sys), "FREESTAR_HOME": str(home),
-            "FREESTAR_SYSFS": str(u.sysfs), "FREESTAR_DEV": str(u.p3.parent)}, home
+            "FREESTAR_SYSFS": str(u.sysfs), "FREESTAR_DEV": str(u.p3.parent),
+            "FREESTAR_LOCK": str(tmp_path / "update.lock")}, home
 
 
 def run(argv, e, capsys, reboots):
@@ -177,3 +178,40 @@ def test_install_command_refuses_a_bad_package(tmp_path, capsys):
     rc, out = run(["install", str(pkg)], e, capsys, reboots)
     assert rc == 1 and "S30" in out and reboots == []
     assert state.read(u.sys).current == "old"
+
+
+def test_install_and_rollback_hold_the_lock_and_ignore_hangup(tmp_path, capsys, monkeypatch):
+    # Final review I2: an SSH drop or the unconfirmed-boot timer must not
+    # kill a p3 write half way.
+    import fcntl
+    import signal
+    from freestar_update import install
+    u = Unit(tmp_path, current="old")
+    u.install(u.verdict("new"))
+    e, _ = env(u, tmp_path)
+    lock = tmp_path / "update.lock"
+    e["FREESTAR_LOCK"] = str(lock)
+    seen = {}
+    real = install.rollback
+
+    def spy(*a, **k):
+        seen["hup"] = signal.getsignal(signal.SIGHUP)
+        seen["term"] = signal.getsignal(signal.SIGTERM)
+        with open(lock) as f:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                seen["locked"] = False
+            except BlockingIOError:
+                seen["locked"] = True
+        return real(*a, **k)
+    monkeypatch.setattr(install, "rollback", spy)
+    before = signal.getsignal(signal.SIGHUP)
+    rc, _ = run(["rollback", "--no-reboot"], e, capsys, [])
+    assert rc == 0
+    assert seen == {"hup": signal.SIG_IGN, "term": signal.SIG_IGN, "locked": True}
+    assert signal.getsignal(signal.SIGHUP) == before  # restored
+
+
+def test_confirm_timeout_waits_for_the_lock():
+    sh = (REPO / "os" / "overlay" / "usr" / "lib" / "freestar" / "confirm-timeout.sh").read_text()
+    assert "flock /run/freestar-update.lock" in sh

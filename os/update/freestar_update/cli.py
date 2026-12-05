@@ -11,13 +11,34 @@ FREESTAR_HOME (/home/pi), FREESTAR_SYSFS (/sys), FREESTAR_DEV (/dev)."""
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
 from typing import Callable, Mapping
 
 from . import install, state
+
+
+@contextlib.contextmanager
+def critical(lock: Path):
+    """While p3 or the state files are written: hold the update lock (the
+    unconfirmed-boot timer waits for it) and ignore hangups and stops, so an
+    SSH drop cannot leave p3 half written."""
+    sigs = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
+    old = {s: signal.signal(s, signal.SIG_IGN) for s in sigs}
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+            for s, h in old.items():
+                signal.signal(s, h)
 
 
 def find_partition(name: str, sysfs: Path, dev: Path) -> Path | None:
@@ -53,6 +74,7 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
     flags = Path(environ.get("FREESTAR_HOME", "/home/pi")) / "freestar"
     sysfs = Path(environ.get("FREESTAR_SYSFS", "/sys"))
     dev = Path(environ.get("FREESTAR_DEV", "/dev"))
+    lock = Path(environ.get("FREESTAR_LOCK", "/run/freestar-update.lock"))
     try:
         if a.cmd == "status":
             return status(sysdir, flags)
@@ -62,11 +84,14 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
             p3 = find_partition("boot", sysfs, dev)
             if p3 is None:
                 raise install.InstallError("no partition named boot")
-            print(install.rollback(sysdir, p3, sysfs, (lambda: None) if a.no_reboot else reboot))
+            with critical(lock):
+                print(install.rollback(sysdir, p3, sysfs,
+                                       (lambda: None) if a.no_reboot else reboot))
             return 0
         if a.cmd == "install":
-            return install_package(Path(a.package), sysdir, sysfs, dev,
-                                   Path(environ.get("FREESTAR_PUBKEY", PUBKEY)), reboot)
+            with critical(lock):
+                return install_package(Path(a.package), sysdir, sysfs, dev,
+                                       Path(environ.get("FREESTAR_PUBKEY", PUBKEY)), reboot)
         if a.cmd == "wpa-writeback":
             from . import wpa
             return wpa.main(a.paths)

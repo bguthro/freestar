@@ -16,8 +16,8 @@
 # - with `pending` (a new release): roll back. Write roots/<previous>.boot.img
 #   to p3 (checked against its .sha256 first, read back after), swap current
 #   and previous, clear pending and tries, reboot;
-# - without it (a confirmed release failing): boot stock, every time, until
-#   the owner removes tries.
+# - without it (a confirmed release failing): boot stock once, and reset the
+#   counter, so the next boot tries Freestar again.
 #
 # Freestar: p6:/freestar/roots/$(cat current).sqfs, loop-mounted read-only,
 # under an overlay whose upper layer is p6:/freestar/overlays/<current>. In the new root,
@@ -98,7 +98,9 @@ rollback() {
        write_p3 "$sys/roots/$version.boot.img" || log "p3 may be damaged"
        return 1;;
   esac
-  put_line "$sys/previous" "$version" && put_line "$sys/current" "$prev" || { why="switch current"; return 1; }
+  # current first: a crash before previous is written leaves current = prev
+  # (good) and previous = prev, never both naming the release that failed.
+  put_line "$sys/current" "$prev" && put_line "$sys/previous" "$version" || { why="switch current"; return 1; }
   rm -f "$sys/pending" "$sys/tries"
   sync
   log "ROLLBACK $version -> $prev"
@@ -161,17 +163,19 @@ try_freestar() {
       rollback
       fail "unconfirmed $version, no rollback: $why"
     else
-      fail "confirmed release failing: $version"
+      # Stock this once, then Freestar again: interrupted boots (power cuts)
+      # must not switch Freestar off for good.
+      rm -f "$sys/tries"
+      sync
+      fail "confirmed release failing: $version (stock this boot only)"
     fi
     return 1
   fi
   put_line "$sys/tries" $((tries + 1)) && sync || { fail "write tries"; return 1; }
   sq=$sys/roots/$version.sqfs
   [ -e "$sq" ] || { fail "missing roots/$version.sqfs"; return 1; }
-  # P2 kept one overlay/; P3 keeps one per release.
-  if [ -d "$sys/overlay" ] && [ ! -e "$sys/overlays/$version" ]; then
-    mkdir -p "$sys/overlays" && mv "$sys/overlay" "$sys/overlays/$version"
-  fi
+  # One writable layer per release, empty at first (spec §5.2). P2's
+  # overlay/ is left where it is: it belongs to the P2 root.
   ov=$sys/overlays/$version
   mkdir -p "$ov/upper" "$ov/work"
   loopdev=$(losetup -f) || { fail "no free loop device"; return 1; }

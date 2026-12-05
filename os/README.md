@@ -115,8 +115,8 @@ ssh pi@seestar.local sudo reboot
   initramfs counts boots in `p6:/freestar/tries`; `freestar-confirm.service`
   resets the count once the stock world is up and wlan0 or uap0 has an
   address. After two unconfirmed boots, a new release rolls back to the
-  previous one; a confirmed release boots stock instead. A new release
-  still unconfirmed 10 minutes after boot reboots itself.
+  previous one; a confirmed release boots stock once, then Freestar again.
+  A new release still unconfirmed 10 minutes after boot reboots itself.
 - **Commands on the scope:** `freestar status`, `sudo freestar rollback`,
   `sudo freestar stock` (stop booting Freestar, reboot), and
   `sudo freestar install PKG`.
@@ -129,6 +129,5 @@ ssh pi@seestar.local sudo reboot
   ```
   Deliver it over SSH: copy it to `/home/pi/` and run `sudo freestar install`.
   The OTA route through ZWO's updater is not built yet.
-- **Leaving the stock fallback** (a confirmed release that failed twice keeps
-  booting stock): under stock, `sudo mount -o remount,rw /`,
-  `sudo rm /freestar/tries`, `sudo mount -o remount,ro /`, reboot.
+- **Releases cannot be stacked:** `freestar install` refuses while the
+  current release is unconfirmed (it would drop the last confirmed one).

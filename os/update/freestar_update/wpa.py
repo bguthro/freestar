@@ -61,7 +61,7 @@ def stock_form(text: str) -> str:
     return render(*parse(text))
 
 
-def _put(path: Path, data: str, mode: int) -> None:
+def _put(path: Path, data: str, mode: int, owner: tuple[int, int] | None = None) -> None:
     tmp = path.with_name(f".{path.name}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
     with os.fdopen(fd, "w") as f:
@@ -69,6 +69,8 @@ def _put(path: Path, data: str, mode: int) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.chmod(tmp, mode)
+    if owner is not None:  # stock's scripts edit it as pi: keep its owner
+        os.chown(tmp, *owner)
     os.replace(tmp, path)
 
 
@@ -86,10 +88,11 @@ def write_back(run_copy: Path, p5_file: Path, base: Path, prev: Path) -> bool:
         out = render(new_g, new_n)
     if out == stock_form(p5_text):
         return False
-    mode = Path(p5_file).stat().st_mode & 0o777
+    st = Path(p5_file).stat()
+    mode = st.st_mode & 0o777
     Path(prev).parent.mkdir(parents=True, exist_ok=True)
     _put(Path(prev), p5_text, 0o600)
-    _put(Path(p5_file), out, mode)
+    _put(Path(p5_file), out, mode, (st.st_uid, st.st_gid))
     _put(Path(base), out, 0o600)
     return True
 
