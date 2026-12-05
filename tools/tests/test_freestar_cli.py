@@ -140,3 +140,40 @@ def test_has_ipv4_checks_wlan0_and_uap0():
 def test_freestar_wrapper():
     w = (REPO / "os" / "overlay" / "usr" / "bin" / "freestar").read_text()
     assert "/usr/lib/freestar/python" in w and "freestar_update.cli" in w
+
+
+def test_install_command_gates_then_installs(tmp_path, capsys, monkeypatch):
+    # `freestar install PKG`: the gate, then the installer, over SSH (the OTA
+    # route waits on the update-path research, Task 7).
+    from tests.test_gate import PRIV, PUB
+    from tests.test_install import zimage
+    from freestar_update import package
+    u = Unit(tmp_path, current="old")
+    z, r = tmp_path / "z", tmp_path / "r"
+    z.write_bytes(zimage(b"N"))
+    r.write_bytes(b"root new")
+    pkg = package.build(tmp_path / "o", "20261205-0000001", z, r, PRIV, mtime=1)
+    pub = tmp_path / "pub"
+    pub.write_bytes(PUB)
+    e, _ = env(u, tmp_path)
+    e["FREESTAR_PUBKEY"] = str(pub)
+    reboots = []
+    rc, out = run(["install", str(pkg)], e, capsys, reboots)
+    assert rc == 0, out
+    st = state.read(u.sys)
+    assert st.current == "20261205-0000001" and st.pending and reboots == [1]
+    assert not any((u.sys / "staging").iterdir())
+
+
+def test_install_command_refuses_a_bad_package(tmp_path, capsys):
+    from tests.test_gate import PUB, release
+    u = Unit(tmp_path, current="old")
+    pkg = release(tmp_path / "p", model="Seestar S30")
+    pub = tmp_path / "pub"
+    pub.write_bytes(PUB)
+    e, _ = env(u, tmp_path)
+    e["FREESTAR_PUBKEY"] = str(pub)
+    reboots = []
+    rc, out = run(["install", str(pkg)], e, capsys, reboots)
+    assert rc == 1 and "S30" in out and reboots == []
+    assert state.read(u.sys).current == "old"

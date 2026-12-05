@@ -4,6 +4,7 @@
   freestar confirm                this boot is good (freestar-confirm.service)
   freestar rollback [--no-reboot] back to the previous release, kernel included
   freestar stock                  stop booting Freestar, reboot to stock
+  freestar install PKG            check a release package (the gate) and install it
   freestar wpa-writeback          (units) Wi-Fi saves back to p5, in stock's form
 Paths can be moved for tests: FREESTAR_SYSTEM (/run/freestar/system),
 FREESTAR_HOME (/home/pi), FREESTAR_SYSFS (/sys), FREESTAR_DEV (/dev)."""
@@ -29,7 +30,9 @@ def find_partition(name: str, sysfs: Path, dev: Path) -> Path | None:
 
 
 def _reboot() -> None:
-    subprocess.run(["systemctl", "reboot"], check=False)
+    """In 10 s, so the caller (often over SSH) sees the result first."""
+    subprocess.run(["systemd-run", "--on-active=10", "--timer-property=AccuracySec=1s",
+                    "systemctl", "reboot"], check=False)
 
 
 def main(argv: list[str], environ: Mapping[str, str] = os.environ,
@@ -41,6 +44,8 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
     r = sub.add_parser("rollback")
     r.add_argument("--no-reboot", action="store_true")
     sub.add_parser("stock")
+    i = sub.add_parser("install")
+    i.add_argument("package")
     w = sub.add_parser("wpa-writeback")  # freestar-wpa-writeback.service, wpa-conf.sh
     w.add_argument("paths", nargs="*")
     a = ap.parse_args(argv)
@@ -59,6 +64,9 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
                 raise install.InstallError("no partition named boot")
             print(install.rollback(sysdir, p3, sysfs, (lambda: None) if a.no_reboot else reboot))
             return 0
+        if a.cmd == "install":
+            return install_package(Path(a.package), sysdir, sysfs, dev,
+                                   Path(environ.get("FREESTAR_PUBKEY", PUBKEY)), reboot)
         if a.cmd == "wpa-writeback":
             from . import wpa
             return wpa.main(a.paths)
@@ -74,6 +82,33 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
         print(f"freestar {a.cmd}: {e}", file=sys.stderr)
         return 1
     return 2
+
+
+PUBKEY = "/usr/share/freestar/release-key.pub"
+
+
+def install_package(pkg: Path, sysdir: Path, sysfs: Path, dev: Path, pub: Path,
+                    reboot: Callable[[], None]) -> int:
+    """The gate, then the installer. The work dir is on p6, never /tmp."""
+    import shutil
+    from . import gate
+    work = Path(sysdir) / "staging"
+    shutil.rmtree(work, ignore_errors=True)
+    work.mkdir(parents=True)
+    try:
+        v = gate.check(pkg, pub.read_bytes(), work)
+        if v.kind != "freestar":
+            install.log(sysdir, f"REFUSED {pkg.name}: {v.reason}")
+            print(f"freestar install: refused: {v.reason}", file=sys.stderr)
+            return 1
+        p3 = find_partition("boot", sysfs, dev)
+        if p3 is None:
+            raise install.InstallError("no partition named boot")
+        print(install.install(v, sysdir, p3, sysfs, reboot))
+        return 0
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(exist_ok=True)
 
 
 def confirm(sysdir: Path) -> int:
