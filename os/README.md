@@ -24,7 +24,8 @@ from the unit's own stock root (p6).
 
 1. **Kernel and modules** (`tools/kernel/README.md`): `build.sh` into
    `out/p2`, then `build-exfat.sh` and `build-zwo-drivers.sh` into
-   `out/p2/extra`.
+   `out/p2/extra`, and `build-bcmdhd.sh` (our Wi-Fi driver) into
+   `out/p2/insmod-only`.
 2. **Root image:**
    ```sh
    os/build.sh out/p2 out/os
@@ -64,8 +65,8 @@ from the unit's own stock root (p6).
 - **Inside Freestar:**
   - `/run/freestar/stock-p6` is stock p6, read-only;
   - `/run/freestar/system` is `p6:/freestar`, read-write;
-  - Wi-Fi (the unit's `bcmdhd`) and SSH come up first, with stock's host
-    keys and hostname;
+  - Wi-Fi (the unit's `bcmdhd`, or ours for one boot, below) and SSH come
+    up first, with stock's host keys and hostname;
   - the camera stack loads after the network (`freestar-camera.service`):
     stock's modules, plus our open `imx462` and `video_rkcif`;
   - ZWO's daemons run unchanged in the **stock world**
@@ -74,6 +75,21 @@ from the unit's own stock root (p6).
     `/run` and `/tmp`. Its `/dev` is filtered (no eMMC, loop or raw-memory
     nodes) and its OTP file is masked. Its binds are slaves, so nothing it
     mounts reaches the host.
+- **Trying an open driver for one boot:** list module names, one per line,
+  in `/home/pi/freestar/try-open`. At the next Freestar boot,
+  `early-modules.sh` deletes the file and syncs before loading anything, so
+  the trial covers that boot only, then:
+  - `bcmdhd`: loads ours (`/usr/lib/freestar/modules/bcmdhd.ko`, built from
+    public source, 101.10.361.28) instead of the unit's. If ours fails to
+    load, the unit's loads instead. Ours sits outside `/lib/modules`, so
+    nothing else ever loads it.
+  - `ak09915`: the camera unit loads our compass driver instead of stock's.
+
+  ```sh
+  ssh pi@HOST 'echo bcmdhd > ~/freestar/try-open && sync && sudo reboot'
+  ```
+  If Wi-Fi doesn't come back, power-cycle: the next boot loads the unit's
+  driver again.
 - **Host daemons never run on a file in `/home/pi`.** They are newer than
   stock's, and anything they wrote there might not be readable by stock
   (`docs/validation/userspace.md`, the 2026-12-05 incident). They use copies

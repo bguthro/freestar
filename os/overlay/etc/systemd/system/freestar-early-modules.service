@@ -1,7 +1,7 @@
 [Unit]
-Description=Freestar: Wi-Fi driver from stock p6, exfat
+Description=Freestar: Wi-Fi driver (stock p6's, or ours for one boot), exfat
 DefaultDependencies=no
-After=systemd-modules-load.service
+After=systemd-modules-load.service home-pi.mount
 Before=network-pre.target
 Wants=network-pre.target
 

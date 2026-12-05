@@ -181,6 +181,26 @@ docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj:ro
   seestar-kernel-build:gcc6 /cfg/build-zwo-drivers.sh /m /out
 ```
 
+**Wi-Fi (`bcmdhd`)** from public source. Stock's is 101.10.361.29
+(`r892223-20221214-2`), which is in no public tree found (searched
+2026-12-05). `bcmdhd.lock` pins the nearest earlier one, **101.10.361.28**:
+Rockchip's commit `ad51c37f` (in FriendlyElec's and iocodev's 4.19 trees,
+with the same folder tree). `fetch-bcmdhd.sh` fetches only that folder and
+refuses it unless its git tree id and its sha256 over every file match the
+lock; `build-bcmdhd.sh` checks it again, builds it with the driver's own
+Makefile (SDIO, out-of-band interrupt, `_ag` firmware names) at the fixed
+path `/build/bcmdhd`, and fails unless the vermagic is stock's. Its output
+goes to `insmod-only/`, not `extra/`: `os/build.sh` installs it at
+`/usr/lib/freestar/modules/bcmdhd.ko`, outside `/lib/modules`, so it loads
+only when a boot asks for it (`~/freestar/try-open`, see `os/README.md`).
+
+```sh
+tools/kernel/fetch-bcmdhd.sh out/src/bcmdhd
+docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj:ro \
+  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/out/src/bcmdhd":/m:ro -v "$PWD/out/p2/insmod-only":/out \
+  seestar-kernel-build:gcc6 /cfg/build-bcmdhd.sh /m /out
+```
+
 The object tree can be mounted read-only: `make M=` writes only into the copy.
 The build path is embedded in each `.ko`, so it is fixed rather than a
 `mktemp` name: two builds of the same source give byte-identical modules.

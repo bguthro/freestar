@@ -12,7 +12,8 @@ size_gate() {
 }
 
 # install_modules KOUT ROOT KREL: the kernel's module tree, then our open
-# drivers in updates/ (they win over in-tree modules of the same name).
+# drivers in updates/ (they win over in-tree modules of the same name), and
+# our bcmdhd in /usr/lib/freestar/modules (insmod by path only).
 # depmod is run by the caller, in the target root.
 install_modules() {
   m="$2/lib/modules/$3"
@@ -23,7 +24,18 @@ install_modules() {
   # (loaded from stock p6) or our open drivers:
   find "$m/kernel" \( -name bcmdhd.ko -o -name imx462.ko -o -name video_rkcif.ko \) -delete
   mkdir -p "$m/updates"
+  # Our bcmdhd must never sit under lib/modules, where modalias matching
+  # could autoload it: it lives in insmod-only/ and is loaded by path, for
+  # one boot at a time (early-modules.sh, try-open).
+  if [ -e "$1/extra/bcmdhd.ko" ]; then
+    echo "ERROR: install_modules: bcmdhd.ko is in extra/; it belongs in insmod-only/" >&2; return 1
+  fi
+  if [ ! -f "$1/insmod-only/bcmdhd.ko" ]; then
+    echo "ERROR: install_modules: no $1/insmod-only/bcmdhd.ko (tools/kernel/build-bcmdhd.sh)" >&2; return 1
+  fi
   cp "$1"/extra/*.ko "$m/updates/"
+  mkdir -p "$2/usr/lib/freestar/modules"
+  cp "$1/insmod-only/bcmdhd.ko" "$2/usr/lib/freestar/modules/"
 }
 
 # align_gids ROOT: give the groups pi shares with the stock world stock's

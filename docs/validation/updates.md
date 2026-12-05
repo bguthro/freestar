@@ -26,8 +26,33 @@ Evidence labels as elsewhere in `docs/validation/`.
   that route an upload from `zwoair_updater` to the gate are not built. A
   release is delivered over SSH instead: copy it to the scope, then
   `sudo freestar install PKG` (same gate, same installer).
-- **`bcmdhd` from source and the firmware manifest (Tasks 10 and 11).**
-  Facts gathered for them are below.
+- **The firmware manifest (Task 11).** Facts gathered for it are below.
+- **`bcmdhd` from source (Task 10) on the unit.** Built and host-tested
+  (below); not yet tried on the unit.
+
+## `bcmdhd` from public source (Task 10)
+
+- Stock's is 101.10.361.29 (`r892223-20221214-2`). No public tree with it
+  was found (GitHub code search and the Rockchip-layout kernel trees of
+  Rockchip, Armbian, Radxa, FriendlyElec and Orange Pi, 2026-12-05). Public
+  versions of the same line: .20 (Rockchip `develop-5.10`), .24, .25, .28
+  (Rockchip's commit `ad51c37f`, in FriendlyElec's and iocodev's 4.19
+  trees), .32 and .34 (packaged for other chip vendors); newer code lines
+  (101.10.591) are in 6.1 trees.
+- Pinned: .28, the nearest earlier one, from the commit `ad51c37f`
+  (`tools/kernel/bcmdhd.lock`).
+- Built 2026-12-05 in the gcc6 container with no warnings: vermagic
+  `4.19.111 SMP preempt mod_unload ARMv7 p2v8`, no module dependencies,
+  sha256 `26bba0cb2f7aba4d4026fc4761a60ebaf3de8a4a805664bd87f84bc88db35167`.
+  READ (our module and its source): it has the parameters seen on stock
+  (`firmware_path`, `nvram_path`, `clm_path`, `op_mode`); its base paths are
+  `/vendor/etc/firmware/fw_bcmdhd.bin` and `nvram.txt` (from the kernel
+  config); and its chip table maps 4345 rev 9 to `bcm43456c5_ag`, which is
+  the `fw_bcm43456c5_ag.bin` stock loads.
+- Loaded only for a boot whose `~/freestar/try-open` lists `bcmdhd`
+  (`os/README.md`), so it is opt-in until it has run on the unit.
+- Found on the way: nothing copied `~/freestar/try-open` to `/run`, so the
+  one-boot `ak09915` trial never took effect. `early-modules.sh` does it now.
 
 ## The unit, 2026-12-05 (OBSERVED)
 

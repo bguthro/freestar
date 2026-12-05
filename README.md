@@ -39,7 +39,8 @@ from the repository root. `HOST` is the scope's address (for example
 2. **Build the kernel and modules** with
    [`tools/kernel/README.md`](tools/kernel/README.md) (toolchain image, source
    volume, then `build.sh` into `out/p2`, plus `build-exfat.sh` and
-   `build-zwo-drivers.sh` into `out/p2/extra`). This is a one-time setup;
+   `build-zwo-drivers.sh` into `out/p2/extra`, and `fetch-bcmdhd.sh` then
+   `build-bcmdhd.sh` into `out/p2/insmod-only`). This is a one-time setup;
    after it you only rebuild when the kernel changes.
 3. **Make your release key** (once). Your scopes will accept updates signed
    only with it. Back up the private key it prints; it never goes in the

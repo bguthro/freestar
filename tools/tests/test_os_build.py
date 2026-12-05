@@ -92,6 +92,8 @@ def test_install_modules_lands_under_krel(tmp_path):
     (kout / "extra").mkdir()
     for ko in ("ak09915.ko", "imx462.ko"):
         (kout / "extra" / ko).write_text("ours")
+    (kout / "insmod-only").mkdir()
+    (kout / "insmod-only" / "bcmdhd.ko").write_text("ours")  # test_bcmdhd.py
     root = tmp_path / "root"
     (root / "usr" / "lib").mkdir(parents=True)
     os.symlink("usr/lib", root / "lib")  # merged-usr, as Debian 13

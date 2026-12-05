@@ -1,0 +1,15 @@
+# The Wi-Fi driver (bcmdhd) built from public source: P3 Task 10.
+# Rockchip's commit "net: rockchip_wlan: update bcmdhd to 101.10.361.28
+# (wlan=r892223-20221116-5)" (Weiguo Hu, rock-chips.com, 2022-11-23). The same
+# commit, with the same folder tree, is in iocodev/kernel-4.19 (4.19-dev).
+# Stock ships 101.10.361.29 (r892223-20221214-2), which is in no public tree
+# found (searched 2026-12-05); .28 is the nearest earlier one.
+# Licence: GPL-2.0 (Broadcom, with a linking exception).
+# tree: git tree id of path at commit. sha256: sha256 of the sorted
+# `sha256sum` list of every file in path (fetch-bcmdhd.sh tree_sha256).
+url=https://github.com/friendlyarm/kernel-rockchip
+commit=ad51c37f2d5afd7ca0700c3e6f9d49e5361e6258
+path=drivers/net/wireless/rockchip_wlan/rkwifi/bcmdhd
+tree=8515c2fa5c6b0ddaa8207a64d8b2a3acd3af5b39
+sha256=6f0cf4bbcab552ea4c6acce4dd3f829af8551f36b4785ff5c6a85d73ff39bd09
+version=101.10.361.28
