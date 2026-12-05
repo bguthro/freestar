@@ -19,6 +19,10 @@ folder on the stock root partition (`/freestar/`). The only stock partition it
 replaces is `boot` (p3), and there it changes only the kernel, using your own
 scope's boot image. Stock stays bootable, and you can switch back at any time.
 
+> **Before you start, read [Disclaimer and warning](#disclaimer-and-warning).**
+> Freestar comes with no warranty, and a mistake can leave the scope unable
+> to boot.
+>
 > **Never open the Seestar phone app while Freestar is installed:** it forces
 > a firmware upgrade. Under Freestar, never accept a firmware update.
 
@@ -92,6 +96,53 @@ from the repository root. `HOST` is the scope's address (for example
 - **Clean-room** — shipped code is written from the specification and from GPL driver source, never from decompiled proprietary binaries.
 - **Never brick it** — every transition is reversible, with a proven recovery path back to a known-good state.
 
-## Not affiliated with ZWO
+## Disclaimer and warning
+
+> **Read this before you install anything.**
+
+### No warranty
+
+Freestar is provided **"as is", without warranty of any kind**, express or
+implied, including the implied warranties of merchantability and fitness for
+a particular purpose. It is experimental software, tested so far on a single
+S50. **You use it entirely at your own risk.**
+
+### It can brick your scope
+
+Freestar writes to your telescope's internal storage. It is designed so that
+every step can be undone: stock stays installed, a failing release rolls back
+on its own, and the [backup guide](docs/guides/backup.md) proves a USB
+recovery path before you start. That design reduces the risk; it does not
+remove it. A mistake can leave the scope **unable to boot ("bricked")**, and
+recovery is **not guaranteed**. Mistakes that can do this include:
+
+- installing without a complete, checked backup of *this* scope, or without
+  rehearsing the USB recovery;
+- writing a boot image made from another unit's `boot.img`, or one that
+  doesn't match your firmware;
+- losing power, or disconnecting, while `boot` (p3) is being written;
+- running commands from this repository other than as documented, or editing
+  them;
+- accepting a ZWO firmware update while Freestar is installed.
+
+Freestar never writes the bootloader partition or the chip's one-time
+programmable fuses. Those are the parts USB recovery depends on.
+
+### Warranty with ZWO
+
+Modifying your scope's software **may void the manufacturer's warranty**. ZWO
+may refuse to service or repair a scope that has run Freestar, even after you
+return it to stock.
+
+### Assumption of risk and limitation of liability
+
+By downloading, building, installing or running Freestar, **you accept full
+responsibility for the outcome**: damage to your telescope, loss of data, loss
+of use, a voided warranty, and any repair costs. **The authors and
+contributors are not liable for any direct, indirect, incidental, special or
+consequential damages** arising from the use or misuse of this software,
+whether or not those damages were foreseeable.
+
+### Not affiliated with ZWO
 
 This project is independent and not affiliated with, endorsed by, or supported by ZWO. "Seestar" and "ZWO" are trademarks of their owners, used only to identify what is described.
