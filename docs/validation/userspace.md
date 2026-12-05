@@ -136,3 +136,59 @@ never reach p5. A test holds the general rule: no host daemon runs on a p5
 file, only on copies. Host daemons are newer than stock's, so anything they
 write might not be readable by stock. Writing saves back to p5 in a form
 stock can read is P3 work.
+
+## 2026-12-05: ZWO's daemons on the Freestar root (P2, Task 7)
+
+**Unit and conditions:** the owner's S50, firmware 7.75, with the owner
+present. There were four armed boots (#2–#5; the cap was five), each
+followed by an unarmed reboot to stock. There was no slew and no exposure.
+The phone app was not used: opening it starts a firmware upgrade.
+
+### Boots
+
+| boot | root | result | found → fixed in |
+|---|---|---|---|
+| #2 | `1344447` | Stable: SSH, Wi-Fi, camera modules up. The camera unit and the stock world **failed**. | The kernel's module tree was installed at `/usr/lib/modules/kernel` (cp into a missing directory), so `depmod` saw only `updates/` → `install_modules` and a `depmod` check, `dc1589b`. The world's `/run` bind joined the host's shared peer group, and its tmpfs at `$W/run/freestar` hid the host's `/run/freestar` → binds made slaves and the world's root private, with a Docker propagation test, `dc1589b`. |
+| #3 | `f423996` | ZWO's daemons all up; `galcore` loaded; the imager listening on 4700/4800. **No AP.** | Stock's `systemctl` (241) ignores requests in a chroot → `SYSTEMD_IGNORE_CHROOT=1`, kept across `sudo`, `1a69c82`. Debian 13's `hostapd` unit requires `/etc/hostapd/hostapd.conf`, and rejects stock's lowercase `country_code` → a drop-in plus a normalized copy, `1a69c82`. **Incident:** see the section above (`60cc769`). |
+| #4 | `60cc769` | AP up on its own; the p5 Wi-Fi file untouched; stock rejoined the network afterwards. `get_device_state`'s `station` block was **empty**. | The host's `netdev` was gid 102 and stock's 109, so `pi` was refused `wpa_supplicant`'s socket. `input`, `gpio`, `i2c` and `spi` differed too → stock's gids reserved before systemd installs, and checked after, `d3c7869`. |
+| #5 | `d3c7869` | **Pass.** | none |
+
+### Boot #5 (OBSERVED), the end state of P2
+
+- **systemd:** `running`, with no failed units.
+- **ZWO's daemons**, running unchanged in the stock world:
+  - `zwoair_updater`, `zwoair_daemon.sh`, `zwoair_guider`, `zwoair_imager`, `zwoair_file_server`;
+  - `bsa_server` and `air_ble`;
+  - `galcore`, loaded by `S60NPU_init`.
+- **Network:**
+  - `hostapd` brings up the AP (`S50_…`, 5 GHz) without help.
+  - `wlan0` is on the home network.
+  - From inside the world, `wpa_cli` run as `pi` reaches the host's `wpa_supplicant`.
+- **The world's boundary:**
+  - The OTP file inside the world reads 0 bytes (`/dev/null`).
+  - The world's `/dev` has no `mmcblk*` or `loop*` nodes.
+  - The host's `/run/freestar` stays visible.
+  - `/home/pi/wpa_supplicant.conf` is unchanged (same sha256 before and after).
+- **Camera:** stock's MIPI PHY, ISP, IMU and compass, plus our open `imx462` and `video_rkcif`, all loaded after the network. `media-ctl -p` shows `imx462` on the CIF and the full `rkisp` chain (`/dev/media0`–`2`).
+- **`get_device_state` (`seestar_alp`), compared with stock on the same day:** every field matches except live readings (tilt, compass, temperature, signal level). That includes `device`, `setting`, `camera`, `focuser`, `ap`, `station`, `storage` and `mount`. Stock itself reports `charger_status` empty and `battery_temp` as `-2147483648`.
+
+### Not working, or not done (P2)
+
+- **USB export of p8.** The imager's `insmod g_mass_storage file=/dev/mmcblk0p8`
+  fails with `-2`: the world's `/dev` has no `mmcblk0p8`. It stays off until
+  the owner decides. The options are p8's node alone in the world, or the
+  host doing the export.
+- **Wi-Fi changes made under Freestar** last until reboot (`wpa-conf.sh`).
+  Writing them back in a form stock can read is P3 work.
+- **p6 isn't unmounted cleanly** at Freestar shutdown, so stock replays p6's
+  ext4 journal at its next boot (Task 5). This is P3 work.
+- **App parity wasn't tested.** Opening the app starts a firmware upgrade.
+  `get_device_state` was the check instead.
+- **Our `ak09915`** has never run on the unit. It isn't used in P2.
+
+### End state
+
+- **p3:** stock's `boot.img` restored, read back by sha256 (`b61262ba…`).
+  The unit booted stock's kernel (`jerry@ubuntu`), joined the home network,
+  and ran the imager.
+- **`p6:/freestar/`:** still holds the roots, which are unused under stock.

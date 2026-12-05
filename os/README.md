@@ -64,7 +64,19 @@ from the unit's own stock root (p6).
   - `/run/freestar/stock-p6` is stock p6, read-only;
   - `/run/freestar/system` is `p6:/freestar`, read-write;
   - Wi-Fi (the unit's `bcmdhd`) and SSH come up first, with stock's host
-    keys and hostname.
+    keys and hostname;
+  - the camera stack loads after the network (`freestar-camera.service`):
+    stock's modules, plus our open `imx462` and `video_rkcif`;
+  - ZWO's daemons run unchanged in the **stock world**
+    (`freestar-stock-world.service`, `stock-world.sh`). That is a chroot of
+    stock p6 with a RAM upper layer. It shares the host's namespaces,
+    `/run` and `/tmp`. Its `/dev` is filtered (no eMMC, loop or raw-memory
+    nodes) and its OTP file is masked. Its binds are slaves, so nothing it
+    mounts reaches the host.
+- **Host daemons never run on a file in `/home/pi`.** They are newer than
+  stock's, and anything they wrote there might not be readable by stock
+  (`docs/validation/userspace.md`, the 2026-12-05 incident). They use copies
+  in `/run/freestar`: `wpa-conf.sh` and `hostapd-conf.sh`.
 
 ## Development install (owner present)
 
@@ -78,6 +90,9 @@ ssh pi@seestar.local sudo reboot
   checks sha256 on the scope.
 - `--flash-boot` writes p3, after checking it is the `boot` partition, and
   reads it back.
+- **If stock can't rejoin your Wi-Fi after a Freestar boot**, don't use the
+  app (it upgrades the firmware). Join the scope's own AP, `ssh pi@10.0.0.1`,
+  and compare `/home/pi/wpa_supplicant.conf` with the copy in the p5 backup.
 - **Back to stock:** power-cycle, or reboot without arming. To restore stock
   p3 as well: `os/dev/install-dev.sh seestar.local - --flash-boot out/stock/boot.img`
   (stock sha256 `b61262ba…`), or `freestar-restore`.
