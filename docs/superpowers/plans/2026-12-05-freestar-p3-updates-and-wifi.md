@@ -41,8 +41,12 @@ one boot at a time against the unit's own copies.
      hash, and classifies the package;
   4. the host **installer** installs a Freestar release; a ZWO package is
      refused.
-  The shim and forwarder exist only in the world's RAM layer, so stock
-  never sees them. No bootstrap package is needed on a Freestar scope;
+  The shim and forwarder are never written to a ZWO file. Where the path
+  is on stock p6, they go in the world's RAM layer. `run_update_pack.sh`
+  is on p5 (`/home/pi/ASIAIR/bin/`, stock-host-contract §2), so there it's
+  a **per-file bind mount inside the world**. The world's `/home/pi` is a
+  slave bind, so the mount never reaches the host or p5. Stock never sees
+  either. No bootstrap package is needed on a Freestar scope;
   that's P4.
 - **Host-side update code is Python 3**, from Debian 13 (`python3`,
   `python3-cryptography`). It lives in `os/update/freestar_update/`, is
@@ -98,9 +102,11 @@ existing kernel containers; pytest.
   image. It's generated once by `freestar-release keygen` into
   `~/.config/freestar/release-key.pem` (mode 0600; the owner backs it up).
   The public key is committed at `os/overlay/usr/share/freestar/release-key.pub`.
-- **Size:** `root.sqfs` ≤ 400 MiB (`size_gate`). A whole release must fit
-  in the 876 MB `/tmp` next to its upload, so the gate refuses a package
-  over 400 MiB.
+- **Size:** `root.sqfs` ≤ 400 MiB (`size_gate`), and a package ≤ 416 MiB
+  (the root, plus at most 16 MiB of zImage and metadata). The upload sits
+  in the 876 MB `/tmp`, and the gate extracts to p6, never `/tmp`. So
+  `/tmp` holds one package at most, about 436 MB with ZWO's own use.
+  The gate refuses a package over 416 MiB.
 - No home paths or serial numbers in committed docs. Evidence labels:
   READ / OBSERVED (date) / INFERRED / DOC / unresolved.
 - Commit and push directly to `main`. Commit trailer, exactly:
@@ -135,7 +141,8 @@ existing kernel containers; pytest.
 
 **Version strings:** `<YYYYMMDD>-<sha7>`, taken from the commit's date
 (`git show -s --format=%cd --date=format:%Y%m%d`) and not the build date.
-So rebuilding a commit gives the same bytes (Task 4).
+So rebuilding a commit gives the same bytes (Task 4). A dirty tree adds
+`-dirty`, and `build.sh` refuses to package a dirty tree as a release.
 
 **Package:** `freestar-<v>.iscope.sign`, in ZWO's format (Task 1 confirms
 the details):
@@ -175,7 +182,9 @@ the details):
 5. **The Wi-Fi write-back never yields a file stock can't parse, and never
    drops a network.** Inputs: several networks; hex `psk`; quoted values
    containing `=`, `#` or `}`; comments; `mesh_fwding=1`; an unknown
-   global. *Test:* `test_wpa_writeback_cases`.
+   global; **and p5 edited by ZWO's script after the boot-time copy.**
+   *Test:* `test_wpa_writeback_cases`, including
+   `test_writeback_never_drops_a_p5_network`.
 
 ---
 
@@ -196,7 +205,10 @@ labelled.
   - how it runs `run_update_pack.sh`: path, arguments, user, working
     directory;
   - what the client sees on success and on failure;
-  - the layout of a ZWO package's tar, by file names only.
+  - the layout of a ZWO package's tar, by file names only;
+  - **for every file the stand-ins replace or the updater `exec`s (its
+    `openssl` lookup and `run_update_pack.sh`): its full path, the
+    partition it lives on (p5 or p6), and the user it runs as.**
 
   Sources: ZWO's scripts on the unit; seestar-api-research's
   `docs/creating-signed-iscope.md` and
@@ -207,7 +219,10 @@ labelled.
   - `bcmdhd`'s version banner (`dmesg`) and `/sys/module/bcmdhd/parameters/*`;
   - the firmware and nvram file names it loads, and their sha256;
   - the BT `.hcd` name and its sha256, and which process loads it;
-  - stock's `wpa_supplicant -v`.
+  - stock's `wpa_supplicant -v`;
+  - **who writes Wi-Fi changes**: when a network is added, does ZWO's
+    script edit `/home/pi/wpa_supplicant.conf` directly, call `wpa_cli`
+    (`save_config`), or both? Which services does it restart afterwards?
 - [ ] **Step 3: Public sources.**
   - the `bcmdhd` 101.10.361.x tree: repository URL, commit, licence, and
     the build options for RV1126 + AP6256 (SDIO, OOB interrupt, the
@@ -249,7 +264,10 @@ that Tasks 6 and 8 rely on:
       unconfirmed`, and p3 is either untouched or left byte-identical;
     - no `pending` and `tries=2`: stock boots, logged `FALLBACK confirmed
       release failing`;
-    - `tries=1`: Freestar boots and `tries` becomes 2.
+    - `tries=1`: Freestar boots and `tries` becomes 2;
+    - the sticky case: no `pending` and `tries=2` boots stock every time
+      until `tries` is removed. So `test_init_stock_fallback_recovery`
+      checks that an absent or empty `tries` file counts as 0.
   - `test_init_uses_overlays_by_version`, plus a migration test: a P2
     `overlay/` with no `overlays/` becomes `overlays/<current>/`.
   - `test_init_unarmed_boots_stock` still passes: no `enabled` and no
@@ -292,14 +310,18 @@ the end of shutdown and runs `/shutdown <verb>`.
 - [ ] **Step 4: Run.** Expected: PASS.
 - [ ] **Step 5: Commit** `feat(initramfs): shutdown pivot unmounts p6 cleanly`.
 
-### Task 4: Release packages, the release key, reproducible versions (Mac side)
+### Task 4: Release packages, the release key, reproducible builds
 
 **Files:**
 - Create: `os/update/freestar_update/{__init__,manifest,package}.py`,
   `os/update/freestar-release` (CLI), and
   `os/overlay/usr/share/freestar/release-key.pub` (once the owner runs
   keygen).
-- Modify: `os/build.sh`, the version line.
+- Modify: `os/build.sh`: the version line, and whatever the
+  double-build shows is nondeterministic. `os/build.conf`'s `SNAPSHOT` and
+  `SOURCE_DATE_EPOCH` are already pinned.
+- Create: `os/check-reproducible.sh`, which builds twice into separate
+  output directories and compares sha256 of `root.sqfs` and the package.
 - Test: `tools/tests/test_release_package.py`.
 
 **Interfaces (Produces):**
@@ -336,6 +358,27 @@ the end of shutdown and runs `/shutdown <verb>`.
   `echo "This is a Freestar release; it installs only on a Freestar scope."
   >&2; exit 1`.
 - [ ] **Step 4: Run.** Expected: PASS.
+- [ ] **Step 4b: Root images, byte for byte (spec U1; P2 leftover).**
+  1. Add `test_build_strips_nondeterministic_files`: the customize hook
+     empties `/etc/machine-id` and removes:
+     - `/var/lib/dbus/machine-id`;
+     - the SSH host keys (they're made at first boot, as P2 already
+       does);
+     - `/var/cache/ldconfig/aux-cache`;
+     - `/var/log/*`;
+     - `/var/cache/apt/*.bin`;
+     - `*.pyc`.
+
+     `mksquashfs` gets `-all-time $SOURCE_DATE_EPOCH -mkfs-time
+     $SOURCE_DATE_EPOCH -no-xattrs`, unless xattrs are needed; check that
+     `getcap` finds none in the root first.
+  2. Run it, and see it FAIL.
+  3. Implement it, and see it PASS.
+  4. Run `os/check-reproducible.sh`. Expected: identical sha256 twice. Any
+     remaining difference is found with `diffoscope` on the two squashfs
+     images, fixed, and given a line in the test. If something can't be
+     fixed (for example, a package's postinst embeds a random value), it
+     goes in `os/README.md` as a known gap, and the owner decides.
 - [ ] **Step 5: Owner step.** Ask the owner to run `os/update/freestar-release
   keygen` and back up the key. Commit only the `.pub`.
 - [ ] **Step 6: Commit** `feat(update): Freestar release packages, Ed25519 manifest`.
@@ -410,6 +453,11 @@ the same. Test: `tools/tests/test_install.py`.
   - `test_install_builds_boot_image_from_unit_p3`: the result has the
     unit's fdt and resource unchanged, and our kernel;
   - `test_install_refuses_wrong_p3`, `test_install_refuses_no_space`;
+  - `test_install_refuses_current_version`: `v == current` is refused
+    before anything is written, because step 2 would replace the
+    loop-mounted root. `v == previous` is allowed. It reuses the root
+    file, but the overlay is always fresh and empty: the old one moves to
+    `overlays/<v>.old/`, and prune removes it;
   - `test_prune_keeps_current_and_previous`;
   - `test_rollback_swaps_and_restores_p3`;
   - `test_bootimage_copy_is_identical`.
@@ -447,16 +495,27 @@ the same. Test: `tools/tests/test_install.py`.
   install or refuse, writing `result` as its first line `0|1`, then a
   message. Its working directory is `/run/freestar/system/staging/`, never
   `/tmp`.
-- `stock-world.sh mount` copies the shim and forwarder into the paths
-  Task 1 names, in the RAM layer only.
+- `stock-world.sh mount` puts the shim and forwarder at the paths Task 1
+  names:
+  - a path on stock p6 is copied into the RAM upper;
+  - a path under `/home/pi` (p5) gets a read-only `mount --bind` of our
+    file onto that path **inside `$W`**. That happens after `/home/pi` is
+    bound and made a slave.
+  `stop` unmounts those binds first.
+- The forwarder runs as the user Task 1 records (`pi`). It needs only
+  `/run/freestar-update/` (group `netdev`, mode 2770) and a sudoers rule in
+  the world for `systemctl start --wait freestar-update.service`, nothing
+  else.
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_shim_accepts_freestar_trailer_only`: a real ZWO-style trailer is
     passed to a fake real `openssl` with the arguments unchanged;
   - `test_forwarder_round_trip`: with a fake `systemctl` that writes
     `result`, the exit status and message come back;
-  - `test_world_mount_installs_stand_ins`: they land in `$W`, never in
-    `$STOCK`;
+  - `test_world_mount_installs_stand_ins`: they land in `$W`. Nothing
+    under `$STOCK` or the p5 bind source (`/home/pi`) changes: compare the
+    sha256 of every file before and after `mount`/`stop`. After `stop`, no
+    bind remains;
   - `test_update_service_unit`: `Type=oneshot`, the working directory on
     p6, and `TimeoutStartSec` ≥ 600.
 - [ ] **Step 2: Run.** Expected: FAIL.
@@ -482,13 +541,25 @@ the same. Test: `tools/tests/test_install.py`.
 - `freestar-confirm.service` comes `After=` and `Requires=`
   `freestar-stock-world.service network-online.target`. `ExecStartPre`
   checks that `wlan0` or `uap0` has an IPv4 address.
+- **Unconfirmed-boot watchdog (owner may veto at review):**
+  `freestar-confirm-timeout.timer`, `OnBootSec=10min`, active only while
+  `pending` exists. If `pending` is still there when it fires, it logs
+  `UNCONFIRMED timeout` and runs `systemctl reboot`. That way a release
+  that boots but never confirms rolls back without a power cycle: two
+  reboots, about 20 minutes. A confirmed release that degrades is not
+  rebooted; it falls to stock only across power cycles.
+- **Getting out of the sticky stock fallback**, documented in
+  `os/README.md`. Under stock, over SSH, run `sudo mount -o remount,rw /`,
+  then `sudo rm /freestar/tries`, then `sudo mount -o remount,ro /`, then
+  reboot. That's within `p6:/freestar/` only.
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_confirm_clears_counter`;
   - `test_rollback_refuses_without_previous`;
   - `test_stock_removes_flag`;
   - `test_status_output`;
-  - `test_confirm_unit_requires_world_and_network`.
+  - `test_confirm_unit_requires_world_and_network`;
+  - `test_confirm_timeout_reboots_only_when_pending`.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run.** Expected: PASS.
@@ -510,15 +581,27 @@ Test: `tools/tests/test_wpa.py`.
 
   Comments are dropped. Values are copied byte for byte.
   - Task 1's `wpa_supplicant -v` may narrow this list.
-- `wpa.write_back(run_copy: Path, p5_file: Path)` writes the stock form
-  atomically, keeps `/home/pi/freestar/wpa_supplicant.conf.prev`, and does
-  nothing if the content is unchanged.
+- `wpa.write_back(run_copy: Path, p5_file: Path, base: Path)` writes the
+  stock form atomically. It keeps `/home/pi/freestar/wpa_supplicant.conf.prev`
+  and does nothing if the content is unchanged. `base` is the p5 content
+  at the time of the last copy, `/run/freestar/wpa_supplicant.conf.base`.
+  - **If p5 changed since `base`** (ZWO's script edited it directly), the
+    write-back merges by network block: the union, keyed by `ssid`, with
+    p5's version winning on conflict. It never drops a p5 network.
+- Two writers, one rule: P2's `wpa-conf.sh` becomes the `ExecStartPre` of
+  `wpa_supplicant`, run on **every** start, not once per boot. It first
+  writes back any pending `/run` change, then copies p5 to `/run` and to
+  `base`. So `systemctl restart wpa_supplicant` from ZWO's script always
+  sees its own edit.
 - The path unit watches `/run/freestar/wpa_supplicant.conf`.
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_wpa_writeback_cases` (Review focus 5);
   - `test_writeback_is_atomic_and_keeps_prev`;
-  - `test_no_write_when_unchanged`.
+  - `test_no_write_when_unchanged`;
+  - `test_writeback_never_drops_a_p5_network`: p5 gains network X after
+    the copy, and `/run` gains network Y. Afterwards p5 has both;
+  - `test_restart_recopies_p5`.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** Parse by line. A value runs to the end of the
   line; a quoted value can contain `}`.
@@ -534,14 +617,16 @@ Test: `tools/tests/test_wpa.py`.
   `build-zwo-drivers.sh`: a fixed build directory and a vermagic check),
   and `tools/kernel/bcmdhd.lock` (URL, commit, sha256 of the fetched
   tree).
-- Modify: `os/build.sh` (ours to `updates/bcmdhd-open.ko`, under that name
-  so it never autoloads instead of stock's), and
+- Modify: `os/build.sh`. Ours installs to
+  `/usr/lib/freestar/modules/bcmdhd.ko`, **outside `/lib/modules`**, so
+  depmod, `modprobe` and SDIO modalias matching can never pick it; only
+  `insmod` by path loads it. Also modify
   `os/overlay/usr/lib/freestar/early-modules.sh`.
 - Test: `tools/tests/test_bcmdhd.py`.
 
 **Interfaces:** `early-modules.sh` reads `try-open` on p5. It removes the
 file and syncs, then copies the list to `/run/freestar/try-open`. Then:
-- with `bcmdhd` in the list, it `insmod`s `bcmdhd-open.ko`, with Task 1's
+- with `bcmdhd` in the list, it `insmod`s `/usr/lib/freestar/modules/bcmdhd.ko`, with Task 1's
   parameters;
 - otherwise, it loads stock's, as in P2.
 
@@ -550,13 +635,14 @@ file and syncs, then copies the list to `/run/freestar/try-open`. Then:
   - `test_early_modules_loads_open_bcmdhd_when_listed` and
     `test_early_modules_loads_stock_bcmdhd_otherwise`;
   - `test_bcmdhd_lock_pins_commit_and_hash`;
-  - `test_bcmdhd_open_never_autoloads`: the module name differs, and
-    there's no alias collision.
+  - `test_bcmdhd_open_never_autoloads`: the built image's
+    `modules.dep` and `modules.alias` don't mention our file. Nothing
+    under `/lib/modules` has `modinfo -F name` = `bcmdhd`.
 - [ ] **Step 2: Run.** Expected: FAIL.
 - [ ] **Step 3: Implement.** Build in the gcc6 container. The build fails
   unless the vermagic is `4.19.111 SMP preempt mod_unload ARMv7 p2v8`.
 - [ ] **Step 4: Run** the tests and the build. Expected: PASS, and
-  `out/p3/extra/bcmdhd-open.ko` exists.
+  `out/p3/bcmdhd/bcmdhd.ko` exists.
 - [ ] **Step 5: Commit** `feat(kernel): bcmdhd built from public source`.
 
 ### Task 11: The Wi-Fi/BT firmware manifest
@@ -615,7 +701,7 @@ sha256 licence url`) and `os/firmware/fetch.sh`. Modify `os/build.sh`
 
   Expected: Freestar boots, `freestar status` shows A confirmed, and a
   second reboot is Freestar again with nothing armed.
-- [ ] **Step 2: An OTA update.** Build release B and deliver it with
+- [ ] **Step 2: An OTA update.** Build release B, from a later commit than A, and deliver it with
   `install_firmware.py` (Task 1's command). Expected:
   - the client reports success;
   - the scope reboots into B, which confirms;
@@ -625,7 +711,7 @@ sha256 licence url`) and `os/firmware/fetch.sh`. Modify `os/build.sh`
   unchanged:
   - a tampered B (one payload byte flipped, re-trailered);
   - a ZWO-layout fixture (no ZWO code).
-- [ ] **Step 4: Automatic rollback.** Install release C, built to fail
+- [ ] **Step 4: Automatic rollback.** Install release C (its own commit, on a scratch branch that is never pushed to main), built to fail
   confirmation: its confirm unit's `ExecStartPre` always fails. That's the
   only difference from B. With the owner's approval, power-cycle twice.
   Expected:
