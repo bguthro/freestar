@@ -4,6 +4,7 @@ fake mount/umount/losetup/switch_root/sync/rm/sleep and a fake /sys.
 
 Fake devices are directories: mounting one links the target to it, so the
 script's reads and writes land in the fake partition's tree."""
+import hashlib
 import os
 import subprocess
 from pathlib import Path
@@ -48,17 +49,29 @@ echo "$2" > "$1.map"
     # rm-flag: the flag survives (EIO, or ext4 gone read-only after an error).
     "rm": 'case " $FAKE_FAIL " in *" rm-flag "*) case "$*" in *boot-freestar*) exit 1;; esac;; esac\nexec /bin/rm "$@"\n',
     "sleep": "",
+    # dd if=SRC of=DST ...: a plain copy; dd-corrupt writes garbage instead.
+    "dd": r'''
+echo "dd $*" >> "$CALLS"
+for a; do case $a in if=*) i=${a#if=};; of=*) o=${a#of=};; esac; done
+case " $FAKE_FAIL " in *" dd-corrupt "*) echo garbage > "$o"; exit 0;; esac
+cat "$i" > "$o"
+''',
+    "sha256sum": 'shasum -a 256 "$@"\n',
+    # reboot -f never returns on the unit: end the init here.
+    "reboot": 'echo "reboot $*" >> "$CALLS"\nkill -9 $PPID\n',
     "date": 'echo 2026-12-04T00:00:00Z\n',
 }
 
 
-def make_tree(tmp_path, *, armed=False, p5=True, freestar=True, current="v1", sqfs=True):
+def make_tree(tmp_path, *, armed=False, p5=True, freestar=True, current="v1", sqfs=True,
+              enabled=False, pending=False, tries=None, previous=None, prev_boot="good",
+              legacy_overlay=False):
     s = tmp_path / "sys_root"
     for d in ("proc", "sys/class/block", "dev", "mnt/pi", "mnt/p6", "mnt/lower", "newroot"):
         (s / d).mkdir(parents=True, exist_ok=True)
     (s / "proc" / "cmdline").write_text(
         "storagemedia=emmc ro rootwait console=ttyFIQ0 root=PARTUUID=614e0000-0000 rootfstype=ext4\n")
-    parts = {"mmcblk0p6": "rootfs"}
+    parts = {"mmcblk0p6": "rootfs", "mmcblk0p3": "boot"}
     if p5:
         parts["mmcblk0p5"] = "pi"
     for dev, name in parts.items():
@@ -66,6 +79,7 @@ def make_tree(tmp_path, *, armed=False, p5=True, freestar=True, current="v1", sq
         b.mkdir()
         (b / "uevent").write_text(f"MAJOR=179\nDEVNAME={dev}\nDEVTYPE=partition\nPARTNAME={name}\n")
     # Fake partition contents.
+    (s / "dev" / "mmcblk0p3").write_bytes(b"P3-CURRENT" * 100)
     p6 = s / "dev" / "mmcblk0p6"
     (p6 / "sbin").mkdir(parents=True)
     (p6 / "sbin" / "init").write_text("stock init\n")
@@ -78,16 +92,38 @@ def make_tree(tmp_path, *, armed=False, p5=True, freestar=True, current="v1", sq
             root = fs / "roots" / "v1.sqfs"
             (root / "sbin").mkdir(parents=True)
             (root / "sbin" / "init").write_text("freestar init\n")
+        if pending:
+            (fs / "pending").write_text("")
+        if tries is not None:
+            (fs / "tries").write_text(f"{tries}\n")
+        if previous is not None:
+            (fs / "previous").write_text(previous + "\n")
+            proot = fs / "roots" / f"{previous}.sqfs"
+            (proot / "sbin").mkdir(parents=True)
+            (proot / "sbin" / "init").write_text("previous init\n")
+            img = fs / "roots" / f"{previous}.boot.img"
+            if prev_boot in ("good", "badsha"):
+                img.write_bytes(b"P3-PREVIOUS" * 100)
+                h = hashlib.sha256(img.read_bytes()).hexdigest()
+                if prev_boot == "badsha":
+                    h = "0" * 64
+                (fs / "roots" / f"{previous}.boot.img.sha256").write_text(h + "\n")
+        if legacy_overlay:
+            (fs / "overlay" / "upper").mkdir(parents=True)
+            (fs / "overlay" / "upper" / "kept").write_text("x")
     if p5:
         pi = s / "dev" / "mmcblk0p5"
         pi.mkdir()
-        if armed:
+        if armed or enabled:
             (pi / "freestar").mkdir()
+        if armed:
             (pi / "freestar" / "boot-freestar").write_text("")
+        if enabled:
+            (pi / "freestar" / "enabled").write_text("")
     return s
 
 
-def run(tmp_path, sysroot, fail=""):
+def run(tmp_path, sysroot, fail="", rebooted=False):
     bin_ = tmp_path / "bin"
     bin_.mkdir(exist_ok=True)
     for name, body in FAKES.items():
@@ -97,7 +133,10 @@ def run(tmp_path, sysroot, fail=""):
     env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", SYSROOT=str(sysroot),
                CALLS=str(calls), FAKE_FAIL=fail)
     r = subprocess.run(["sh", str(INIT)], env=env, capture_output=True, text=True, timeout=20)
-    assert r.returncode == 0, r.stderr
+    if rebooted:
+        assert r.returncode != 0, "init did not stop at reboot"
+    else:
+        assert r.returncode == 0, r.stderr
     log = sysroot / "dev" / "mmcblk0p5" / "freestar" / "boot.log"
     return calls.read_text().splitlines(), (log.read_text() if log.exists() else "")
 
@@ -146,7 +185,7 @@ def test_init_armed_boots_freestar(tmp_path):
     assert f"mount -t squashfs -o ro {s}/dev/loop0 {s}/mnt/lower" in calls
     ov = next(c for c in calls if c.startswith("mount -t overlay"))
     assert f"lowerdir={s}/mnt/lower" in ov
-    assert f"upperdir={sys_}/overlay/upper" in ov and f"workdir={sys_}/overlay/work" in ov
+    assert f"upperdir={sys_}/overlays/v1/upper" in ov and f"workdir={sys_}/overlays/v1/work" in ov
     assert f"mount --bind {s}/mnt/p6 {s}/newroot/run/freestar/stock-p6" in calls
     assert any(c.startswith("mount -o remount,bind,ro") and c.endswith(f"{s}/newroot/run/freestar/stock-p6")
                for c in calls)
@@ -186,7 +225,8 @@ def test_init_logs_armed_boots_to_p5(tmp_path):
 
 BUILD = INIT.parent / "build.sh"
 APPLETS = ("sh", "mount", "umount", "losetup", "switch_root", "sync", "rm", "sleep", "date",
-           "cat", "grep", "sed", "tail", "mv", "mkdir")
+           "cat", "grep", "sed", "tail", "mv", "mkdir", "dd", "head", "wc", "sha256sum", "cut",
+           "reboot")
 
 
 def test_initramfs_build_writes_a_kernel_file_list(tmp_path):
@@ -229,3 +269,105 @@ def test_init_fallback_leaves_p6_read_only(tmp_path, fail):
     stock = next(i for i, c in enumerate(calls)
                  if c.startswith("mount -t ext4 -o ro") and c.endswith(f"{s}/newroot"))
     assert ro < stock
+
+
+# --- P3 Task 2: enabled flag, boot counter, automatic rollback -------------
+
+def p6fs(s):
+    return s / "dev" / "mmcblk0p6" / "freestar"
+
+
+def test_init_enabled_boots_freestar_without_consuming(tmp_path):
+    s = make_tree(tmp_path, enabled=True)
+    calls, log = run(tmp_path, s)
+    assert (s / "dev" / "mmcblk0p5" / "freestar" / "enabled").exists()
+    assert switch(calls) == f"switch_root {s}/newroot /sbin/init"
+    assert "FREESTAR v1" in log
+    assert (p6fs(s) / "tries").read_text().strip() == "1"
+    # the counter is written and synced before the root is mounted
+    sq = next(i for i, c in enumerate(calls) if c.startswith("mount -t squashfs"))
+    assert "sync" in calls[:sq]
+    assert "FREESTAR v1" in (p6fs(s) / "log").read_text()
+
+
+def test_init_tries_one_boots_and_counts_two(tmp_path):
+    s = make_tree(tmp_path, enabled=True, pending=True, tries=1, previous="v0")
+    calls, log = run(tmp_path, s)
+    assert "FREESTAR v1" in log
+    assert (p6fs(s) / "tries").read_text().strip() == "2"
+    assert (s / "dev" / "mmcblk0p3").read_bytes() == b"P3-CURRENT" * 100
+
+
+def test_init_rollback_after_two_unconfirmed_boots(tmp_path):
+    s = make_tree(tmp_path, enabled=True, pending=True, tries=2, previous="v0")
+    calls, log = run(tmp_path, s, rebooted=True)
+    fs = p6fs(s)
+    assert (s / "dev" / "mmcblk0p3").read_bytes() == b"P3-PREVIOUS" * 100
+    assert fs.joinpath("current").read_text().strip() == "v0"
+    assert fs.joinpath("previous").read_text().strip() == "v1"
+    assert not fs.joinpath("pending").exists() and not fs.joinpath("tries").exists()
+    assert "ROLLBACK v1 -> v0" in log and "ROLLBACK v1 -> v0" in fs.joinpath("log").read_text()
+    assert "reboot -f" in calls
+    assert not any(c.startswith("switch_root") for c in calls)
+    assert not any(c.startswith("mount -t squashfs") for c in calls)
+
+
+@pytest.mark.parametrize("case,tree,fail", [
+    ("no previous", dict(previous=None), ""),
+    ("saved boot image missing", dict(previous="v0", prev_boot="missing"), ""),
+    ("saved boot image hash wrong", dict(previous="v0", prev_boot="badsha"), ""),
+    ("read-back fails", dict(previous="v0"), "dd-corrupt"),
+])
+def test_init_unconfirmed_without_good_previous_boots_stock(tmp_path, case, tree, fail):
+    s = make_tree(tmp_path, enabled=True, pending=True, tries=2, **tree)
+    calls, log = run(tmp_path, s, fail)
+    assert stock_mount_ro(calls, s)
+    assert switch(calls) == f"switch_root {s}/newroot /sbin/init"
+    assert "FALLBACK unconfirmed" in log
+    assert p6fs(s).joinpath("current").read_text().strip() == "v1"
+    if fail != "dd-corrupt":
+        assert (s / "dev" / "mmcblk0p3").read_bytes() == b"P3-CURRENT" * 100
+        assert not any(c.startswith("dd ") for c in calls)
+
+
+def test_init_confirmed_release_failing_boots_stock(tmp_path):
+    s = make_tree(tmp_path, enabled=True, tries=2, previous="v0")
+    calls, log = run(tmp_path, s)
+    assert stock_mount_ro(calls, s)
+    assert "FALLBACK confirmed release failing" in log
+    assert not any(c.startswith("dd ") for c in calls)
+    assert p6fs(s).joinpath("current").read_text().strip() == "v1"
+
+
+@pytest.mark.parametrize("content", [None, ""])
+def test_init_stock_fallback_recovery(tmp_path, content):
+    # Removing (or emptying) tries is how the owner leaves the sticky fallback.
+    s = make_tree(tmp_path, enabled=True)
+    if content is not None:
+        p6fs(s).joinpath("tries").write_text(content)
+    calls, log = run(tmp_path, s)
+    assert "FREESTAR v1" in log
+    assert p6fs(s).joinpath("tries").read_text().strip() == "1"
+
+
+def test_init_uses_overlays_by_version(tmp_path):
+    s = make_tree(tmp_path, enabled=True)
+    calls, _ = run(tmp_path, s)
+    sys_ = f"{s}/mnt/p6/freestar"
+    ov = next(c for c in calls if c.startswith("mount -t overlay"))
+    assert f"upperdir={sys_}/overlays/v1/upper" in ov and f"workdir={sys_}/overlays/v1/work" in ov
+
+
+def test_init_migrates_p2_overlay(tmp_path):
+    s = make_tree(tmp_path, enabled=True, legacy_overlay=True)
+    run(tmp_path, s)
+    fs = p6fs(s)
+    assert not fs.joinpath("overlay").exists()
+    assert fs.joinpath("overlays", "v1", "upper", "kept").read_text() == "x"
+
+
+def test_init_enabled_only_writes_p5_for_the_log(tmp_path):
+    s = make_tree(tmp_path, enabled=True)
+    run(tmp_path, s)
+    pi = sorted(p.name for p in (s / "dev" / "mmcblk0p5" / "freestar").iterdir())
+    assert pi == ["boot.log", "enabled"]

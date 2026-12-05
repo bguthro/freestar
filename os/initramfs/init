@@ -3,13 +3,24 @@
 # Freestar initramfs /init, embedded in the zImage (P2 development layout:
 # docs/superpowers/plans/2026-12-04-freestar-p2-first-boot.md, Task 4).
 #
-# Boots STOCK p6 (read-only, as the kernel would) unless the one-shot flag
-# /home/pi/freestar/boot-freestar exists on p5. The flag is deleted and
-# synced before the Freestar attempt, so a hang is never retried: the next
-# power-up boots stock. Any failure seen here also falls back to stock.
+# Boots STOCK p6 (read-only, as the kernel would) unless p5 says otherwise:
+# - /home/pi/freestar/enabled: try Freestar on every boot (P3);
+# - /home/pi/freestar/boot-freestar: try it once. The flag is deleted and
+#   synced before the attempt, so a hang is never retried.
+# Any failure seen here falls back to stock.
+#
+# The boot counter (P3, docs/superpowers/plans/2026-12-05-freestar-p3-updates-and-wifi.md
+# Task 2): p6:/freestar/tries counts Freestar attempts of `current` not yet
+# confirmed by freestar-confirm.service; it is raised and synced before the
+# root is mounted. At 2:
+# - with `pending` (a new release): roll back. Write roots/<previous>.boot.img
+#   to p3 (checked against its .sha256 first, read back after), swap current
+#   and previous, clear pending and tries, reboot;
+# - without it (a confirmed release failing): boot stock, every time, until
+#   the owner removes tries.
 #
 # Freestar: p6:/freestar/roots/$(cat current).sqfs, loop-mounted read-only,
-# under an overlay whose upper layer is p6:/freestar/overlay. In the new root,
+# under an overlay whose upper layer is p6:/freestar/overlays/<current>. In the new root,
 # /run/freestar/stock-p6 is p6 read-only and /run/freestar/system is
 # p6:/freestar read-write. Nothing else on p6 is writable from Freestar.
 #
@@ -36,11 +47,66 @@ part_dev() {
 
 flush_log() {
   [ "$p5_mounted" = 1 ] || return 0
+  # An enabled boot keeps p5 read-only, except for this write.
+  if [ "$mode" = enabled ]; then mount -o remount,rw "$S/mnt/pi" || return 0; fi
   d=$S/mnt/pi/freestar
   mkdir -p "$d"
   { [ -f "$d/boot.log" ] && cat "$d/boot.log"; printf '%s' "$msgs"; } | tail -n 200 > "$d/boot.log.new"
   mv -f "$d/boot.log.new" "$d/boot.log"
   sync
+  [ "$mode" = enabled ] && mount -o remount,ro "$S/mnt/pi"
+  return 0
+}
+
+# p6_log: this boot's messages, also into p6:/freestar/log (once).
+p6_log() {
+  [ -z "$p6_logged" ] && [ -n "$sys" ] && [ -d "$sys" ] || return 0
+  p6_logged=1
+  { [ -f "$sys/log" ] && cat "$sys/log"; printf '%s' "$msgs"; } | tail -n 200 > "$sys/log.new"
+  mv -f "$sys/log.new" "$sys/log"
+  sync
+}
+
+sha() { sha256sum | cut -d' ' -f1; }
+
+# put_line FILE VALUE: replace FILE atomically.
+put_line() { echo "$2" > "$1.tmp" && mv -f "$1.tmp" "$1"; }
+
+# write_p3 IMAGE: write a verified boot image to p3 and read it back.
+write_p3() {
+  want=$(cut -d' ' -f1 "$1.sha256" 2>/dev/null)
+  [ -n "$want" ] && [ "$(sha < "$1")" = "$want" ] || return 2
+  p3=$(part_dev boot) || return 2
+  size=$(( $(wc -c < "$1") ))
+  dd if="$1" of="$p3" bs=1M conv=fsync,notrunc 2>/dev/null
+  sync
+  [ "$(head -c "$size" "$p3" | sha)" = "$want" ]
+}
+
+# rollback: back to `previous`, then reboot. Returns (with $why) if it can't.
+rollback() {
+  prev=$(cat "$sys/previous" 2>/dev/null)
+  [ -n "$prev" ] || { why="no previous"; return 1; }
+  img=$sys/roots/$prev.boot.img
+  [ -e "$sys/roots/$prev.sqfs" ] || { why="missing roots/$prev.sqfs"; return 1; }
+  write_p3 "$img"
+  case $? in
+    0) ;;
+    2) why="no good saved boot image for $prev"; return 1;;
+    *) why="p3 read back wrong after writing $prev"
+       # p3 is now damaged: put this release's kernel back if it is there.
+       write_p3 "$sys/roots/$version.boot.img" || log "p3 may be damaged"
+       return 1;;
+  esac
+  put_line "$sys/previous" "$version" && put_line "$sys/current" "$prev" || { why="switch current"; return 1; }
+  rm -f "$sys/pending" "$sys/tries"
+  sync
+  log "ROLLBACK $version -> $prev"
+  p6_log
+  flush_log
+  reboot -f
+  why="reboot failed"
+  return 1
 }
 
 cmdline_arg() {  # cmdline_arg KEY DEFAULT
@@ -63,7 +129,7 @@ undo_freestar() {
   mount -o remount,ro "$S/mnt/p6" 2>/dev/null
 }
 
-fail() { log "FALLBACK $*"; undo_freestar; return 1; }
+fail() { log "FALLBACK $*"; p6_log; undo_freestar; return 1; }
 
 try_freestar() {
   mount -t ext4 -o rw,noatime "$p6" "$S/mnt/p6" || { log "FALLBACK mount p6 rw"; return 1; }
@@ -72,13 +138,30 @@ try_freestar() {
   [ -f "$sys/current" ] || { fail "no current"; return 1; }
   version=$(cat "$sys/current")
   [ -n "$version" ] || { fail "empty current"; return 1; }
+  tries=$(cat "$sys/tries" 2>/dev/null)
+  case $tries in ''|*[!0-9]*) tries=0;; esac
+  if [ "$tries" -ge 2 ]; then
+    if [ -e "$sys/pending" ]; then
+      rollback
+      fail "unconfirmed $version, no rollback: $why"
+    else
+      fail "confirmed release failing: $version"
+    fi
+    return 1
+  fi
+  put_line "$sys/tries" $((tries + 1)) && sync || { fail "write tries"; return 1; }
   sq=$sys/roots/$version.sqfs
   [ -e "$sq" ] || { fail "missing roots/$version.sqfs"; return 1; }
-  mkdir -p "$sys/overlay/upper" "$sys/overlay/work"
+  # P2 kept one overlay/; P3 keeps one per release.
+  if [ -d "$sys/overlay" ] && [ ! -e "$sys/overlays/$version" ]; then
+    mkdir -p "$sys/overlays" && mv "$sys/overlay" "$sys/overlays/$version"
+  fi
+  ov=$sys/overlays/$version
+  mkdir -p "$ov/upper" "$ov/work"
   loopdev=$(losetup -f) || { fail "no free loop device"; return 1; }
   losetup -r "$loopdev" "$sq" || { fail "losetup $version.sqfs"; return 1; }
   mount -t squashfs -o ro "$loopdev" "$S/mnt/lower" || { fail "mount squashfs $version"; return 1; }
-  mount -t overlay -o "lowerdir=$S/mnt/lower,upperdir=$sys/overlay/upper,workdir=$sys/overlay/work" \
+  mount -t overlay -o "lowerdir=$S/mnt/lower,upperdir=$ov/upper,workdir=$ov/work" \
     overlay "$S/newroot" || { fail "mount overlay"; return 1; }
   # systemd keeps a /run that is already mounted, so the views below survive.
   mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs "$S/newroot/run" || { fail "mount /run"; return 1; }
@@ -87,7 +170,8 @@ try_freestar() {
     mount -o remount,bind,ro "$S/newroot/run/freestar/stock-p6" ||
     { fail "stock-p6 read-only view"; return 1; }
   mount --bind "$sys" "$S/newroot/run/freestar/system" || { fail "bind /freestar"; return 1; }
-  log "FREESTAR $version"
+  log "FREESTAR $version (try $((tries + 1)))"
+  p6_log
   return 0
 }
 
@@ -111,11 +195,12 @@ done
 # p5 is only read on an ordinary boot: stock rc.local reformats p5 if it ever
 # fails to mount, so nothing here may risk leaving it dirty. It becomes
 # writable only on an armed boot, to consume the flag and keep the log.
-p5_mounted=0 armed=0
+p5_mounted=0 armed=0 mode= sys= p6_logged=
 if p5=$(part_dev pi) && mount -t ext4 -o ro "$p5" "$S/mnt/pi"; then
   if [ -f "$S/mnt/pi/freestar/boot-freestar" ] && mount -o remount,rw "$S/mnt/pi"; then
     p5_mounted=1
     armed=1
+    mode=oneshot
     rm -f "$S/mnt/pi/freestar/boot-freestar"
     sync
     # A flag that survives (an I/O error, ext4 gone read-only) would make a
@@ -124,6 +209,10 @@ if p5=$(part_dev pi) && mount -t ext4 -o ro "$p5" "$S/mnt/pi"; then
       armed=0
       log "flag not consumed"
     fi
+  elif [ -f "$S/mnt/pi/freestar/enabled" ]; then
+    p5_mounted=1
+    armed=1
+    mode=enabled
   else
     umount "$S/mnt/pi"
   fi
