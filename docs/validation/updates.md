@@ -286,3 +286,22 @@ alone. Ledger of consequences for Freestar:
 - Our pinned firmware and `bcmdhd` facts hold across this release.
 - ZWO's `pwm_gpio.ko` changed size (162828 to 217544), and `zwo-beeper.ko` is new. Our open `pwm_gpio` driver was specified against the old module; nothing here says it is wrong, but it has not been compared with the new one. `zwo-beeper` has no open driver. Not looked at (clean room: ZWO's binaries are not read).
 - Not yet run: Freestar D on this fully upgraded unit (the next step).
+
+### Which ZWO release this is (owner's statement, 2026-12-06)
+
+The upgrade installed ZWO package **v3.5.0** (the owner's statement; the unit's
+`/etc/version` file still reads `Seestar_v1.6 20230920` and the app's own
+version query was not answered, so it is not read from the unit).
+That is the release `docs/specs/drivers/README.md` names as the reference
+binaries, and the newest of the v2.6.1 to v3.5.0 range the specs compare.
+Every driver module on the unit has the sha256 its spec records
+(`pwm_gpio` `76db4e23…b8e8`, `zwo-beeper` `51a018e2…`, `eaf` `7039f119…`,
+`pwrled_gpio` `432c7108…`, `imx462` `df5ddeb3…`, `video_rkcif` `9f9fc634…`,
+`ak09915` `c60a274d…`; OBSERVED on the unit 2026-12-06). So the open drivers
+were specified from this release's modules: nothing to re-spec. The earlier
+note that `pwm_gpio` "changed" was against the unit's factory build, which
+`pwm_gpio.md` already covers.
+
+Still open: whether v3.5.0's `zwoair_imager` uses driver commands the specs do
+not list. The specs record the v3.5.0 consumers as read from its code (for
+`pwm_gpio`, commands 1 to 8), so this is the same release the specs read.
