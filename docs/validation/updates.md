@@ -397,3 +397,33 @@ Findings:
 4. **A monitor of mine waited for a second `CONFIRMED` line after the rollback.**
    There is none: rollback clears `pending` and `tries`, and a release that was
    already confirmed is not confirmed again.
+
+
+## A public source for the same chip's firmware (READ 2026-12-06)
+
+The owner pointed at LineageOS `android_hardware_amlogic_kernel-modules_dhd-driver`,
+commit `b002bfa0` (2022-10-14, "wifi_bt: update firmware of AP6256", by a Khadas
+developer). It changes the three AP6256 files for `bcm43456c5_ag`, our chip. The
+files were fetched into a scratch folder and compared by hash and embedded
+version string only (nothing committed, nothing read beyond that).
+
+| File | In the commit | Unit's (manifest) | Same? |
+|---|---|---|---|
+| `BCM4345C5.hcd` (Bluetooth) | 59708 bytes, `75c05dee…` | 59708 bytes, `75c05dee…` | **byte-identical** |
+| `fw_bcm43456c5_ag.bin` (Wi-Fi) | 611103 bytes, `06d3bebe…`, firmware **7.45.96.150** | 606190 bytes, `4e0d27ab…`, **7.45.96.125** (Jan 2022) | no: newer (the commit's parent holds 7.45.96.34) |
+| `nvram_ap6256.txt` | 2732 bytes, `588430b4…` | 2874 bytes, `5296a5d7…` | no: a different board's tuning |
+
+Reading (INFERRED where marked): the Bluetooth patch now has a public copy to
+point at. The Wi-Fi firmware is a newer build for the same chip, not a drop-in
+match for the unit's. The nvram is board-specific (power and antenna tuning for
+the Khadas board) and must stay the unit's own. The repo has no `apsta` or
+`p2p` variants, only the one `.bin`, and no licence file (the GitHub licence
+field is empty), so redistribution rights are unresolved; the same holds for
+the unit's own copy. Not tried on the unit: a different firmware changes the
+radio that carries the owner's only way in, so a trial would be one armed
+`try-open` boot with the unit's own copy as the way back, and only for a
+reason (a known fault the newer build fixes; none is known).
+
+Also seen: the same repo carries a `bcmdhd.101.10.361.x` tree, "wlan=r892223",
+whose history begins at version 34 (2023-09-14). Stock's driver is `.29`; no
+`.29` commit exists there, so it still has no public source (Task 10 pins `.28`).
