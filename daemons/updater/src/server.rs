@@ -1,0 +1,327 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The two listeners and their sessions (spec R2a, R5b, R7, R7b, §Events).
+//! Blocking sockets, one thread per connection, no async runtime.
+use crate::install::{Installer, Verdict};
+use crate::protocol::{self, BeginRecv, Parsed, ProtoError, MAX_LINE};
+use crate::receive::{receive, RecvOutcome};
+use serde_json::{json, Map, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{channel, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// R2a: at most 2 connections per port; the next is accepted and closed at once.
+const MAX_CONNS: usize = 2;
+
+pub struct Config {
+    pub control: SocketAddr,
+    pub upload: SocketAddr,
+    pub staging: PathBuf,
+    /// R2a/R7b: a connection with no received data for this long is closed (15 s).
+    pub idle_conn: Duration,
+    /// R7b: a receive idle for this long ends (10 s).
+    pub idle_recv: Duration,
+}
+
+pub struct Handle {
+    pub control_addr: SocketAddr,
+    pub upload_addr: SocketAddr,
+    shared: Arc<Shared>,
+}
+
+impl Handle {
+    pub fn stop(self) {
+        self.shared.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+struct Arm {
+    begin: BeginRecv,
+}
+
+#[derive(Default)]
+struct State {
+    writers: Vec<(usize, IpAddr, Arc<Mutex<TcpStream>>)>,
+    waiters: Vec<(usize, IpAddr, Sender<Arm>)>,
+    busy: bool,
+}
+
+struct Shared {
+    cfg: Config,
+    inst: Arc<dyn Installer>,
+    stop: AtomicBool,
+    next_id: AtomicUsize,
+    state: Mutex<State>,
+}
+
+/// The items sent to `ip` (events go only to connections of the requester's host).
+fn matching<T>(items: &[(usize, IpAddr, T)], ip: IpAddr) -> impl Iterator<Item = &T> {
+    items.iter().filter(move |(_, i, _)| *i == ip).map(|(_, _, t)| t)
+}
+
+struct ConnGuard(Arc<AtomicUsize>);
+impl Drop for ConnGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+pub fn serve(cfg: Config, inst: Arc<dyn Installer>) -> std::io::Result<Handle> {
+    // A crashed run may have left a partial upload; nothing in staging is ours to keep.
+    let _ = std::fs::remove_dir_all(&cfg.staging);
+    std::fs::create_dir_all(&cfg.staging)?;
+    let c = TcpListener::bind(cfg.control)?;
+    let u = TcpListener::bind(cfg.upload)?;
+    let (control_addr, upload_addr) = (c.local_addr()?, u.local_addr()?);
+    let shared = Arc::new(Shared {
+        cfg,
+        inst,
+        stop: AtomicBool::new(false),
+        next_id: AtomicUsize::new(1),
+        state: Mutex::new(State::default()),
+    });
+    spawn_accept(c, shared.clone(), control_conn);
+    spawn_accept(u, shared.clone(), upload_conn);
+    Ok(Handle { control_addr, upload_addr, shared })
+}
+
+fn spawn_accept(l: TcpListener, sh: Arc<Shared>, handler: fn(Arc<Shared>, TcpStream, ConnGuard)) {
+    l.set_nonblocking(true).expect("nonblocking listener");
+    let count = Arc::new(AtomicUsize::new(0));
+    std::thread::spawn(move || {
+        while !sh.stop.load(Ordering::SeqCst) {
+            match l.accept() {
+                Ok((s, _)) => {
+                    if count.fetch_add(1, Ordering::SeqCst) >= MAX_CONNS {
+                        count.fetch_sub(1, Ordering::SeqCst);
+                        continue; // dropped: accepted and closed at once
+                    }
+                    let _ = s.set_nonblocking(false);
+                    let (sh, g) = (sh.clone(), ConnGuard(count.clone()));
+                    handler(sh, s, g); // registers in this thread, then spawns its own
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+    });
+}
+
+fn peer_ip(s: &TcpStream) -> Option<IpAddr> {
+    s.peer_addr().ok().map(|a| a.ip())
+}
+
+fn write_line(w: &Mutex<TcpStream>, line: &str) {
+    if let Ok(mut s) = w.lock() {
+        let _ = s.write_all(line.as_bytes());
+    }
+}
+
+/// Send an event line to every 4350 connection from `ip`.
+fn notify(sh: &Shared, ip: IpAddr, name: &str, members: Map<String, Value>) {
+    let line = protocol::event(name, members, &protocol::timestamp());
+    let targets: Vec<_> = {
+        let st = sh.state.lock().unwrap();
+        matching(&st.writers, ip).cloned().collect()
+    };
+    for w in targets {
+        write_line(&w, &line);
+    }
+}
+
+fn members(pairs: &[(&str, Value)]) -> Map<String, Value> {
+    pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
+}
+
+fn update_working(sh: &Shared, ip: IpAddr, desc: &str) {
+    notify(sh, ip, "Update", members(&[("state", json!("working")), ("desc", json!(desc))]));
+}
+
+fn update_fail(sh: &Shared, ip: IpAddr, code: i64, error: &str) {
+    notify(
+        sh,
+        ip,
+        "Update",
+        members(&[("state", json!("fail")), ("desc", json!("error")), ("code", json!(code)), ("error", json!(error))]),
+    );
+}
+
+// --- 4350 -------------------------------------------------------------------------
+
+/// Read one request line of at most MAX_LINE bytes. `None` closes the connection.
+fn read_request_line<R: BufRead>(r: &mut R) -> Option<Vec<u8>> {
+    loop {
+        let mut buf = Vec::new();
+        let n = r.by_ref().take(MAX_LINE as u64 + 1).read_until(b'\n', &mut buf).ok()?;
+        if n == 0 || buf.last() != Some(&b'\n') {
+            return None; // EOF, or no newline within the limit
+        }
+        while matches!(buf.last(), Some(b'\n' | b'\r')) {
+            buf.pop();
+        }
+        if !buf.is_empty() {
+            return Some(buf);
+        }
+    }
+}
+
+fn control_conn(sh: Arc<Shared>, stream: TcpStream, _g: ConnGuard) {
+    let Some(ip) = peer_ip(&stream) else { return };
+    let _ = stream.set_read_timeout(Some(sh.cfg.idle_conn));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let Ok(wclone) = stream.try_clone() else { return };
+    let writer = Arc::new(Mutex::new(wclone));
+    write_line(&writer, &protocol::greeting(&protocol::timestamp())); // R2
+    let id = sh.next_id.fetch_add(1, Ordering::SeqCst);
+    sh.state.lock().unwrap().writers.push((id, ip, writer.clone()));
+    std::thread::spawn(move || {
+        let _g = _g;
+        let mut rd = BufReader::new(stream);
+        while let Some(line) = read_request_line(&mut rd) {
+            let reply = match protocol::parse_line(&line) {
+                Parsed::Request(r) => handle(&sh, ip, r),
+                Parsed::Invalid { id } => {
+                    let e = ProtoError { code: 100, text: "invalid request".into() };
+                    protocol::reply_err(None, &id, &e, &protocol::timestamp())
+                }
+            };
+            write_line(&writer, &reply);
+        }
+        sh.state.lock().unwrap().writers.retain(|(i, _, _)| *i != id);
+    });
+}
+
+fn handle(sh: &Shared, ip: IpAddr, r: protocol::Request) -> String {
+    let ts = protocol::timestamp();
+    match r.method.as_str() {
+        "test_connection" => protocol::reply_ok(&r.method, &r.id, json!("server connected!"), &ts),
+        // R3, R4: always result 0. (We do not abort a running receive: it ends by its own 10 s idle limit.)
+        "stop_recv" => protocol::reply_ok(&r.method, &r.id, json!(0), &ts),
+        "begin_recv" => match begin_recv(sh, ip, r.params.as_ref()) {
+            Ok(()) => protocol::reply_ok(&r.method, &r.id, json!(0), &ts),
+            Err(e) => protocol::reply_err(Some(&r.method), &r.id, &e, &ts),
+        },
+        // Includes trigger_test_crash and the 9.75 ota_* methods (design non-goals).
+        _ => {
+            let e = ProtoError { code: 103, text: "method not found".into() };
+            protocol::reply_err(Some(&r.method), &r.id, &e, &ts)
+        }
+    }
+}
+
+fn begin_recv(sh: &Shared, ip: IpAddr, params: Option<&Value>) -> Result<(), ProtoError> {
+    let b = protocol::parse_begin_recv(params)?;
+    if sh.state.lock().unwrap().busy {
+        return Err(ProtoError { code: 524, text: "receive is already running".into() });
+    }
+    if Path::new(&sh.cfg.staging).join(&b.file_name).exists() {
+        return Err(ProtoError { code: 258, text: "fail to create file".into() });
+    }
+    // R5b: the caller's own 4361 connection must exist; one receive or update at a time.
+    // A client that connects 4361 and sends begin_recv at once can arrive before the
+    // accept loop has registered the connection, so wait for it briefly (at most 1 s).
+    let mut waited = 0;
+    loop {
+        let mut st = sh.state.lock().unwrap();
+        if st.busy {
+            return Err(ProtoError { code: 524, text: "receive is already running".into() });
+        }
+        let found = matching(&st.waiters, ip).next().cloned();
+        if let Some(tx) = found {
+            st.busy = true;
+            if tx.send(Arm { begin: b }).is_err() {
+                st.busy = false;
+                return Err(ProtoError { code: 524, text: "binary port is not connected".into() });
+            }
+            return Ok(());
+        }
+        drop(st);
+        waited += 1;
+        if waited > 100 {
+            return Err(ProtoError { code: 524, text: "binary port is not connected".into() });
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+// --- 4361 -------------------------------------------------------------------------
+
+fn upload_conn(sh: Arc<Shared>, mut stream: TcpStream, _g: ConnGuard) {
+    let Some(ip) = peer_ip(&stream) else { return };
+    let (tx, rx) = channel();
+    let id = sh.next_id.fetch_add(1, Ordering::SeqCst);
+    // Registered before the thread starts, so a begin_recv sent right after connect finds it.
+    sh.state.lock().unwrap().waiters.push((id, ip, tx));
+    std::thread::spawn(move || {
+        let _g = _g;
+        // R2a: a connection that is never armed is closed after the idle time.
+        if let Ok(arm) = rx.recv_timeout(sh.cfg.idle_conn) {
+            let _ = stream.set_read_timeout(Some(sh.cfg.idle_recv));
+            run_upload(&sh, &mut stream, arm.begin, ip);
+        }
+        sh.state.lock().unwrap().waiters.retain(|(i, _, _)| *i != id);
+    });
+}
+
+fn run_upload(sh: &Shared, stream: &mut TcpStream, b: BeginRecv, ip: IpAddr) {
+    let outcome = receive(stream, &b, &sh.cfg.staging, sh.cfg.idle_recv);
+    let finished = |sh: &Shared| sh.state.lock().unwrap().busy = false;
+    match outcome {
+        RecvOutcome::Failed(why) => {
+            // R7a: the Receive state string, and the result code for the Update.
+            let (state, code) = match why {
+                "recv timeout" => ("recv timeout", 204),
+                "md5 verify_fail" => ("md5 verify_fail", 525),
+                "fail to create file" => ("recv interrupted", 201),
+                _ => ("recv interrupted", 525),
+            };
+            notify(sh, ip, "Receive", members(&[("state", json!(state))]));
+            update_fail(sh, ip, code, state);
+            finished(sh);
+        }
+        RecvOutcome::Complete { path } => {
+            notify(sh, ip, "Receive", members(&[("state", json!("complete"))])); // R7, before the gate
+            match sh.inst.check(&path) {
+                Verdict::Refused(why) => {
+                    update_fail(sh, ip, 525, &why);
+                    let _ = std::fs::remove_file(&path);
+                    finished(sh);
+                }
+                Verdict::Freestar => {
+                    update_working(sh, ip, "copy file"); // R8 markers
+                    update_working(sh, ip, "write disk");
+                    match sh.inst.install(&path) {
+                        Err(e) => {
+                            update_fail(sh, ip, 525, &e);
+                            let _ = std::fs::remove_file(&path);
+                            finished(sh);
+                        }
+                        Ok(()) => {
+                            let _ = std::fs::remove_file(&path);
+                            update_working(sh, ip, "restart server");
+                            // R9: the connections drop; busy stays set until the unit is gone.
+                            sh.inst.reboot();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_go_only_to_the_requesters_host() {
+        let a: IpAddr = "10.0.0.1".parse().unwrap();
+        let b: IpAddr = "10.0.0.2".parse().unwrap();
+        let items = vec![(1, a, "a1"), (2, b, "b"), (3, a, "a2")];
+        assert_eq!(matching(&items, a).copied().collect::<Vec<_>>(), vec!["a1", "a2"]);
+        assert_eq!(matching(&items, b).copied().collect::<Vec<_>>(), vec!["b"]);
+        assert_eq!(matching(&items, "10.0.0.3".parse().unwrap()).count(), 0);
+    }
+}
