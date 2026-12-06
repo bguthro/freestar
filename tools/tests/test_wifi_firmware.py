@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Wi-Fi/BT firmware manifest (P3 Task 11).
 
-No public copy of the unit's firmware files exists (searched 2026-12-05,
-docs/validation/updates.md), so Freestar keeps its own copy of the unit's
+No identical public copy of the unit's Wi-Fi firmware or nvram exists
+(searched 2026-12-05 and 2026-12-06, docs/validation/updates.md; the Bluetooth
+patch has one), so Freestar keeps its own copy of the unit's
 files, made from stock p6 on the first boot that lacks one, in
 p6:/freestar/firmware/ with a SHA256SUMS. /vendor/etc/firmware points at
 /run/freestar/wifi-firmware, which early-modules points at the copy for a
@@ -41,6 +42,22 @@ def test_manifest_lines_are_pinned():
     fw = [f for f in files if f[1] == "fw_bcm43456c5_ag.bin"][0]
     assert fw[2] == "4e0d27ab7486d419f2e2c2ef473dad775df9a046428cf0bd2c46fbd80c5c7da9"
     assert ["link", "nvram.txt", "nvram_ap6256.txt"] in links
+
+
+def test_bluetooth_patch_names_its_public_source():
+    """2026-12-06: the unit's BCM4345C5.hcd is byte-identical to the public one
+    in LineageOS' android_hardware_amlogic_kernel-modules_dhd-driver at
+    b002bfa0 (docs/validation/updates.md). The manifest says so, and no longer
+    claims that no public copy of any of the files exists."""
+    text = MANIFEST.read_text()
+    line = [l for l in text.splitlines() if l.startswith("file BCM4345C5.hcd")][0]
+    assert "b002bfa0372e842ffd0a0a55e8f17b828ab23907" in text
+    assert "public" in line.lower()
+    assert "No public copy of these exists" not in text
+    # The Wi-Fi firmware and nvram still have no identical public copy.
+    for name in ("fw_bcm43456c5_ag.bin", "nvram_ap6256.txt"):
+        l = [x for x in text.splitlines() if x.startswith(f"file {name}")][0]
+        assert "public" not in l.lower(), name
 
 
 # --- wifi-firmware.sh ----------------------------------------------------------
