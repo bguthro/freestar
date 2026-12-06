@@ -310,3 +310,31 @@ def test_ak09915_try_open(tmp_path):
     (tmp_path / "calls").unlink()
     calls = run(tmp_path, "camera-modules.sh", [], env, modinfo)
     assert calls[-2:] == ["modprobe -d /stockp6 industrialio", "insmod /ours/ak09915.ko"]
+
+
+def test_stock_world_blocks_zwo_upgrades(tmp_path):
+    """2026-12-06: ZWO's updater run under Freestar kept its p5 writes and lost
+    its p6 writes (tmpfs upper), leaving the unit half-upgraded. Its first
+    step unpacks into /tmp/zwo/update, so that directory is an empty read-only
+    tmpfs inside the world: the upgrade fails at the start and changes
+    nothing. The host's own /tmp/zwo/update is untouched (slave bind)."""
+    w, env = world_env(tmp_path)
+    (tmp_path / "hostdev").mkdir()
+    calls = run(tmp_path, "stock-world.sh", ["mount"], env)
+    block = f"mount -t tmpfs -o ro,mode=0755,size=4k tmpfs {w}/tmp/zwo/update"
+    assert block in calls, calls
+    # After /tmp is bound and made slave, never before: else the mask would sit
+    # under the bind and the world would see the host's directory.
+    assert calls.index(block) > calls.index(f"mount --make-slave {w}/tmp")
+    assert (w / "tmp" / "zwo" / "update").is_dir()
+    # Said out loud, so a failed upgrade has a reason in the journal.
+    env2 = dict(env, W=str(tmp_path / "world2"), T=str(tmp_path / "t2"))  # fresh: the first run left 0440 files
+    r = subprocess.run(["sh", str(LIB / "stock-world.sh"), "mount"],
+                       env=dict(os.environ, PATH=f"{tmp_path / 'bin'}:{os.environ['PATH']}", **env2),
+                       capture_output=True, text=True)
+    assert "ZWO upgrades are blocked" in r.stdout + r.stderr
+
+
+def test_the_upgrade_block_is_documented():
+    t = (OVERLAY.parent / "README.md").read_text()
+    assert "/tmp/zwo/update" in t and "upgrade" in t.lower()

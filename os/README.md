@@ -154,3 +154,11 @@ ssh pi@seestar.local sudo reboot
   The OTA route through ZWO's updater is not built yet.
 - **Releases cannot be stacked:** `freestar install` refuses while the
   current release is unconfirmed (it would drop the last confirmed one).
+
+- **ZWO's upgrade is blocked while Freestar runs.** The updater unpacks into
+  `/tmp/zwo/update` and installs into p5 and p6; in the stock world p6 is a
+  RAM layer, so an upgrade run there kept the p5 half and lost the p6 half
+  (2026-12-06, `docs/validation/updates.md`). `stock-world.sh` mounts an empty
+  read-only tmpfs on that directory inside the world, so an upgrade fails at its
+  first write. To upgrade: reboot **without** arming Freestar (stock software),
+  run ZWO's upgrade there, then reinstall Freestar's kernel if p3 changed.

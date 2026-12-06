@@ -96,6 +96,14 @@ do_mount() {
     mkdir -p "$W$d"
     bind "$d" "$W$d"
   done
+  # ZWO's updater unpacks into /tmp/zwo/update, then installs into p5 (kept)
+  # and p6 (a RAM layer here: lost). Run in the world it half-upgraded the
+  # unit (2026-12-06). So the directory is empty and read-only inside the
+  # world, and the upgrade fails at its first write, changing nothing. The
+  # host's /tmp is untouched (slave bind); no ZWO file is edited.
+  mkdir -p "$W/tmp/zwo/update"
+  mount -t tmpfs -o ro,mode=0755,size=4k tmpfs "$W/tmp/zwo/update"
+  echo "stock-world: ZWO upgrades are blocked while Freestar runs (/tmp/zwo/update is read-only); boot stock software to upgrade" >&2
   mkdir -p "$W/freestar" "$W/run/freestar"
   mount -t tmpfs -o mode=0755,size=4k tmpfs "$W/freestar"
   mount -t tmpfs -o mode=0755,size=4k tmpfs "$W/run/freestar"
