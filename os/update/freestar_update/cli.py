@@ -4,7 +4,7 @@
   freestar confirm                this boot is good (freestar-confirm.service)
   freestar rollback [--no-reboot] back to the previous release, kernel included
   freestar stock                  stop booting Freestar, reboot to stock
-  freestar install PKG            check a release package (the gate) and install it
+  freestar install PKG [--no-reboot]  check a release package (the gate) and install it
   freestar wpa-writeback          (units) Wi-Fi saves back to p5, in stock's form
 Paths can be moved for tests: FREESTAR_SYSTEM (/run/freestar/system),
 FREESTAR_HOME (/home/pi), FREESTAR_SYSFS (/sys), FREESTAR_DEV (/dev)."""
@@ -67,6 +67,7 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
     sub.add_parser("stock")
     i = sub.add_parser("install")
     i.add_argument("package")
+    i.add_argument("--no-reboot", action="store_true")
     w = sub.add_parser("wpa-writeback")  # freestar-wpa-writeback.service, wpa-conf.sh
     w.add_argument("paths", nargs="*")
     a = ap.parse_args(argv)
@@ -91,7 +92,8 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
         if a.cmd == "install":
             with critical(lock):
                 return install_package(Path(a.package), sysdir, sysfs, dev,
-                                       Path(environ.get("FREESTAR_PUBKEY", PUBKEY)), reboot)
+                                       Path(environ.get("FREESTAR_PUBKEY", PUBKEY)),
+                                       (lambda: None) if a.no_reboot else reboot)
         if a.cmd == "wpa-writeback":
             from . import wpa
             return wpa.main(a.paths)

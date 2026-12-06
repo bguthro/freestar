@@ -166,6 +166,31 @@ def test_install_command_gates_then_installs(tmp_path, capsys, monkeypatch):
     assert not any((u.sys / "staging").iterdir())
 
 
+def test_install_no_reboot_switches_state_and_stays_up(tmp_path, capsys):
+    # --no-reboot, like rollback's: the owner may need to act on the new
+    # release's layer before its first boot (the on-unit validation writes a
+    # drop-in there that withholds confirmation).
+    from tests.test_gate import PRIV, PUB
+    from tests.test_install import zimage
+    from freestar_update import package
+    u = Unit(tmp_path, current="old")
+    z, r = tmp_path / "z", tmp_path / "r"
+    z.write_bytes(zimage(b"N"))
+    r.write_bytes(b"root new")
+    pkg = package.build(tmp_path / "o", "20261205-0000002", z, r, PRIV, mtime=1)
+    pub = tmp_path / "pub"
+    pub.write_bytes(PUB)
+    e, _ = env(u, tmp_path)
+    e["FREESTAR_PUBKEY"] = str(pub)
+    reboots = []
+    rc, out = run(["install", str(pkg), "--no-reboot"], e, capsys, reboots)
+    assert rc == 0, out
+    st = state.read(u.sys)
+    assert st.current == "20261205-0000002" and st.previous == "old" and st.pending
+    assert reboots == []
+    assert (u.sys / "overlays" / "20261205-0000002" / "upper").is_dir()
+
+
 def test_install_command_refuses_a_bad_package(tmp_path, capsys):
     from tests.test_gate import PUB, release
     u = Unit(tmp_path, current="old")
