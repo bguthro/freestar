@@ -248,3 +248,19 @@ Consequences for Freestar, to decide with the owner:
 1. A ZWO upgrade must be run on stock software, never under Freestar: under Freestar it keeps the p5 half and drops the p6 half.
 2. Freestar could refuse or flag it: an updater run in the stock world can be detected from the host (its tarball in the world's `/tmp/zwo/update`), and `freestar` could warn at the next boot that p5's app is newer than p6's. Nothing is built.
 3. The way out of this state is to run the upgrade again on stock software (it then writes p6, and p3 with ZWO's kernel, so Freestar's p3 would be replaced and need reinstalling).
+
+### Getting the upgrade offered again (OBSERVED 2026-12-06)
+
+On stock software the app reported "up to date" and would not run the
+upgrade: the version it checks is in the new app on p5, which the half-upgrade
+kept. Fix, at the owner's approval: put back the pre-upgrade `/home/pi/ASIAIR`
+from our own 2026-12-04 `freestar-backup` (its `pi` image checked against the
+manifest, `a9e8d3c7…`). The backup's `uboot`, `misc` and `recovery` hashes
+equal the unit's p1, p2 and p4 as read after the upgrade, so those three never
+changed. Steps:
+1. The current (new) `ASIAIR` saved to the NAS first (tar, sha256 `241913f9…` read back on the NAS).
+2. The old tree extracted from the image with `debugfs` (owners kept: root, two directories uid 1000), sent to the scope, a dry-run `rsync` listed what would change: 14 files with different content, 8 new files to remove (`source/`, `crashpad_handler`, `crash_upload.sh`, four libraries), and ownership on the rest.
+3. Applied with `rsync -a --delete --numeric-ids`, only under `/home/pi/ASIAIR`. A second dry run listed nothing, and the sha256 over every file matches the backup's (`1e9a46e1…`). Nothing else on p5 was touched.
+
+No ZWO file was edited; the directory is a copy of our own backup. The running
+daemons still hold the new app in memory until the next boot.
