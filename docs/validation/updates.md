@@ -179,3 +179,36 @@ OBSERVED: Raspbian 10, ZWO's kernel (`jerry@ubuntu`, gcc 6.3.1), no
 `b61262ba…`. `p6:/freestar/` is left in place (B and A, `overlay.p2`);
 `touch /home/pi/freestar/enabled` alone does nothing until p3 holds our
 kernel again.
+
+## After the owner upgraded the unit with ZWO's updater (OBSERVED 2026-12-06)
+
+The owner ran ZWO's own upgrade on the unit (the unit was on Freestar D
+before, `20261205-f299622`, with our `bcmdhd` and `ak09915` loaded by
+`try-open`). Everything below is read-only: a baseline taken just before and
+the same checks just after. Names and times only; no ZWO script was read.
+
+| | before | after |
+|---|---|---|
+| Running | Freestar D (Debian 13) | stock (Raspbian 10), root p6 |
+| p3 (our kernel) | `9752a118…` | `9752a118…` (unchanged) |
+| Wi-Fi firmware, nvram, BT firmware | `4e0d27ab…`, `5296a5d7…`, `75c05dee…` | same three, in stock p6 |
+| Stock `bcmdhd` | 101.10.361.29 | 101.10.361.29, file dated 2025-10-27 (not touched) |
+| `p6:/freestar` | D, its overlay, `firmware/` copy | all there; `current` = D, `tries` 0 |
+| Stock p6 files changed after the baseline | n/a | only `/etc/ld.so.cache`, plus D's own overlay |
+| `/home/pi/ASIAIR` (p5) | not recorded | every file in `bin/`, `lib/`, `source/`, `config` dated 2026-12-06 07:27 |
+| Other | n/a | `boot.log` has no new line; p5 and p6 both replayed their journal at boot |
+
+Reading: the upgrade replaced only ZWO's application directory on p5. It did
+not touch the kernel (p3), stock p6, the Wi-Fi/BT firmware, `bcmdhd`, or
+anything of Freestar's. Our p3 still holds, and the unit boots stock userspace
+on our kernel, as before the upgrade. The pinned firmware manifest still
+matches the unit.
+
+Unresolved: the ZWO app version before and after (it was not recorded before,
+and reading ZWO's scripts is the researcher's job, not ours). The journal
+replay on p5 and p6 says the reboot was not a clean shutdown; no data was
+lost that we can see.
+
+Consequence for Freestar: the stock userspace Freestar runs on top of is
+`/home/pi/ASIAIR` on p5, so a ZWO upgrade changes what Freestar launches
+without changing its files. `freestar` has no check for that yet.
