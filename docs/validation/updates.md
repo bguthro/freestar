@@ -212,3 +212,39 @@ lost that we can see.
 Consequence for Freestar: the stock userspace Freestar runs on top of is
 `/home/pi/ASIAIR` on p5, so a ZWO upgrade changes what Freestar launches
 without changing its files. `freestar` has no check for that yet.
+
+### The upgrade ran inside Freestar's stock world, so it half-applied (OBSERVED 2026-12-06)
+
+The earlier section's "only the ZWO app directory changed" has a cause. The
+upgrade was started while Freestar D was running, so ZWO's updater ran in the
+stock world, where writes to the stock root land in a tmpfs layer that
+vanishes at stop (design §6) and the eMMC block devices are not present.
+From the host journal (`sudo` command lines only; no ZWO script was read):
+
+| What the updater did | Where it landed | After the reboot |
+|---|---|---|
+| Unpacked the update, stopped ZWO's daemons, `apt install` of its `.deb` files, `rsync` of its system files into `/`, `/etc/zwo` and `/etc/iqfiles`, new NPU init scripts, `updateEngine` copied to `/usr/bin` | stock-world tmpfs (p6 view) | gone |
+| `mv` of `zwo-beeper.ko` and `pwm_gpio.ko` into stock's `/lib/modules`, `depmod` | stock-world tmpfs | gone: p6 still has the old `pwm_gpio.ko` and no `zwo-beeper.ko` |
+| New `/home/pi/ASIAIR` (`bin`, `lib`, `source`, `config`) | p5, which is shared | kept |
+| `ln -s ../../mmcblk0pN /dev/block/by-name/*` | the world's `/dev`, which has no `mmcblk*` nodes | gone, and the links pointed nowhere; no `updateEngine` run appears in the journal, so no partition write was attempted |
+| Finished with `reboot -f` | | journals replayed on p5 and p6 |
+
+Partitions p1 to p4 were read afterwards: p3 `9752a118…` (ours, unchanged),
+p1 `2c766415…`, p2 `0558d40d…`, p4 `00e46300…`. No before-values exist for p1,
+p2, p4, but the world has no device node to write them through.
+
+So the unit is half-upgraded: the new ZWO app on p5, the old everything-else on
+p6 (kernel, modules, libraries, NPU scripts, model files, ESP firmware).
+
+Fallout on the first Freestar boot after it (D, try 1):
+- `freestar-stock-world` failed: ZWO's start path ran its NPU init (`start_rknn.sh: Permission denied`, the same line as on D's earlier boots, so not new), then tried `insmod zwo-beeper.ko`, which is not on p6, and exited 1.
+- `freestar-confirm` did not run (dependency failed); Wi-Fi, the access point, SSH and the camera modules did come up. `zwoair_*` is not running.
+
+Not yet known: whether stock software booted by itself on this half-upgraded
+unit fails the same way (our `stock-world.sh` runs under `set -e`; ZWO's own
+start path may carry on). That needs one more reboot, to stock.
+
+Consequences for Freestar, to decide with the owner:
+1. A ZWO upgrade must be run on stock software, never under Freestar: under Freestar it keeps the p5 half and drops the p6 half.
+2. Freestar could refuse or flag it: an updater run in the stock world can be detected from the host (its tarball in the world's `/tmp/zwo/update`), and `freestar` could warn at the next boot that p5's app is newer than p6's. Nothing is built.
+3. The way out of this state is to run the upgrade again on stock software (it then writes p6, and p3 with ZWO's kernel, so Freestar's p3 would be replaced and need reinstalling).
