@@ -33,6 +33,7 @@ root)
   fi
   mv -f "$tmp" "$d/roots/$v.sqfs"
   echo "$v" > "$d/.current.tmp" && mv -f "$d/.current.tmp" "$d/current"
+  rm -f "$d/tries"  # a new release starts at zero tries, as `freestar install` does
   echo "installed $v (sha256 OK)"
   ;;
 boot)

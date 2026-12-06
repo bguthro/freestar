@@ -55,6 +55,20 @@ def test_root_install(tmp_path):
     assert sorted(p.name for p in r.iterdir()) == ["dev", "freestar", "sys"]
 
 
+def test_root_install_clears_the_try_counter(tmp_path):
+    """A new release starts at zero tries, as `freestar install` does: on
+    2026-12-06 0.3.0 inherited the unconfirmed attempt of the release before
+    it and booted as "try 2" (a third unconfirmed boot rolls back)."""
+    data = b"squashfs" * 1000
+    r, env, calls = setup(tmp_path, avail=1000 * MiB)
+    (r / "freestar").mkdir()
+    (r / "freestar" / "tries").write_text("1\n")
+    p = run(env, ["root", "v2", hashlib.sha256(data).hexdigest(), str(len(data))], data)
+    assert p.returncode == 0, p.stderr
+    assert (r / "freestar" / "current").read_text() == "v2\n"
+    assert not (r / "freestar" / "tries").exists()
+
+
 def test_root_refuses_without_space(tmp_path):
     data = b"x" * 1000
     r, env, calls = setup(tmp_path, avail=100 * MiB)

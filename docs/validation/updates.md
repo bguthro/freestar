@@ -319,3 +319,37 @@ hardware test needs a device tree with the node (and a buzzer on the board,
 which the spec lists as unresolved for this S50), and beeping is a physical
 action that needs the owner's approval. The first Freestar failure was not a
 missing driver: it was the lost p6 writes (above).
+
+## Freestar 0.3.0 on the fully upgraded unit (OBSERVED 2026-12-06)
+
+First release under the new version scheme (`v0.3.0`, commit `52b1177`; root
+`root-0.3.0.sqfs`, 109641728 bytes, installed with `install-dev.sh` while the
+unit ran stock software, p3 left as ours, `9752a118…`). One armed boot, then
+read-only checks, on the unit holding ZWO v3.5.0 (see above).
+
+| Check | Result |
+|---|---|
+| Boot | Debian 13 on the overlay root; `boot.log`: `FREESTAR 0.3.0 (try 2)` |
+| Release state | `confirm` ran and exited 0 about 20 s after boot; `current 0.3.0`, `pending no`, `tries 0` |
+| Units | no failed units; `freestar-stock-world` active (it failed on the half-upgraded unit) |
+| ZWO's daemons | `zwoair_updater`, `_guider`, `_imager`, `_file_server` running |
+| `zwo-beeper.ko` | now on p6; ZWO's start path loads it (`zwo_beeper` loaded, nothing bound: no beeper node, as before) |
+| Network | wlan0 on the home network, uap0 up (stock `bcmdhd` and firmware, as default) |
+| Upgrade block | in the world, `/tmp/zwo/update` is an empty `tmpfs (ro,size=4k)`; `touch` there as root fails with "Read-only file system". On the host the directory is not mounted and root can write; the journal carries "ZWO upgrades are blocked while Freestar runs". |
+
+Not exercised: ZWO's real updater against the block (v3.5.0 is the newest
+release, so the app offers nothing), and what a newer release would do. The
+only evidence that the updater unpacks first into `/tmp/zwo/update` is the
+journal of the one upgrade observed (2026-12-06).
+
+Found: "try 2". `os/dev/install-remote.sh` did not clear `p6:/freestar/tries`
+(`freestar install` does), so 0.3.0 inherited the unconfirmed D attempt from the
+earlier boot, and a third unconfirmed boot would have rolled back. Fixed with a
+test (the dev installer removes `tries` after setting `current`).
+
+Also: `previous` is None (no earlier release of this series is installed
+besides `20261205-f299622`, which is on p6 but is not a recorded previous),
+so `freestar rollback` has nothing to go back to.
+
+State afterwards: Freestar 0.3.0 running for this boot only (not enabled); the
+next power-up runs stock software on our kernel.
