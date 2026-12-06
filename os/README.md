@@ -151,6 +151,9 @@ ssh pi@seestar.local sudo reboot
   os/update/freestar-release verify out/release/freestar-<version>.iscope.sign
   ```
   Deliver it over SSH: copy it to `/home/pi/` and run `sudo freestar install`.
+  Its reboot is an ordinary one: it boots stock unless Freestar is `enabled`
+  (or you arm one boot with `touch /home/pi/freestar/boot-freestar` first).
+  `--no-reboot` leaves the unit up, for work on the new release's layer first.
   The OTA route through ZWO's updater is not built yet.
 - **Releases cannot be stacked:** `freestar install` refuses while the
   current release is unconfirmed (it would drop the last confirmed one).

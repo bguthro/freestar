@@ -161,9 +161,9 @@ Times are from the scope's clock; "confirmed" means `freestar status` showed
 | `sudo freestar rollback` | `ROLLBACK 93e3181 -> b357e80`; A booted and confirmed. |
 | `sudo freestar rollback` again (roll forward) | B booted and confirmed; no failed units. |
 
-Not exercised on the unit: automatic rollback after two unconfirmed boots,
-the 10-minute watchdog, the stock-once fallback, and Wi-Fi write-back (all
-covered by host tests only).
+Not exercised in this session: automatic rollback after two unconfirmed boots,
+the 10-minute watchdog, the stock-once fallback, and Wi-Fi write-back. They
+were exercised later: see "The safety mechanisms on the unit" (2026-12-06).
 
 Then (same day): B (`20261204-93e3181`) current and confirmed, A previous,
 `enabled` set (Freestar boots by default). p6 599 MB free, p5 252 MB free.
@@ -353,3 +353,47 @@ so `freestar rollback` has nothing to go back to.
 
 State afterwards: Freestar 0.3.0 running for this boot only (not enabled); the
 next power-up runs stock software on our kernel.
+
+
+## The safety mechanisms on the unit (OBSERVED 2026-12-06)
+
+Plan: `docs/superpowers/plans/2026-12-06-p3-on-unit-validation.md`. Owner
+present. Two real builds, `0.3.0-3-g8e38b3e` (R1) and `0.3.0-4-g626bdcf` (R2),
+packaged with the repo's release key (`freestar-release verify`: OK, both), the
+zImage whose boot image is `9752a118…`, copied to the scope's `/tmp` and
+installed with `freestar install`. Times are the unit's UTC log stamps.
+
+| Mechanism | What was done | Observed |
+|---|---|---|
+| Install of a real package | `freestar install R1` over 0.3.0 | `INSTALL` 14:17:31, `INSTALLED` 14:17:52 (21 s); `previous 0.3.0` (the "None" display is fixed on this path); both roots had saved boot images |
+| Confirm | armed boot into R1 | `FREESTAR R1 (try 1)` 14:22:55, `CONFIRMED` 14:23:16 (21 s); `pending no`, `tries 0` |
+| 10-minute watchdog | R2 installed with `--no-reboot`; a drop-in in R2's own layer (`ExecStartPre=/bin/false` on `freestar-confirm.service`) so it cannot confirm; `enabled` set | boot 1 (`try 1`) 14:25:43; `UNCONFIRMED timeout … rebooting` 14:36:06 (10 min 23 s after boot); boot 2 (`try 2`) 14:36:12; timeout again 14:46:44 (10 min 32 s) |
+| Automatic rollback | none: boot 3 | `tries 2` with `pending`: `ROLLBACK R2 -> R1` 14:46:58, p3 rewritten from `roots/R1.boot.img`, `FREESTAR R1 (try 1)` 14:47:00; `current R1`, `previous R2`, `pending no`, `tries 0`; p3 `9752a118…` before and after; R1 healthy (stock world active, imager running, no failed units) |
+| Stock once | on confirmed R1, `tries` set to 2 (no `pending`), one armed boot | `FALLBACK confirmed release failing: R1 (stock this boot only)` 14:51:41, `STOCK (fallback)`; Raspbian, no `/run/freestar`, `tries` file gone, `current` unchanged |
+| Freestar after it | armed again | `FREESTAR R1 (try 1)` 14:52:43; `tries 0`: the fallback did not switch Freestar off |
+| Wi-Fi write-back | `wpa_cli -i wlan0 save_config` under R1 | `freestar-wpa-writeback.service` ran, exit 0. p5's file byte-identical to before (`f93efad1…`, one network); the host's run copy keeps a `mesh_fwding=` line that p5's does not get (the line stock's older wpa_supplicant rejected on 2026-12-05) |
+| Wi-Fi on stock afterwards | unarmed reboot | stock up, wlan0 on the home network (192.168.11.124), uap0 up, imager running, p5 file still `f93efad1…` |
+
+End state: stock is the default (no `enabled`); R1 current and confirmed, R2
+previous (both roots and boot images on p6, 579 MB free, 88% used); p1 `2c766415…`,
+p2 `0558d40d…`, p3 `9752a118…`, p4 `00e46300…`, all as in the baseline. The
+temporary copy of the Wi-Fi file made for the test was removed from p5.
+
+Not tested: write-back of a *new* network (it would change the owner's real
+credentials); a power cut during the 10 minutes; `freestar install` while the
+current release is unconfirmed (the README says it refuses).
+
+Findings:
+1. **`freestar install` reboots into an ordinary boot.** After the first
+   install the unit came up on stock (no `boot-freestar`, no `enabled`), with
+   `pending` set and `tries 0`; a second, armed boot started the release. Not a
+   bug, but a trap: to boot a freshly installed release, arm one boot or set
+   `enabled` first. `os/README.md` now says so.
+2. **`install --no-reboot` still prints "rebooting into it".** The message is
+   wrong when the flag is used; nothing reboots. Cosmetic, not fixed.
+3. **Space.** The two releases plus their layers took p6 from 706 MB to 579 MB
+   free. Each release's journal grows in its own layer with no size cap (no
+   `SystemMaxUse`); noted, not changed.
+4. **A monitor of mine waited for a second `CONFIRMED` line after the rollback.**
+   There is none: rollback clears `pending` and `tries`, and a release that was
+   already confirmed is not confirmed again.

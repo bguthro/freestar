@@ -132,3 +132,8 @@ counter, §7 updates); behaviour as coded in `os/initramfs/init`,
 - 2026-12-06: `install --no-reboot` added (`8e38b3e`). The zImage to package is
   `out/p3ci/zImage` (its kernel is the one inside the boot image `9752a118…`;
   `out/p3i/zImage` gives a different boot image). R1 built at `8e38b3e`.
+- 2026-12-06: Tasks 1 to 6 run with the owner present. Watchdog, rollback,
+  stock-once and write-back observed; results and findings in
+  `docs/validation/updates.md` ("The safety mechanisms on the unit"). The plan
+  lacked one step: arm a boot (or set `enabled`) before an install that
+  reboots, or the reboot goes to stock.
