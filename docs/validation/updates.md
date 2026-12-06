@@ -264,3 +264,25 @@ changed. Steps:
 
 No ZWO file was edited; the directory is a copy of our own backup. The running
 daemons still hold the new app in memory until the next boot.
+
+### After the upgrade run properly on stock (OBSERVED 2026-12-06)
+
+The owner ran ZWO's upgrade again, this time with stock software booted.
+Read-only comparison with the baseline:
+
+| | baseline | after |
+|---|---|---|
+| p1, p2, p3, p4 (first 16 hex of sha256) | `2c766415…`, `0558d40d…`, `9752a118…`, `00e46300…` | all four unchanged: this release writes no partition below p5; the kernel stays ours |
+| Stock p6 `/lib/modules/.../misc` | `pwm_gpio.ko` (2023, 162828 bytes), no `zwo-beeper.ko` | new `pwm_gpio.ko` (217544 bytes) and `zwo-beeper.ko` (172748), both dated 2026-11-26 |
+| Stock p6 other | old `/etc/zwo` models, NPU scripts | new `.rknn` models and `test_asiair_file.sh` in `/etc/zwo`, new NPU scripts, `updateEngine` and `ffmpeg` in `/usr/bin`, `modules.dep` rebuilt, dpkg status updated; `/etc/version` still reads `Seestar_v1.6 20230920` |
+| `/home/pi/ASIAIR` (p5) | restored 2026-12-04 copy | new app again, plus `source/` |
+| Wi-Fi/BT firmware, stock `bcmdhd` (101.10.361.29, `2af82137…`) | pinned | unchanged; the manifest still matches |
+| `/freestar` on p6 | D, `firmware/` copy | untouched (the upgrade does not write there) |
+| Running | `zwoair_*` up | `zwoair_*` up, no failed units; `zwo_beeper`, `pwm_gpio`, `eaf`, `pwrled_gpio` loaded and the new modules' vermagic equals ours (`4.19.111 SMP preempt mod_unload ARMv7 p2v8`), so ZWO's new modules load on our kernel |
+
+Reading: with stock software running, the upgrade completes: it updates p6
+and p5 and leaves the partitions below them, Freestar's files and our kernel
+alone. Ledger of consequences for Freestar:
+- Our pinned firmware and `bcmdhd` facts hold across this release.
+- ZWO's `pwm_gpio.ko` changed size (162828 to 217544), and `zwo-beeper.ko` is new. Our open `pwm_gpio` driver was specified against the old module; nothing here says it is wrong, but it has not been compared with the new one. `zwo-beeper` has no open driver. Not looked at (clean room: ZWO's binaries are not read).
+- Not yet run: Freestar D on this fully upgraded unit (the next step).
