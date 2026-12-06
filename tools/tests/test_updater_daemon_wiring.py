@@ -13,7 +13,10 @@ def test_unit_starts_before_the_stock_world_and_holds_the_ports_first():
     t = UNIT.read_text()
     assert re.search(r"^Before=.*freestar-stock-world\.service", t, re.M)
     assert "After=" in t and "home-pi.mount" in t
-    assert "Restart=on-failure" in t
+    # Type=notify: "Before" then means the ports are bound (READY=1 after both binds), not
+    # merely that the process started. It must come back whatever happens, and never give up.
+    assert "Type=notify" in t and "NotifyAccess=main" in t
+    assert "Restart=always" in t and "StartLimitIntervalSec=0" in t
     exec_ = [l for l in t.splitlines() if l.startswith("ExecStart=")][0]
     assert "/usr/lib/freestar/freestar-updater" in exec_
     assert "--staging /run/freestar/system/upload" in exec_
@@ -65,3 +68,21 @@ def test_readme_documents_the_daemon():
     r = (OS / "README.md").read_text()
     assert "freestar-updater" in r and "4350" in r and "4361" in r
     assert "binds" in r.lower() or "first" in r.lower()
+
+
+def test_stopping_the_unit_never_kills_an_install_in_progress():
+    # `freestar install` ignores SIGTERM to protect the p3 write; a control-group kill would
+    # follow it with SIGKILL. Only the daemon itself is signalled on stop or restart.
+    assert "KillMode=process" in UNIT.read_text()
+
+
+def test_the_daemon_tells_systemd_when_the_ports_are_bound():
+    m = (CRATE / "src" / "main.rs").read_text()
+    assert "READY=1" in m and "NOTIFY_SOCKET" in m
+    assert m.index("notify_ready();") > m.index("serve(")
+
+
+def test_the_readme_does_not_claim_a_refused_package_is_never_written():
+    r = (OS / "README.md").read_text()
+    assert "nothing is written" not in r
+    assert "nothing is installed" in r

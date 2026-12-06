@@ -53,6 +53,9 @@ struct Rig {
 
 impl Rig {
     fn new(v: Verdict) -> Rig {
+        Rig::with(v, 600, 300)
+    }
+    fn with(v: Verdict, idle_conn_ms: u64, idle_recv_ms: u64) -> Rig {
         let staging = std::env::temp_dir().join(format!("fsu-srv-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&staging);
         let fake = Fake::new(v);
@@ -60,8 +63,8 @@ impl Rig {
             control: "127.0.0.1:0".parse().unwrap(),
             upload: "127.0.0.1:0".parse().unwrap(),
             staging: staging.clone(),
-            idle_conn: Duration::from_millis(600),
-            idle_recv: Duration::from_millis(300),
+            idle_conn: Duration::from_millis(idle_conn_ms),
+            idle_recv: Duration::from_millis(idle_recv_ms),
         };
         let h = serve(cfg, fake.clone()).unwrap();
         Rig { h: Some(h), fake, staging }
@@ -353,4 +356,157 @@ fn startup_clears_stale_uploads_but_nothing_else() {
     assert!(staging.join("keepdir").join("x").exists(), "a directory is never removed");
     h.stop();
     let _ = std::fs::remove_dir_all(&staging);
+}
+
+// --- review fixes (2026-12-06 whole-branch review) ---------------------------------
+
+/// Poll until `f` holds (the tests must not depend on a fixed sleep).
+fn eventually(mut f: impl FnMut() -> bool) -> bool {
+    for _ in 0..100 {
+        if f() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+fn begin_recv_at_the_idle_edge_never_wedges_the_daemon() {
+    // C1 (smoke test; the deterministic pin is `an_arm_that_lands_as_the_waiter_leaves_is_run`
+    // in server.rs): a begin_recv that lands as a waiting 4361 connection times out used to
+    // arm a dead waiter and leave `busy` set for good.
+    let rig = Rig::with(Verdict::Freestar, 40, 150);
+    let data = vec![1u8; 1000];
+    for i in 0..40u64 {
+        // A fresh control connection each time: the 40 ms idle time would close an old one.
+        let mut c = loop {
+            let s = TcpStream::connect(rig.h().control_addr).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut c = Ctl { r: BufReader::new(s.try_clone().unwrap()), w: s };
+            if c.line().is_some() {
+                break c;
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        };
+        let _u = rig.upload();
+        std::thread::sleep(Duration::from_millis(32 + i % 12));
+        c.send(begin(i as i64, &data));
+        let _ = c.line(); // armed, or 524: either is fine here
+        drop(c);
+        drop(_u);
+        // Whatever happened, an armed receive ends by its own timeout and the daemon comes back.
+        let ok = eventually(|| {
+            let s = TcpStream::connect(rig.h().control_addr).unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut c = Ctl { r: BufReader::new(s.try_clone().unwrap()), w: s };
+            if c.line().is_none() {
+                return false;
+            }
+            let _u2 = rig.upload();
+            c.send(begin(1000 + i as i64, &data));
+            matches!(c.line(), Some(r) if r["result"] == 0)
+        });
+        assert!(ok, "busy stayed set after iteration {i}");
+        std::thread::sleep(Duration::from_millis(200)); // let that receive time out
+    }
+}
+
+#[test]
+fn a_retry_on_a_fresh_4361_after_closing_the_old_one_works() {
+    // I1: the dead, unarmed connection must not be the one that gets armed.
+    let rig = Rig::new(Verdict::Refused("no".into()));
+    let data = vec![2u8; 3000];
+    let mut c = rig.control();
+    let u1 = rig.upload();
+    c.send(json!({"id": 1, "method": "begin_recv", "params": [{"file_name": "../x", "run_update": true, "file_len": 9, "md5": "x"}]}));
+    assert_eq!(c.line().unwrap()["code"], 102);
+    drop(u1);
+    let mut u2 = rig.upload();
+    c.send(begin(2, &data));
+    assert_eq!(c.line().unwrap()["result"], 0);
+    u2.write_all(&data).unwrap();
+    assert_eq!(c.event("Receive")["state"], "complete");
+}
+
+#[test]
+fn begin_recv_arms_the_newest_4361_connection() {
+    let rig = Rig::new(Verdict::Refused("no".into()));
+    let data = vec![3u8; 3000];
+    let mut c = rig.control();
+    let _old = rig.upload(); // stays open, never used
+    let mut new = rig.upload();
+    c.send(begin(1, &data));
+    assert_eq!(c.line().unwrap()["result"], 0);
+    new.write_all(&data).unwrap();
+    assert_eq!(c.event("Receive")["state"], "complete");
+}
+
+#[test]
+fn run_update_false_receives_but_never_installs() {
+    // I2: R5c says run_update gates installation.
+    let rig = Rig::new(Verdict::Freestar);
+    let data = vec![4u8; 2000];
+    let mut c = rig.control();
+    let mut u = rig.upload();
+    let mut b = begin(1, &data);
+    b["params"][0]["run_update"] = json!(false);
+    c.send(b);
+    assert_eq!(c.line().unwrap()["result"], 0);
+    u.write_all(&data).unwrap();
+    assert_eq!(c.event("Receive")["state"], "complete");
+    assert!(eventually(|| rig.staged().is_empty()));
+    assert!(rig.fake.calls().is_empty(), "{:?}", rig.fake.calls());
+    // and the daemon is free again
+    let mut u2 = rig.upload();
+    c.send(begin(2, &data));
+    assert_eq!(c.line().unwrap()["result"], 0);
+    u2.write_all(&data).unwrap();
+}
+
+#[test]
+fn an_over_long_line_is_cut_off_by_the_line_limit_not_the_idle_timer() {
+    // I4: with a long idle time only the 64 KiB line cap can close this connection.
+    let rig = Rig::with(Verdict::Freestar, 20_000, 300);
+    let mut c = rig.control();
+    let chunk = vec![b'a'; 16 * 1024];
+    let mut sent = 0;
+    let start = std::time::Instant::now();
+    while sent < 10 * 1024 * 1024 && start.elapsed() < Duration::from_secs(3) {
+        if c.w.write_all(&chunk).is_err() {
+            break; // the daemon closed
+        }
+        sent += chunk.len();
+    }
+    assert!(sent < 1024 * 1024, "the daemon read {sent} bytes of one line");
+    assert!(c.closed());
+}
+
+#[test]
+fn a_second_begin_recv_does_not_disturb_the_first_upload() {
+    // I4: Review Focus 3, asserted to the end.
+    let rig = Rig::new(Verdict::Refused("no".into()));
+    let data = vec![5u8; 4000];
+    let mut c = rig.control();
+    let mut c2 = rig.control();
+    let _old = rig.upload();
+    let mut newest = rig.upload(); // begin_recv arms the newest connection
+    c.send(begin(1, &data));
+    assert_eq!(c.line().unwrap()["result"], 0);
+    c2.send(begin(2, &data));
+    assert_eq!(c2.line().unwrap()["code"], 524);
+    newest.write_all(&data).unwrap();
+    assert_eq!(c.event("Receive")["state"], "complete");
+}
+
+#[test]
+fn begin_recv_then_nothing_on_4361_ends_at_the_receive_timeout() {
+    // I4: Review Focus 1, at the server level: zero bytes sent.
+    let rig = Rig::new(Verdict::Freestar);
+    let mut c = rig.control();
+    let _u = rig.upload();
+    c.send(begin(1, &[7u8; 500]));
+    assert_eq!(c.line().unwrap()["result"], 0);
+    assert_eq!(c.event("Receive")["state"], "recv timeout");
+    assert!(rig.staged().is_empty());
 }

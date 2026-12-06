@@ -6,9 +6,20 @@ Before=freestar-stock-world.service
 After=home-pi.mount local-fs.target
 
 [Service]
+# Type=notify: the daemon sends READY=1 after it has bound both ports, so "Before=" above means
+# the ports are held, not merely that the process started. It keeps retrying the bind for 20 s
+# if something else (a previous instance, ZWO's updater) holds them.
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=30
 ExecStart=/usr/lib/freestar/freestar-updater --staging /run/freestar/system/upload --freestar /usr/bin/freestar
-Restart=on-failure
+# It must always come back, and never give up: a daemon that stays down leaves the ports to ZWO's.
+Restart=always
 RestartSec=2
+StartLimitIntervalSec=0
+# `freestar install` ignores SIGTERM to protect its p3 write; a control-group kill on stop or
+# restart would follow it with SIGKILL. Signal only the daemon, never an install it started.
+KillMode=process
 
 [Install]
 WantedBy=multi-user.target

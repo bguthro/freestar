@@ -30,8 +30,20 @@ fn main() {
         idle_conn: Duration::from_secs(15),
         idle_recv: Duration::from_secs(10),
     };
-    match serve(cfg, Arc::new(CommandInstaller { freestar, systemctl })) {
+    // Bind-first: if something else holds the ports (ZWO's updater, a previous instance), keep
+    // trying for a while rather than exit; the unit's TimeoutStartSec bounds the wait.
+    let inst = Arc::new(CommandInstaller { freestar, systemctl });
+    let mut result = serve(cfg_clone(&cfg), inst.clone());
+    for _ in 0..40 {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        result = serve(cfg_clone(&cfg), inst.clone());
+    }
+    match result {
         Ok(h) => {
+            notify_ready();
             eprintln!("freestar-updater: listening on {} and {}", h.control_addr, h.upload_addr);
             loop {
                 std::thread::park();
@@ -42,6 +54,35 @@ fn main() {
             std::process::exit(1);
         }
     }
+}
+
+fn cfg_clone(c: &Config) -> Config {
+    Config {
+        control: c.control,
+        upload: c.upload,
+        staging: c.staging.clone(),
+        idle_conn: c.idle_conn,
+        idle_recv: c.idle_recv,
+    }
+}
+
+/// sd_notify READY=1 (the unit is Type=notify, so `Before=freestar-stock-world` means
+/// "the ports are bound", not just "the process started"). No-op outside systemd.
+fn notify_ready() {
+    use std::os::unix::net::UnixDatagram;
+    let Some(path) = std::env::var_os("NOTIFY_SOCKET") else { return };
+    let path = path.to_string_lossy().into_owned();
+    let Ok(sock) = UnixDatagram::unbound() else { return };
+    #[cfg(target_os = "linux")]
+    if let Some(name) = path.strip_prefix('@') {
+        use std::os::linux::net::SocketAddrExt;
+        use std::os::unix::net::SocketAddr;
+        if let Ok(a) = SocketAddr::from_abstract_name(name.as_bytes()) {
+            let _ = sock.send_to_addr(b"READY=1", &a);
+        }
+        return;
+    }
+    let _ = sock.send_to(b"READY=1", &path);
 }
 
 fn usage(bad: &str) -> ! {

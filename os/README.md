@@ -176,7 +176,7 @@ starts before the stock world, so it binds both ports first and ZWO's own update
 An upload goes to `p6:/freestar/upload/`, then `freestar install PKG --check` classifies it
 and `freestar install PKG --no-reboot` installs it; the unit then reboots into the new release
 (`pending`, confirmed as usual). A ZWO package is refused with a failing `Update` event, and
-nothing is written. The `/tmp/zwo/update` block in the stock world stays as a second layer.
+nothing is installed (the upload is deleted). The `/tmp/zwo/update` block in the stock world stays as a second layer.
 It never parses a package itself. Limits: 2 connections per port, 15 s idle, a 10 s idle
 limit on an upload, files up to the gate's 416 MiB.
 

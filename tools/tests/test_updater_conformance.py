@@ -180,9 +180,16 @@ def test_everything_the_daemon_sends_matches_the_catalog(binary, tmp_path):
         seen.append(("begin_recv", reply))
         for _ in range(4):
             seen.append(("event", c.line()))
-        time.sleep(0.3)
-        calls = (tmp2 / "calls").read_text()
-        assert "install" in calls and "--no-reboot" in calls and "reboot" in calls
+        # `systemctl reboot` runs after the last event; poll (a first exec of a new script can take
+        # a few hundred ms on macOS).
+        def recorded():
+            return [l.split() for l in (tmp2 / "calls").read_text().splitlines()]
+        deadline = time.time() + 10
+        while ["reboot"] not in recorded() and time.time() < deadline:
+            time.sleep(0.05)
+        calls = recorded()
+        assert any(c[0] == "install" and "--no-reboot" in c for c in calls), calls
+        assert ["reboot"] in calls, calls  # the fake systemctl, never the real one
     finally:
         d.stop()
 
