@@ -126,3 +126,9 @@ counter, §7 updates); behaviour as coded in `os/initramfs/init`,
 - Clock: the unit's time under Freestar was 5 hours behind stock's on 2026-12-06
   (journal 03:23 vs the real 08:23). The watchdog uses a monotonic timer, so it
   is unaffected, but log timestamps in this test will not match wall time.
+
+## Progress log
+
+- 2026-12-06: `install --no-reboot` added (`8e38b3e`). The zImage to package is
+  `out/p3ci/zImage` (its kernel is the one inside the boot image `9752a118…`;
+  `out/p3i/zImage` gives a different boot image). R1 built at `8e38b3e`.
