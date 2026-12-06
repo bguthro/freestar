@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn an_over_long_line_is_invalid() {
         let mut l = b"{\"id\":1,\"method\":\"".to_vec();
-        l.extend(std::iter::repeat(b'a').take(MAX_LINE));
+        l.extend(std::iter::repeat_n(b'a', MAX_LINE));
         l.extend(b"\"}");
         assert!(matches!(parse_line(&l), Parsed::Invalid { .. }));
     }
