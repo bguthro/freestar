@@ -20,6 +20,8 @@ pub trait Installer: Send + Sync {
 
 pub struct CommandInstaller {
     pub freestar: PathBuf,
+    /// Run as `<systemctl> reboot`; a parameter so tests never reboot the machine they run on.
+    pub systemctl: PathBuf,
 }
 
 fn first_line(s: &[u8]) -> String {
@@ -58,7 +60,7 @@ impl Installer for CommandInstaller {
     }
 
     fn reboot(&self) {
-        let _ = Command::new("systemctl").arg("reboot").status();
+        let _ = Command::new(&self.systemctl).arg("reboot").status();
     }
 }
 
@@ -80,14 +82,14 @@ mod tests {
     #[test]
     fn check_reads_the_one_line_verdict() {
         let (d, p) = fake("[ \"$3\" = --check ] && echo 'freestar Freestar release 0.3.1'");
-        assert_eq!(CommandInstaller { freestar: p }.check(Path::new("/x")), Verdict::Freestar);
+        assert_eq!(CommandInstaller { freestar: p, systemctl: PathBuf::from("/nonexistent") }.check(Path::new("/x")), Verdict::Freestar);
         let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
     fn check_passes_on_the_reason_for_a_refusal() {
         let (d, p) = fake("echo 'zwo a ZWO firmware package: refused'; exit 1");
-        let v = CommandInstaller { freestar: p }.check(Path::new("/x"));
+        let v = CommandInstaller { freestar: p, systemctl: PathBuf::from("/nonexistent") }.check(Path::new("/x"));
         assert_eq!(v, Verdict::Refused("a ZWO firmware package: refused".into()));
         let _ = std::fs::remove_dir_all(d);
     }
@@ -95,13 +97,13 @@ mod tests {
     #[test]
     fn a_freestar_line_with_a_failing_exit_is_still_a_refusal() {
         let (d, p) = fake("echo 'freestar fine'; exit 1");
-        assert!(matches!(CommandInstaller { freestar: p }.check(Path::new("/x")), Verdict::Refused(_)));
+        assert!(matches!(CommandInstaller { freestar: p, systemctl: PathBuf::from("/nonexistent") }.check(Path::new("/x")), Verdict::Refused(_)));
         let _ = std::fs::remove_dir_all(d);
     }
 
     #[test]
     fn a_missing_freestar_is_a_refusal_not_a_crash() {
-        let i = CommandInstaller { freestar: PathBuf::from("/nonexistent/freestar") };
+        let i = CommandInstaller { freestar: PathBuf::from("/nonexistent/freestar"), systemctl: PathBuf::from("/nonexistent") };
         assert!(matches!(i.check(Path::new("/x")), Verdict::Refused(_)));
         assert!(i.install(Path::new("/x")).is_err());
     }
@@ -109,7 +111,7 @@ mod tests {
     #[test]
     fn install_runs_without_a_reboot_and_reports_stderr() {
         let (d, p) = fake("[ \"$3\" = --no-reboot ] || exit 9; echo 'freestar install: no space' >&2; exit 1");
-        let e = CommandInstaller { freestar: p }.install(Path::new("/x")).unwrap_err();
+        let e = CommandInstaller { freestar: p, systemctl: PathBuf::from("/nonexistent") }.install(Path::new("/x")).unwrap_err();
         assert_eq!(e, "freestar install: no space");
         let _ = std::fs::remove_dir_all(d);
     }

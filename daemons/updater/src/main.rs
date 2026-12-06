@@ -10,6 +10,7 @@ fn main() {
     let mut upload = 4361u16;
     let mut staging = PathBuf::from("/run/freestar/system/upload");
     let mut freestar = PathBuf::from("/usr/bin/freestar");
+    let mut systemctl = PathBuf::from("systemctl");
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let v = args.next().unwrap_or_else(|| usage(&a));
@@ -18,6 +19,7 @@ fn main() {
             "--upload-port" => upload = v.parse().unwrap_or_else(|_| usage(&a)),
             "--staging" => staging = PathBuf::from(v),
             "--freestar" => freestar = PathBuf::from(v),
+            "--systemctl" => systemctl = PathBuf::from(v),
             _ => usage(&a),
         }
     }
@@ -28,7 +30,7 @@ fn main() {
         idle_conn: Duration::from_secs(15),
         idle_recv: Duration::from_secs(10),
     };
-    match serve(cfg, Arc::new(CommandInstaller { freestar })) {
+    match serve(cfg, Arc::new(CommandInstaller { freestar, systemctl })) {
         Ok(h) => {
             eprintln!("freestar-updater: listening on {} and {}", h.control_addr, h.upload_addr);
             loop {
@@ -43,6 +45,6 @@ fn main() {
 }
 
 fn usage(bad: &str) -> ! {
-    eprintln!("freestar-updater: bad argument {bad}\nusage: freestar-updater [--control-port N] [--upload-port N] [--staging DIR] [--freestar PATH]");
+    eprintln!("freestar-updater: bad argument {bad}\nusage: freestar-updater [--control-port N] [--upload-port N] [--staging DIR] [--freestar PATH] [--systemctl PATH]");
     std::process::exit(2);
 }
