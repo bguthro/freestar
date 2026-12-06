@@ -5,6 +5,7 @@
   freestar rollback [--no-reboot] back to the previous release, kernel included
   freestar stock                  stop booting Freestar, reboot to stock
   freestar install PKG [--no-reboot]  check a release package (the gate) and install it
+  freestar install PKG --check    only classify PKG: one line, "freestar|zwo|invalid <reason>"
   freestar wpa-writeback          (units) Wi-Fi saves back to p5, in stock's form
 Paths can be moved for tests: FREESTAR_SYSTEM (/run/freestar/system),
 FREESTAR_HOME (/home/pi), FREESTAR_SYSFS (/sys), FREESTAR_DEV (/dev)."""
@@ -68,6 +69,7 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
     i = sub.add_parser("install")
     i.add_argument("package")
     i.add_argument("--no-reboot", action="store_true")
+    i.add_argument("--check", action="store_true")  # the updater daemon's question
     w = sub.add_parser("wpa-writeback")  # freestar-wpa-writeback.service, wpa-conf.sh
     w.add_argument("paths", nargs="*")
     a = ap.parse_args(argv)
@@ -89,6 +91,9 @@ def main(argv: list[str], environ: Mapping[str, str] = os.environ,
                 print(install.rollback(sysdir, p3, sysfs,
                                        (lambda: None) if a.no_reboot else reboot))
             return 0
+        if a.cmd == "install" and a.check:
+            return check_package(Path(a.package), sysdir,
+                                 Path(environ.get("FREESTAR_PUBKEY", PUBKEY)))
         if a.cmd == "install":
             with critical(lock):
                 return install_package(Path(a.package), sysdir, sysfs, dev,
@@ -136,6 +141,23 @@ def install_package(pkg: Path, sysdir: Path, sysfs: Path, dev: Path, pub: Path,
     finally:
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(exist_ok=True)
+
+
+def check_package(pkg: Path, sysdir: Path, pub: Path) -> int:
+    """The gate's verdict as one line; writes nothing that outlives the call and
+    takes no lock (the updater daemon asks before it installs)."""
+    import shutil
+    import tempfile
+    from . import gate
+    parent = Path(sysdir)
+    parent.mkdir(parents=True, exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="check-", dir=parent))
+    try:
+        v = gate.check(pkg, pub.read_bytes(), work)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    print(f"{v.kind} {' '.join(v.reason.split())}")
+    return 0 if v.kind == "freestar" else 1
 
 
 def confirm(sysdir: Path) -> int:

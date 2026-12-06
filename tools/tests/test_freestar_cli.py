@@ -240,3 +240,60 @@ def test_install_and_rollback_hold_the_lock_and_ignore_hangup(tmp_path, capsys, 
 def test_confirm_timeout_waits_for_the_lock():
     sh = (REPO / "os" / "overlay" / "usr" / "lib" / "freestar" / "confirm-timeout.sh").read_text()
     assert "flock /run/freestar-update.lock" in sh
+
+
+# --- install --check (updater daemon, Task 1) -----------------------------------
+# The Rust updater daemon asks the gate for a verdict without installing.
+
+def _check_env(u, tmp_path):
+    from tests.test_gate import PUB
+    pub = tmp_path / "pub"
+    pub.write_bytes(PUB)
+    e, _ = env(u, tmp_path)
+    e["FREESTAR_PUBKEY"] = str(pub)
+    return e
+
+
+def _tree(d):
+    return sorted((str(p.relative_to(d)), p.read_bytes() if p.is_file() else None)
+                  for p in d.rglob("*"))
+
+
+def test_install_check_accepts_a_release(tmp_path, capsys):
+    from tests.test_gate import release
+    u = Unit(tmp_path, current="old")
+    pkg = release(tmp_path / "p")
+    reboots = []
+    rc, out = run(["install", str(pkg), "--check"], _check_env(u, tmp_path), capsys, reboots)
+    assert rc == 0, out
+    assert out.startswith("freestar ") and out.count("\n") == 1
+    assert reboots == []
+
+
+def test_install_check_names_a_zwo_package_and_exits_1(tmp_path, capsys):
+    import os
+    from tests.test_gate import craft
+    u = Unit(tmp_path, current="old")
+    pkg = craft(tmp_path / "zwo.sign", [("update_package.sh", b"#!/bin/sh\n"), ("asiair.deb", b"deb")],
+                trailer=os.urandom(128))
+    rc, out = run(["install", str(pkg), "--check"], _check_env(u, tmp_path), capsys, [])
+    assert rc == 1 and out.count("\n") == 1
+    assert out.startswith("zwo ")
+
+
+def test_install_check_touches_no_state(tmp_path, capsys):
+    from tests.test_gate import release
+    u = Unit(tmp_path, current="old")
+    pkg = release(tmp_path / "p")
+    before = _tree(u.sys)
+    run(["install", str(pkg), "--check"], _check_env(u, tmp_path), capsys, [])
+    assert _tree(u.sys) == before
+    assert state.read(u.sys).current == "old"
+
+
+def test_install_check_invalid_package(tmp_path, capsys):
+    u = Unit(tmp_path, current="old")
+    junk = tmp_path / "junk"
+    junk.write_bytes(b"not a package")
+    rc, out = run(["install", str(junk), "--check"], _check_env(u, tmp_path), capsys, [])
+    assert rc == 1 and out.startswith("invalid ") and out.count("\n") == 1
