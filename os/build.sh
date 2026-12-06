@@ -18,7 +18,7 @@ if [ ! -f /.dockerenv ]; then
   version=$(freestar_version "$here")
   docker build -q -t freestar-os-build "$here" >/dev/null
   exec docker run --rm --privileged -e VERSION="$version" \
-    -v "$here":/os:ro -v "$kout":/kout:ro -v "$out":/out \
+    -v "$here":/os:ro -v "$here/../daemons":/daemons:ro -v "$kout":/kout:ro -v "$out":/out \
     freestar-os-build /os/build.sh /kout /out
 fi
 
@@ -33,6 +33,11 @@ rm -rf /build && mkdir -p /build
 # mksquashfs write comes from it.
 s=$SNAPSHOT
 export SOURCE_DATE_EPOCH=$(date -u -d "${s:0:4}-${s:4:2}-${s:6:2}T${s:9:2}:${s:11:2}:${s:13:2}Z" +%s)
+# The updater daemon (daemons/updater), cross-built for armhf from vendored sources:
+# no network, pinned toolchain (os/Dockerfile), paths remapped so the binary does not
+# depend on where it was built.
+(cd /daemons/updater && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
+  cargo build --release --locked --offline --target armv7-unknown-linux-gnueabihf --target-dir /build/rust)
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
 mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
@@ -58,6 +63,8 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
   --customize-hook='# Stock'"'"'s host keys are used instead (freestar-stock-identity.service).
       . /os/lib.sh; strip_nondeterminism "$1"
       chmod 0755 "$1"/usr/lib/freestar/*.sh "$1"/usr/bin/freestar
+      install -m 0755 /build/rust/armv7-unknown-linux-gnueabihf/release/freestar-updater \
+        "$1"/usr/lib/freestar/freestar-updater
       mkdir -p "$1"/usr/lib/freestar/python
       cp -a /os/update/freestar_update "$1"/usr/lib/freestar/python/
       find "$1"/usr/lib/freestar/python -name __pycache__ -prune -exec rm -rf {} +
@@ -66,7 +73,7 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       chroot "$1" systemctl enable home-pi.mount boot-Image.mount freestar-stock-identity.service \
         freestar-early-modules.service freestar-wifi.service freestar-camera.service \
         freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer \
-        freestar-wpa-writeback.path' \
+        freestar-wpa-writeback.path freestar-updater.service' \
   "$SUITE" "$root" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"

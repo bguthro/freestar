@@ -71,8 +71,14 @@ impl Drop for ConnGuard {
 
 pub fn serve(cfg: Config, inst: Arc<dyn Installer>) -> std::io::Result<Handle> {
     // A crashed run may have left a partial upload; nothing in staging is ours to keep.
-    let _ = std::fs::remove_dir_all(&cfg.staging);
+    // Only regular files, never the directory or anything below another directory:
+    // `--staging` is a command-line argument.
     std::fs::create_dir_all(&cfg.staging)?;
+    for e in std::fs::read_dir(&cfg.staging)?.flatten() {
+        if e.file_type().map(|t| t.is_file()).unwrap_or(false) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
     let c = TcpListener::bind(cfg.control)?;
     let u = TcpListener::bind(cfg.upload)?;
     let (control_addr, upload_addr) = (c.local_addr()?, u.local_addr()?);

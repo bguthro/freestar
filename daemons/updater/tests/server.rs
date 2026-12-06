@@ -333,3 +333,24 @@ fn events_reach_every_connection_from_the_requesters_host() {
     assert_eq!(c.event("Receive")["state"], "complete");
     assert_eq!(other.event("Receive")["state"], "complete");
 }
+
+#[test]
+fn startup_clears_stale_uploads_but_nothing_else() {
+    let staging = std::env::temp_dir().join(format!("fsu-stale-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staging);
+    std::fs::create_dir_all(staging.join("keepdir")).unwrap();
+    std::fs::write(staging.join("air"), b"half an upload").unwrap();
+    std::fs::write(staging.join("keepdir").join("x"), b"not ours").unwrap();
+    let cfg = Config {
+        control: "127.0.0.1:0".parse().unwrap(),
+        upload: "127.0.0.1:0".parse().unwrap(),
+        staging: staging.clone(),
+        idle_conn: Duration::from_millis(600),
+        idle_recv: Duration::from_millis(300),
+    };
+    let h = serve(cfg, Fake::new(Verdict::Freestar)).unwrap();
+    assert!(!staging.join("air").exists());
+    assert!(staging.join("keepdir").join("x").exists(), "a directory is never removed");
+    h.stop();
+    let _ = std::fs::remove_dir_all(&staging);
+}

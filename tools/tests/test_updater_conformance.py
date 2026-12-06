@@ -85,8 +85,14 @@ echo "$@" >> {self.calls}; [ {install_rc} = 0 ] || echo "install failed" >&2; ex
                 time.sleep(0.05)
 
     def stop(self):
+        # Other tests in the same pytest run leave SIGTERM ignored (cli.critical), and an ignored
+        # disposition is inherited by a child, so terminate() may do nothing: fall back to kill().
         self.p.terminate()
-        self.p.wait(5)
+        try:
+            self.p.wait(2)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait(5)
 
 
 class Conn:
@@ -98,7 +104,10 @@ class Conn:
     def line(self, timeout=5):
         self.sock.settimeout(timeout)
         while b"\r\n" not in self.buf:
-            self.buf += self.sock.recv(65536)
+            chunk = self.sock.recv(65536)
+            if not chunk:
+                raise ConnectionError("closed by the daemon")
+            self.buf += chunk
         l, self.buf = self.buf.split(b"\r\n", 1)
         return json.loads(l)
 
@@ -110,10 +119,23 @@ class Conn:
         self.sock.close()
 
 
+def connect(d):
+    """A control connection and its greeting. The daemon keeps 2 connections per port and
+    frees a closed one a moment later, so a new connection made at once can be (rightly)
+    closed as a third: try again until one is greeted."""
+    for _ in range(50):
+        c = Conn(socket.create_connection(("127.0.0.1", d.cp)))
+        try:
+            return c, c.line()
+        except (ConnectionError, ValueError, OSError):
+            c.close()
+            time.sleep(0.1)
+    raise AssertionError("no greeting from the daemon")
+
+
 def upload(d, data, md5=None, name="air"):
-    c = Conn(socket.create_connection(("127.0.0.1", d.cp)))
+    c, greeting = connect(d)
     u = socket.create_connection(("127.0.0.1", d.up))
-    greeting = c.line()
     req = {"id": 100, "method": "begin_recv", "params": [{
         "file_name": name, "run_update": True, "file_len": len(data),
         "md5": md5 or hashlib.md5(data).hexdigest()}]}
@@ -140,8 +162,7 @@ def test_everything_the_daemon_sends_matches_the_catalog(binary, tmp_path):
             seen.append(("event", c.line()))  # Receive md5 verify_fail, Update fail
         c.close(); u.close()
         time.sleep(0.2)
-        c = Conn(socket.create_connection(("127.0.0.1", d.cp)))
-        c.line()
+        c, _ = connect(d)
         for req in ({"id": 1, "method": "test_connection"}, {"id": 2, "method": "stop_recv"}):
             c.send(req)
             seen.append((req["method"], c.line()))

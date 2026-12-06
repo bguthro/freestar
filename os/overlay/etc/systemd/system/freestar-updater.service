@@ -1,0 +1,14 @@
+[Unit]
+Description=Freestar: the updater on TCP 4350/4361 (replaces ZWO's zwoair_updater)
+# Starts before the stock world so it holds the ports first: ZWO's updater then
+# cannot bind them. It binds 0.0.0.0, so it needs no interface to be up.
+Before=freestar-stock-world.service
+After=home-pi.mount local-fs.target
+
+[Service]
+ExecStart=/usr/lib/freestar/freestar-updater --staging /run/freestar/system/upload --freestar /usr/bin/freestar
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

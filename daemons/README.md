@@ -1,0 +1,28 @@
+# Freestar daemons
+
+Open replacements for ZWO's daemons, one at a time, written clean-room from
+[`seestar-spec`](https://github.com/zmerlynn/seestar-spec) (a separate CC0 repository; the behaviour of the wire
+protocols; never from ZWO binaries, scripts or decompilations). Each runs on the Freestar
+host, beside the stock world, and takes over its ports by starting first. The design is
+in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main design
+(§4, "application layer").
+
+| Daemon | Replaces | Ports | Status |
+|---|---|---|---|
+| [`updater/`](updater/README.md) | `zwoair_updater` | TCP 4350 (JSON), 4361 (raw upload) | built, host-tested; not yet run on the unit |
+
+Not started: the file server, the guider (4400) and the imager (4700).
+
+## Conventions (for the next daemon)
+
+- **Language:** Rust (stable, pinned in each crate's `rust-toolchain.toml`), blocking sockets,
+  no async runtime unless a daemon needs one. Dependencies are vendored (`cargo vendor`) and
+  built offline.
+- **Layout:** `src/protocol.rs` (pure wire layer), the I/O around it, `tests/` for loopback
+  integration tests, `spec/` for the vendored CC0 catalog copy with its commit in `REVISION`.
+- **Spec rule comments:** each handler cites the seestar-spec rule it implements (`R5a`...).
+  A gap in the spec goes back to the spec's maintainers; it is not filled from a binary.
+- **Tests:** written failing first; a conformance test validates real wire output against the
+  catalog schemas (`tools/tests/test_updater_conformance.py`).
+- **Safety:** a daemon never touches p1, p3 or p6 itself; it calls Freestar's own tools.
+- **Image:** `os/build.sh` cross-builds each crate for armhf and `os/overlay` carries its unit.

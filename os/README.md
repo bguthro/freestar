@@ -166,6 +166,25 @@ ssh pi@seestar.local sudo reboot
   first write. To upgrade: reboot **without** arming Freestar (stock software),
   run ZWO's upgrade there, then reinstall Freestar's kernel if p3 changed.
 
+### The updater daemon (freestar-updater)
+
+`freestar-updater` is Freestar's open replacement for ZWO's `zwoair_updater`. It is a
+Rust program (`daemons/updater/`, written from `seestar-spec` only) that serves the
+updater protocol on TCP 4350 (JSON) and 4361 (raw upload). `freestar-updater.service`
+starts before the stock world, so it binds both ports first and ZWO's own updater cannot.
+
+An upload goes to `p6:/freestar/upload/`, then `freestar install PKG --check` classifies it
+and `freestar install PKG --no-reboot` installs it; the unit then reboots into the new release
+(`pending`, confirmed as usual). A ZWO package is refused with a failing `Update` event, and
+nothing is written. The `/tmp/zwo/update` block in the stock world stays as a second layer.
+It never parses a package itself. Limits: 2 connections per port, 15 s idle, a 10 s idle
+limit on an upload, files up to the gate's 416 MiB.
+
+Build: the Docker image carries a pinned Rust 1.94.1 and the armhf cross compiler; the crate
+builds from vendored sources, offline (`os/build.sh`). Host tests: `cd daemons/updater && cargo test`,
+and `tools/tests/test_updater_conformance.py` checks the wire output against the vendored
+seestar-spec catalog.
+
 ## Versions
 
 Releases are numbered `0.MINOR.PATCH` (pre-1.0), taken from git tags (decided
