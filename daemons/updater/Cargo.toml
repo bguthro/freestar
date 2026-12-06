@@ -1,0 +1,25 @@
+[package]
+name = "freestar-updater"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Freestar's open replacement for ZWO's updater daemon (TCP 4350/4361)"
+
+[lib]
+name = "freestar_updater"
+path = "src/lib.rs"
+
+[[bin]]
+name = "freestar-updater"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+md-5 = "0.10"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
