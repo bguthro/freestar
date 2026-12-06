@@ -284,7 +284,7 @@ Reading: with stock software running, the upgrade completes: it updates p6
 and p5 and leaves the partitions below them, Freestar's files and our kernel
 alone. Ledger of consequences for Freestar:
 - Our pinned firmware and `bcmdhd` facts hold across this release.
-- ZWO's `pwm_gpio.ko` changed size (162828 to 217544), and `zwo-beeper.ko` is new. Our open `pwm_gpio` driver was specified against the old module; nothing here says it is wrong, but it has not been compared with the new one. `zwo-beeper` has no open driver. Not looked at (clean room: ZWO's binaries are not read).
+- ZWO's `pwm_gpio.ko` differs from the unit's factory build; `pwm_gpio.md` covers both builds. `zwo-beeper` has an open driver (`drivers/zwo/zwo-beeper`, host-tested only since 2026-12-03).
 - Not yet run: Freestar D on this fully upgraded unit (the next step).
 
 ### Which ZWO release this is (owner's statement, 2026-12-06)
@@ -305,3 +305,17 @@ note that `pwm_gpio` "changed" was against the unit's factory build, which
 Still open: whether v3.5.0's `zwoair_imager` uses driver commands the specs do
 not list. The specs record the v3.5.0 consumers as read from its code (for
 `pwm_gpio`, commands 1 to 8), so this is the same release the specs read.
+
+### The beeper after the upgrade (OBSERVED 2026-12-06)
+
+ZWO's `zwo_beeper` module is loaded (refcount 0) but nothing binds to it: the
+unit's device tree has no beeper node, there is no `/dev/zwo-beeper`, no
+`zwo-beeper` platform device, and no beeper line in `dmesg`. The spec says the
+node arrives with the package's boot images, which are written only when the
+running kernel is older than the package's; this unit keeps our p3, so none
+was written. The PWM controller (`ff430020.pwm`) is present and unrequested.
+Consequence: our open `zwo-beeper` can still only be tested on a computer. A
+hardware test needs a device tree with the node (and a buzzer on the board,
+which the spec lists as unresolved for this S50), and beeping is a physical
+action that needs the owner's approval. The first Freestar failure was not a
+missing driver: it was the lost p6 writes (above).
