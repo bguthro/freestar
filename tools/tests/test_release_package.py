@@ -130,25 +130,51 @@ def git(d, *a, **env):
                    env=dict(os.environ, **env))
 
 
-def test_version_from_commit_date(tmp_path):
+def test_version_from_git_tags(tmp_path):
+    """0.MINOR.PATCH from the newest v*.*.* tag: exactly 0.3.0 on the tagged
+    commit, 0.3.0-<commits since>-g<sha7> after it, 0.0.0-<count>-g<sha7>
+    before any tag, -dirty for a changed tree. Commit-derived, so a rebuild
+    of a commit gives the same version."""
     d = tmp_path / "repo"
     d.mkdir()
     git(d, "init", "-q")
-    (d / "f").write_text("1")
-    git(d, "add", "f")
+    ident = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
     when = "2026-11-30T23:30:00+00:00"
-    git(d, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x",
-        GIT_COMMITTER_DATE=when, GIT_AUTHOR_DATE=when)
-    sha = subprocess.run(["git", "-C", str(d), "rev-parse", "--short=7", "HEAD"],
-                         capture_output=True, text=True).stdout.strip()
+
+    def commit(n):
+        (d / "f").write_text(n)
+        git(d, "add", "f")
+        git(d, *ident, "commit", "-q", "-m", n, GIT_COMMITTER_DATE=when, GIT_AUTHOR_DATE=when)
+
+    def sha():
+        return subprocess.run(["git", "-C", str(d), "rev-parse", "--short=7", "HEAD"],
+                              capture_output=True, text=True).stdout.strip()
+
     v = lambda: subprocess.run(["sh", "-c", f'. "{REPO}/os/lib.sh"; freestar_version "{d}"'],
                                capture_output=True, text=True, check=True).stdout.strip()
-    assert v() == f"20261130-{sha}"
-    (d / "f").write_text("2")
-    assert v() == f"20261130-{sha}-dirty"
+    commit("1")
+    assert v() == f"0.0.0-1-g{sha()}"          # no tag yet
+    git(d, "tag", "release-notes")             # not a version tag: ignored
+    assert v() == f"0.0.0-1-g{sha()}"
+    git(d, "tag", "v0.3.0")
+    assert v() == "0.3.0"                      # on the tag, plain
+    commit("2")
+    assert v() == f"0.3.0-1-g{sha()}"
+    commit("3")
+    assert v() == f"0.3.0-2-g{sha()}"
+    git(d, "tag", "v0.3.1")
+    assert v() == "0.3.1"
+    (d / "f").write_text("changed")
+    assert v() == "0.3.1-dirty"                # a dirty tree is never a release
     epoch = subprocess.run(["sh", "-c", f'. "{REPO}/os/lib.sh"; freestar_commit_time "{d}"'],
                            capture_output=True, text=True, check=True).stdout.strip()
     assert epoch == "1796081400"
+
+
+def test_every_version_form_is_accepted_by_the_package_gate():
+    from freestar_update import package
+    for v in ("0.3.0", "0.3.0-14-gf299622", "0.0.0-271-gf299622", "0.3.0-rc1", "20261205-f299622"):
+        assert package.VERSION_RE.match(v), v
 
 
 def test_build_sh_uses_commit_version():

@@ -162,3 +162,23 @@ ssh pi@seestar.local sudo reboot
   read-only tmpfs on that directory inside the world, so an upgrade fails at its
   first write. To upgrade: reboot **without** arming Freestar (stock software),
   run ZWO's upgrade there, then reinstall Freestar's kernel if p3 changed.
+
+## Versions
+
+Releases are numbered `0.MINOR.PATCH` (pre-1.0), taken from git tags (decided
+2026-12-06): `os/lib.sh freestar_version` reads the newest `v*.*.*` tag.
+
+| Build of | Version | Note |
+|---|---|---|
+| the commit tagged `v0.3.0` | `0.3.0` | a release; what you tell people |
+| 14 commits after it | `0.3.0-14-gf299622` | a development build; names its commit |
+| a tree with edits | `...-dirty` | never packaged as a release |
+| before any tag | `0.0.0-271-gf299622` | commits so far |
+
+Rebuilding a commit gives the same version and the same bytes. To cut a
+release: bump MINOR for a new capability, PATCH for a fix, then
+`git tag -a v0.3.1 -m "..." && git push origin v0.3.1` and build from that
+commit. Releases already on units keep their old names
+(`YYYYMMDD-<sha7>`, for example `20261205-f299622`); the format check accepts
+both. The letters A, B, C in `docs/validation/` were shorthand for three such
+builds, not versions.

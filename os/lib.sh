@@ -76,11 +76,18 @@ reserve_gids() {
   done
 }
 
-# freestar_version DIR: <commit date YYYYMMDD>-<sha7>[-dirty], from the git
-# tree at DIR. The commit's date, not today's: rebuilding a commit gives the
-# same version, and the same bytes.
+# freestar_version DIR: the release version, from the git tree at DIR.
+#   0.3.0                    HEAD is the commit tagged v0.3.0
+#   0.3.0-14-gf299622        14 commits after the newest v*.*.* tag
+#   0.0.0-271-gf299622       no version tag yet (271 commits so far)
+#   ...-dirty                the tree has changes: never a release
+# Taken from commits, not from today's date or the machine: rebuilding a
+# commit gives the same version, and the same bytes.
 freestar_version() {
-  v="$(git -C "$1" show -s --format=%cd --date=format:%Y%m%d HEAD)-$(git -C "$1" rev-parse --short=7 HEAD)"
+  v=$(git -C "$1" describe --tags --long --abbrev=7 --match 'v[0-9]*.[0-9]*.[0-9]*' 2>/dev/null) ||
+    v="v0.0.0-$(git -C "$1" rev-list --count HEAD)-g$(git -C "$1" rev-parse --short=7 HEAD)"
+  v=${v#v}
+  case $v in *-0-g[0-9a-f]*) v=${v%-0-g*};; esac
   [ -z "$(git -C "$1" status --porcelain --untracked-files=no)" ] || v="$v-dirty"
   echo "$v"
 }
