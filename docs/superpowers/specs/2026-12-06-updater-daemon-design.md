@@ -1,6 +1,6 @@
 # Freestar updater daemon: the first open replacement for a ZWO daemon
 
-Status: draft for the owner's approval (2026-12-06). Nothing is built.
+Status: approved by the owner 2026-12-06. Built and host-tested (plan `docs/superpowers/plans/2026-12-06-updater-daemon.md`, Tasks 1 to 6); not yet run on the unit (`docs/superpowers/plans/2026-12-06-updater-daemon-on-unit.md`).
 Labels as elsewhere: READ (spec or code read), OBSERVED (date), INFERRED,
 unresolved. The wire facts come only from `seestar-spec`
 (`spec/updater/`, `catalog/updater/`, CC0); no ZWO binary, decompilation or
@@ -210,3 +210,16 @@ the error-code table beyond those the spec fixes, the exact `Timestamp` format
   unresolved; our packages carry the layout ZWO's tools expect (design §3).
 - Whether the app, when it sees a Freestar scope, offers an upgrade at all:
   it compares a firmware number from the greeting on 4700 (spec R9c), not ours.
+
+## 10. Changes since approval (2026-12-06, from the whole-branch review)
+
+- The unit is `Type=notify`: the daemon sends `READY=1` after binding both ports (retrying the
+  bind for 20 s if something holds them), so `Before=freestar-stock-world` means the ports are
+  held. `Restart=always`, no start limit, `KillMode=process` (stopping the unit never kills an
+  install in progress).
+- `begin_recv` arms the **newest** 4361 connection from the requester's host and takes it off the
+  waiting list as it does; a waiting connection watches for the client closing it.
+- `run_update: false` receives and discards the file; it never gates, installs or reboots (R5c).
+- Accept is blocking, not polled.
+- A staging free-space check, a timeout on `--check`, and handling of a failed `systemctl reboot`
+  are deferred minors (progress ledger).
