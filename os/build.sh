@@ -44,6 +44,9 @@ export SOURCE_DATE_EPOCH=$(date -u -d "${s:0:4}-${s:4:2}-${s:6:2}T${s:9:2}:${s:1
 # The discovery daemon (daemons/discovery): the same way.
 (cd /daemons/discovery && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --offline --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-discovery)
+# The album and file socket daemon (daemons/image-filer): the same way.
+(cd /daemons/image-filer && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
+  cargo build --release --locked --offline --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-image-filer)
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
 mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
@@ -75,6 +78,8 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         "$1"/usr/lib/freestar/freestar-fileserver
       install -m 0755 /build/rust-discovery/armv7-unknown-linux-gnueabihf/release/freestar-discovery \
         "$1"/usr/lib/freestar/freestar-discovery
+      install -m 0755 /build/rust-image-filer/armv7-unknown-linux-gnueabihf/release/freestar-image-filer \
+        "$1"/usr/lib/freestar/freestar-image-filer
       mkdir -p "$1"/usr/lib/freestar/python
       cp -a /os/update/freestar_update "$1"/usr/lib/freestar/python/
       find "$1"/usr/lib/freestar/python -name __pycache__ -prune -exec rm -rf {} +
@@ -83,7 +88,8 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       chroot "$1" systemctl enable home-pi.mount boot-Image.mount freestar-stock-identity.service \
         freestar-early-modules.service freestar-wifi.service freestar-camera.service \
         freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer \
-        freestar-wpa-writeback.path freestar-updater.service freestar-fileserver.service freestar-discovery.service' \
+        freestar-wpa-writeback.path freestar-updater.service freestar-fileserver.service freestar-discovery.service \
+        freestar-image-filer.service' \
   "$SUITE" "$root" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"

@@ -1,0 +1,33 @@
+[Unit]
+Description=Freestar: the album and file socket on TCP 4801 (replaces the stock imager's file channel)
+# Starts before the stock world so it holds TCP 4801 first: ZWO's imager then cannot bind it (it
+# carries on without that port). It binds 0.0.0.0, so it needs no interface up. It serves the image
+# store on /boot/Image (exFAT, p8) and reads its config under /home/pi, so wait for both mounts.
+Before=freestar-stock-world.service
+After=boot-Image.mount home-pi.mount local-fs.target
+
+[Service]
+# Type=notify: the daemon sends READY=1 after it has bound the port, so "Before=" above means the
+# port is held, not merely that the process started. It keeps retrying the bind for 20 s if
+# something else (a previous instance, ZWO's imager) holds it, and never shares the port.
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=30
+# Unprivileged and with no capability: port 4801 is above 1024. /boot/Image is mounted uid=1000 (pi),
+# so pi can read it and write the thumbnails it makes beside FITS files.
+User=pi
+# The journal sources of get_server_log (kernel, dhcpcd, dnsmasq) are readable by this group; without
+# it the bundle simply leaves those entries out.
+SupplementaryGroups=systemd-journal
+NoNewPrivileges=yes
+# /usr, /boot and /etc are read-only to it, except the image store.
+ProtectSystem=full
+ReadWritePaths=/boot/Image
+ExecStart=/usr/lib/freestar/freestar-image-filer --image-root /boot/Image
+# It must always come back, and never give up: a daemon that stays down leaves the album empty.
+Restart=always
+RestartSec=2
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=multi-user.target

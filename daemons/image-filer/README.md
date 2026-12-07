@@ -7,7 +7,63 @@ Design: `docs/superpowers/specs/2026-12-07-image-filer-daemon-design.md`; plan:
 `docs/superpowers/plans/2026-12-07-image-filer-daemon.md`; the stock replies it follows:
 `docs/validation/image-filer-reference.md`.
 
-Status: under construction (Task 1 of 7: the protocol layer).
+Status: built and host-tested (95 tests, including a 1 500-stream fuzz run); on-unit validation is the next step
+(`docs/superpowers/plans/2026-12-07-image-filer-daemon-on-unit.md`). It runs only under a Freestar boot, started
+before the stock world so it holds 4801 first; the stock imager carries on without that port.
+
+## What it serves
+
+The nine methods the stock imager answers on 4801, with the stock reply framing (an 80-byte header, then the
+payload) and the stock error texts as observed on the unit:
+
+| Method | Reply |
+|---|---|
+| `test_connection` | text `server connected!` |
+| `get_img_thumbnail` | the stored `_thn.jpg` of a file, or of a folder |
+| `get_img_file` | the file from `offset`, as JPEG (`.jpg`) or raw |
+| `get_fits_file` | the file, raw or as a one-entry ZIP (`compress`, default true) |
+| `get_img_file_in_jpg` | a FITS file, or the first frame of an uncompressed 8-bit AVI, converted to JPEG |
+| `get_server_log`, `get_user_log` | a ZIP of the logs (see below) |
+| `get_batch_stack_thumbnail`, `get_img_page_thumbnail` | answered with the stock texts (`no image`, `out of limit`); stacked-image storage is the imager's (port 4700) and is not replaced yet |
+
+Names are confined to `/boot/Image`: a root-relative name, one leading `/`, or an absolute `/boot/Image/...` name
+all work; anything that resolves outside (a `..`, a symlink) is answered `file not exist`, as a missing file is.
+A reply carries at most 64 MiB; a larger file is read in pieces with `offset`. Methods that only the imager's
+4800 stream answers (`begin_streaming`, `get_camera_img`, `get_current_img`) get `unknown mothod` here.
+
+The log bundles hold only the kernel log, the `dhcpcd` and `dnsmasq` journals and the stock world's own
+`/tmp/zwo/log/log_*.txt`, with the stock entry names. Wi-Fi logs, hostapd logs and anything under `/home/pi`
+are never included.
+
+## The FITS to JPEG stretch (not optimal)
+
+The conversion is a first version and can be better: it clips at the 1st and 99.5th percentile and applies a
+gamma of 0.6, quality 85 (thumbnails: long edge 256 px, quality 80). The spec does not define a stretch, so this
+is ours. Better ones (asinh, per-channel background removal, debayering) are future work.
+
+## Thumbnails and FITS-only users
+
+When a FITS file is converted to JPEG for the first time, the daemon writes `<name>_thn.jpg` beside it so later
+album views are fast. Many users keep only FITS files and throw the scope's JPEGs away. For them,
+`/home/pi/freestar/image-filer.json`:
+
+```json
+{"thumbnails": "never"}
+```
+
+stops this daemon writing thumbnails (the default is `"write"`). The file is read on every request, so no restart is
+needed. This covers only what this daemon writes; the imager's own JPEG creation belongs to the later 4700
+replacement, which will have its own switch.
+
+## Known limits
+
+- The unit has no FITS or AVI sample files yet; the converters are tested on synthetic files until a real FITS is
+  supplied at the on-unit step. FITS rows are flipped to put the top row first (the standard orientation).
+- Conversions run one at a time, with caps (128 MiB input, 32 Mi samples), because the unit has 1750 MB of RAM
+  shared with the stock imager.
+- Up to 16 connections; a quiet non-loopback connection is closed after 15 s, as stock does.
+
+Tests: `cd daemons/image-filer && cargo test`; the wire-level tests are in `tools/tests/test_image_filer_*.py`.
 
 ## Credits
 

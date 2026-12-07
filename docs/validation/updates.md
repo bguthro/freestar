@@ -551,3 +551,23 @@ Plan: `docs/superpowers/plans/2026-12-07-discovery-daemon-on-unit.md`. Freestar 
   the lock on was not compared on the unit (the lock was on only during the stock boot).
 - **End state.** `enabled` removed, the scope on the stock boot (root on p6, no `freestar-discovery`), p3
   `9752a118…`, scratch `.raw` files deleted. The settings file keeps the lock element with `is_enable` false.
+
+## Image-filer daemon: host build checks (2026-12-07)
+
+Host only; nothing was run on the unit. The on-unit steps are in
+`docs/superpowers/plans/2026-12-07-image-filer-daemon-on-unit.md`.
+
+- **Reproducible.** `os/check-reproducible.sh` built the root image twice with the daemon in it: the two SHA-256
+  values are equal.
+- **In the root image** (`unsquashfs` in `debian:trixie-slim`): `/usr/lib/freestar/freestar-image-filer` is mode
+  0755 and a 32-bit ARM ELF; the unit is enabled; `/etc/group` has `systemd-journal`; `dhcpcd.service` and
+  `dnsmasq.service` exist under `/usr/lib/systemd/system`. So the unit's `SupplementaryGroups=systemd-journal` can
+  resolve and the log bundle's journal sources name real units.
+- **Tests.** Crate: 83 library tests, 11 loopback tests and a 1 500-stream fuzz test pass. The repository suite:
+  719 passed (`cd tools && uv run pytest -q`).
+- **Test-suite note.** An earlier test in the suite (`test_conformance_conf.py`) leaves SIGTERM ignored in the
+  pytest process, and a child inherits that; the new black-box tests reset it in the child and fall back to kill.
+- **Linux-only test.** The `/proc/self/fd` re-check after open in `Store::open_range` cannot run on a Mac. In a
+  `rust:1.94-slim` container the crate's 84 library tests pass, including
+  `open_range_refuses_a_path_outside_the_store_even_if_resolve_was_skipped`. Not mutation-checked: removing the
+  re-check was not tried against that test.

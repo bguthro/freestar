@@ -208,6 +208,17 @@ ZWO's own responder answers. Which model the scope is comes from `/proc/device-t
 up in `/usr/lib/freestar/models.json` (data, so a new model is a new row). A field with no source
 is left out of the reply. Tests: `cd daemons/discovery && cargo test`.
 
+### The image-filer daemon (freestar-image-filer)
+
+`freestar-image-filer` answers the album and file socket (TCP 4801) in place of the stock imager's file channel:
+thumbnails, file downloads, FITS and AVI to JPEG conversion and the log bundles. A Rust program
+(`daemons/image-filer/`, written from `seestar-spec` and from replies observed on the unit, never from a ZWO
+binary) that serves the image store on `/boot/Image` and nothing outside it. `freestar-image-filer.service`
+starts before the stock world, as user `pi` with no capability, with `/boot/Image` the only writable path (for the
+thumbnails it makes) and the `systemd-journal` group so the log bundle can read the kernel, `dhcpcd` and
+`dnsmasq` journals. It runs only under a Freestar boot. FITS-only users switch the thumbnail writing off with
+`{"thumbnails":"never"}` in `/home/pi/freestar/image-filer.json`. Tests: `cd daemons/image-filer && cargo test`.
+
 ## Versions
 
 Releases are numbered `0.MINOR.PATCH` (pre-1.0), taken from git tags (decided
