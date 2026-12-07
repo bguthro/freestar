@@ -159,15 +159,13 @@ Rule: a field whose source is missing or unreadable is omitted. If `sn` cannot
 be read the daemon sends no reply at all (the app requires a non-empty `sn`, R8),
 and logs why.
 
-## 7. Open questions for the owner
+## 7. Open questions (none block approval)
 
 1. **`password`, `connect_lock`, `is_verified`.** No host source found. Per your
    point about not hard-coding, these are **omitted** (never constants in the
    program). If the app then refuses to list the scope, the fix goes in the device
    models-table field or a real host source, decided with you at that point. Resolved by owner
    direction 2026-12-07 (constants not hard-coded); the fallback is still open.
-2. Freestar-only: the daemon runs only under a Freestar boot; stock boots keep
-   ZWO's responder. Resolved by owner 2026-12-07: yes.
 
 ## 8. Design of the program
 
