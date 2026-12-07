@@ -5,6 +5,7 @@ pub mod config;
 pub mod fits;
 pub mod imaging;
 pub mod logs;
+pub mod methods;
 pub mod protocol;
 pub mod store;
 pub mod zip;

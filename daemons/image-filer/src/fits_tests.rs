@@ -74,7 +74,7 @@ fn fits_ignores_comments_and_other_cards() {
 fn fits_rejects_no_end() {
     let mut f = card("SIMPLE", "T");
     while f.len() < 2880 {
-        f.extend(std::iter::repeat(b' ').take(80));
+        f.extend(std::iter::repeat_n(b' ', 80));
     }
     f.truncate(2880);
     assert_eq!(read(&f), Err(ImageError::Malformed));

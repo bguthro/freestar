@@ -28,6 +28,10 @@ impl Store {
         Store { root: std::fs::canonicalize(&root).unwrap_or_else(|_| root.clone()), given: root }
     }
 
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     /// Resolve a client's name to a path inside the store (files-and-album R8, but confined: stock does not
     /// confine). Accepted forms: root-relative, one leading `/`, or an absolute path under the root. Symlinks
     /// and `..` are resolved before the check, so nothing outside the root is ever returned.
