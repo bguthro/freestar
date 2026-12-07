@@ -29,6 +29,8 @@ the port can be taken without touching the imager.
 - G3: Rust, one static binary, std-only, blocking socket, same conventions as
   `daemons/fileserver`.
 - G4: omit any reply field with no host source, rather than invent a value.
+- G5: no scope-model constants in the program; model identity is data in a
+  device profile, so supporting another model needs no code change.
 
 **Non-goals**
 - Any other port or method (4700, 4030/4040, 4801 stay with ZWO's daemons).
@@ -90,8 +92,8 @@ night; only whether a value was found was recorded, never the value.
 | Field | Source | Status |
 |---|---|---|
 | `sn` | `sn` key in `/home/pi/.ZWO/zwoair_license` (JSON); also the part of `ssid` after `S50_` | OBSERVED: matches the reference |
-| `product_model` | constant `Seestar S50` | OBSERVED value |
-| `can_star_mode_sel_cam` | constant `false` | OBSERVED value |
+| `product_model` | device profile (see below), key `product_model` | OBSERVED value for the S50: `Seestar S50` |
+| `can_star_mode_sel_cam` | device profile, key `can_star_mode_sel_cam` | OBSERVED value for the S50: `false` |
 | `ssid` | `ssid=` line of `/run/freestar/hostapd.conf` | OBSERVED match |
 | `serc` | `wpa_key_mgmt=` line of that file, raw text | OBSERVED match |
 | `bssid` | `/sys/class/net/uap0/address` | OBSERVED match |
@@ -102,25 +104,41 @@ night; only whether a value was found was recorded, never the value.
 | `custom_model` | none | omit |
 | `Timestamp` | seconds since daemon start, 9 fractional digits | INFERRED |
 
+**No model constants in the program.** Which scope model this is, and what the
+model's fixed answers are, is data, not code, so a second model needs a new data
+file and no daemon change. The daemon reads a **device profile**,
+`/usr/lib/freestar/device-profile.json`, shipped in the image and chosen at image
+build time for the target model (`os/build.sh`, one profile per model under
+`os/profiles/`; today only `seestar-s50.json`). The profile holds only values the
+host cannot report itself (`product_model`, `can_star_mode_sel_cam`, and
+`custom_model` if a model needs one). Anything the host can report (`sn`, `ssid`,
+`serc`, `bssid`, `tcp_client_num`) is read live, never put in the profile. The
+daemon passes profile values through as opaque strings/booleans and has no
+`if model == ...` logic. A missing or unparseable profile means those fields are
+omitted (and `product_model` absence is logged loudly), never defaulted. The
+`ssid` prefix `S50_` is not special-cased either: `ssid` is copied from hostapd.
+Whether the ZWO board identity (`/proc/device-tree/model` reads `ZWO SeeStar
+Board V0.1`, which names the board, not the S50) could replace the profile is
+unresolved; it cannot tell models apart if they share a board.
+
 Rule: a field whose source is missing or unreadable is omitted. If `sn` cannot
 be read the daemon sends no reply at all (the app requires a non-empty `sn`, R8),
 and logs why.
 
 ## 7. Open questions for the owner
 
-1. **`password`, `connect_lock`, `is_verified`.** No host source found. Options:
-   (a) omit them (the app may then treat the scope as unlocked/unverified),
-   (b) send the observed constants for an unlocked, verified unit. Recommendation:
-   (a) first, then test with the app on the unit; fall back to (b) only if the app
-   refuses to list the scope. Needs your call because (b) states things the host
-   cannot prove.
+1. **`password`, `connect_lock`, `is_verified`.** No host source found. Per your
+   point about not hard-coding, these are **omitted** (never constants in the
+   program). If the app then refuses to list the scope, the fix goes in the device
+   profile or a real host source, decided with you at that point. Resolved by owner
+   direction 2026-12-07 (constants not hard-coded); the fallback is still open.
 2. Is it acceptable to ship Freestar-only (the daemon runs only under a Freestar
    boot; stock boots keep ZWO's responder)? Recommended: yes.
 
 ## 8. Design of the program
 
 `daemons/discovery/`, same layout as the fileserver: `src/protocol.rs` (pure: line
-reader, request parse, reply build, no I/O), `src/host.rs` (reads the sources
+reader, request parse, reply build, no I/O), `src/host.rs` (reads the sources and the device profile
 above behind a trait so tests inject fakes), `src/main.rs` (bind retry 40 x 500 ms,
 `READY=1`, loop), `tests/` (loopback UDP tests), `tests/fuzz.rs`, `spec/` vendored
 CC0 copy with REVISION. Unit `freestar-discovery.service` mirrors the fileserver's.
