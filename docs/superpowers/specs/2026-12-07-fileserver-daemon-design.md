@@ -46,10 +46,12 @@ Conventions are those in `daemons/README.md`. Specific to this daemon:
 - Port 80 needs a privilege: `AmbientCapabilities=CAP_NET_BIND_SERVICE` on a `User=pi` service,
   nothing else.
 - On the host, the image store is `/boot/Image` (p8, exFAT, mounted `uid=1000`, `fmask=0022`;
-  OBSERVED 2026-12-07). The stock world's `/tmp` is `/run/freestar/stock-tmp` on the host
-  (root-owned; `zwo/` is absent there at the moment, OBSERVED 2026-12-07), so the spec's
-  `/tmp/zwo/...` paths are `/run/freestar/stock-tmp/zwo/...` for us. Both are options with
-  those defaults.
+  OBSERVED 2026-12-07). The stock world's `/tmp` is the host's own `/tmp`: `stock-world.sh` binds
+  it into the world, so the spec's `/tmp/zwo/...` paths are `/tmp/zwo/...` for us (READ in
+  `stock-world.sh`; OBSERVED 2026-12-07: `/tmp` is a tmpfs of 875 MiB, `/tmp/zwo` exists mode 0777,
+  and `/tmp/zwo/Image` already exists, owned by `pi`). Both roots are options with those defaults.
+  (An earlier draft of this section named `/run/freestar/stock-tmp`; that is the overlay's upper
+  layer, not the world's `/tmp`. Corrected 2026-12-07 while wiring the unit.)
 
 ## 4. Approaches considered
 
@@ -138,11 +140,13 @@ updater's; a third daemon would factor it out.
 `freestar-fileserver.service`: `Type=notify`, `Before=freestar-stock-world.service`,
 `After=boot-Image.mount home-pi.mount local-fs.target`, `User=pi`,
 `AmbientCapabilities=CAP_NET_BIND_SERVICE`, `CapabilityBoundingSet=CAP_NET_BIND_SERVICE`,
-`NoNewPrivileges=yes`, `ProtectSystem=strict` with `ReadWritePaths=` the upload directory only,
-`Restart=always`, `StartLimitIntervalSec=0`. A root `ExecStartPre=+` creates
-`/run/freestar/stock-tmp/zwo/Image` owned by `pi` (the stock world's `/tmp` is root-owned and
-the directory does not exist yet). It retries the bind for 20 s so that a leftover ZWO instance
-cannot make it fail.
+`NoNewPrivileges=yes`, `ProtectSystem=full` (`/usr`, `/boot` including `/boot/Image`, and `/etc`
+are read-only to it), `Restart=always`, `StartLimitIntervalSec=0`. No `PrivateTmp`: the upload
+directory is the real `/tmp/zwo/Image`, which is the world's too. It needs no root step: `/tmp` is
+world-writable and the daemon creates `/tmp/zwo/Image` itself if the stock scripts have not yet
+(it starts first). It retries the bind for 20 s so that a leftover ZWO instance cannot make it fail.
+(An earlier draft had `ProtectSystem=strict`, a `ReadWritePaths=` and a root `ExecStartPre=`; they
+were for a path that was wrong, see section 3.)
 
 ## 8. Testing and validation
 
@@ -169,7 +173,8 @@ cannot make it fail.
 2. Whether ZWO's side retries `zwoair_file_server` in a loop once port 80 is held (answered for
    the updater: no loop). Observed on the unit.
 3. Whether `/boot/Image` should be served read-only at the mount level for the daemon as well
-   (it already is by `ReadWritePaths=`).
+   (`ProtectSystem=full` makes `/boot`, and so `/boot/Image`, read-only to it: to be confirmed on
+   the unit, by trying to write there as the service).
 4. `upload.txt`'s consumer and the clearing handshake are unresolved in the spec; the daemon
    only serves and stores the bytes.
 5. The firmware number the unit runs (4700, needs the owner's okay).

@@ -1,0 +1,31 @@
+[Unit]
+Description=Freestar: the file server on TCP 80 (replaces ZWO's zwoair_file_server)
+# Starts before the stock world so it holds port 80 first: ZWO's file server then cannot bind it.
+# It binds 0.0.0.0, so it needs no interface to be up.
+Before=freestar-stock-world.service
+After=boot-Image.mount home-pi.mount local-fs.target
+
+[Service]
+# Type=notify: the daemon sends READY=1 after it has bound port 80, so "Before=" above means the
+# port is held, not merely that the process started. It keeps retrying the bind for 20 s if
+# something else (a previous instance, ZWO's file server) holds it.
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=30
+# Unprivileged: it reads the image store (p8, owned by pi) and writes only under /tmp/zwo/Image.
+# Port 80 is the one privilege it needs. /tmp is the real /tmp (the stock world's is the same
+# directory: stock-world.sh binds it in), so there is no PrivateTmp and nothing to prepare as root.
+User=pi
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+# /usr, /boot (so /boot/Image) and /etc are read-only to it.
+ProtectSystem=full
+ExecStart=/usr/lib/freestar/freestar-fileserver --image-root /boot/Image --tmp-root /tmp
+# It must always come back, and never give up: a daemon that stays down leaves port 80 to ZWO's.
+Restart=always
+RestartSec=2
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=multi-user.target

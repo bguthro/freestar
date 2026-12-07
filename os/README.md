@@ -185,6 +185,17 @@ builds from vendored sources, offline (`os/build.sh`). Host tests: `cd daemons/u
 and `tools/tests/test_updater_conformance.py` checks the wire output against the vendored
 seestar-spec catalog.
 
+### The file server daemon (freestar-fileserver)
+
+`freestar-fileserver` is Freestar's open replacement for ZWO's `zwoair_file_server`: a Rust
+program (`daemons/fileserver/`, written from `seestar-spec` only) that serves the album's
+downloads and the `/ai_process` uploads on TCP 80. `freestar-fileserver.service` starts before
+the stock world, as user `pi` with only the capability to bind port 80, so it holds the port first
+and ZWO's own file server cannot. It serves `/boot/Image` read-only and writes only under
+`/tmp/zwo/Image` (the stock world's `/tmp` is the host's, bound in by `stock-world.sh`). Build and
+tests are as for the updater: vendored crate (`httparse`), offline cross-build in `os/build.sh`,
+`cd daemons/fileserver && cargo test`.
+
 ## Versions
 
 Releases are numbered `0.MINOR.PATCH` (pre-1.0), taken from git tags (decided
