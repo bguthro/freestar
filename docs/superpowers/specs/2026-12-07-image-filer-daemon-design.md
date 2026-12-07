@@ -1,7 +1,7 @@
-# Freestar album-transfer daemon: the imager's TCP 4801 album/file socket
+# Freestar image-filer daemon: the imager's TCP 4801 album/file socket
 
 Status: **draft for the owner's review** (written 2026-12-07; nothing is built). Owner decisions 2026-12-07: use the
-JPEG library (carry its IJG credit); the name `album-transfer`; real FITS files will come from the owner's NAS or
+JPEG library (carry its IJG credit); the name `image-filer`; real FITS files will come from the owner's NAS or
 external drive when the on-unit plan needs one. Labels as elsewhere:
 READ (spec read), OBSERVED (date), INFERRED, unresolved; "my call" marks a decision the owner did not make.
 Wire facts come only from `seestar-spec` (`spec/media/files-and-album.md`, `spec/media/image-sockets.md`,
@@ -153,7 +153,7 @@ conversion input over 256 MiB is refused.
 
 ### 6.1 The FITS-only switch (owner request, 2026-12-07)
 
-Many users throw away every JPEG the scope makes and keep only FITS. A file `/home/pi/freestar/album-transfer.json`,
+Many users throw away every JPEG the scope makes and keep only FITS. A file `/home/pi/freestar/image-filer.json`,
 read on each request, holds `{"thumbnails": "write" | "never"}`. The default (file absent) is `"write"`, like
 stock. With `"never"`, `get_img_file_in_jpg` still returns a JPEG but writes no `_thn.jpg`, and
 `get_img_thumbnail` for a file with no stored thumbnail returns the "no image" text. An invalid value falls
@@ -190,7 +190,7 @@ needs to be found**. Recorded in `daemons/README.md` for that daemon.
 
 ## 8. Decisions that are mine (please check)
 
-1. ~~Name~~ decided by the owner: `daemons/album-transfer`, binary `freestar-album-transfer` (it moves album files, thumbnails and log bundles to the app).
+1. ~~Name~~ decided by the owner: `daemons/image-filer`, binary `freestar-image-filer` (it serves the stored image files, thumbnails and log bundles; not `image-server`, which would collide with the image sockets 4800/4804 and the guider's 4500).
 2. Loopback-only idle-close exemption; 16-connection cap; 64 KiB line; 64 MiB reply cap.
 3. First AVI frame, uncompressed 8-bit only.
 4. The "no image" text `there is no image now` for the two unresolved methods.
