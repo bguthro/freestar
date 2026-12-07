@@ -13,7 +13,7 @@ in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main
 | [`fileserver/`](fileserver/README.md) | `zwoair_file_server` | TCP 80 (HTTP) | built, host-tested, run on the unit 2026-12-07 (bind-first, downloads, uploads) |
 | [`discovery/`](discovery/README.md) | the imager's `scan_iscope` reply | UDP 4720 | built, host-tested, run on the unit 2026-12-07 (bind-first, parity, hostile datagrams, phone app, lock) |
 
-Not started: the guider (4030, 4040, 4400, 4500) and the imager (4700, 4701, 4800, 4801).
+Not started: the guider (4030, 4040, 4400, 4500) and the imager (4700, 4701, 4800, 4801). The serial bridge (4030, 4040) is parked until the guider is replaced, because the guider holds the mount line exclusively (`docs/superpowers/specs/2026-12-07-serial-bridge-parked.md`).
 
 ## Conventions (for the next daemon)
 
