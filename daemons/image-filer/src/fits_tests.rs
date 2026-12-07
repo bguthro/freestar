@@ -1,0 +1,117 @@
+use super::*;
+use crate::imaging::MAX_INPUT;
+
+fn card(k: &str, v: &str) -> Vec<u8> {
+    format!("{k:<8}= {v:>20}").into_bytes().into_iter().chain(std::iter::repeat(b' ')).take(80).collect()
+}
+
+fn fits(extra: &[(&str, &str)], data: &[u8]) -> Vec<u8> {
+    let mut h: Vec<u8> = card("SIMPLE", "T");
+    for (k, v) in extra {
+        h.extend(card(k, v));
+    }
+    h.extend(format!("{:<80}", "END").bytes());
+    while !h.len().is_multiple_of(2880) {
+        h.push(b' ');
+    }
+    h.extend_from_slice(data);
+    while !h.len().is_multiple_of(2880) {
+        h.push(0);
+    }
+    h
+}
+
+fn be16(v: &[i16]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_be_bytes()).collect()
+}
+
+#[test]
+fn fits_reads_16bit_with_bzero_and_flips_rows() {
+    // physical values 1..4 / 11..14 / 21..24 (FITS row 0 is the bottom row), stored as value - 32768
+    let phys: Vec<i16> = [1, 2, 3, 4, 11, 12, 13, 14, 21, 22, 23, 24].iter().map(|v: &i32| (*v - 32768) as i16).collect();
+    let f = fits(&[("BITPIX", "16"), ("NAXIS", "2"), ("NAXIS1", "4"), ("NAXIS2", "3"), ("BZERO", "32768"), ("BSCALE", "1")], &be16(&phys));
+    let img = read(&f).unwrap();
+    assert_eq!((img.width, img.height, img.planes), (4, 3, 1));
+    assert_eq!(img.data, [21., 22., 23., 24., 11., 12., 13., 14., 1., 2., 3., 4.]);
+}
+
+#[test]
+fn fits_reads_8_and_32_and_float() {
+    let f8 = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "2")], &[1, 2, 3, 4]);
+    assert_eq!(read(&f8).unwrap().data, [3., 4., 1., 2.]);
+    let d32: Vec<u8> = [-5i32, 70000].iter().flat_map(|x| x.to_be_bytes()).collect();
+    let f32_ = fits(&[("BITPIX", "32"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "1")], &d32);
+    assert_eq!(read(&f32_).unwrap().data, [-5., 70000.]);
+    let dfl: Vec<u8> = [0.5f32, 1.5].iter().flat_map(|x| x.to_be_bytes()).collect();
+    let ff = fits(&[("BITPIX", "-32"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "1")], &dfl);
+    assert_eq!(read(&ff).unwrap().data, [0.5, 1.5]);
+}
+
+#[test]
+fn fits_applies_bscale() {
+    let f = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "1"), ("BSCALE", "2.0"), ("BZERO", "10")], &[1, 2]);
+    assert_eq!(read(&f).unwrap().data, [12., 14.]);
+}
+
+#[test]
+fn fits_three_planes_are_plane_major() {
+    let f = fits(&[("BITPIX", "8"), ("NAXIS", "3"), ("NAXIS1", "2"), ("NAXIS2", "1"), ("NAXIS3", "3")], &[1, 2, 3, 4, 5, 6]);
+    let img = read(&f).unwrap();
+    assert_eq!((img.planes, img.data.clone()), (3, vec![1., 2., 3., 4., 5., 6.]));
+}
+
+#[test]
+fn fits_ignores_comments_and_other_cards() {
+    let mut f = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "1"), ("NAXIS2", "1")], &[9]);
+    // overwrite the NAXIS2 card with one that has a comment
+    let c = format!("{:<80}", "NAXIS2  =                    1 / the height");
+    let at = 80 * 4;
+    f[at..at + 80].copy_from_slice(c.as_bytes());
+    assert_eq!(read(&f).unwrap().data, [9.]);
+}
+
+#[test]
+fn fits_rejects_no_end() {
+    let mut f = card("SIMPLE", "T");
+    while f.len() < 2880 {
+        f.extend(std::iter::repeat(b' ').take(80));
+    }
+    f.truncate(2880);
+    assert_eq!(read(&f), Err(ImageError::Malformed));
+    assert_eq!(read(b""), Err(ImageError::Malformed));
+    assert_eq!(read(b"not a fits file at all"), Err(ImageError::Malformed));
+}
+
+#[test]
+fn fits_rejects_huge_dimensions_without_allocating() {
+    let f = fits(&[("BITPIX", "16"), ("NAXIS", "2"), ("NAXIS1", "4000000000"), ("NAXIS2", "4000000000")], &[]);
+    assert_eq!(read(&f), Err(ImageError::TooLarge));
+    let g = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "18446744073709551615"), ("NAXIS2", "18446744073709551615")], &[]);
+    assert!(matches!(read(&g), Err(ImageError::TooLarge) | Err(ImageError::Malformed)));
+}
+
+#[test]
+fn fits_rejects_short_data_and_zero_dimensions() {
+    let f = fits(&[("BITPIX", "16"), ("NAXIS", "2"), ("NAXIS1", "100"), ("NAXIS2", "100")], &[0; 100]);
+    assert_eq!(read(&f), Err(ImageError::Malformed));
+    let z = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "0"), ("NAXIS2", "4")], &[]);
+    assert_eq!(read(&z), Err(ImageError::Malformed));
+}
+
+#[test]
+fn fits_rejects_bscale_zero_and_bad_bitpix_and_axes() {
+    let base = |bp: &str, naxis: &str| fits(&[("BITPIX", bp), ("NAXIS", naxis), ("NAXIS1", "1"), ("NAXIS2", "1")], &[0; 8]);
+    assert_eq!(read(&base("64", "2")), Err(ImageError::Unsupported));
+    assert_eq!(read(&base("0", "2")), Err(ImageError::Unsupported));
+    assert_eq!(read(&base("8", "1")), Err(ImageError::Unsupported));
+    let b0 = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "1"), ("NAXIS2", "1"), ("BSCALE", "0")], &[1]);
+    assert_eq!(read(&b0), Err(ImageError::Malformed));
+    let four = fits(&[("BITPIX", "8"), ("NAXIS", "3"), ("NAXIS1", "1"), ("NAXIS2", "1"), ("NAXIS3", "4")], &[0; 8]);
+    assert_eq!(read(&four), Err(ImageError::Unsupported));
+}
+
+#[test]
+fn fits_rejects_oversized_input() {
+    let big = vec![0u8; MAX_INPUT + 1];
+    assert_eq!(read(&big), Err(ImageError::TooLarge));
+}

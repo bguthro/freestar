@@ -1,0 +1,136 @@
+use super::*;
+
+fn gray(w: u32, h: u32, f: impl Fn(u32, u32) -> f32) -> Image {
+    let mut data = Vec::new();
+    for y in 0..h {
+        for x in 0..w {
+            data.push(f(x, y));
+        }
+    }
+    Image { width: w, height: h, planes: 1, data }
+}
+
+/// (width, height, components) from the first SOF0 marker.
+fn sof(jpeg: &[u8]) -> (u16, u16, u8) {
+    let mut i = 2;
+    while i + 4 < jpeg.len() {
+        if jpeg[i] != 0xFF {
+            i += 1;
+            continue;
+        }
+        let m = jpeg[i + 1];
+        let len = u16::from_be_bytes([jpeg[i + 2], jpeg[i + 3]]) as usize;
+        if m == 0xC0 || m == 0xC2 {
+            let h = u16::from_be_bytes([jpeg[i + 5], jpeg[i + 6]]);
+            let w = u16::from_be_bytes([jpeg[i + 7], jpeg[i + 8]]);
+            return (w, h, jpeg[i + 9]);
+        }
+        i += 2 + len;
+    }
+    panic!("no SOF marker");
+}
+
+#[test]
+fn to_jpeg_starts_with_soi_and_has_the_size() {
+    let img = gray(40, 30, |x, y| (x + y) as f32);
+    let j = to_jpeg(&img, None, QUALITY_FULL).unwrap();
+    assert_eq!(&j[..2], &[0xFF, 0xD8]);
+    assert_eq!(&j[j.len() - 2..], &[0xFF, 0xD9]);
+    assert_eq!(sof(&j), (40, 30, 1));
+}
+
+#[test]
+fn three_planes_make_a_colour_jpeg() {
+    let mut data = vec![];
+    for p in 0..3 {
+        for i in 0..(8 * 8) {
+            data.push((i * (p + 1)) as f32);
+        }
+    }
+    let img = Image { width: 8, height: 8, planes: 3, data };
+    let j = to_jpeg(&img, None, QUALITY_FULL).unwrap();
+    assert_eq!(sof(&j), (8, 8, 3));
+}
+
+#[test]
+fn thumbnail_long_edge_is_256_and_small_images_are_not_upscaled() {
+    let big = gray(1000, 500, |x, _| x as f32);
+    assert_eq!(sof(&to_jpeg(&big, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (256, 128, 1));
+    let tall = gray(300, 900, |_, y| y as f32);
+    assert_eq!(sof(&to_jpeg(&tall, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (85, 256, 1));
+    // 703 * 256 / 1000 = 179.97: rounds to 180, would floor to 179
+    let odd = gray(1000, 703, |x, _| x as f32);
+    assert_eq!(sof(&to_jpeg(&odd, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (256, 180, 1));
+    let small = gray(100, 50, |x, _| x as f32);
+    assert_eq!(sof(&to_jpeg(&small, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (100, 50, 1));
+}
+
+#[test]
+fn stretch_clips_percentiles_and_an_outlier_does_not_ruin_it() {
+    let mut vals: Vec<f32> = (0..1000).map(|v| v as f32).collect();
+    vals.push(1.0e9); // one hot pixel
+    let img = Image { width: 1001, height: 1, planes: 1, data: vals };
+    let s = stretch(&img).unwrap();
+    assert_eq!(s[1000], 255); // the outlier clips to white
+    assert_eq!(s[0], 0); // below the 1st percentile
+    assert!((150..=185).contains(&s[500]), "value 500 of 0..999 maps to the middle, got {}", s[500]);
+}
+
+#[test]
+fn flat_image_stretches_to_black_without_dividing_by_zero() {
+    let img = gray(8, 8, |_, _| 7.0);
+    let s = stretch(&img).unwrap();
+    assert!(s.iter().all(|&v| v == 0));
+    assert!(to_jpeg(&img, None, QUALITY_FULL).is_ok());
+}
+
+#[test]
+fn nan_and_infinity_do_not_panic() {
+    let mut img = gray(16, 16, |x, y| (x * y) as f32);
+    img.data[3] = f32::NAN;
+    img.data[9] = f32::INFINITY;
+    img.data[10] = f32::NEG_INFINITY;
+    let s = stretch(&img).unwrap();
+    assert_eq!((s[3], s[9], s[10]), (0, 0, 0));
+    assert!(to_jpeg(&img, None, QUALITY_FULL).is_ok());
+    let all_nan = gray(4, 4, |_, _| f32::NAN);
+    assert_eq!(stretch(&all_nan), Err(ImageError::Malformed));
+}
+
+#[test]
+fn percentiles_match_a_sorted_reference() {
+    let mut x = 12345u64;
+    let vals: Vec<f32> = (0..100_000)
+        .map(|_| {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((x >> 33) as f32 / 2147483648.0) * 5000.0 - 1000.0
+        })
+        .collect();
+    let mut sorted = vals.clone();
+    sorted.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    for p in [0.01, 0.5, 0.995] {
+        let got = percentile(&vals, p).unwrap();
+        let want = sorted[((vals.len() - 1) as f64 * p) as usize];
+        assert!((got - want).abs() < 1.0, "p={p}: {got} vs {want}");
+    }
+    assert_eq!(percentile(&[], 0.5), None);
+    assert_eq!(percentile(&[f32::NAN], 0.5), None);
+}
+
+#[test]
+fn second_conversion_waits_for_the_first() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    let first = convert_lock();
+    let got = Arc::new(AtomicBool::new(false));
+    let g = got.clone();
+    let t = std::thread::spawn(move || {
+        let _second = convert_lock();
+        g.store(true, Ordering::SeqCst);
+    });
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(!got.load(Ordering::SeqCst), "the second conversion ran while the first held the lock");
+    drop(first);
+    t.join().unwrap();
+    assert!(got.load(Ordering::SeqCst));
+}

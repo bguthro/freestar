@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Decoded images, the percentile stretch and the JPEG encoder.
+
+use std::sync::{Mutex, MutexGuard};
+
+/// Largest input file read for a conversion.
+pub const MAX_INPUT: usize = 128 * 1024 * 1024;
+/// Largest image: `width * height * planes` samples (the biggest real frame is about 25 Mi samples).
+pub const MAX_SAMPLES: u64 = 32 * 1024 * 1024;
+
+pub const THUMB_LONG_EDGE: u32 = 256;
+pub const QUALITY_FULL: u8 = 85;
+pub const QUALITY_THUMB: u8 = 80;
+
+/// Not optimal. A first version; can be better.
+///
+/// The stretch is a plain percentile clip and a gamma, chosen so the album shows something sensible. The spec
+/// does not define one (files-and-album R4a: "converted whole"), so this is ours. Better stretches (asinh, per-channel
+/// background removal, debayering of colour-filter-array frames) are future work.
+pub struct Stretch {
+    pub low_percentile: f64,
+    pub high_percentile: f64,
+    pub gamma: f64,
+}
+
+pub const STRETCH: Stretch = Stretch { low_percentile: 0.01, high_percentile: 0.995, gamma: 0.6 };
+
+#[derive(Debug, PartialEq)]
+pub enum ImageError {
+    /// A format or option this daemon does not convert.
+    Unsupported,
+    /// The file is not what its header says.
+    Malformed,
+    /// Over the input or sample cap.
+    TooLarge,
+}
+
+/// Pixels as `f32`, plane-major (`planes` is 1 or 3), rows top first.
+#[derive(Debug, PartialEq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    pub planes: u8,
+    pub data: Vec<f32>,
+}
+
+/// The one conversion at a time lock: the unit has 1750 MB of RAM shared with the stock imager.
+pub fn convert_lock() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+const BINS: usize = 65536;
+
+/// The `p`th quantile (0 to 1) of the finite values, from two histogram passes (never a sorted copy). The first
+/// pass bins the whole range and finds the bin holding the target rank; the second bins just that bin's range, so one
+/// hot pixel in a float frame cannot flatten the result.
+pub fn percentile(values: &[f32], p: f64) -> Option<f32> {
+    let finite = || values.iter().copied().filter(|v| v.is_finite());
+    let (mut min, mut max, mut n) = (f32::MAX, f32::MIN, 0u64);
+    for v in finite() {
+        min = min.min(v);
+        max = max.max(v);
+        n += 1;
+    }
+    if n == 0 {
+        return None;
+    }
+    if min == max {
+        return Some(min);
+    }
+    let rank = ((n - 1) as f64 * p.clamp(0.0, 1.0)) as u64;
+    let (min64, span) = (min as f64, max as f64 - min as f64);
+    let scale = BINS as f64 / span;
+    let bin = |v: f32| (((v as f64 - min64) * scale) as usize).min(BINS - 1);
+    let mut hist = vec![0u32; BINS];
+    for v in finite() {
+        hist[bin(v)] += 1;
+    }
+    let (mut cum, mut target_bin) = (0u64, BINS - 1);
+    for (i, &c) in hist.iter().enumerate() {
+        if cum + c as u64 > rank {
+            target_bin = i;
+            break;
+        }
+        cum += c as u64;
+    }
+    let lo = min64 + target_bin as f64 / scale;
+    let hi = min64 + (target_bin + 1) as f64 / scale;
+    let scale2 = BINS as f64 / (hi - lo);
+    let mut h2 = vec![0u32; BINS];
+    for v in finite().filter(|&v| bin(v) == target_bin) {
+        h2[(((v as f64 - lo) * scale2) as usize).min(BINS - 1)] += 1;
+    }
+    let want = rank - cum;
+    let mut c2 = 0u64;
+    for (i, &c) in h2.iter().enumerate() {
+        if c2 + c as u64 > want {
+            return Some((lo + (i as f64 + 0.5) / scale2) as f32);
+        }
+        c2 += c as u64;
+    }
+    Some(hi as f32)
+}
+
+/// Map every sample to 0..=255 with [`STRETCH`] (plane-major, same layout as `img.data`). Non-finite samples
+/// become 0; an image with no finite sample is `Malformed`; a flat image is all 0.
+pub fn stretch(img: &Image) -> Result<Vec<u8>, ImageError> {
+    let lo = percentile(&img.data, STRETCH.low_percentile).ok_or(ImageError::Malformed)?;
+    let hi = percentile(&img.data, STRETCH.high_percentile).ok_or(ImageError::Malformed)?;
+    let span = hi - lo;
+    Ok(img
+        .data
+        .iter()
+        .map(|&x| {
+            if !x.is_finite() || span <= 0.0 {
+                return 0;
+            }
+            let v = ((x - lo) / span).clamp(0.0, 1.0) as f64;
+            (255.0 * v.powf(STRETCH.gamma)).round() as u8
+        })
+        .collect())
+}
+
+/// Shrink one plane with a box filter.
+fn shrink(plane: &[u8], w: usize, h: usize, ow: usize, oh: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(ow * oh);
+    for oy in 0..oh {
+        let (y0, y1) = (oy * h / oh, ((oy + 1) * h / oh).max(oy * h / oh + 1));
+        for ox in 0..ow {
+            let (x0, x1) = (ox * w / ow, ((ox + 1) * w / ow).max(ox * w / ow + 1));
+            let mut sum = 0u32;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    sum += plane[y * w + x] as u32;
+                }
+            }
+            out.push((sum / ((y1 - y0) * (x1 - x0)) as u32) as u8);
+        }
+    }
+    out
+}
+
+/// Encode `img` as a baseline JPEG, scaled down so its long edge is at most `long_edge` when given.
+pub fn to_jpeg(img: &Image, long_edge: Option<u32>, quality: u8) -> Result<Vec<u8>, ImageError> {
+    let (w, h, planes) = (img.width as usize, img.height as usize, img.planes as usize);
+    if w == 0 || h == 0 || w > 65535 || h > 65535 || !(planes == 1 || planes == 3) || img.data.len() != w * h * planes {
+        return Err(ImageError::Malformed);
+    }
+    let st = stretch(img)?;
+    let (ow, oh) = match long_edge {
+        Some(n) if (w.max(h) as u32) > n => {
+            let f = n as f64 / w.max(h) as f64;
+            (((w as f64 * f).round() as usize).max(1), ((h as f64 * f).round() as usize).max(1))
+        }
+        _ => (w, h),
+    };
+    let planes_out: Vec<Vec<u8>> = (0..planes)
+        .map(|p| {
+            let plane = &st[p * w * h..(p + 1) * w * h];
+            if (ow, oh) == (w, h) {
+                plane.to_vec()
+            } else {
+                shrink(plane, w, h, ow, oh)
+            }
+        })
+        .collect();
+    let (pixels, color) = if planes == 1 {
+        (planes_out.into_iter().next().unwrap_or_default(), jpeg_encoder::ColorType::Luma)
+    } else {
+        let mut v = Vec::with_capacity(ow * oh * 3);
+        for ((r, g), b) in planes_out[0].iter().zip(&planes_out[1]).zip(&planes_out[2]) {
+            v.extend([*r, *g, *b]);
+        }
+        (v, jpeg_encoder::ColorType::Rgb)
+    };
+    let mut out = Vec::new();
+    jpeg_encoder::Encoder::new(&mut out, quality)
+        .encode(&pixels, ow as u16, oh as u16, color)
+        .map_err(|_| ImageError::Unsupported)?;
+    Ok(out)
+}
+
+#[cfg(test)]
+#[path = "imaging_tests.rs"]
+mod tests;
