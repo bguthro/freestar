@@ -213,3 +213,12 @@ needs to be found**. Recorded in `daemons/README.md` for that daemon.
 
 The exact error-number to text table for the media subset; the folder-thumbnail rule for `get_img_thumbnail`;
 which journal units exist under Freestar; the `ReadWritePaths` lines; stretch constants; AVI header parsing.
+
+## 10. Changes after the stock reference captures (2026-12-07)
+
+The Task 0 captures (`docs/validation/image-filer-reference.md`) settled several open items and overrule parts
+of §5.2 and §5.4 (the plan's "Task 0 results" section lists them in full). In short: a missing or out-of-store
+name is the text `file not exist` (not error 102); the two unresolved methods answer `no image` and
+`out of limit`/`expected int param` as observed, not the card's 107/105/104 checks; `get_fits_file` compressed
+is a ZIP with one entry named the file's base name; `get_img_file` of a JPEG is imgType 4; and the log bundle
+uses stock's entry names and also carries the stock world's `log_*.txt` files, still without the Wi-Fi logs.
