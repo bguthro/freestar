@@ -496,6 +496,22 @@ fn put_caps() {
     assert_eq!(std::fs::read(rig.up().join("cut.bin")).unwrap_or_default(), b"0123456789");
 }
 
+/// Final review: a slow upload that began before another one committed must still see that file
+/// when it checks the directory cap (the size was sampled once, at the start).
+#[test]
+fn put_cap_sees_files_committed_while_an_upload_is_in_flight() {
+    let rig = Rig::with_caps(1000, 1500);
+    let mut slow = rig.conn();
+    slow.write_all(b"PUT /ai_process/slow.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 800\r\n\r\n").unwrap();
+    slow.write_all(&data(100)).unwrap();
+    std::thread::sleep(Duration::from_millis(300)); // it has started and sampled an empty directory
+    assert_eq!(put(&mut rig.conn(), "/ai_process/fast.bin", &data(900)).status, 200);
+    slow.write_all(&data(700)).unwrap();
+    // 900 committed + 800 would be 1700 > 1500
+    assert_eq!(read_resp(&mut slow, false).status, 413);
+    assert_eq!(rig.upload_files(), vec!["fast.bin"], "the refused upload leaves nothing");
+}
+
 #[test]
 fn framing_is_strict() {
     let rig = Rig::new();

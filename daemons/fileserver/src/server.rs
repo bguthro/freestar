@@ -461,8 +461,6 @@ struct Temp<'a> {
     sh: &'a Shared,
     path: PathBuf,
     file: File,
-    /// Directory bytes that were there before this upload began (never counts temporaries).
-    base: u64,
     wrote: u64,
     over: bool,
     done: bool,
@@ -489,11 +487,7 @@ impl<'a> Temp<'a> {
         std::fs::create_dir_all(&up)?;
         let path = up.join(format!("{TEMP_PREFIX}{}-{}", std::process::id(), sh.seq.fetch_add(1, Ordering::SeqCst)));
         let file = File::options().write(true).create_new(true).open(&path)?;
-        let base = {
-            let _g = sh.inflight.lock().unwrap();
-            dir_total(&up)
-        };
-        Ok(Temp { sh, path, file, base, wrote: 0, over: false, done: false })
+        Ok(Temp { sh, path, file, wrote: 0, over: false, done: false })
     }
 
     /// Move the finished upload to `target`; the size accounting changes in the same step.
@@ -516,7 +510,9 @@ impl Write for Temp<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         {
             let mut g = self.sh.inflight.lock().unwrap();
-            if self.base + *g + data.len() as u64 > self.sh.cfg.max_upload_dir {
+            // The directory is measured now, under the lock commits also hold: a file another
+            // upload committed since this one began is counted (temporaries never are; `inflight` has them).
+            if dir_total(&self.sh.cfg.upload_dir()) + *g + data.len() as u64 > self.sh.cfg.max_upload_dir {
                 self.over = true;
                 return Err(io::Error::other("the upload directory is full"));
             }
