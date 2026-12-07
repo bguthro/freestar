@@ -1,6 +1,8 @@
-# Freestar file-socket daemon: the imager's TCP 4801 album/file socket
+# Freestar album-transfer daemon: the imager's TCP 4801 album/file socket
 
-Status: **draft for the owner's review** (written 2026-12-07; nothing is built). Labels as elsewhere:
+Status: **draft for the owner's review** (written 2026-12-07; nothing is built). Owner decisions 2026-12-07: use the
+JPEG library (carry its IJG credit); the name `album-transfer`; real FITS files will come from the owner's NAS or
+external drive when the on-unit plan needs one. Labels as elsewhere:
 READ (spec read), OBSERVED (date), INFERRED, unresolved; "my call" marks a decision the owner did not make.
 Wire facts come only from `seestar-spec` (`spec/media/files-and-album.md`, `spec/media/image-sockets.md`,
 `catalog/files/`, CC0). No ZWO binary or script was read for this design (clean room). Units here are the
@@ -151,7 +153,7 @@ conversion input over 256 MiB is refused.
 
 ### 6.1 The FITS-only switch (owner request, 2026-12-07)
 
-Many users throw away every JPEG the scope makes and keep only FITS. A file `/home/pi/freestar/filesocket.json`,
+Many users throw away every JPEG the scope makes and keep only FITS. A file `/home/pi/freestar/album-transfer.json`,
 read on each request, holds `{"thumbnails": "write" | "never"}`. The default (file absent) is `"write"`, like
 stock. With `"never"`, `get_img_file_in_jpg` still returns a JPEG but writes no `_thn.jpg`, and
 `get_img_thumbnail` for a file with no stored thumbnail returns the "no image" text. An invalid value falls
@@ -188,7 +190,7 @@ needs to be found**. Recorded in `daemons/README.md` for that daemon.
 
 ## 8. Decisions that are mine (please check)
 
-1. Crate and binary name `daemons/filesocket`, `freestar-filesocket`.
+1. ~~Name~~ decided by the owner: `daemons/album-transfer`, binary `freestar-album-transfer` (it moves album files, thumbnails and log bundles to the app).
 2. Loopback-only idle-close exemption; 16-connection cap; 64 KiB line; 64 MiB reply cap.
 3. First AVI frame, uncompressed 8-bit only.
 4. The "no image" text `there is no image now` for the two unresolved methods.
@@ -197,8 +199,8 @@ needs to be found**. Recorded in `daemons/README.md` for that daemon.
 7. Pure-Rust vendored dependencies for the JPEG encoder and deflate (`jpeg-encoder`, `miniz_oxide`); everything
    else std plus `serde_json`, as discovery. **Licence check (2026-12-07, crates.io):** `miniz_oxide` is
    `MIT OR Zlib OR Apache-2.0`; `jpeg-encoder` 0.7.1 is `(MIT OR Apache-2.0) AND IJG`, so the IJG notice
-   (credit to the Independent JPEG Group in the documentation) must be carried in the README. The alternative is a
-   small baseline JPEG encoder of our own. Decision for the owner.
+   (credit to the Independent JPEG Group in the documentation) is carried in the README. **Decided by the owner
+   2026-12-07: use the library**, not a hand-written encoder.
 8. Logs: only the sources in §5.4, never secrets.
 
 ## 9. Open items for the plan
