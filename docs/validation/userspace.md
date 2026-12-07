@@ -142,7 +142,7 @@ stock can read is P3 work.
 **Unit and conditions:** the owner's S50, firmware 7.75, with the owner
 present. There were four armed boots (#2–#5; the cap was five), each
 followed by an unarmed reboot to stock. There was no slew and no exposure.
-The phone app was not used: opening it starts a firmware upgrade.
+The phone app was not used in this run (at the time Freestar did not yet block ZWO upgrades).
 
 ### Boots
 

@@ -104,13 +104,12 @@ from the unit's own stock root (p6).
 
 ## Development install (owner present)
 
-> **Never accept a firmware update during a Freestar session.** ZWO's
-> updater runs unchanged in the stock world. An update accepted there would
-> write its `/home/pi` parts to p5, but its p6 and p3 parts would be lost
-> (stock p6 is read-only, and the updater can't reach p3). The next stock
-> boot would then run mismatched versions. P2 has no guard against this:
-> refusing updates under Freestar is P3 work. Opening the phone app offers
-> an update, so the app is not used with Freestar in P2.
+> **ZWO firmware updates are blocked during a Freestar session.** An update
+> accepted there would write its `/home/pi` parts to p5, but its p6 and p3
+> parts would be lost, leaving mismatched versions on the next stock boot. So
+> Freestar blocks the update (see "ZWO's upgrade is blocked while Freestar
+> runs" below), and the phone app can be used; if it offers an update, the
+> update fails harmlessly. To take an update, boot the stock software.
 
 ```sh
 os/dev/install-dev.sh seestar.local out/os/root-<version>.sqfs --flash-boot out/boot-freestar.img

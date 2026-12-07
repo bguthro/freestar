@@ -23,8 +23,11 @@ scope's boot image. Stock stays bootable, and you can switch back at any time.
 > Freestar comes with no warranty, and a mistake can leave the scope unable
 > to boot.
 >
-> **Never open the Seestar phone app while Freestar is installed:** it forces
-> a firmware upgrade. Under Freestar, never accept a firmware update.
+> **You can use the Seestar phone app with Freestar.** The app may offer a
+> firmware update; while Freestar is running, Freestar blocks it, so it cannot
+> half-apply. To take a ZWO update, boot the stock software first
+> (`freestar` switches back at any time) and update there. See
+> [`os/README.md`](os/README.md).
 
 **You need:** a Seestar S50; a Mac or Linux computer with Docker running; SSH
 access to the scope as `pi`; and about 10 GB free on the computer (kernel
