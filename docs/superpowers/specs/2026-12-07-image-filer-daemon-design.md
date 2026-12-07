@@ -114,7 +114,11 @@ Parameter forms: object, or the positional array in the order the spec gives (R6
 
 **File names** (my call, deviating from stock R8, which the spec says implementations SHOULD NOT copy): a name
 is taken relative to `/boot/Image`, resolved with symlinks and `..` removed, and refused with error 102 unless
-the result is inside the image root. Hidden macOS droppings (`.DS_Store`, `._*`) are served like any file.
+the result is inside the image root. Accepted forms: root-relative (as `get_albums` lists them), with one
+leading `/`, or an absolute path under `/boot/Image/`; stock is observed for each in the plan's Task 0. A
+folder's thumbnail is `<folder>/thn.jpg` if present, else the newest `*_thn.jpg` inside (my call; was only the
+latter). The temporary thumbnail name is dot-prefixed so no album listing sees it. *Changed after approval,
+2026-12-07, on the advisor's review.* Hidden macOS droppings (`.DS_Store`, `._*`) are served like any file.
 
 ### 5.3 FITS to JPEG, and its limits
 
@@ -147,7 +151,9 @@ shell (deviation from stock's scratch archives, deliberate). Which journal units
 
 16 concurrent connections; a request line of at most 64 KiB (the shared reader's discard-to-terminator rule);
 files are streamed from disk, not read into memory; a JPEG or zip is built in memory, capped at 64 MiB; a
-conversion input over 256 MiB is refused.
+conversion input over 128 MiB or 32 Mi samples is refused, and **one conversion runs at a time** (the unit has
+1750 MB of RAM, OBSERVED 2026-12-07, shared with the stock imager). *Changed after approval, 2026-12-07, on the
+advisor's review: replaces the earlier 256 MiB cap with no concurrency limit.*
 
 ## 6. Configuration
 
