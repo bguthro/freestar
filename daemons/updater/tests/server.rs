@@ -13,12 +13,13 @@ use std::time::Duration;
 struct Fake {
     verdict: Mutex<Verdict>,
     install_err: Mutex<Option<String>>,
+    reboot_err: Mutex<Option<String>>,
     calls: Mutex<Vec<String>>,
 }
 
 impl Fake {
     fn new(v: Verdict) -> Arc<Fake> {
-        Arc::new(Fake { verdict: Mutex::new(v), install_err: Mutex::new(None), calls: Mutex::new(vec![]) })
+        Arc::new(Fake { verdict: Mutex::new(v), install_err: Mutex::new(None), reboot_err: Mutex::new(None), calls: Mutex::new(vec![]) })
     }
     fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
@@ -40,8 +41,12 @@ impl Installer for Fake {
             None => Ok(()),
         }
     }
-    fn reboot(&self) {
+    fn reboot(&self) -> Result<(), String> {
         self.calls.lock().unwrap().push("reboot".into());
+        match &*self.reboot_err.lock().unwrap() {
+            Some(e) => Err(e.clone()),
+            None => Ok(()),
+        }
     }
 }
 
@@ -210,6 +215,32 @@ fn a_good_release_is_installed_and_the_unit_reboots() {
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(rig.fake.calls(), vec!["check air", "install", "reboot"]);
     assert!(rig.staged().is_empty(), "{:?}", rig.staged());
+}
+
+#[test]
+fn a_failed_reboot_is_reported_and_the_daemon_takes_the_next_upload() {
+    let rig = Rig::new(Verdict::Freestar);
+    *rig.fake.reboot_err.lock().unwrap() = Some("Failed to reboot".into());
+    let data = vec![7u8; 20_000];
+    let mut c = rig.control();
+    let mut u = rig.upload();
+    c.send(begin(100, &data));
+    c.line().unwrap();
+    u.write_all(&data).unwrap();
+    assert_eq!(c.event("Receive")["state"], "complete");
+    for _ in 0..3 {
+        c.event("Update"); // copy file, write disk, restart server
+    }
+    let e = c.event("Update");
+    assert_eq!(e["state"], "fail", "{e}");
+    assert!(e["error"].as_str().unwrap().contains("Failed to reboot"), "{e}");
+    // not busy any more: a second upload is accepted (it was 524 forever before)
+    drop(u);
+    let _u2 = rig.upload();
+    std::thread::sleep(Duration::from_millis(150));
+    c.send(begin(101, &data));
+    let r = c.line().unwrap();
+    assert_eq!(r["result"], json!(0), "{r}");
 }
 
 #[test]

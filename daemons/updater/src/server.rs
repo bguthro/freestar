@@ -343,8 +343,12 @@ fn run_upload(sh: &Shared, stream: &mut TcpStream, b: BeginRecv, ip: IpAddr) {
                         Ok(()) => {
                             let _ = std::fs::remove_file(&path);
                             update_working(sh, ip, "restart server");
-                            // R9: the connections drop; busy stays set until the unit is gone.
-                            sh.inst.reboot();
+                            // R9: the connections drop; busy stays set until the unit is gone,
+                            // unless the reboot itself fails: then say so and take the next upload.
+                            if let Err(e) = sh.inst.reboot() {
+                                update_fail(sh, ip, 525, &format!("reboot failed: {e}"));
+                                finished(sh);
+                            }
                         }
                     }
                 }
@@ -365,7 +369,9 @@ mod tests {
         fn install(&self, _: &Path) -> Result<(), String> {
             Ok(())
         }
-        fn reboot(&self) {}
+        fn reboot(&self) -> Result<(), String> {
+            Ok(())
+        }
     }
 
     fn shared() -> Shared {

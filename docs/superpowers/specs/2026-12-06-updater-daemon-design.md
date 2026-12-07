@@ -221,5 +221,10 @@ the error-code table beyond those the spec fixes, the exact `Timestamp` format
   waiting list as it does; a waiting connection watches for the client closing it.
 - `run_update: false` receives and discards the file; it never gates, installs or reboots (R5c).
 - Accept is blocking, not polled.
-- A staging free-space check, a timeout on `--check`, and handling of a failed `systemctl reboot`
-  are deferred minors (progress ledger).
+- `--check` has a 60 s limit (the process is killed and the package refused: "the package check
+  timed out"). A failed `systemctl reboot` is reported as an `Update` fail after `restart server`
+  and clears `busy`, so the next upload is accepted. (Both were deferred minors; fixed after the
+  on-unit run.)
+- Still deferred: a staging free-space check (needs a `statvfs` call, which std does not offer, so
+  it would be the crate's first dependency on libc) and removing a `check-*` directory left by a
+  killed `--check` (Python side).
