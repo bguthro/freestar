@@ -1,0 +1,146 @@
+# Freestar discovery daemon: the UDP 4720 `scan_iscope` responder
+
+Status: DRAFT, awaiting owner approval (written 2026-12-07 overnight; nothing
+is built). Labels as elsewhere: READ (spec or code read), OBSERVED (date),
+INFERRED, unresolved. Wire facts come only from `seestar-spec`
+(`spec/transport/lan-discovery/app-scan.md`, `catalog/discovery/`,
+`schemas/ScanIscopeResult.yaml`, CC0). No ZWO binary or script was read for this
+design (clean room). The one reference reply below is OBSERVED from the owner's
+own unit with the owner's approval; its values are not recorded in the repo.
+
+## 1. Intent
+
+The phone app finds a scope on the LAN by broadcasting one JSON line to UDP
+4720 and reading the replies. Today the stock imager answers. This daemon
+answers instead, so the imager is no longer needed for discovery. It is the
+third open replacement, after the updater and the file server, and the smallest
+remaining one: one UDP port, one method, no state of its own.
+
+Why now: the port-carving probe (OBSERVED 2026-12-07, `docs/validation/updates.md`)
+showed the stock imager keeps running when UDP 4720 is held by someone else, so
+the port can be taken without touching the imager.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+- G1: answer `scan_iscope` exactly as the spec says, so the app lists the scope.
+- G2: build the reply from the host (files and kernel state), never from a ZWO
+  daemon, so it works with the stock world stopped.
+- G3: Rust, one static binary, std-only, blocking socket, same conventions as
+  `daemons/fileserver`.
+- G4: omit any reply field with no host source, rather than invent a value.
+
+**Non-goals**
+- Any other port or method (4700, 4030/4040, 4801 stay with ZWO's daemons).
+- Setting or changing the lock password, activation, or Wi-Fi.
+- mDNS/other discovery.
+
+**Anti-goals** (a failure even if it "works")
+- Replying to unknown methods or malformed input (the spec says silence).
+- Logging or returning secrets: `password` is an MD5 of the lock password and is
+  secret-equivalent (R13); never log it.
+- Sharing UDP 4720 with another listener (no `SO_REUSEADDR`): if the bind fails,
+  fail and retry, so we never silently split traffic with the stock imager.
+- A persistent side effect from answering (R20a).
+
+## 3. Constraints
+
+- UDP 4720 bound on INADDR_ANY (R14); the reply is unicast from the listening
+  socket to the request's source address and port (R19). Port is above 1024, so
+  no capability is needed.
+- Must coexist with the stock world (imager tolerates losing 4720; OBSERVED).
+  Bind-first `Type=notify` unit, `Before=freestar-stock-world.service`.
+- Runs as `pi`, `NoNewPrivileges`, `ProtectSystem=full`, read-only access to
+  `/run/freestar`, `/home/pi/.ZWO`, `/proc`, `/sys`.
+- Reproducible image build (`os/check-reproducible.sh`), armv7 cross-build in
+  `os/build.sh`.
+
+## 4. Approaches considered
+
+1. **Proxy**: forward the scan to the stock imager's own responder and relay the
+   reply. Always matches stock, but needs the imager to answer on a different
+   port (it cannot, 4720 is fixed), so it does not work; rejected.
+2. **Self-sourced from the host (chosen by the owner)**: build the record from
+   host files and kernel state. Works with the stock world stopped; costs one
+   source per field and honest omission where none exists.
+3. **Static record**: a fixed JSON written at install. Simple, but `tcp_client_num`
+   and `sn` drift from reality; rejected.
+
+## 5. Behaviour (spec rules, all READ)
+
+- R1: a datagram with no CR or LF gets no reply.
+- R15: lines of 4 bytes or fewer are ignored; several lines in one datagram are
+  each processed; one line reader is shared across datagrams and senders, and
+  the reply goes to the latest datagram's source.
+- R16: dispatch on exact, case-sensitive `scan_iscope`. Unknown methods get no
+  reply (also inside batches; an all-unknown or empty batch is silent). A
+  request with no `id` gets error code 200; method missing or not a string gets
+  code 100.
+- R17: reply envelope `jsonrpc`, `Timestamp`, `method`, `result`, `code`, `id`.
+- R18: the device removes LF bytes from the reply, keeps CR, appends no CRLF/NUL;
+  one reply is one datagram.
+- R19/R20a: unicast to source; no persistent side effect.
+
+## 6. Reply field sources
+
+Reference reply OBSERVED 2026-12-07: 343 bytes, no terminator, fields in the
+order below, no `custom_model`. Host sources were checked on the unit the same
+night; only whether a value was found was recorded, never the value.
+
+| Field | Source | Status |
+|---|---|---|
+| `sn` | `sn` key in `/home/pi/.ZWO/zwoair_license` (JSON); also the part of `ssid` after `S50_` | OBSERVED: matches the reference |
+| `product_model` | constant `Seestar S50` | OBSERVED value |
+| `can_star_mode_sel_cam` | constant `false` | OBSERVED value |
+| `ssid` | `ssid=` line of `/run/freestar/hostapd.conf` | OBSERVED match |
+| `serc` | `wpa_key_mgmt=` line of that file, raw text | OBSERVED match |
+| `bssid` | `/sys/class/net/uap0/address` | OBSERVED match |
+| `tcp_client_num` | distinct remote IPs ESTABLISHED to local TCP 4700 in `/proc/net/tcp`, minus the address `localhost` resolves to (spec session-handshake R3/R4) | READ; to be compared on the unit |
+| `is_verified` | unresolved: activation state; candidate is presence of a valid license file | unresolved |
+| `connect_lock` | unresolved: reference was `false` | unresolved |
+| `password` | unresolved: no host file contains the reference hash, and it is not the MD5 of common defaults | unresolved |
+| `custom_model` | none | omit |
+| `Timestamp` | seconds since daemon start, 9 fractional digits | INFERRED |
+
+Rule: a field whose source is missing or unreadable is omitted. If `sn` cannot
+be read the daemon sends no reply at all (the app requires a non-empty `sn`, R8),
+and logs why.
+
+## 7. Open questions for the owner
+
+1. **`password`, `connect_lock`, `is_verified`.** No host source found. Options:
+   (a) omit them (the app may then treat the scope as unlocked/unverified),
+   (b) send the observed constants for an unlocked, verified unit. Recommendation:
+   (a) first, then test with the app on the unit; fall back to (b) only if the app
+   refuses to list the scope. Needs your call because (b) states things the host
+   cannot prove.
+2. Is it acceptable to ship Freestar-only (the daemon runs only under a Freestar
+   boot; stock boots keep ZWO's responder)? Recommended: yes.
+
+## 8. Design of the program
+
+`daemons/discovery/`, same layout as the fileserver: `src/protocol.rs` (pure: line
+reader, request parse, reply build, no I/O), `src/host.rs` (reads the sources
+above behind a trait so tests inject fakes), `src/main.rs` (bind retry 40 x 500 ms,
+`READY=1`, loop), `tests/` (loopback UDP tests), `tests/fuzz.rs`, `spec/` vendored
+CC0 copy with REVISION. Unit `freestar-discovery.service` mirrors the fileserver's.
+Spec rule numbers appear in comments.
+
+## 9. Testing
+
+- Host: unit tests per rule (R1, R15 through R20a); a conformance test that
+  validates the reply against the vendored `ScanIscopeResult` schema, like
+  `tools/tests/test_updater_conformance.py`; fuzz for the line reader; wiring
+  test for the unit and `os/build.sh`.
+- On the unit (plan to be written after approval): take a stock reference scan
+  first (daemon disabled), then run ours with the stock world stopped and again
+  running, compare field by field (names and booleans only, never values in the
+  repo); check `tcp_client_num` with 0, 1 and 2 connections to 4700; confirm UDP
+  4720 has exactly one owner; confirm the imager stays up. The app test is
+  yours: open the app only after confirming Freestar blocks ZWO upgrades
+  (it does, as of `freestar-stock-world`).
+
+## 10. Left to the builder
+
+Exact `Timestamp` formatting, log wording, `host.rs` trait shape, and the
+batch-parsing edge cases beyond R16, provided each is covered by a test.
