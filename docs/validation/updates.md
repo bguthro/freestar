@@ -427,3 +427,25 @@ reason (a known fault the newer build fixes; none is known).
 Also seen: the same repo carries a `bcmdhd.101.10.361.x` tree, "wlan=r892223",
 whose history begins at version 34 (2023-09-14). Stock's driver is `.29`; no
 `.29` commit exists there, so it still has no public source (Task 10 pins `.28`).
+
+## The updater daemon on the unit (OBSERVED 2026-12-06, owner present)
+
+`freestar-updater` (daemons/updater, release `v0.3.1`) replaces `zwoair_updater` on TCP 4350/4361.
+Package `freestar-0.3.1.iscope.sign` (117 MB) built from the tagged tree and verified (`OK 0.3.1`);
+the image build is reproducible (two builds, one sha256).
+
+| Test | Result |
+|---|---|
+| Install v0.3.1 the real way (`enabled` set, `freestar install PKG`) from `0.3.0-3` | `INSTALLED` 00:38:23Z, rebooted into Freestar, `CONFIRMED 0.3.1` 00:39:03Z (40 s after the install's reboot); `previous` `0.3.0-3-g8e38b3e`. The release carrying the daemon needs no `--check` on the old CLI: the gate runs inside `install`. |
+| Bind-first | `ss -ltnp`: `freestar-updater` on `0.0.0.0:4350` and `4361`, started 19:38:49 local before the stock world's `4700` listener; `NRestarts=0`. |
+| ZWO's side | no `zwoair_updater` process at 77 s after boot; the four other stock-world daemons stable (ages 1:04 to 1:17), busiest `zwoair_imager` about 2% CPU in a 10 s `top`. No retry loop observed (design open question 2: answered, none). Why ZWO's start path does not run it was not read (scripts are a researcher's job). |
+| Passive greeting (our own port) | `{"Event":"Version","Timestamp":...,"name":"ASI AIR updater"}` |
+| Dummy ZWO-format package (our bzip2 tar, no ZWO code), uploaded with `freestar-upload` | `Receive complete`, `Update fail a ZWO firmware package: refused on a Freestar scope ... (code 525)`, exit 1; `freestar status` and `~/freestar` identical before and after; staging empty. Repeated after the stall test: the same. |
+| Wrong MD5 (2 MB random, MD5 of other bytes) | `Receive md5 verify_fail` at 0.2 s, `Update fail md5 verify_fail 525`; nothing installed, staging empty. |
+| Stalled upload (50% sent, connection held open) | `Receive recv timeout` at 10.1 s, `Update fail recv timeout 204`; staging empty; a new upload worked at once. |
+| Real upload of `0.3.2-test` (the same root re-signed, never tagged) | `Receive complete`, `Update working` `copy file`, `write disk`, `restart server`; client exit 0 after 152 s (117 MB, with heartbeats; the link outlasted the 15 s idle limit); scope back and `CONFIRMED 0.3.2-test` 00:54:03Z, 190 s after the upload began; `previous` `0.3.1`. |
+| End state | `enabled` removed (stock is the default); `current` `0.3.2-test` confirmed, `previous` `0.3.1`; p3 read back `9752a118...` (the saved image's size from p3, hash matches the saved image). p1, p2, p4 untouched. The `0.3.2-test` root is the same bytes as `0.3.1`: it is a test label only. |
+
+Not tested: whether the Seestar app offers an upgrade to a Freestar scope (design open question 4;
+needs the app, which forces a firmware upgrade, so it is never a test step), the unit's firmware
+number (a read of ZWO's port 4700, not done), and a client that insists on ZWO's signature trailer.

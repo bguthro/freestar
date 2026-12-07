@@ -6,6 +6,8 @@ Freestar's own gate and installer. Design: `docs/superpowers/specs/2026-12-06-up
 plan: `docs/superpowers/plans/2026-12-06-updater-daemon.md`. Wire behaviour comes from
 `seestar-spec` (`spec/updater/`), with rule numbers in the code's comments.
 
+Status: run on a unit 2026-12-06 (`docs/validation/updates.md`, "The updater daemon on the unit").
+
 ## What it does
 
 1. Greets each 4350 connection with the `Version` event (`ASI AIR updater`).

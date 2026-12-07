@@ -9,7 +9,7 @@ in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main
 
 | Daemon | Replaces | Ports | Status |
 |---|---|---|---|
-| [`updater/`](updater/README.md) | `zwoair_updater` | TCP 4350 (JSON), 4361 (raw upload) | built, host-tested; not yet run on the unit |
+| [`updater/`](updater/README.md) | `zwoair_updater` | TCP 4350 (JSON), 4361 (raw upload) | built, host-tested, run on the unit 2026-12-06 (bind-first, upload, refusal) |
 
 Not started: the file server, the guider (4400) and the imager (4700).
 

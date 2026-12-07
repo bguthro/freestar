@@ -1,6 +1,6 @@
 # Freestar updater daemon: the first open replacement for a ZWO daemon
 
-Status: approved by the owner 2026-12-06. Built and host-tested (plan `docs/superpowers/plans/2026-12-06-updater-daemon.md`, Tasks 1 to 6); not yet run on the unit (`docs/superpowers/plans/2026-12-06-updater-daemon-on-unit.md`).
+Status: approved by the owner 2026-12-06. Built and host-tested (plan `docs/superpowers/plans/2026-12-06-updater-daemon.md`, Tasks 1 to 6); run on the unit 2026-12-06 (`docs/superpowers/plans/2026-12-06-updater-daemon-on-unit.md`, results in `docs/validation/updates.md`: bind-first, a real upload, the ZWO-format refusal, a wrong MD5 and a stalled upload all behaved as designed; open question 2 answered, no retry loop).
 Labels as elsewhere: READ (spec or code read), OBSERVED (date), INFERRED,
 unresolved. The wire facts come only from `seestar-spec`
 (`spec/updater/`, `catalog/updater/`, CC0); no ZWO binary, decompilation or
