@@ -1,6 +1,6 @@
 # Freestar discovery daemon: the UDP 4720 `scan_iscope` responder
 
-Status: DRAFT, awaiting owner approval (written 2026-12-07 overnight; nothing
+Status: approved by the owner 2026-12-07 ("Looks good"), including the three binary-derived facts and the is_verified presence check (written 2026-12-07 overnight; nothing
 is built). Labels as elsewhere: READ (spec or code read), OBSERVED (date),
 INFERRED, unresolved. Wire facts come only from `seestar-spec`
 (`spec/transport/lan-discovery/app-scan.md`, `catalog/discovery/`,
