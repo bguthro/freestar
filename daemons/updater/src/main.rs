@@ -32,7 +32,7 @@ fn main() {
     };
     // Bind-first: if something else holds the ports (ZWO's updater, a previous instance), keep
     // trying for a while rather than exit; the unit's TimeoutStartSec bounds the wait.
-    let inst = Arc::new(CommandInstaller { freestar, systemctl, check_timeout: Duration::from_secs(60) });
+    let inst = Arc::new(CommandInstaller { freestar, systemctl, check_timeout: Duration::from_secs(180) });
     let mut result = serve(cfg_clone(&cfg), inst.clone());
     for _ in 0..40 {
         if result.is_ok() {

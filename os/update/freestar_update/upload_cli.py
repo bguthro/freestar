@@ -136,8 +136,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("package")
     ap.add_argument("--port", type=int, default=4350)
     ap.add_argument("--upload-port", type=int, default=4361)
-    ap.add_argument("--timeout", type=float, default=120.0,
-                    help="seconds to wait for the updater to answer (default 120)")
+    ap.add_argument("--timeout", type=float, default=240.0,
+                    help="seconds to wait for the updater to answer (default 240)")
     a = ap.parse_args(argv)
     pkg = Path(a.package)
     if not pkg.is_file():

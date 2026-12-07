@@ -86,3 +86,13 @@ def test_the_readme_does_not_claim_a_refused_package_is_never_written():
     r = (OS / "README.md").read_text()
     assert "nothing is written" not in r
     assert "nothing is installed" in r
+
+
+def test_the_package_check_gets_room_for_a_real_release_on_the_scope():
+    # OBSERVED 2026-12-07: `freestar install --check` of a 117 MB release takes 62.5 s on the S50
+    # (59 s of it CPU). A 60 s limit failed real uploads; the limit needs several times that.
+    m = (CRATE / "src" / "main.rs").read_text()
+    secs = int(re.search(r"check_timeout:\s*Duration::from_secs\((\d+)\)", m).group(1))
+    assert secs >= 180
+    c = (REPO / "os" / "update" / "freestar_update" / "upload_cli.py").read_text()
+    assert float(re.search(r'"--timeout".*?default=([\d.]+)', c, re.S).group(1)) >= 240
