@@ -85,8 +85,10 @@ the port can be taken without touching the imager.
 
 ## 6. Reply field sources
 
-Reference reply OBSERVED 2026-12-07: 343 bytes, no terminator, fields in the
-order below, no `custom_model`. Host sources were checked on the unit the same
+Reference reply OBSERVED 2026-12-07: 343 bytes, no terminator, fields in this
+order: `sn`, `product_model`, `can_star_mode_sel_cam`, `ssid`, `serc`, `bssid`,
+`is_verified`, `tcp_client_num`, `password`, `connect_lock` (the table below is
+grouped by source, not by wire order; the daemon emits the wire order), no `custom_model`. Host sources were checked on the unit the same
 night; only whether a value was found was recorded, never the value.
 
 | Field | Source | Status |
@@ -94,8 +96,8 @@ night; only whether a value was found was recorded, never the value.
 | `sn` | `sn` key in `/home/pi/.ZWO/zwoair_license` (JSON); also the part of `ssid` after `S50_` | OBSERVED: matches the reference |
 | `product_model` | models table row for this board, `product_model` | OBSERVED value for the S50: `Seestar S50` |
 | `can_star_mode_sel_cam` | models table row for this board, `can_star_mode_sel_cam` | OBSERVED value for the S50: `false` |
-| `ssid` | `ssid=` line of `/run/freestar/hostapd.conf` | OBSERVED match |
-| `serc` | `wpa_key_mgmt=` line of that file, raw text | OBSERVED match |
+| `ssid` | `ssid=` line of `/home/pi/wlan0.conf` | OBSERVED match (same line as in Freestar's hostapd copy) |
+| `serc` | `wpa_key_mgmt=` line of `/home/pi/wlan0.conf`, raw text | OBSERVED match |
 | `bssid` | `/sys/class/net/uap0/address` | OBSERVED match |
 | `tcp_client_num` | distinct remote IPs ESTABLISHED to local TCP 4700 in `/proc/net/tcp`, minus the address `localhost` resolves to (spec session-handshake R3/R4) | READ; to be compared on the unit |
 | `connect_lock` | `setting2/imager/connect_lock/is_enable` in `/home/pi/.ZWO/ASIAIR_imager.xml`; element absent means `false` | OBSERVED: element absent on this unit, reference reply `false` |
@@ -155,6 +157,24 @@ out of the reply and logs why; that is the safe failure. It must not fall
 through to the S50 row by accident, so the S50 row matches the exact default
 board string, not the bare `ZWO SeeStar Board` prefix.
 
+**Read access (checked 2026-12-07).** The daemon runs as `pi`, so every source must
+be readable without privilege. Checked: `/home/pi/.ZWO/zwoair_license` (0644 pi),
+`/home/pi/.ZWO/ASIAIR_imager.xml` (0666 pi), `/home/pi/wlan0.conf` (0777 pi),
+`/sys/class/net/uap0/address` and `/proc/device-tree/model` (0444). Not usable:
+`/run/freestar/hostapd.conf` is written 0600 root by `hostapd-conf.sh` and holds
+`wpa_passphrase`, so the daemon reads ZWO's own `/home/pi/wlan0.conf` instead,
+the file that script copies. From it the daemon parses only the `ssid=` and
+`wpa_key_mgmt=` lines, never keeps or logs any other line (it holds the Wi-Fi
+passphrase), and the unit grants no extra read access. If a source is unreadable
+under `pi` at run time, the field is omitted and the log says which file and
+why, never the contents. If `sn` is unreadable, no reply is sent (R8); a missed
+read-permission here makes the scope vanish from the app, so the on-unit test
+checks it first.
+
+**Read on every scan.** Sources are read for each request, not cached at start,
+so a lock the app changes takes effect on the next scan. The device-tree string is
+NUL-terminated; strip the NUL before matching the exact S50 row.
+
 Rule: a field whose source is missing or unreadable is omitted. If `sn` cannot
 be read the daemon sends no reply at all (the app requires a non-empty `sn`, R8),
 and logs why.
@@ -187,11 +207,24 @@ Checked on the unit 2026-12-07 (stock boot, read-only; values never recorded).
   its "not activated" prompt, which is the honest outcome for a unit with no licence).
   It is a presence check, not cryptographic validation, and the doc says so.
 
+**Lock enabled, no stored password.** If the stock imager lets the lock be enabled
+without writing a `password` element, its built-in default becomes the effective
+password and this daemon would send `connect_lock: true` with no `password`; what
+the app does then (crash, lockout, always-fail) is unknown. Handling as written:
+send `connect_lock: true` only when a password is stored, and otherwise omit both
+and log it. The on-unit plan includes a stock-boot step (with the owner) that
+enables the lock in the app and checks whether both XML elements appear, to
+settle this before relying on it.
+
 Items for the owner to confirm:
 
-1. The path names `setting2/imager/connect_lock/{is_enable,password}` came from
-   `strings` on the imager binary. That extends your earlier exception (board
-   strings) by one more class of fact (a settings path name). Please confirm.
+1. Three facts came from the imager binary or its data, beyond the board strings
+   you approved: the settings path names `setting2/imager/connect_lock/{is_enable,password}`;
+   that the imager has a built-in six-digit default password and where it sits;
+   and the hash of the reference reply, which I matched to that default by
+   brute force to learn it is a default, not something you set. Only the first
+   is needed to build; the others explain a stock behaviour this daemon
+   deliberately does not copy. Please confirm all three, or tell me to drop any.
 2. The `is_verified` presence check above, rather than anything stronger.
 
 ## 8. Design of the program
