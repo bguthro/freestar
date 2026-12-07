@@ -125,17 +125,34 @@ itself. Anything the host can report (`sn`, `ssid`, `serc`, `bssid`,
 table values through as opaque strings and booleans and has no
 `if model == ...` logic. No match, or a missing/unparseable table: those fields
 are omitted, with a loud log line, never defaulted. `ssid` is copied from hostapd
-and is not special-cased by model. Initial table: the S50 row only (the one model
-verified on hardware here). Rows for S50 v2, S50 Pro, S30 and S30 Pro are added
-only once confirmed, because the emulator README's values (for example
-`can_star_mode_sel_cam` true on the S30 Pro, `product_model` of `Seestar S30P`)
-come from a simulated board, not a real scope.
+and is not special-cased by model. The initial table is the five rows below.
 
-**Clean-room caution for the owner.** The board-string tokens in that README were
-found by running `strings` on ZWO's binary. For this design I use only the
-mechanism (the model comes from the device-tree string) and the one value
-observed on this unit. If you want the non-S50 rows to stay out until the
-`seestar-spec` repo documents them, that is the plan as written.
+**Source of the board strings (owner direction 2026-12-07).** The owner approved
+using the board strings found by running `strings` on ZWO's imager binary (as
+recorded in the `seestar_alp` emulator README) for the models table. That is a
+documented, deliberate exception to this design's otherwise spec-only rule, and
+it covers only the board-string tokens used to recognise a model, not any
+behaviour. Tokens recorded there: `ZWO SeeStar Board` (S50), `...S50v2 Board`,
+`...S50P Board`, `...S30 Board`, `...S30P Board`. Matching rule: test the more
+specific tokens first (`S50v2`, `S50P`, `S30P`, `S30`) and fall through to the
+plain `ZWO SeeStar Board` S50 row; match on the whole token with its `Board`
+suffix so `S30` cannot match inside `S30P`.
+
+Rows and what is known for each field (the table carries a field only where it is
+known; the rest are left out of that row, so the reply omits them):
+
+| Row | `product_model` | `can_star_mode_sel_cam` | Basis |
+|---|---|---|---|
+| S50 (default) | `Seestar S50` | `false` | OBSERVED on the unit |
+| S50 v2 | not known | not known | token only; add fields when confirmed |
+| S50 Pro | not known | not known | token only |
+| S30 | `Seestar S30` | `false` (INFERRED: baseline) | emulator README, simulated |
+| S30 Pro | `Seestar S30P` | `true` | emulator README, simulated |
+
+The simulated rows are INFERRED until a scope of that model is scanned. An
+unlisted or unknown-field row means the reply carries fewer fields for that
+model, which is the safe failure. An S50 v2 or S50 Pro scope would therefore
+report no `product_model` until its row is completed, and the log says so.
 
 Rule: a field whose source is missing or unreadable is omitted. If `sn` cannot
 be read the daemon sends no reply at all (the app requires a non-empty `sn`, R8),
