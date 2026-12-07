@@ -458,3 +458,40 @@ number (a read of ZWO's port 4700, not done), and a client that insists on ZWO's
 182 s after the upload began; `previous` `0.3.2-test`. The new daemon (with the `--check` timeout and
 the failed-reboot report) holds 4350/4361 (`NRestarts=0`) and the CLI offers `install --check`. p3 read back
 `9752a118...`. `enabled` removed afterwards (stock is the default). A tag is not needed to install a build.
+
+## The file server daemon on the unit (OBSERVED 2026-12-07)
+
+`freestar-fileserver` (`daemons/fileserver`), image `0.3.1-12-g0054d0d` (clean tree, two builds
+byte-identical for the earlier `0.3.1-9`; this one built once), installed on the S50, booted into
+Freestar, and exercised from the host over the LAN. Plan: `docs/superpowers/plans/2026-12-07-fileserver-daemon-on-unit.md`.
+
+**A defect found on the unit.** The first upload (`0.3.1-11-g857bfbb`, 117 MB) failed twice with
+`Update fail the package check timed out (code 525)`. `freestar install --check` of that package takes
+62.5 s on the unit (59 s CPU: signature and hash verification on the ARM core), over the updater's 60 s limit;
+earlier packages had passed by a small margin. Nothing was installed, but each timed-out check left a ~108 MB
+`check-*` directory on p6 (92% full); the two were removed by hand. Fixed: the daemon waits 180 s and the
+upload client 240 s (test `test_the_package_check_gets_room_for_a_real_release_on_the_scope`). The running
+updater had the old limit, so `0.3.1-12` was installed with `freestar install` over SSH; `previous` kept
+`0.3.1-2-ge3f5a2e`. The stale `check-*` directories are still not cleaned by the daemon (deferred minor).
+
+| Check | Result |
+|---|---|
+| Bind-first | `freestar-fileserver` active 22:10:52, the stock world 13 s later (again 22:17:17 and 22:17:29 after a reboot); `*:80` is ours. |
+| Privileges | runs as `pi`; `CapEff` `0x400` (`CAP_NET_BIND_SERVICE` only); `NoNewPrivs 1`; 2 threads, RSS 1.7 MB idle. |
+| ZWO's side (design question 2) | `zwoair_file_server` is not running in the stock world and does not retry: CPU 93% idle, no loop. (Guider and imager run normally.) |
+| `/boot/Image` read-only (question 3) | in the service's mount namespace `touch /boot/Image/.x` fails `Read-only file system`; from the host view the same touch works (control, removed). |
+| Downloads | the album's mp4 (1,001,922 B), its thumbnail and a 4 KB file: sha256 identical to the unit's copies. Headers `application/octet-stream`, `Accept-Ranges: bytes`, unquoted ETag (path, size, mtime seconds). |
+| Range / If-Range | `bytes=100-199` gives 206 with the right bytes; `bytes=99999999999-` 416 with `bytes */1001922`; If-Range with the ETag 206, with a wrong value 200 and the whole file. |
+| Errors | missing file 404 `File not found`; a directory and `/` 404; five traversal forms (`/../`, `%2e%2e`, `..%2f`, `%00`, `/MyWorks/../../`) all 403 `Access forbidden`. |
+| Rate limit | file `65536`: 1 MB at 65,421 B/s (15.3 s); file removed: 4.3 MB/s. |
+| Concurrency | 20 parallel downloads: 20 x 200. |
+| Uploads | PUT and POST (`file` field) 200; read back identical; the files exist only under `/tmp/zwo/Image`; PUT outside `/ai_process` 404; `/ai_process/../` 403; POST without a multipart file 400. |
+| Caps | 70 MB PUT 413 (answered before the body, `Expect: 100-continue`); two 60 MB 200; a third 413; no `.upload-*` left; RAM used matched the stored files. |
+| Reboot | `/tmp/zwo/Image` empty after it; port 80 ours before the stock world. |
+| The owner's images | the `/boot/Image` listing hash (105 files, sizes and mtimes) `e8952ccb…` identical before and after. |
+| SMB | the `EMMC Images` share lists and mounts read-only as guest; `MyWorks`, 103 files. |
+| End state | p3 `9752a118…`; `enabled` removed (stock default); `0.3.1-12-g0054d0d` current, `0.3.1-2-ge3f5a2e` previous. |
+
+Not tested: `GET /ai_process/upload.txt` with a real file (it needs a file written to the owner's p8;
+the no-file case is 404); restarting the daemon while the stock world runs and watching who gets port 80;
+the 5 s idle close with `nc`. The image store holds one album entry, so downloads were 1 MB, not tens of MB.

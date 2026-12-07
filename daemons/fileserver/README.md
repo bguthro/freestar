@@ -7,7 +7,7 @@ plan: `docs/superpowers/plans/2026-12-07-fileserver-daemon.md`. Behaviour comes 
 (`spec/files-and-album.md`, "HTTP 80" and "HTTP download limiting"), with its rule numbers in the
 code's comments. It reads no ZWO binary, script or decompilation.
 
-Status: built and host-tested; not yet run on a unit.
+Status: built, host-tested, and run on the unit 2026-12-07 (bind-first, downloads, uploads; see `docs/validation/updates.md`).
 
 ## What it does
 
