@@ -19,6 +19,9 @@ impl Rig {
         Rig::with(5000, 16, 20_000)
     }
     fn with(idle_ms: u64, max_conns: usize, rate_reread_ms: u64) -> Rig {
+        Rig::build(idle_ms, max_conns, rate_reread_ms, (64 << 20, 128 << 20), &|_| {})
+    }
+    fn build(idle_ms: u64, max_conns: usize, rate_reread_ms: u64, caps: (u64, u64), prepare: &dyn Fn(&Path)) -> Rig {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
         let dir = std::env::temp_dir().join(format!("fsf-srv-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
@@ -27,6 +30,7 @@ impl Rig {
         std::fs::create_dir_all(image.join("MyWorks")).unwrap();
         std::fs::create_dir_all(tmp.join("zwo")).unwrap();
         std::fs::write(dir.join("secret.txt"), b"TOP SECRET").unwrap();
+        prepare(&tmp);
         let cfg = Config {
             listen: "127.0.0.1:0".parse().unwrap(),
             image_root: image.clone(),
@@ -35,6 +39,8 @@ impl Rig {
             max_conns,
             max_requests: 5,
             rate_reread: Duration::from_millis(rate_reread_ms),
+            max_upload_file: caps.0,
+            max_upload_dir: caps.1,
         };
         let h = serve(cfg).unwrap();
         Rig { h: Some(h), dir, image, tmp }
@@ -241,7 +247,9 @@ fn a_head_dribbled_one_byte_at_a_time_is_dropped_and_others_are_served() {
             if slow.write_all(b"a").is_err() || t.elapsed() > Duration::from_secs(5) {
                 break;
             }
-            slow.set_read_timeout(Some(Duration::from_millis(1))).unwrap();
+            if slow.set_read_timeout(Some(Duration::from_millis(1))).is_err() {
+                break; // the server already closed it (macOS refuses the call on a closed socket)
+            }
             let mut b = [0u8; 1];
             if let Ok(0) = slow.read(&mut b) {
                 break;
@@ -376,5 +384,223 @@ fn nothing_is_written_to_the_image_root() {
     c = rig.conn();
     c.write_all(b"PUT /MyWorks/evil HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\nabcd").unwrap();
     let _ = read_head(&mut c);
+    assert_eq!(snapshot(&rig.image), before);
+}
+
+// ---------------------------------------------------------------- uploads (Task 3)
+
+impl Rig {
+    fn up(&self) -> PathBuf {
+        self.tmp.join("zwo").join("Image")
+    }
+    fn with_caps(file: u64, dir: u64) -> Rig {
+        Rig::build(5000, 16, 20_000, (file, dir), &|_| {})
+    }
+    fn upload_files(&self) -> Vec<String> {
+        let mut v = vec![];
+        let mut stack = vec![self.up()];
+        while let Some(d) = stack.pop() {
+            if let Ok(rd) = std::fs::read_dir(&d) {
+                for e in rd.flatten() {
+                    if e.path().is_dir() {
+                        stack.push(e.path());
+                    } else {
+                        v.push(e.path().strip_prefix(self.up()).unwrap().display().to_string());
+                    }
+                }
+            }
+        }
+        v.sort();
+        v
+    }
+}
+
+fn put(s: &mut TcpStream, path: &str, body: &[u8]) -> Resp {
+    s.write_all(format!("PUT {path} HTTP/1.1\r\nHost: x\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).unwrap();
+    s.write_all(body).unwrap();
+    read_resp(s, false)
+}
+
+fn multipart(boundary: &str, name: &str, filename: &str, content: &[u8]) -> Vec<u8> {
+    let mut b = format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"; filename=\"{filename}\"\r\nContent-Type: application/octet-stream\r\n\r\n").into_bytes();
+    b.extend_from_slice(content);
+    b.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    b
+}
+
+fn post(s: &mut TcpStream, content_type: &str, body: &[u8]) -> Resp {
+    s.write_all(format!("POST /ai_process HTTP/1.1\r\nHost: x\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).unwrap();
+    s.write_all(body).unwrap();
+    read_resp(s, false)
+}
+
+#[test]
+fn put_stores_a_file_and_get_returns_it() {
+    let rig = Rig::new();
+    let d = data(30_000);
+    let r = put(&mut rig.conn(), "/ai_process/a.bin", &d);
+    assert_eq!((r.status, r.body.len()), (200, 0));
+    assert_eq!(r.h("content-type"), Some("text/plain"));
+    assert_eq!(std::fs::read(rig.up().join("a.bin")).unwrap(), d);
+    let g = get(&mut rig.conn(), "/ai_process/a.bin", "");
+    assert_eq!((g.status, g.body), (200, d));
+    assert_eq!(rig.upload_files(), vec!["a.bin"]);
+}
+
+#[test]
+fn put_is_atomic() {
+    let rig = Rig::new();
+    let mut c = rig.conn();
+    c.write_all(b"PUT /ai_process/half.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 100000\r\n\r\n").unwrap();
+    c.write_all(&data(50_000)).unwrap();
+    drop(c); // the connection is cut half way
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(rig.upload_files().is_empty(), "{:?}", rig.upload_files());
+}
+
+#[test]
+fn put_traversal_is_403_and_writes_nothing() {
+    let rig = Rig::new();
+    let before = snapshot(&rig.dir);
+    for p in ["/ai_process/../x", "/ai_process/%2e%2e/x", "/ai_process//../x", "/ai_process/a%5cb", "/ai_process/..%2f..%2fx", "/ai_process/"] {
+        let r = put(&mut rig.conn(), p, b"evil");
+        assert_eq!((r.status, &r.body[..]), (403, &b"Access forbidden"[..]), "{p}");
+    }
+    assert_eq!(snapshot(&rig.dir), before);
+}
+
+#[test]
+fn put_nested_paths_stay_inside_the_upload_dir() {
+    let rig = Rig::new();
+    assert_eq!(put(&mut rig.conn(), "/ai_process/sub/dir/f.bin", b"nested").status, 200);
+    assert_eq!(std::fs::read(rig.up().join("sub/dir/f.bin")).unwrap(), b"nested");
+    assert_eq!(get(&mut rig.conn(), "/ai_process/sub/dir/f.bin", "").body, b"nested");
+}
+
+#[test]
+fn put_caps() {
+    let rig = Rig::with_caps(1000, 3000);
+    assert_eq!(put(&mut rig.conn(), "/ai_process/big.bin", &data(1001)).status, 413);
+    assert!(rig.upload_files().is_empty());
+    for i in 0..3 {
+        assert_eq!(put(&mut rig.conn(), &format!("/ai_process/f{i}.bin"), &data(900)).status, 200, "{i}");
+    }
+    let r = put(&mut rig.conn(), "/ai_process/f3.bin", &data(900));
+    assert_eq!(r.status, 413, "the directory total would pass 3000");
+    assert_eq!(rig.upload_files(), vec!["f0.bin", "f1.bin", "f2.bin"], "no partial file and no temporary left");
+    // a body longer than it declared is cut at the declared length
+    let mut c = rig.conn();
+    c.write_all(b"PUT /ai_process/cut.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 10\r\nConnection: close\r\n\r\n0123456789ABCDEFGHIJ").unwrap();
+    let _ = read_head(&mut c);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(std::fs::read(rig.up().join("cut.bin")).unwrap_or_default(), b"0123456789");
+}
+
+#[test]
+fn framing_is_strict() {
+    let rig = Rig::new();
+    let status = |raw: &str| {
+        let mut c = rig.conn();
+        c.write_all(raw.as_bytes()).unwrap();
+        read_head(&mut c).map(|(s, _)| s)
+    };
+    assert_eq!(status("PUT /ai_process/a HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n"), Some(501));
+    assert_eq!(status("PUT /ai_process/a HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\nContent-Length: 4\r\n\r\nabcd"), Some(400));
+    assert_eq!(status("PUT /ai_process/a HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nContent-Length: 5\r\n\r\nabcd"), Some(400));
+    assert_eq!(status("PUT /ai_process/a HTTP/1.1\r\nHost: x\r\nContent-Length: 99999999999999999999999\r\n\r\n"), Some(400));
+    assert_eq!(status("PUT /ai_process/a HTTP/1.1\r\nHost: x\r\n\r\n"), Some(411));
+    assert_eq!(status("PUT /ai_process/a HTTP/1.1\r\nHost: x\r\nContent-Length: -1\r\n\r\n"), Some(400));
+    assert!(rig.upload_files().is_empty());
+    // Expect: 100-continue is answered before the body is read
+    let mut c = rig.conn();
+    c.write_all(b"PUT /ai_process/e.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\nExpect: 100-continue\r\n\r\n").unwrap();
+    assert_eq!(read_head(&mut c).unwrap().0, 100);
+    c.write_all(b"abcd").unwrap();
+    assert_eq!(read_resp(&mut c, false).status, 200);
+    assert_eq!(std::fs::read(rig.up().join("e.bin")).unwrap(), b"abcd");
+    // ... and an upload that will be refused never gets a 100
+    let small = Rig::with_caps(10, 100);
+    let mut c = small.conn();
+    c.write_all(b"PUT /ai_process/e.bin HTTP/1.1\r\nHost: x\r\nContent-Length: 50\r\nExpect: 100-continue\r\n\r\n").unwrap();
+    assert_eq!(read_head(&mut c).unwrap().0, 413);
+}
+
+#[test]
+fn post_multipart_stores_the_file_part() {
+    let rig = Rig::with_caps(1000, 100_000);
+    let ct = "multipart/form-data; boundary=BB";
+    let r = post(&mut rig.conn(), ct, &multipart("BB", "file", "shot.jpg", b"JPEGDATA"));
+    assert_eq!(r.status, 200);
+    assert_eq!(std::fs::read(rig.up().join("shot.jpg")).unwrap(), b"JPEGDATA");
+    let r = post(&mut rig.conn(), ct, &multipart("BB", "other", "x.jpg", b"D"));
+    assert_eq!((r.status, &r.body[..]), (400, &b"No file uploaded"[..]));
+    assert_eq!(post(&mut rig.conn(), "text/plain", b"hello").status, 400);
+    assert_eq!(post(&mut rig.conn(), "multipart/form-data; boundary=BB", b"not multipart at all").status, 400);
+    let r = post(&mut rig.conn(), ct, &multipart("BB", "file", "a/b.jpg", b"D"));
+    assert_eq!((r.status, &r.body[..]), (403, &b"Access forbidden"[..]));
+    assert_eq!(post(&mut rig.conn(), ct, &multipart("BB", "file", "big.jpg", &data(2000))).status, 413);
+    assert_eq!(rig.upload_files(), vec!["shot.jpg"], "refusals leave nothing behind, not even a temporary");
+}
+
+#[test]
+fn concurrent_uploads_of_the_same_name_leave_one_complete_file() {
+    let rig = Rig::new();
+    let addr = rig.h.as_ref().unwrap().addr;
+    let threads: Vec<_> = (0..8u8)
+        .map(|i| {
+            std::thread::spawn(move || {
+                let mut c = TcpStream::connect(addr).unwrap();
+                c.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+                put(&mut c, "/ai_process/same.bin", &vec![i + 1; 200_000]).status
+            })
+        })
+        .collect();
+    for t in threads {
+        assert_eq!(t.join().unwrap(), 200);
+    }
+    let got = std::fs::read(rig.up().join("same.bin")).unwrap();
+    assert_eq!(got.len(), 200_000);
+    assert!(got.iter().all(|b| *b == got[0]), "a mixture of two uploads");
+    assert_eq!(rig.upload_files(), vec!["same.bin"], "no temporary left");
+}
+
+#[test]
+fn upload_txt_resolution() {
+    let rig = Rig::new();
+    let get_txt = |rig: &Rig| get(&mut rig.conn(), "/ai_process/upload.txt", "");
+    assert_eq!(get_txt(&rig).status, 404);
+    std::fs::create_dir_all(rig.image.join("ai_process")).unwrap();
+    std::fs::write(rig.image.join("ai_process/upload.txt"), b"FROM IMAGE STORE").unwrap();
+    assert_eq!(get_txt(&rig).body, b"FROM IMAGE STORE");
+    std::fs::create_dir_all(rig.up()).unwrap();
+    std::fs::write(rig.up().join("upload.txt"), b"FROM TMP").unwrap();
+    assert_eq!(get_txt(&rig).body, b"FROM TMP", "the upload directory wins");
+    std::fs::remove_file(rig.up().join("upload.txt")).unwrap();
+    std::fs::remove_file(rig.image.join("ai_process/upload.txt")).unwrap();
+    let r = get_txt(&rig);
+    assert_eq!((r.status, &r.body[..]), (404, &b"File not found"[..]));
+}
+
+#[test]
+fn startup_clears_only_stale_temporaries() {
+    let rig = Rig::build(5000, 16, 20_000, (64 << 20, 128 << 20), &|tmp| {
+        let up = tmp.join("zwo/Image");
+        std::fs::create_dir_all(up.join("keepdir")).unwrap();
+        std::fs::write(up.join(".upload-1-1"), b"stale").unwrap();
+        std::fs::write(up.join("keep.bin"), b"keep").unwrap();
+        std::fs::create_dir_all(up.join(".upload-dir")).unwrap();
+    });
+    assert_eq!(rig.upload_files(), vec!["keep.bin"]);
+    assert!(rig.up().join("keepdir").is_dir() && rig.up().join(".upload-dir").is_dir());
+}
+
+#[test]
+fn uploads_never_touch_the_image_root() {
+    let rig = Rig::new();
+    rig.file("MyWorks/pic.jpg", &data(100));
+    let before = snapshot(&rig.image);
+    put(&mut rig.conn(), "/ai_process/x.bin", b"1");
+    post(&mut rig.conn(), "multipart/form-data; boundary=BB", &multipart("BB", "file", "y.bin", b"2"));
+    put(&mut rig.conn(), "/MyWorks/evil.bin", b"3");
     assert_eq!(snapshot(&rig.image), before);
 }

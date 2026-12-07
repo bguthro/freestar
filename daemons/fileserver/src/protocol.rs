@@ -185,8 +185,10 @@ pub struct FilePart {
 pub enum MultipartError {
     /// The body has no part named `file`.
     NoFile,
-    /// Not a well-formed multipart body, or a bad file name.
+    /// Not a well-formed multipart body.
     Malformed,
+    /// The file part's name is empty, hidden or holds a separator.
+    BadName,
     TooLarge,
     Io,
 }
@@ -355,7 +357,7 @@ pub fn read_file_part<R: Read, W: Write>(r: R, boundary: &str, limit: u64, mut o
             src.buf.splice(0..0, b"\r\n".iter().copied());
         }
         if name.as_deref() == Some("file") {
-            let filename = filename.filter(|n| safe_filename(n)).ok_or(MultipartError::Malformed)?;
+            let filename = filename.filter(|n| safe_filename(n)).ok_or(MultipartError::BadName)?;
             let len = src.scan(&delim, Some(&mut out), limit)?;
             return Ok(FilePart { filename, len });
         }
@@ -495,7 +497,7 @@ mod tests {
         // hostile file names
         for name in ["a/b", "a\\b", ".hidden", "", "..", "x\u{0}y"] {
             let b = body(&format!("--abc\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\n\nD\n--abc--\n"));
-            assert_eq!(read(&b, 100).0.unwrap_err(), MultipartError::Malformed, "{name:?}");
+            assert_eq!(read(&b, 100).0.unwrap_err(), MultipartError::BadName, "{name:?}");
         }
         // a "filename" that equals "file" is not the field name
         let b = body("--abc\nContent-Disposition: form-data; name=\"other\"; filename=\"file\"\n\nD\n--abc--\n");
