@@ -1,0 +1,7 @@
+[
+  {"match": "S50P Board", "fields": {"product_model": "Seestar S50P", "can_star_mode_sel_cam": true}},
+  {"match": "S30P Board", "fields": {"product_model": "Seestar S30P", "can_star_mode_sel_cam": true}},
+  {"match": "S30 Board", "fields": {"product_model": "Seestar S30", "can_star_mode_sel_cam": false}},
+  {"match": "ZWO SeeStar Board V0.1 (Rockchip-RV1126-Linux)", "exact": true,
+   "fields": {"product_model": "Seestar S50", "can_star_mode_sel_cam": false}}
+]

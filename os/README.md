@@ -195,6 +195,19 @@ and ZWO's own file server cannot. It serves `/boot/Image` read-only and writes o
 tests are as for the updater: vendored crate (`httparse`), offline cross-build in `os/build.sh`,
 `cd daemons/fileserver && cargo test`.
 
+### The discovery daemon (freestar-discovery)
+
+`freestar-discovery` answers the phone app's LAN scan (`scan_iscope` on UDP 4720) in place of the
+stock imager's responder: a Rust program (`daemons/discovery/`, written from `seestar-spec`, with
+the owner's recorded exceptions for board strings and the lock's setting path names) that builds
+each reply from the host (licence, AP configuration, interface address, the settings file, the
+kernel's socket table), never from a ZWO daemon. `freestar-discovery.service` starts before the
+stock world, as user `pi` with no capability, so it holds UDP 4720 first; the stock imager carries
+on without that port (OBSERVED 2026-12-07). It runs only under a Freestar boot: on a stock boot
+ZWO's own responder answers. Which model the scope is comes from `/proc/device-tree/model` looked
+up in `/usr/lib/freestar/models.json` (data, so a new model is a new row). A field with no source
+is left out of the reply. Tests: `cd daemons/discovery && cargo test`.
+
 ## Versions
 
 Releases are numbered `0.MINOR.PATCH` (pre-1.0), taken from git tags (decided

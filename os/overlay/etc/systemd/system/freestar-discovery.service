@@ -1,0 +1,29 @@
+[Unit]
+Description=Freestar: the LAN discovery responder on UDP 4720 (replaces the stock imager's scan reply)
+# Starts before the stock world so it holds UDP 4720 first: ZWO's imager then cannot bind it (it
+# carries on without that port; OBSERVED 2026-12-07). It binds 0.0.0.0, so it needs no interface up.
+# It reads the licence and settings under /home/pi, so wait for that mount.
+Before=freestar-stock-world.service
+After=home-pi.mount local-fs.target
+
+[Service]
+# Type=notify: the daemon sends READY=1 after it has bound the port, so "Before=" above means the
+# port is held, not merely that the process started. It keeps retrying the bind for 20 s if
+# something else (a previous instance, ZWO's imager) holds it, and never shares the port.
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=30
+# Unprivileged and with no capability: port 4720 is above 1024, and every source it reads
+# (/home/pi/.ZWO, /home/pi/wlan0.conf, /sys, /proc) is readable by pi. It writes nothing.
+User=pi
+NoNewPrivileges=yes
+# /usr, /boot and /etc are read-only to it.
+ProtectSystem=full
+ExecStart=/usr/lib/freestar/freestar-discovery
+# It must always come back, and never give up: a daemon that stays down leaves scans unanswered.
+Restart=always
+RestartSec=2
+StartLimitIntervalSec=0
+
+[Install]
+WantedBy=multi-user.target
