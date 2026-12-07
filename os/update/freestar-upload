@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""freestar-upload HOST PACKAGE [--port 4350 --upload-port 4361 --timeout 120]
+Send a release package to a scope's updater and follow its events. See freestar_update/upload_cli.py."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from freestar_update.upload_cli import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:]))
