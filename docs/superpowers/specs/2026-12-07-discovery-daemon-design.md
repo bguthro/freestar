@@ -98,9 +98,9 @@ night; only whether a value was found was recorded, never the value.
 | `serc` | `wpa_key_mgmt=` line of that file, raw text | OBSERVED match |
 | `bssid` | `/sys/class/net/uap0/address` | OBSERVED match |
 | `tcp_client_num` | distinct remote IPs ESTABLISHED to local TCP 4700 in `/proc/net/tcp`, minus the address `localhost` resolves to (spec session-handshake R3/R4) | READ; to be compared on the unit |
-| `is_verified` | unresolved: activation state; candidate is presence of a valid license file | unresolved |
-| `connect_lock` | unresolved: reference was `false` | unresolved |
-| `password` | unresolved: no host file contains the reference hash, and it is not the MD5 of common defaults | unresolved |
+| `connect_lock` | `setting2/imager/connect_lock/is_enable` in `/home/pi/.ZWO/ASIAIR_imager.xml`; element absent means `false` | OBSERVED: element absent on this unit, reference reply `false` |
+| `password` | MD5 hex of `setting2/imager/connect_lock/password` in the same file, sent only when the lock is enabled and that value is present; otherwise omitted | READ (spec R13); path names from the imager binary's strings; not yet seen set |
+| `is_verified` | always sent: `true` when `/home/pi/.ZWO/zwoair_license` parses as JSON and its `sn` equals the unit's `sn`, else `false` | INFERRED; not a cryptographic check (see §7) |
 | `custom_model` | none | omit |
 | `Timestamp` | seconds since daemon start, 9 fractional digits | INFERRED |
 
@@ -159,13 +159,40 @@ Rule: a field whose source is missing or unreadable is omitted. If `sn` cannot
 be read the daemon sends no reply at all (the app requires a non-empty `sn`, R8),
 and logs why.
 
-## 7. Open questions (none block approval)
+## 7. How `connect_lock`, `password` and `is_verified` were resolved
 
-1. **`password`, `connect_lock`, `is_verified`.** No host source found. Per your
-   point about not hard-coding, these are **omitted** (never constants in the
-   program). If the app then refuses to list the scope, the fix goes in the device
-   models-table field or a real host source, decided with you at that point. Resolved by owner
-   direction 2026-12-07 (constants not hard-coded); the fallback is still open.
+Checked on the unit 2026-12-07 (stock boot, read-only; values never recorded).
+
+- **Where the lock lives.** The spec says `connect_lock` and the connection
+  password are stored settings (`device-state-and-settings.md`, "stored
+  persistently"). The imager binary names them `setting2/imager/connect_lock/is_enable`
+  and `.../password`, and the settings file stores `setting2/imager/...` as nested
+  XML elements (`<guest_enable type="8" date="...">false</guest_enable>`). On this unit
+  `ASIAIR_imager.xml` has no `connect_lock` element, so the lock is at its default
+  (off) and no password is stored. That agrees with the reference reply
+  (`connect_lock` false).
+- **Why the reference reply still carried a `password`.** Its hash is the MD5 of a
+  six-digit default that is built into ZWO's imager (that digit string also sits
+  next to the `connect_lock/password` path name in the binary). The stock imager
+  sends it even with the lock off. The spec says the app compares it only when
+  `connect_lock` is true (R13), so this daemon **omits `password` unless a lock is
+  enabled and a password is stored**, and never ships ZWO's default. The on-unit
+  test with the phone app confirms the app copes with it absent.
+- **`is_verified` cannot simply be omitted.** R10: for a source address ending in
+  `.1` (the unit acting as access point) the app reads it, and "a missing value can
+  crash the thread". So it is always sent. The real check (`pi_is_verified`) runs
+  ZWO's signature utilities; reproducing it is out of scope. This daemon reports
+  `true` when the licence file is present, parses, and carries the same `sn`, which
+  is how a normally activated unit looks, and `false` otherwise (the app then shows
+  its "not activated" prompt, which is the honest outcome for a unit with no licence).
+  It is a presence check, not cryptographic validation, and the doc says so.
+
+Items for the owner to confirm:
+
+1. The path names `setting2/imager/connect_lock/{is_enable,password}` came from
+   `strings` on the imager binary. That extends your earlier exception (board
+   strings) by one more class of fact (a settings path name). Please confirm.
+2. The `is_verified` presence check above, rather than anything stronger.
 
 ## 8. Design of the program
 
