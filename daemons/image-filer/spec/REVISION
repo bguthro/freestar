@@ -1,0 +1,3 @@
+Copied from the seestar-spec repository (https://github.com/zmerlynn/seestar-spec, CC0 1.0), commit cb1c987, on 2026-12-07:
+catalog/files/ and catalog/common/ (here spec/catalog/files/ and spec/catalog/common/, the latter because the method cards refer to it), and spec/media/files-and-album.md, spec/media/image-sockets.md and spec/control/errors.md (here spec/media/ and spec/control/).
+Do not edit these files: fix our behaviour instead, or report the spec gap to its maintainers.
