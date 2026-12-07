@@ -495,3 +495,27 @@ updater had the old limit, so `0.3.1-12` was installed with `freestar install` o
 Not tested: `GET /ai_process/upload.txt` with a real file (it needs a file written to the owner's p8;
 the no-file case is 404); restarting the daemon while the stock world runs and watching who gets port 80;
 the 5 s idle close with `nc`. The image store holds one album entry, so downloads were 1 MB, not tens of MB.
+
+## Port-carving probe (OBSERVED 2026-12-07)
+
+Question: does the stock guider or imager survive Freestar holding one of its ports first? Plan:
+`docs/superpowers/plans/2026-12-07-port-carving-probe.md`. Freestar `0.3.1-12-g0054d0d`, booted into Freestar,
+the stock world stopped, a throwaway holder (`os/dev/port-holder.py`: binds, logs, closes any connection,
+answers nothing) started, the world started again. Owners checked with `ss -p` each time (an early
+`SO_REUSEADDR` worry for UDP was settled that way: only the holder owned 4720).
+
+| Held first | Stock result | Evidence |
+|---|---|---|
+| nothing (control) | all ports up within ~10 s | PIDs stable at 60 s; 4400 imager-guider link up |
+| UDP 4720 (imager discovery) | **carries on** | imager alive, same PID at 130 s; 4700/4701/4800/4801 up; 4400 link up; nothing touched the holder |
+| TCP 4030 + 4040 (guider serial bridge) | **carries on** | guider same PID at 60 s; 4400 and 4500 up; link up; no loop |
+| TCP 4801 (imager file methods) | **carries on** | imager same PID at 60 s; other ports up; link up |
+| TCP 4700 (imager control; negative control) | **restart loop, degraded** | imager PIDs 2295, 1561, 2038 over 2 min, ~100% CPU; 4701/4800/4801/4720 never up; 4400 link never made |
+
+Reading: the imager and guider tolerate losing UDP 4720, TCP 4801 and TCP 4030/4040, so single-port daemons
+for those are possible. They do **not** tolerate losing 4700, and the loop burns a core. "Carries on" means the
+process stays up and its other ports and the guider link stay up for 1 to 2 minutes; it does not show that
+every feature of that process still works without the port. The guider's mount control without its serial bridge
+was not exercised (nothing was sent to any ZWO port). Ports 4400, 4500, 4701 and 4800 were not held.
+End state: world restarted normally, every port ZWO's, holders and `/tmp` probe files removed, p3 `9752a118…`,
+`enabled` unset (stock default); the unit is still in the Freestar boot it was armed for.
