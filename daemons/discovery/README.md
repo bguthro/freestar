@@ -9,7 +9,7 @@ comments. Two recorded exceptions to the spec-only rule, both approved by the ow
 the board strings used to recognise a model, and the settings path names
 `setting2/imager/connect_lock/{is_enable,password}`.
 
-Status: built and host-tested; not yet run on the unit.
+Status: built, host-tested, and run on the unit 2026-12-07 (bind-first, parity with the stock reply, hostile datagrams, restarts, phone app, connection lock); see `docs/validation/updates.md`.
 
 ## What it does
 

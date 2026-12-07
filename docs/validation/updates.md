@@ -519,3 +519,35 @@ every feature of that process still works without the port. The guider's mount c
 was not exercised (nothing was sent to any ZWO port). Ports 4400, 4500, 4701 and 4800 were not held.
 End state: world restarted normally, every port ZWO's, holders and `/tmp` probe files removed, p3 `9752a118…`,
 `enabled` unset (stock default); the unit is still in the Freestar boot it was armed for.
+
+## The discovery daemon on the unit (OBSERVED 2026-12-07, owner present for the app steps)
+
+Plan: `docs/superpowers/plans/2026-12-07-discovery-daemon-on-unit.md`. Freestar `0.3.1-32-g9e40a17`
+(a package built from the commit after the code; the root image is the code of `aee575e`), armed with
+`enabled` for the install, removed afterwards. Replies stayed in the scratch area and were deleted.
+
+- **Bind-first.** `freestar-discovery` (user `pi`, no capabilities, NoNewPrivs) owned UDP 4720 while the stock
+  imager ran with 4700 and 4400 up. The journal had no `omitting` or panic lines, so `pi` could read every source.
+- **Parity.** Against the stock reply (taken first, on stock): every field present and equal and the same key
+  order, except `password`, which we omit by design (296 bytes against 344). The reply was identical with the
+  stock world stopped.
+- **`tcp_client_num`.** 0, 1, 1, 0 as connections came and went; two connections from one host count once.
+  Two distinct hosts were **not** tried (one client host only).
+- **Hostile datagrams.** No terminator, unknown method, different-case method, junk, an 8 KB datagram, an
+  empty batch and a 4-byte line got silence. No `id` got code 200, a non-string method got code 100. Fifty scans
+  in one datagram got 8 replies. Same PID throughout, no panics, a valid scan still answered.
+- **Restarts.** A service restart answered within seconds on a new PID. A second hand-started instance kept
+  retrying and never shared the port; the service stayed active.
+- **Phone app under Freestar (owner).** The scope was listed and connecting worked. No "not activated" or lock
+  prompt appeared. No firmware update was accepted. Not checked: the app's display of the model name.
+- **Connection lock on stock (owner).** The app calls it **Device Lock** (Me page, Assistive Features). Off at
+  the start: no `connect_lock` element, reply `connect_lock` false. On: `connect_lock` holds `is_enable`
+  (`true`) and `password` (stored as plain text, not a hash), and the stock reply carried `connect_lock` true
+  and a `password` equal to the MD5 of the stored password, which is what the daemon sends. Off again: both
+  elements stay, `is_enable` is `false`, the password stays stored, and the stock reply still carries a
+  `password` (our daemon omits it, the recorded deviation).
+- **Not observed.** The lock enabled with *no* stored password: the app wrote both elements together, so the
+  daemon's "enabled without a password omits both" rule is covered by host tests only. The daemon's reply with
+  the lock on was not compared on the unit (the lock was on only during the stock boot).
+- **End state.** `enabled` removed, the scope on the stock boot (root on p6, no `freestar-discovery`), p3
+  `9752a118…`, scratch `.raw` files deleted. The settings file keeps the lock element with `is_enable` false.
