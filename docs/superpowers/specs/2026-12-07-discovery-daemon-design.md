@@ -112,7 +112,7 @@ data file and no daemon change.
 research, not the clean-room spec) records that the stock imager picks its model
 at runtime from `/proc/device-tree/model`, one binary for the whole lineup, and
 that the board string differs per model (S50: `ZWO SeeStar Board ...`; others
-carry an `S50v2`, `S50P`, `S30` or `S30P` token). On this unit the S50 string is
+carry an `S50P`, `S30` or `S30P` token; an S50 v2 token also exists and is not supported). On this unit the S50 string is
 OBSERVED (`ZWO SeeStar Board V0.1 (Rockchip-RV1126-Linux)`). So the host does
 report the model, and my earlier note that it could not was wrong. The daemon
 therefore reads `/proc/device-tree/model` and looks it up in a **models table**,
@@ -132,11 +132,11 @@ using the board strings found by running `strings` on ZWO's imager binary (as
 recorded in the `seestar_alp` emulator README) for the models table. That is a
 documented, deliberate exception to this design's otherwise spec-only rule, and
 it covers only the board-string tokens used to recognise a model, not any
-behaviour. Tokens recorded there: `ZWO SeeStar Board` (S50), `...S50v2 Board`,
-`...S50P Board`, `...S30 Board`, `...S30P Board`. Matching rule: test the more
-specific tokens first (`S50v2`, `S50P`, `S30P`, `S30`) and fall through to the
-plain `ZWO SeeStar Board` S50 row; match on the whole token with its `Board`
-suffix so `S30` cannot match inside `S30P`.
+behaviour. Tokens used: `ZWO SeeStar Board` (S50), `...S50P Board`, `...S30 Board`,
+`...S30P Board`. Matching rule: test the more
+specific tokens first (`S50P`, `S30P`, `S30`), then the S50 row, which matches
+the exact default board string. Each token is matched with its `Board` suffix so
+`S30` cannot match inside `S30P`.
 
 Rows and what is known for each field (the table carries a field only where it is
 known; the rest are left out of that row, so the reply omits them):
@@ -144,15 +144,16 @@ known; the rest are left out of that row, so the reply omits them):
 | Row | `product_model` | `can_star_mode_sel_cam` | Basis |
 |---|---|---|---|
 | S50 (default) | `Seestar S50` | `false` | OBSERVED on the unit |
-| S50 v2 | not known | not known | token only; add fields when confirmed |
-| S50 Pro | not known | not known | token only |
+| S50 Pro | `Seestar S50P` | `true` | owner, 2026-12-07 |
 | S30 | `Seestar S30` | `false` (INFERRED: baseline) | emulator README, simulated |
 | S30 Pro | `Seestar S30P` | `true` | emulator README, simulated |
 
-The simulated rows are INFERRED until a scope of that model is scanned. An
-unlisted or unknown-field row means the reply carries fewer fields for that
-model, which is the safe failure. An S50 v2 or S50 Pro scope would therefore
-report no `product_model` until its row is completed, and the log says so.
+The simulated rows are INFERRED until a scope of that model is scanned. A
+board string that matches no row (an S50 v2 included, which is deliberately not
+supported, owner 2026-12-07) leaves `product_model` and `can_star_mode_sel_cam`
+out of the reply and logs why; that is the safe failure. It must not fall
+through to the S50 row by accident, so the S50 row matches the exact default
+board string, not the bare `ZWO SeeStar Board` prefix.
 
 Rule: a field whose source is missing or unreadable is omitted. If `sn` cannot
 be read the daemon sends no reply at all (the app requires a non-empty `sn`, R8),
