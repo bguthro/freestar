@@ -114,6 +114,8 @@ fn fits_file(env: &Env, id: i64, name: &Option<String>, compress: bool) -> Respo
     if !compress {
         return file_reply(env, ReplyKind::File { compressed: false }, id, &path, 0).unwrap_or_else(|| err(id, protocol::text::OPEN_FILE_FAILED));
     }
+    // The whole file is held in memory to compress it: one at a time, like a conversion.
+    let _guard = imaging::convert_lock();
     let Ok((file, len)) = env.store.open_range(&path, 0) else { return err(id, protocol::text::OPEN_FILE_FAILED) };
     if len > imaging::MAX_INPUT as u64 {
         return err(id, protocol::text::FAIL_TO_OPERATE);

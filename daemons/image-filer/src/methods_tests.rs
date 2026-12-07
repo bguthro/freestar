@@ -328,3 +328,24 @@ fn conversions_run_one_at_a_time() {
     drop(held);
     assert_eq!(t.join().unwrap(), 4);
 }
+
+#[test]
+fn compressing_a_fits_file_waits_for_the_conversion_lock_too() {
+    // Reading a whole file into memory to compress it is as heavy as a conversion: they share one lock,
+    // or sixteen clients could hold 128 MiB each on a unit with 1750 MB.
+    let d = TempDir::new();
+    d.write("MyWorks/a.fit", &vec![1u8; 10_000]);
+    let e = std::sync::Arc::new(env(&d));
+    let held = imaging::convert_lock();
+    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (e2, d2) = (e.clone(), done.clone());
+    let t = std::thread::spawn(move || {
+        let r = ask(&e2, r#"{"id":1,"method":"get_fits_file","params":{"name":"MyWorks/a.fit"}}"#);
+        d2.store(true, std::sync::atomic::Ordering::SeqCst);
+        (r.img, r.data)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!done.load(std::sync::atomic::Ordering::SeqCst), "a compression ran while a conversion held the lock");
+    drop(held);
+    assert_eq!(t.join().unwrap(), (6, 3));
+}
