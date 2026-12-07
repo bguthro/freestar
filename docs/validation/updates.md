@@ -449,3 +449,12 @@ the image build is reproducible (two builds, one sha256).
 Not tested: whether the Seestar app offers an upgrade to a Freestar scope (design open question 4;
 needs the app, which forces a firmware upgrade, so it is never a test step), the unit's firmware
 number (a read of ZWO's port 4700, not done), and a client that insists on ZWO's signature trailer.
+
+### An untagged development build, uploaded (OBSERVED 2026-12-07)
+
+`0.3.1-2-ge3f5a2e` (clean HEAD, named by `git describe`, no tag; `OK` from `freestar-release verify`;
+117 MB) uploaded with `freestar-upload` to the running `0.3.2-test`: `Receive complete`, `Update working`
+`copy file`, `write disk`, `restart server`; client exit 0 after 152 s; `CONFIRMED` 01:14:44Z, back
+182 s after the upload began; `previous` `0.3.2-test`. The new daemon (with the `--check` timeout and
+the failed-reboot report) holds 4350/4361 (`NRestarts=0`) and the CLI offers `install --check`. p3 read back
+`9752a118...`. `enabled` removed afterwards (stock is the default). A tag is not needed to install a build.
