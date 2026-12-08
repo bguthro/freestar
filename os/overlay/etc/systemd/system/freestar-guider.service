@@ -1,0 +1,28 @@
+[Unit]
+Description=Freestar: the guider on TCP 4400, 4040 and 4030, and the mount's serial line (replaces ZWO's guider)
+# Starts before the stock world so it holds its ports first and the stock imager's first connection
+# to localhost:4400 succeeds (the imager retries if it did not). It owns /dev/ttyS3, so ZWO's own
+# guider must never start: stock-world.sh puts a stub with its name in its place.
+Before=freestar-stock-world.service
+After=home-pi.mount local-fs.target
+
+[Service]
+# Type=notify: READY=1 comes after the ports are bound, so "Before=" means they are held.
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=30
+# pi, as ZWO's guider ran: its groups include dialout, which owns /dev/ttyS3. Ports are above 1024.
+User=pi
+NoNewPrivileges=yes
+ProtectSystem=full
+# Its optional config is read from /home/pi/freestar/guider.json; nothing is written.
+ExecStart=/usr/lib/freestar/freestar-guider
+# It must come back after a crash and never give up, but a crash loop must not flood the journal.
+Restart=always
+RestartSec=2
+StartLimitIntervalSec=0
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=40
+
+[Install]
+WantedBy=multi-user.target
