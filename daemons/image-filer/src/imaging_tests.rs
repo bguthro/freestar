@@ -180,3 +180,12 @@ fn stretch_balances_the_sky_of_each_colour_plane() {
     let (r, g, b) = (med(0), med(1), med(2));
     assert!((r - g).abs() <= 1 && (b - g).abs() <= 1, "skies should match, got {r} {g} {b}");
 }
+
+#[test]
+fn extreme_aspect_ratios_make_a_thumbnail_without_a_zero_side() {
+    for (w, h) in [(2000usize, 1usize), (1, 2000), (4000, 3), (3, 4000)] {
+        let img = Image { width: w as u32, height: h as u32, planes: 1, data: (0..w * h).map(|i| (i % 97) as f32).collect() };
+        let jpeg = to_jpeg(&img, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap_or_else(|e| panic!("{w}x{h}: {e:?}"));
+        assert_eq!(&jpeg[..2], &[0xff, 0xd8], "{w}x{h}");
+    }
+}

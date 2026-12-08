@@ -89,3 +89,22 @@ pub fn closed_within(s: &mut TcpStream, within: Duration) -> bool {
         Err(e) => matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionAborted),
     }
 }
+
+/// A panic in any thread is counted, because release builds use `panic = "abort"`: there a panic in a connection
+/// thread ends the whole daemon, while under `cargo test` it only ends that thread and the server "survives".
+static PANICS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn watch_panics() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            PANICS.fetch_add(1, Ordering::SeqCst);
+            previous(info);
+        }));
+    });
+}
+
+pub fn panic_count() -> usize {
+    PANICS.load(Ordering::SeqCst)
+}

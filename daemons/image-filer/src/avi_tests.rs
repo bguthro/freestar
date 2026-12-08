@@ -1,4 +1,5 @@
 use super::*;
+use crate::testutil::avi8;
 
 fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut v = id.to_vec();
@@ -88,4 +89,13 @@ fn avi_rejects_lying_sizes_and_junk() {
 fn avi_rejects_huge_dimensions() {
     assert_eq!(first_frame(&avi(100_000, 100_000, 8, &RGB, &[0; 16])), Err(ImageError::TooLarge));
     assert!(first_frame(&avi(i32::MAX, i32::MIN, 8, &RGB, &[0; 16])).is_err());
+}
+
+#[test]
+fn degenerate_avi_sizes_are_errors_and_never_panic() {
+    // i32::MIN has no positive counterpart: `abs()` overflows (a panic in debug, a wrong size in release).
+    for (w, h) in [(4, i32::MIN), (i32::MIN, 4), (0, 4), (4, 0), (-4, 4), (i32::MAX, i32::MAX), (i32::MAX, i32::MIN)] {
+        let r = std::panic::catch_unwind(|| first_frame(&avi8(w, h, &[0u8; 16])));
+        assert!(matches!(r, Ok(Err(_))), "{w}x{h} must be an error, got {r:?}");
+    }
 }

@@ -39,6 +39,7 @@ fn structured(rng: &mut Rng) -> Vec<u8> {
 
 #[test]
 fn fuzz_never_panics_and_server_survives() {
+    watch_panics();
     let d = Dir::new();
     d.write("MyWorks/a.fit", b"SIMPLE  =                    T");
     d.write("MyWorks/a_thn.jpg", &[0xff, 0xd8, 0xff, 0xd9]);
@@ -71,4 +72,5 @@ fn fuzz_never_panics_and_server_survives() {
     let mut s = connect(&r);
     let (_, p) = ask(&mut s, r#"{"id":1,"method":"test_connection"}"#);
     assert_eq!(p, b"server connected!");
+    assert_eq!(panic_count(), 0, "a thread panicked; in a release build (panic = abort) that ends the daemon");
 }
