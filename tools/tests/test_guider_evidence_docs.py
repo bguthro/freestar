@@ -61,5 +61,5 @@ def test_each_evidence_document_has_its_headings_and_a_label(path):
 
 
 def test_phd2_reuse_document_names_the_upstream_repository():
-    text = (ROOT / "docs/research/phd2-reuse.md").read_text()
+    text = (REPO / "docs/research/phd2-reuse.md").read_text()
     assert "https://github.com/OpenPHDGuiding/phd2" in text
