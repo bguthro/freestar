@@ -189,3 +189,67 @@ fn an_opener_that_cannot_open_the_device_means_no_mount_not_a_write_error() {
     let m = Mount::new(None).with_opener(opener);
     assert_eq!(m.status().unwrap_err(), MountError::NotConnected);
 }
+
+#[cfg(target_os = "linux")]
+mod line {
+    use super::*;
+    use std::os::unix::io::AsRawFd;
+
+    #[repr(C)]
+    struct Termios {
+        c_iflag: u32,
+        c_oflag: u32,
+        c_cflag: u32,
+        c_lflag: u32,
+        c_line: u8,
+        c_cc: [u8; 32],
+        c_ispeed: u32,
+        c_ospeed: u32,
+    }
+    extern "C" {
+        fn posix_openpt(flags: i32) -> i32;
+        fn grantpt(fd: i32) -> i32;
+        fn unlockpt(fd: i32) -> i32;
+        fn ptsname(fd: i32) -> *const std::os::raw::c_char;
+        fn tcgetattr(fd: i32, t: *mut Termios) -> i32;
+        fn tcsetattr(fd: i32, how: i32, t: *const Termios) -> i32;
+    }
+
+    /// A pseudo-terminal's slave side, opened like the serial device, left at 9600 baud in cooked mode as the kernel
+    /// leaves /dev/ttyS3.
+    fn pty() -> (std::fs::File, std::fs::File) {
+        // SAFETY: plain libc calls on a descriptor this test owns; ptsname's buffer is read at once.
+        unsafe {
+            let m = posix_openpt(2 /* O_RDWR */ | 0o400 /* O_NOCTTY */);
+            assert!(m >= 0 && grantpt(m) == 0 && unlockpt(m) == 0);
+            let name = std::ffi::CStr::from_ptr(ptsname(m)).to_str().unwrap().to_owned();
+            let master = <std::fs::File as std::os::unix::io::FromRawFd>::from_raw_fd(m);
+            let slave = std::fs::OpenOptions::new().read(true).write(true).open(name).unwrap();
+            let mut t: Termios = std::mem::zeroed();
+            assert_eq!(tcgetattr(slave.as_raw_fd(), &mut t), 0);
+            t.c_cflag = (t.c_cflag & !0o10017) | 0o13; // B9600
+            t.c_lflag |= 0o2 | 0o10; // ICANON | ECHO
+            assert_eq!(tcsetattr(slave.as_raw_fd(), 0, &t), 0);
+            (master, slave)
+        }
+    }
+
+    #[test]
+    fn configure_line_makes_the_tty_raw_at_115200_8n1() {
+        let (_master, slave) = pty();
+        configure_line(&slave).unwrap();
+        // SAFETY: reading the attributes of a descriptor this test owns.
+        let t = unsafe {
+            let mut t: Termios = std::mem::zeroed();
+            assert_eq!(tcgetattr(slave.as_raw_fd(), &mut t), 0);
+            t
+        };
+        assert_eq!(t.c_cflag & 0o10017, 0o10002, "115200 baud (B115200)");
+        assert_eq!(t.c_cflag & 0o60, 0o60, "8 data bits (CS8)");
+        assert_eq!(t.c_cflag & (0o400 | 0o100), 0, "no parity, one stop bit");
+        assert_ne!(t.c_cflag & 0o200, 0, "receiver on (CREAD)");
+        assert_eq!(t.c_lflag & (0o2 | 0o10 | 0o1 | 0o100000), 0, "no canonical mode, echo or signals");
+        assert_eq!(t.c_iflag & (0o400 | 0o2000 | 0o4 | 0o40), 0, "no flow control or newline translation (IXON IXOFF? ICRNL INLCR)");
+        assert_eq!(t.c_oflag & 0o1, 0, "no output processing (OPOST)");
+    }
+}
