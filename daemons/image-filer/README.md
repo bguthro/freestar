@@ -58,7 +58,7 @@ replacement, which will have its own switch.
 ## Known limits
 
 - The unit has no FITS or AVI sample files yet; the converters are tested on synthetic files until a real FITS is
-  supplied at the on-unit step. FITS rows are flipped to put the top row first (the standard orientation).
+  supplied at the on-unit step. FITS rows keep file order (the Seestar writes the top row first; checked against ZWO's own JPEG of a real stack).
 - Conversions run one at a time, with caps (128 MiB input, 32 Mi samples), because the unit has 1750 MB of RAM
   shared with the stock imager.
 - Up to 16 connections; a quiet non-loopback connection is closed after 15 s, as stock does.

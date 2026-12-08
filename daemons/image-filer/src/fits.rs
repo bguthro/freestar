@@ -15,8 +15,8 @@ fn value_of(card: &[u8]) -> Option<String> {
     Some(v.trim().to_owned())
 }
 
-/// Read the primary HDU. Values are `raw * BSCALE + BZERO` as `f32`; FITS stores the bottom row first, so rows are
-/// flipped to put the top row first. Everything is bounds-checked and the sample count is capped before any
+/// Read the primary HDU. Values are `raw * BSCALE + BZERO` as `f32`; rows keep file order: the Seestar writes the top
+/// row first (checked against ZWO's own JPEG of a real stack, 2024 M 101), unlike the FITS standard. Everything is bounds-checked and the sample count is capped before any
 /// allocation (design §5.3).
 pub fn read(bytes: &[u8]) -> Result<Image, ImageError> {
     if bytes.len() > MAX_INPUT {
@@ -104,7 +104,7 @@ pub fn read(bytes: &[u8]) -> Result<Image, ImageError> {
                     32 => i32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as f64,
                     _ => f32::from_be_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]) as f64,
                 };
-                out[(p * h + (h - 1 - r)) * w + c] = (raw * bscale + bzero) as f32;
+                out[(p * h + r) * w + c] = (raw * bscale + bzero) as f32;
             }
         }
     }

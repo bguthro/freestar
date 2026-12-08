@@ -26,19 +26,19 @@ fn be16(v: &[i16]) -> Vec<u8> {
 }
 
 #[test]
-fn fits_reads_16bit_with_bzero_and_flips_rows() {
-    // physical values 1..4 / 11..14 / 21..24 (FITS row 0 is the bottom row), stored as value - 32768
+fn fits_reads_16bit_with_bzero_keeping_file_row_order() {
+    // physical values 1..4 / 11..14 / 21..24, stored as value - 32768; the Seestar writes the top row first
     let phys: Vec<i16> = [1, 2, 3, 4, 11, 12, 13, 14, 21, 22, 23, 24].iter().map(|v: &i32| (*v - 32768) as i16).collect();
     let f = fits(&[("BITPIX", "16"), ("NAXIS", "2"), ("NAXIS1", "4"), ("NAXIS2", "3"), ("BZERO", "32768"), ("BSCALE", "1")], &be16(&phys));
     let img = read(&f).unwrap();
     assert_eq!((img.width, img.height, img.planes), (4, 3, 1));
-    assert_eq!(img.data, [21., 22., 23., 24., 11., 12., 13., 14., 1., 2., 3., 4.]);
+    assert_eq!(img.data, [1., 2., 3., 4., 11., 12., 13., 14., 21., 22., 23., 24.]);
 }
 
 #[test]
 fn fits_reads_8_and_32_and_float() {
     let f8 = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "2")], &[1, 2, 3, 4]);
-    assert_eq!(read(&f8).unwrap().data, [3., 4., 1., 2.]);
+    assert_eq!(read(&f8).unwrap().data, [1., 2., 3., 4.]);
     let d32: Vec<u8> = [-5i32, 70000].iter().flat_map(|x| x.to_be_bytes()).collect();
     let f32_ = fits(&[("BITPIX", "32"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "1")], &d32);
     assert_eq!(read(&f32_).unwrap().data, [-5., 70000.]);
