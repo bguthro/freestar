@@ -32,45 +32,108 @@ pub fn collect(src: &dyn Sources) -> Vec<(String, Vec<u8>)> {
     if let Some(b) = src.unit("dnsmasq.service") {
         out.push((format!("{LOG_PREFIX}dnsmasq.txt"), b));
     }
-    for (name, b) in src.zwo_logs() {
-        out.push((format!("{LOG_PREFIX}{name}"), redact_licence(&b)));
+    let zwo = src.zwo_logs();
+    let learned = licence_values(&zwo);
+    for (name, b) in zwo {
+        out.push((format!("{LOG_PREFIX}{name}"), redact_licence(&b, &learned)));
     }
     out
 }
 
 /// Keys whose values on a licence line are secrets: the serial and the three authorisation strings.
 const LICENCE_KEYS: [&str; 5] = ["sn:", "cpuId:", "auth_code:", "digest:", "sign:"];
+const REDACTED: &str = "<redacted>";
 
-/// The stock imager logs its licence (`[ParsePlusLicense]sn:..., auth_code:..., digest:..., sign:...`). The bundle
-/// is uploaded by the app, so on any line that mentions a licence the value after each key becomes `<redacted>`
-/// (a value runs to the next comma, space or end of line). Every other line is kept byte for byte.
-fn redact_licence(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    for line in bytes.split_inclusive(|&b| b == b'\n') {
-        let text = String::from_utf8_lossy(line);
-        if !text.to_ascii_lowercase().contains("licen") && !text.contains("auth_code:") {
-            out.extend_from_slice(line);
-            continue;
-        }
-        let mut rest: &str = &text;
-        let mut redacted = String::new();
-        'scan: while !rest.is_empty() {
-            for key in LICENCE_KEYS {
-                let at_boundary = redacted.chars().last().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-                if at_boundary && rest.starts_with(key) {
-                    redacted.push_str(key);
-                    redacted.push_str("<redacted>");
+fn is_licence_line(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("licen") || text.contains("auth_code:")
+}
+
+/// The key at the start of `rest`, when it begins a word.
+fn key_at(rest: &str, before: Option<char>) -> Option<&'static str> {
+    if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
+        return None;
+    }
+    LICENCE_KEYS.into_iter().find(|k| rest.starts_with(k))
+}
+
+/// A value runs to the next comma, space or end of line.
+fn value_len(after_key: &str) -> usize {
+    after_key.find([',', ' ', '\r', '\n']).unwrap_or(after_key.len())
+}
+
+/// The secret values (6 characters or more) that licence lines of the stock logs carry, longest first.
+fn licence_values(files: &[(String, Vec<u8>)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (_, bytes) in files {
+        for line in String::from_utf8_lossy(bytes).lines().filter(|l| is_licence_line(l)) {
+            let mut before = None;
+            let mut rest = line;
+            while let Some(c) = rest.chars().next() {
+                if let Some(key) = key_at(rest, before) {
                     let after = &rest[key.len()..];
-                    let end = after.find([',', ' ', '\r', '\n']).unwrap_or(after.len());
-                    rest = &after[end..];
-                    continue 'scan;
+                    let n = value_len(after);
+                    if n >= 6 && !out.iter().any(|v| v == &after[..n]) {
+                        out.push(after[..n].to_owned());
+                    }
+                    before = Some(':');
+                    rest = &after[n..];
+                } else {
+                    before = Some(c);
+                    rest = &rest[c.len_utf8()..];
                 }
             }
-            let c = rest.chars().next().unwrap();
-            redacted.push(c);
-            rest = &rest[c.len_utf8()..];
         }
-        out.extend_from_slice(redacted.as_bytes());
+    }
+    out.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    out
+}
+
+/// What the stock imager's licence check writes, redacted three ways so a secret does not survive in any of them:
+/// the value after each key on a licence line (`[ParsePlusLicense]sn:..., auth_code:..., digest:..., sign:...`);
+/// the shell lines of that check (the output labelled `sign_ba...` and `dgst_st...`, and the quoted string of the
+/// `openssl dgst` command, which is the serial and `auth_code` joined); and every occurrence of a value learned from
+/// a licence line (`learned`). The bundle is uploaded by the app. Every other line is kept byte for byte.
+fn redact_licence(bytes: &[u8], learned: &[String]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for line in bytes.split_inclusive(|&b| b == b'\n') {
+        let mut text = String::from_utf8_lossy(line).into_owned();
+        if text.contains("popen output(sign_ba") || text.contains("popen output(dgst_st") {
+            if let Some(at) = text.find("ms):") {
+                let (head, value) = text.split_at(at + 4);
+                let eol = if value.ends_with('\n') { "\n" } else { "" };
+                if !value.trim().is_empty() {
+                    text = format!("{head}{REDACTED}{eol}");
+                }
+            }
+        }
+        if text.contains("dgst_str_fn=") {
+            if let Some(start) = text.find("echo -n \"") {
+                let from = start + "echo -n \"".len();
+                if let Some(len) = text[from..].find('"') {
+                    text.replace_range(from..from + len, REDACTED);
+                }
+            }
+        }
+        if is_licence_line(&text) {
+            let mut redacted = String::new();
+            let mut rest: &str = &text;
+            while let Some(c) = rest.chars().next() {
+                if let Some(key) = key_at(rest, redacted.chars().last()) {
+                    redacted.push_str(key);
+                    redacted.push_str(REDACTED);
+                    let after = &rest[key.len()..];
+                    rest = &after[value_len(after)..];
+                } else {
+                    redacted.push(c);
+                    rest = &rest[c.len_utf8()..];
+                }
+            }
+            text = redacted;
+        }
+        for v in learned {
+            text = text.replace(v.as_str(), REDACTED);
+        }
+        out.extend_from_slice(text.as_bytes());
     }
     out
 }

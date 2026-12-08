@@ -105,3 +105,52 @@ fn licence_values_in_the_stock_logs_are_redacted_and_nothing_else_is() {
     // only the stock files are rewritten: the kernel log is passed through as it is
     assert_eq!(got.iter().find(|(n, _)| n.ends_with("dmesg.txt")).unwrap().1, b"dmesg sn:123 auth_code:abc");
 }
+
+const SN: &str = "REDACTED-SN";
+const AUTH: &str = "REDACTED-AUTH_CODE";
+const DIGEST: &str = "REDACTED-DIGEST";
+
+fn popen_lines() -> String {
+    format!(
+        "12-7_20:33:00.181740 [run_popen]popen output(sign_ba..., 66ms):{AUTH}\n\
+         12-7_20:33:00.181862 [run_popen]popen cmd:dgst_str_fn=/tmp/zwo/dgst.str;echo -n \"{SN}{AUTH}\" | openssl dgst -sha256 -hmac \"zwo.asiair\"|cut -f2 -d ' '\n\
+         12-7_20:33:00.257363 [run_popen]popen output(dgst_st..., 75ms):{DIGEST}\n\
+         12-7_20:33:00.257731 [run_popen]popen cmd:cat /etc/version:\n"
+    )
+}
+
+fn imager(text: String) -> String {
+    let f = Fake { kernel: None, dhcp: None, dns: None, zwo: vec![("log_imager.txt".into(), text.into_bytes())] };
+    String::from_utf8(collect(&f).remove(0).1).unwrap()
+}
+
+#[test]
+fn the_licence_check_shell_lines_are_redacted_even_without_the_licence_line() {
+    let out = imager(popen_lines());
+    for s in [SN, AUTH, DIGEST] {
+        assert!(!out.contains(s), "{s} leaked");
+    }
+    assert!(out.contains("popen output(sign_ba..., 66ms):<redacted>\n"));
+    assert!(out.contains("echo -n \"<redacted>\" | openssl dgst -sha256"));
+    assert!(out.contains("popen output(dgst_st..., 75ms):<redacted>\n"));
+    assert!(out.contains("popen cmd:cat /etc/version:\n"), "unrelated popen lines are kept");
+}
+
+#[test]
+fn values_learned_from_a_licence_line_are_removed_everywhere_in_every_stock_log() {
+    let licence = format!("[ParsePlusLicense]sn:{SN}, cpuId:, auth_code:{AUTH}, digest:{DIGEST}, sign:SIGNVALUE123456\n");
+    let f = Fake {
+        kernel: None,
+        dhcp: None,
+        dns: None,
+        zwo: vec![
+            ("log_imager.txt".into(), format!("{licence}later the serial {SN} and sign SIGNVALUE123456 turn up\n").into_bytes()),
+            ("log_guider.txt".into(), format!("guider saw {AUTH} here\n").into_bytes()),
+        ],
+    };
+    let all: String = collect(&f).into_iter().map(|(_, b)| String::from_utf8(b).unwrap()).collect();
+    for s in [SN, AUTH, DIGEST, "SIGNVALUE123456"] {
+        assert!(!all.contains(s), "{s} leaked");
+    }
+    assert!(all.contains("later the serial <redacted> and sign <redacted> turn up"));
+}
