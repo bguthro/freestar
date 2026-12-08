@@ -33,7 +33,7 @@ fn every_imager_template_gets_one_well_formed_reply_with_its_id() {
     let tpls = templates();
     assert_eq!(tpls.len(), 61, "the requests document lists 61 names");
     let l = bind("127.0.0.1:0").unwrap();
-    let srv = spawn(l, Arc::new(Guider::new(Arc::new(Mount::new(None)), "Seestar S50")), Hub::new(), Options::default()).unwrap();
+    let srv = spawn(l, Arc::new(Guider::new(Arc::new(Mount::new(None)), "Seestar S50").with_engine(freestar_guider::guiding::Engine::new(freestar_guider::guiding::SimCfg::default(), Hub::new()))), Hub::new(), Options::default()).unwrap();
     let mut s = TcpStream::connect(srv.addr).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let mut r = BufReader::new(s.try_clone().unwrap());

@@ -11,8 +11,12 @@ Design: `docs/superpowers/specs/2026-12-08-guider-daemon-design.md`. Evidence: `
 ## Status (plan 2 of 4)
 
 Built and host-tested: the 4400 protocol and server, the mount driver (against a scripted fake mount), the getters and
-`scope_abort_slew`, the imager's non-guiding requests, and the serial bridge. **Not built:** the guiding workflow (plan 3),
-the 4500 image server, the mount setters that were never observed on a device (a successful `scope_sync`, `dither`: not guessed), the image/unit wiring and the on-unit proof (plan 4). It has never run on the unit.
+`scope_abort_slew`, the imager's non-guiding requests, and the serial bridge. The guiding workflow (plan 3) is built against a **simulated guide star**: the stock guider has no real frame input, so
+`loop`, `find_star`, `guide`, `dither`, `stop_capture`, calibration, the paused state, the algorithm parameters (names, ranges and the
+R34a substitutes) and the settle state machine drive a deterministic model star that responds to the pulses the engine sends
+(`src/guiding.rs`, `src/methods_guiding.rs`). The guide algorithms' control laws are approximations from behaviour. **Not built:**
+the 4500 image server, real guide pulses to the mount (the serial form is unobserved), a successful `scope_sync` and `dither`
+on a real star (never observed), the image/unit wiring and the on-unit proof (plan 4). It has never run on the unit.
 
 ## What it answers on 4400
 

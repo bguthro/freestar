@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The 4400 method table. Reply texts are those observed on a stock guider (`docs/validation/guider-reference.md`).
+use crate::guiding::Engine;
 use crate::mount::{Mount, MountError, parse_dms};
 use crate::protocol::{self, Request};
 use crate::server::{Failure, Handler, Hub, Success};
@@ -20,6 +21,8 @@ pub struct Guider {
     /// Where the park watcher's events go (it outlives the request that started it).
     hub: Option<Arc<Hub>>,
     last_location: Mutex<Option<(String, String)>>,
+    /// The guiding engine; without one the guiding methods are not registered (103).
+    engine: Option<Arc<Engine>>,
     /// How often the park watcher reads the status (stock: every 500 ms).
     poll: Duration,
     /// The movement the watcher is running, so `scope_is_moving` can name it while it runs.
@@ -112,7 +115,12 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Mutex::new(None), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Mutex::new(None), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
+    }
+
+    pub fn with_engine(mut self, engine: Arc<Engine>) -> Guider {
+        self.engine = Some(engine);
+        self
     }
 
     /// Events from the park watcher go to this hub.
@@ -575,10 +583,13 @@ impl Handler for Guider {
             "scope_get_cap" => Ok(Success::new(
                 "[\"position\",\"park\",\"sync\",\"time\",\"location\",\"move\",\"move_timed\",\"ctrl_track\",\"goto\",\"track_mode\",\"horiz_coord\"]",
             )),
-            _ => Err((103, "method not found".into())),
+            _ => self.guiding_call(req).unwrap_or_else(|| Err((103, "method not found".into()))),
         }
     }
 }
+
+#[path = "methods_guiding.rs"]
+mod guiding_methods;
 
 #[cfg(test)]
 #[path = "methods_tests.rs"]
