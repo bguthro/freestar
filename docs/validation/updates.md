@@ -584,3 +584,53 @@ Host only. After commits `9a6254c` (FITS rows keep file order), `0b91b7c` (stret
   Repository suite: 719 passed.
 - **Mutation check, Linux.** With the `/proc/self/fd` re-check disabled in a copy of the crate,
   `open_range_refuses_a_path_outside_the_store_even_if_resolve_was_skipped` fails in `rust:1.94-slim`.
+
+## The image-filer daemon on the unit (OBSERVED 2026-12-07)
+
+Plan: `docs/superpowers/plans/2026-12-07-image-filer-daemon-on-unit.md`. Owner present. Three releases were
+installed with `freestar-upload` under Freestar: `0.3.1-53-g8ccdb80`, `0.3.1-54-gb6b7df7`, `0.3.1-55-g3c63a9d`
+(each confirmed 28 to 29 s after the install began; p3 read `9752a118…` before and after). Results below are from
+`0.3.1-55`, unless a release is named. Names and booleans only.
+
+- **Task 0 / C, bind-first.** `zwoair_imager` owned 4700 and 4801 on the stock boot. Under Freestar,
+  `freestar-image-filer` (user `pi`) owns 4801 and `zwoair_imager` still owns 4700 (same PID throughout). The daemon
+  has `CapEff` and `CapPrm` all zero, `NoNewPrivs: 1`, and `systemd-journal` in its supplementary groups. The kernel,
+  `dhcpcd` and `dnsmasq` journals were readable by the daemon (non-empty `dmesg.txt`, `dhcpcd.txt`, `dnsmasq.txt` in the
+  bundle). The plan's "as `pi`, `journalctl -k` prints a line" does not apply: the `pi` login session is not in
+  `systemd-journal` (only the service is) and is refused; the daemon is what matters.
+- **Task D, parity.** The stock reference suite (42 requests) gave the recorded stock replies row for row: texts,
+  imgType/dataType, lengths, `T` (11 013 bytes, `4caf9192…`) for the four name forms and the folder, offsets
+  (10 913 bytes `dc1661c4…`; length 0 past the end), `unknown mothod` for the 4800-only methods. The `.mp4` read whole
+  and by offset (0, 1 000, 500 000, last byte, end, past end) was byte-equal to the file; `get_fits_file` raw and ZIP
+  (one entry named the base name) inflated equal. A folder name and a name outside the store: `file not exist`.
+  The same 42 rows with `freestar-stock-world` stopped: identical.
+- **Task E, real FITS.** Owner-supplied: a stacked M 101 frame (12 450 240 bytes, 3 planes) and a raw Bayer Cygnus
+  sub (4 152 960 bytes), copied to `MyWorks/Scratch/`. Each converted to a 1080 x 1920 JPEG (valid markers, imgType
+  4) in 5.6 s and 6.2 s; peak `VmHWM` 44 700 kB. Each wrote exactly one `_thn.jpg` (144 x 256, owned by `pi`), a second
+  request left the mtime unchanged, and no dot files remained. `{"thumbnails":"never"}` wrote none, `"write"` wrote one.
+  The ZIP of each FITS inflated to the SHA-256 of the original. The owner's view of the app (below): photos and
+  thumbnails look right; the pictures were right way up and neutral in colour.
+- **Task F, log bundles.** Entries: `dmesg.txt`, `dhcpcd.txt`, `dnsmasq.txt`, `log_guider.txt`, `log_httpserver.txt`,
+  `log_imager.txt`, `log_updater.txt` (no Wi-Fi, hostapd, `dump/`, `svr_log_bk/` or `/home/pi`). **Finding:** on
+  `0.3.1-53` the stock `log_imager.txt` held the licence serial, `auth_code`, `digest` and `sign` (13 occurrences in
+  three files: the `ParsePlusLicense` line and the check's `openssl` shell lines). The owner chose to redact. `-54`
+  redacted only the licence line and missed the shell lines (found by scanning); `-55` redacts by line shape and by
+  learned value: none of the values remain in any entry. The SSID is still present in `dmesg.txt`, `dhcpcd.txt` and
+  `log_imager.txt` (owner agreed: the kernel and `dhcpcd` logs carry it). `get_user_log`: `open file failed` with no
+  `log` folder; with `log/Autorun_Log_test.txt` a ZIP holding exactly that entry (created and removed with permission).
+- **Task G.** Junk line, 5-byte line and invalid UTF-8 got `can't parse`; a 1 MB line, 100 000 `[` and a silent
+  connection got no reply; a valid request worked after each, the PID was unchanged and the journal had no panic.
+  Idle close from the Mac at 16.3 s; a loopback connection was not closed after 22 s. With 17 connections held, the
+  daemon admitted 16 (one slot was already held by a LAN device) and closed the rest; releasing one let a new one in.
+  `systemctl restart`: answering again in 0.9 s, `READY` after the bind, `NRestarts=0`. A second instance by hand did
+  not exit, did not take the port (4801 stayed with the service) and our answers were unaffected.
+- **Task H, the phone app (owner).** The album showed the Lunar thumbnail and the Scratch files' thumbnails and
+  photos; the Lunar video played black. The video file is itself near-black (mean luma about 23.5 of 255 in every
+  sampled frame of 114) and was served byte for byte, so this is the file. **Not exercised:** the log upload (the
+  owner could not find the option in the app). No firmware update was offered or accepted.
+- **Task I.** `MyWorks/Scratch/`, its thumbnails, `log/` and `image-filer.json` were removed; the store holds only
+  the Lunar entry (its `_thn.jpg` still `4caf9192…`) and the macOS metadata files that were already there (2019, 2024).
+- **Corrections to the plan.** `systemctl start --no-block freestar-stock-world` needs `sudo`. A first Task E run
+  was spoiled by a bug in my client script, and the thumbnails were deleted and the run repeated.
+- **Own slip, recorded.** While locating the leftover licence lines I printed a few log lines unmasked in the session
+  output (the Wi-Fi network name and a device MAC address). Nothing was saved or committed.

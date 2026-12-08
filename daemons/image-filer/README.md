@@ -7,9 +7,10 @@ Design: `docs/superpowers/specs/2026-12-07-image-filer-daemon-design.md`; plan:
 `docs/superpowers/plans/2026-12-07-image-filer-daemon.md`; the stock replies it follows:
 `docs/validation/image-filer-reference.md`.
 
-Status: built and host-tested (95 tests, including a 1 500-stream fuzz run); on-unit validation is the next step
-(`docs/superpowers/plans/2026-12-07-image-filer-daemon-on-unit.md`). It runs only under a Freestar boot, started
-before the stock world so it holds 4801 first; the stock imager carries on without that port.
+Status: built, host-tested (96 library tests, 11 loopback tests, a 1 500-stream fuzz run) and run on the unit on
+2026-12-07 (`docs/validation/updates.md`): bind-first, parity with the stock replies, real FITS files, log bundles with
+the licence redacted, hostile input and the phone's album all pass. Not exercised: the app's log upload (the option
+was not found).
 
 ## What it serves
 

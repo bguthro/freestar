@@ -77,7 +77,7 @@ For each reply report only booleans and lengths. Compare with `image-filer-refer
   field`, `invalid id type`; and the two unresolved methods: `no image` and `out of limit`.
 - [ ] `begin_streaming`, `get_camera_img`, `get_current_img` on 4801: `unknown mothod`.
 - [ ] Repeat the first two bullets with the stock world stopped (`sudo systemctl stop freestar-stock-world`): same
-  replies. Start it again (`systemctl start --no-block freestar-stock-world`).
+  replies. Start it again (`sudo systemctl start --no-block freestar-stock-world`; without `sudo` it is refused and the stock world stays stopped).
 
 ## Task E: a real FITS file (owner supplies it)
 
