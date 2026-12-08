@@ -90,10 +90,10 @@ pub enum SetError {
 impl Algo {
     pub fn new(kind: Kind) -> Algo {
         let vals = match kind {
-            Kind::Hysteresis => vec![("hysteresis", 0.1), ("aggression", 0.7), ("minMove", 0.2)],
+            Kind::Hysteresis => vec![("minMove", 0.1), ("hysteresis", 0.1), ("aggression", 0.7)],
             Kind::Lowpass => vec![("slopeWeight", 5.0), ("minMove", 0.2)],
             Kind::Lowpass2 => vec![("aggressiveness", 80.0), ("minMove", 0.2)],
-            Kind::ResistSwitch => vec![("aggression", 1.0), ("fastSwitch", 1.0), ("minMove", 0.2)],
+            Kind::ResistSwitch => vec![("minMove", 0.1), ("fastSwitch", 1.0), ("aggression", 1.0)],
         };
         Algo { kind, vals, persisted_aggressiveness: 80.0, last: 0.0, history: Vec::new() }
     }
