@@ -641,3 +641,25 @@ installed with `freestar-upload` under Freestar: `0.3.1-53-g8ccdb80`, `0.3.1-54-
      fixtures now use fabricated values of the same shape; the values remain in those two commits until history is
      rewritten, which is the owner's decision.
   The earlier line "nothing was saved or committed" was wrong for the second item.
+
+### Final review of the image-filer daemon, and what it changed (2026-12-07)
+
+An advisor review of the whole run, after the on-unit tasks, found three things; each was checked.
+
+- **Real licence values were in a test file** (see the slips above). Fixed in `665c0d0`; history rewrite is the owner's call.
+- **The Task F scan was weaker than it said.** It looked for the station's Wi-Fi password only (none was parsed, so
+  it proved nothing). Rescanned against the live configs under `/run/freestar/` (station `psk`, access point
+  `wpa_passphrase`): the access point's passphrase was in `log_imager.txt` and a rotated copy (as a `key=` line of a
+  config dump), with four JSON `"password"` entries and a `key_envelope` object. Fixed in `bd2862d`, shipped as
+  `0.3.1-59-gbd2862d` (confirmed 2026-12-08T02:48Z, p3 `9752a118…`): the live bundle (7 entries) holds no licence
+  value and no passphrase value, and 36 redaction markers. Against the live stock logs on the Mac: licence 15 and
+  passphrase 2 occurrences before, 0 and 0 after, line count unchanged. The SSID stays (owner's decision).
+- **A panic in any thread was invisible to the tests.** Release builds use `panic = "abort"`, so a panic in a
+  connection thread would end the daemon. The fuzz test now counts panics in every thread and asserts none
+  (`ba65cbf`). Degenerate AVI sizes (the header values are `i64`, so `abs()` cannot overflow) and extreme thumbnail
+  aspect ratios (2000 x 1, 1 x 2000, 4000 x 3) were probed: they already behaved, and are pinned.
+- **Deferred minors:** `file_reply` computes its start offset from a second `metadata()` call (use `stream_position`);
+  `get_server_log` and `get_user_log` read into memory with no lock (bounded by `-n 5000` and a 2 MiB per-file cap);
+  our thumbnails are 144 x 256 where stock's are 148 x 264; the 60 s write timeout and the loopback exemption were
+  checked on the unit but not against stock; `notify_ready()` is copied into four daemons; conversions read whole
+  files into memory (128 MiB cap, one at a time).
