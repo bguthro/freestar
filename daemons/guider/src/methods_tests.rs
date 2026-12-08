@@ -409,3 +409,92 @@ fn goto_is_refused_while_moving_and_when_the_mount_rejects_it_and_for_bad_params
     assert_eq!(call(&g, "scope_goto", json!({"ra":1.0})).unwrap_err().0, 108);
     assert!(!log.lock().unwrap().iter().any(|c| c.starts_with(":Sr25") || c == ":GU#"));
 }
+
+// ---- time, sync, track mode, slew rate, beep and guide rate observed in capture H (guider-reference.md, "Remaining setters") ----
+
+#[test]
+fn get_time_reports_utc_from_local_time_and_the_west_positive_offset() {
+    let (m, log) = scripted(&[(":GL#", &["11:50:02#"]), (":GC#", &["12/08/26#"]), (":GG#", &["+05:00#"])]);
+    let g = Guider::new(m, "Seestar S50");
+    // local 11:50:02 with a +05:00 (west-positive) offset is 16:50:02 UTC; the offset is east-positive and unpadded in the reply
+    assert_eq!(call(&g, "scope_get_time", json!([])).unwrap().result, "[\"2026-12-8T16:50:2\",\"-5\"]");
+    assert_eq!(*log.lock().unwrap(), vec![":GL#", ":GC#", ":GG#"]);
+}
+
+#[test]
+fn get_time_rolls_the_date_over_midnight_utc() {
+    let (m, _) = scripted(&[(":GL#", &["22:30:00#"]), (":GC#", &["12/31/26#"]), (":GG#", &["+05:00#"])]);
+    assert_eq!(call(&Guider::new(m, "x"), "scope_get_time", json!([])).unwrap().result, "[\"2027-1-1T3:30:0\",\"-5\"]");
+}
+
+#[test]
+fn set_time_writes_sg_sc_sl_in_local_time_with_a_west_positive_offset() {
+    let (m, log) = scripted(&[(":SG+05:00#", &["1"]), (":SC12/08/26#", &["1"]), (":SL11:49:53#", &["1"])]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_set_time", json!({"utc":"2026-12-08T16:49:53Z","offset":"-5"})).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":SG+05:00#", ":SC12/08/26#", ":SL11:49:53#"]);
+}
+
+#[test]
+fn set_time_refuses_a_year_up_to_2021_and_bad_params_without_writing() {
+    let (m, log) = scripted(&[]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_set_time", json!({"utc":"2021-12-08T16:49:53Z","offset":"-5"})).unwrap_err().0, 207);
+    assert_eq!(call(&g, "scope_set_time", json!({"utc":"garbage","offset":"-5"})).unwrap_err().0, 207);
+    assert_eq!(call(&g, "scope_set_time", json!({"utc":"2026-12-08T16:49:53Z"})).unwrap_err().0, 108);
+    settle();
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[test]
+fn sync_below_the_horizon_is_refused_with_270_after_sr_sd_cm() {
+    let (m, log) = scripted(&[(":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["0"]), (":GAT#", &["e5#"])]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_sync", json!([1.5, 20.25])).unwrap_err(), (270, "below horizon".to_string()));
+    assert_eq!(&log.lock().unwrap()[..2], &[":Sr01:30:00#", ":Sd+20*15'00#"]);
+    assert_eq!(call(&g, "scope_sync", json!([30.0, 0.0])).unwrap_err().0, 108);
+}
+
+#[test]
+fn sync_succeeds_when_the_mount_acknowledges_each_step() {
+    let (m, log) = scripted(&[(":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":CM#", &["1"])]);
+    assert_eq!(call(&Guider::new(m, "x"), "scope_sync", json!({"ra":1.5,"dec":20.25})).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":Sr01:30:00#", ":Sd+20*15'00#", ":CM#"]);
+}
+
+#[test]
+fn track_mode_writes_tq_ts_tl_and_refuses_other_names() {
+    let (m, log) = scripted(&[]);
+    let g = Guider::new(m, "Seestar S50");
+    for (n, _) in [("solar", ":TS#"), ("Sidereal", ":TQ#"), ("lunar", ":TL#")] {
+        assert_eq!(call(&g, "scope_set_track_mode", json!(n)).unwrap().result, "0");
+    }
+    settle();
+    assert_eq!(*log.lock().unwrap(), vec![":TS#", ":TQ#", ":TL#"]);
+    assert_eq!(call(&g, "scope_set_track_mode", json!("king")).unwrap_err().0, 209);
+    assert_eq!(call(&g, "scope_set_track_mode", json!(3)).unwrap_err().0, 105);
+}
+
+#[test]
+fn the_slew_rate_is_stored_and_sent_with_the_next_move_as_r_index_plus_two() {
+    let (m, log) = scripted(&[]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_set_slew_rate", json!(1)).unwrap().result, "0");
+    assert!(call(&g, "scope_get_slew_rate", json!([])).unwrap().result.ends_with("\"index\":1}"));
+    assert!(log.lock().unwrap().is_empty(), "no serial traffic when the rate is set");
+    call(&g, "scope_move", json!(["north", 1])).unwrap();
+    settle();
+    assert_eq!(*log.lock().unwrap(), vec![":R3#", ":MTn01#"]);
+    assert_eq!(call(&g, "scope_set_slew_rate", json!(8)).unwrap_err().0, 209);
+    assert_eq!(call(&g, "scope_set_slew_rate", json!("x")).unwrap_err().0, 104);
+}
+
+#[test]
+fn beep_volume_is_207_and_the_guide_rate_is_210_as_observed() {
+    let (m, _) = scripted(&[(":GU#", &["nNHZ010404990#"])]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_get_beep_volume", json!([])).unwrap_err().0, 207);
+    assert_eq!(call(&g, "scope_set_beep_volume", json!(1)).unwrap_err().0, 207);
+    assert_eq!(call(&g, "scope_set_guide_rate", json!(0.5)).unwrap_err().0, 210);
+    assert_eq!(call(&Guider::new(Arc::new(Mount::new(None)), "x"), "scope_set_guide_rate", json!(0.5)).unwrap_err().0, 315);
+}

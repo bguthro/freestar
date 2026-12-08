@@ -28,8 +28,8 @@ was proved working in capture C, which saw 36 packet records.) 4500 had no clien
 
 ## Owner action
 
-Capture B ran later the same day; see "Setters (capture B)" below. Capture G (below) then observed goto, eq mode and location. Still unobserved: `scope_sync`, time setters, rate and
-track-mode setters, and `dither`.
+Capture B ran later the same day; see "Setters (capture B)" below. Capture G (below) then observed goto, eq mode and location. Capture H then observed time, sync (refused), track mode, slew rate, beep and guide rate. Still unobserved: `dither`, the `:SZ#`
+compass angle, and a sync that succeeds.
 
 ## Getter replies
 
@@ -118,6 +118,30 @@ Notes:
 - The unit's clock was **5 hours fast** (it showed the right hour labelled EST, i.e. it is set in UTC but zoned EST). The Sun position
   computed from the unit's clock came out at -5 deg at midday; the check caught it. Anything on the unit that uses time (the
   imager's start, Sun checks, the ephemeris) must not trust that clock before the app sets it.
+
+## Remaining setters (capture H)
+
+OBSERVED 2026-12-08, stock boot, owner at the scope, daytime, commands to 4400 one at a time. Values restored afterwards (track mode
+sidereal, slew rate back to MAX, mount parked); the mount's clock was corrected. Dates and offsets are shown as `<...>`.
+
+| Request | Serial writes (reply) | Reply |
+|---|---|---|
+| `scope_get_time` | `:GL#` (`HH:MM:SS#`), `:GC#` (`MM/DD/YY#`), `:GG#` (`+HH:MM#`) | `["<Y-M-D>T<H:M:S>","<offset>"]` unpadded fields; the first element is **UTC** (local time plus the west-positive offset), the offset is east-positive (`-5`) |
+| `scope_set_time` `{"utc":"<iso>Z","offset":"-5"}` | `:SG+05:00#` (`1`), `:SC<MM/DD/YY>#` (`1`), `:SL<HH:MM:SS>#` (local time) | `"result":0`; a following `scope_get_time` showed the new time |
+| `scope_sync` `[ra, dec]` | `:Sr<hh:mm:ss>#` (`1`), `:Sd<+dd*mm:ss>#`, `:CM#` (neither answer was seen) | at home (below the horizon) `"error":"below horizon","code":270`, and a `ScopeTrack` `off` event with the same error |
+| `scope_get_track_mode` | `:GT#` | `{"name":"Sidereal","list":["Sidereal","Solar","Lunar"],"index":0}` |
+| `scope_set_track_mode` `"solar"` / `"Sidereal"` | `:TS#` / `:TQ#` (no reply read) | `"result":0`; the name is case-insensitive |
+| `scope_get_slew_rate` | none | `{"list":["1X","2X","4X","8X","20X","60X","MAX/2","MAX"],"index":7}` |
+| `scope_set_slew_rate` `1` | none at once; the next `scope_move` wrote `:R3#` then `:MTn01#` (index 7 wrote `:R9#`) | `"result":0` |
+| `scope_get_beep_volume` | `:GBu#` (no reply) | `"error":"fail to operate","code":207` |
+| `scope_set_beep_volume` `1` | `:SBu1#` (no reply) | `"error":"fail to operate","code":207` |
+| `scope_set_guide_rate` `0.5` | none | `"error":"not supported","code":210` |
+
+Notes:
+- The mount's own clock was 5 hours fast, like the unit's, until `scope_set_time` set it; `scope_get_time` shows the offset the
+  mount holds (`-5` east-positive).
+- The beep reads and writes get no reply from this mount, so the S50 has no beep support (207).
+- A year whose last two digits are 21 or less fails with 207 (spec, READ); not exercised.
 
 ## Camera and frames
 
