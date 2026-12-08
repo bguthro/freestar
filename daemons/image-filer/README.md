@@ -33,7 +33,9 @@ A reply carries at most 64 MiB; a larger file is read in pieces with `offset`. M
 
 The log bundles hold only the kernel log, the `dhcpcd` and `dnsmasq` journals and the stock world's own
 `/tmp/zwo/log/log_*.txt`, with the stock entry names. Wi-Fi logs, hostapd logs and anything under `/home/pi`
-are never included.
+are never included. The stock imager logs its licence; on those lines the serial and the authorisation strings
+(`sn`, `cpuId`, `auth_code`, `digest`, `sign`) are replaced with `<redacted>`. The SSID still appears, because the
+kernel and `dhcpcd` logs carry it.
 
 ## The FITS to JPEG stretch (not optimal)
 

@@ -33,7 +33,44 @@ pub fn collect(src: &dyn Sources) -> Vec<(String, Vec<u8>)> {
         out.push((format!("{LOG_PREFIX}dnsmasq.txt"), b));
     }
     for (name, b) in src.zwo_logs() {
-        out.push((format!("{LOG_PREFIX}{name}"), b));
+        out.push((format!("{LOG_PREFIX}{name}"), redact_licence(&b)));
+    }
+    out
+}
+
+/// Keys whose values on a licence line are secrets: the serial and the three authorisation strings.
+const LICENCE_KEYS: [&str; 5] = ["sn:", "cpuId:", "auth_code:", "digest:", "sign:"];
+
+/// The stock imager logs its licence (`[ParsePlusLicense]sn:..., auth_code:..., digest:..., sign:...`). The bundle
+/// is uploaded by the app, so on any line that mentions a licence the value after each key becomes `<redacted>`
+/// (a value runs to the next comma, space or end of line). Every other line is kept byte for byte.
+fn redact_licence(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    for line in bytes.split_inclusive(|&b| b == b'\n') {
+        let text = String::from_utf8_lossy(line);
+        if !text.to_ascii_lowercase().contains("licen") && !text.contains("auth_code:") {
+            out.extend_from_slice(line);
+            continue;
+        }
+        let mut rest: &str = &text;
+        let mut redacted = String::new();
+        'scan: while !rest.is_empty() {
+            for key in LICENCE_KEYS {
+                let at_boundary = redacted.chars().last().is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+                if at_boundary && rest.starts_with(key) {
+                    redacted.push_str(key);
+                    redacted.push_str("<redacted>");
+                    let after = &rest[key.len()..];
+                    let end = after.find([',', ' ', '\r', '\n']).unwrap_or(after.len());
+                    rest = &after[end..];
+                    continue 'scan;
+                }
+            }
+            let c = rest.chars().next().unwrap();
+            redacted.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+        out.extend_from_slice(redacted.as_bytes());
     }
     out
 }
