@@ -45,7 +45,7 @@ kernel and `dhcpcd` logs carry it.
 
 The conversion is a third version and can be better. It is an automatic midtone stretch: black is the sky
 median minus 4 sigma, white is the 99.999th percentile, and the curve puts the sky median at 10% of full scale.
-JPEG quality is 85 (thumbnails: long edge 256 px, quality 80). The spec does not define a stretch, so this is ours,
+JPEG quality is 85 (thumbnails: long edge 264 px like ZWO's (148 x 264 for a 1080 x 1920 frame), quality 80). The spec does not define a stretch, so this is ours,
 fitted on 14 real stacks against ZWO's own JPEGs. On 12 stacks it was not fitted on, the mean difference from
 ZWO's JPEG is 4.6 of 255 levels and the sky median is within about two levels. Raw 2-axis frames with a `BAYERPAT`
 header (the scope's subs) are demosaiced with plain bilinear interpolation first; each colour plane is stretched on its

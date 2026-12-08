@@ -6,8 +6,13 @@ version = 4
 name = "freestar-fileserver"
 version = "0.1.0"
 dependencies = [
+ "freestar-sdnotify",
  "httparse",
 ]
+
+[[package]]
+name = "freestar-sdnotify"
+version = "0.1.0"
 
 [[package]]
 name = "httparse"

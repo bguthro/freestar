@@ -8,7 +8,8 @@ pub const MAX_INPUT: usize = 128 * 1024 * 1024;
 /// Largest image: `width * height * planes` samples (the biggest real frame is about 25 Mi samples).
 pub const MAX_SAMPLES: u64 = 32 * 1024 * 1024;
 
-pub const THUMB_LONG_EDGE: u32 = 256;
+/// ZWO's thumbnails are 148 x 264 for a 1080 x 1920 frame (191 of 192 on a real card).
+pub const THUMB_LONG_EDGE: u32 = 264;
 pub const QUALITY_FULL: u8 = 85;
 pub const QUALITY_THUMB: u8 = 80;
 
@@ -175,8 +176,9 @@ pub fn to_jpeg(img: &Image, long_edge: Option<u32>, quality: u8) -> Result<Vec<u
     let st = stretch(img)?;
     let (ow, oh) = match long_edge {
         Some(n) if (w.max(h) as u32) > n => {
-            let f = n as f64 / w.max(h) as f64;
-            (((w as f64 * f).round() as usize).max(1), ((h as f64 * f).round() as usize).max(1))
+            // integer division, as the stock does (1080 * 264 / 1920 is 148, not 149)
+            let long = w.max(h);
+            ((w * n as usize / long).max(1), (h * n as usize / long).max(1))
         }
         _ => (w, h),
     };

@@ -177,3 +177,43 @@ fn bayer_pattern_card_with_a_trailing_comment_is_understood() {
     f[at..at + 80].copy_from_slice(c.as_bytes());
     assert_eq!(read(&f).unwrap().planes, 3);
 }
+
+/// Hands out one byte per `read` call and counts what it was asked for.
+struct Trickle<'a> {
+    data: &'a [u8],
+    pos: usize,
+    served: std::rc::Rc<std::cell::Cell<usize>>,
+}
+impl std::io::Read for Trickle<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.pos >= self.data.len() || buf.is_empty() {
+            return Ok(0);
+        }
+        buf[0] = self.data[self.pos];
+        self.pos += 1;
+        self.served.set(self.pos);
+        Ok(1)
+    }
+}
+
+#[test]
+fn a_streamed_read_gives_the_same_image_and_stops_at_the_end_of_the_data() {
+    let phys: Vec<i16> = (0..4 * 3 * 3).map(|v: i32| (v * 100 - 32768) as i16).collect();
+    let mut file = fits(&[("BITPIX", "16"), ("NAXIS", "3"), ("NAXIS1", "4"), ("NAXIS2", "3"), ("NAXIS3", "3"), ("BZERO", "32768")], &be16(&phys));
+    let whole = read(&file).unwrap();
+    let data_end = file.len(); // header + padded data
+    file.extend(std::iter::repeat_n(0xAA, 100_000)); // trailing bytes a streamed read must not touch
+    let served = std::rc::Rc::new(std::cell::Cell::new(0));
+    let mut r = Trickle { data: &file, pos: 0, served: served.clone() };
+    let streamed = read_from(&mut r, file.len() as u64).unwrap();
+    assert_eq!(streamed, whole);
+    assert!(served.get() <= data_end, "read {} bytes, the file's header and data end at {data_end}", served.get());
+}
+
+#[test]
+fn a_streamed_read_of_a_truncated_file_is_malformed_and_a_huge_length_is_refused_before_reading() {
+    let f = fits(&[("BITPIX", "16"), ("NAXIS", "2"), ("NAXIS1", "100"), ("NAXIS2", "100")], &[0; 100]);
+    assert_eq!(read_from(&mut &f[..], f.len() as u64), Err(ImageError::Malformed));
+    let mut never = std::io::empty();
+    assert_eq!(read_from(&mut never, (MAX_INPUT as u64) + 1), Err(ImageError::TooLarge));
+}

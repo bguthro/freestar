@@ -349,3 +349,27 @@ fn compressing_a_fits_file_waits_for_the_conversion_lock_too() {
     drop(held);
     assert_eq!(t.join().unwrap(), (6, 3));
 }
+
+#[test]
+fn log_bundles_wait_for_the_same_lock_as_conversions() {
+    // A bundle is built in memory (journal output and every stock log): sixteen at once would be as heavy as sixteen
+    // conversions, so they share the one lock.
+    let d = TempDir::new();
+    d.write("log/Autorun_Log_a.txt", b"x");
+    let e = std::sync::Arc::new(env(&d));
+    for method in ["get_server_log", "get_user_log"] {
+        let held = imaging::convert_lock();
+        let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (e2, d2) = (e.clone(), done.clone());
+        let line = format!(r#"{{"id":1,"method":"{method}"}}"#);
+        let t = std::thread::spawn(move || {
+            let r = ask(&e2, &line);
+            d2.store(true, std::sync::atomic::Ordering::SeqCst);
+            (r.img, r.data)
+        });
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!done.load(std::sync::atomic::Ordering::SeqCst), "{method} ran while a conversion held the lock");
+        drop(held);
+        assert_eq!(t.join().unwrap(), (6, 3), "{method}");
+    }
+}

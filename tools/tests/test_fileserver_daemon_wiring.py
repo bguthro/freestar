@@ -66,9 +66,10 @@ def test_the_crate_builds_from_vendored_sources_only():
     assert 'replace-with = "vendored-sources"' in cfg
     assert 'linker = "arm-linux-gnueabihf-gcc"' in cfg
     assert (CRATE / "vendor" / "httparse").is_dir() and (CRATE / "Cargo.lock").is_file()
-    # httparse is the only dependency
+    # httparse is the only outside dependency; the other package is our own sdnotify crate, by path (no source)
     lock = (CRATE / "Cargo.lock").read_text()
-    assert lock.count("[[package]]") == 2, lock
+    assert lock.count("[[package]]") == 3, lock
+    assert lock.count('source = "registry+') == 1, lock
 
 
 def test_readmes_document_the_daemon():
@@ -82,5 +83,5 @@ def test_readmes_document_the_daemon():
 
 def test_the_daemon_tells_systemd_when_port_80_is_bound():
     m = (CRATE / "src" / "main.rs").read_text()
-    assert "READY=1" in m and "NOTIFY_SOCKET" in m
-    assert m.index("notify_ready();") > m.index("serve(")
+    assert "freestar_sdnotify::ready();" in m and "fn notify_ready" not in m
+    assert m.index("freestar_sdnotify::ready();") > m.index("serve(")

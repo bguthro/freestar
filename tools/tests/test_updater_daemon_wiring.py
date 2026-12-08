@@ -78,8 +78,8 @@ def test_stopping_the_unit_never_kills_an_install_in_progress():
 
 def test_the_daemon_tells_systemd_when_the_ports_are_bound():
     m = (CRATE / "src" / "main.rs").read_text()
-    assert "READY=1" in m and "NOTIFY_SOCKET" in m
-    assert m.index("notify_ready();") > m.index("serve(")
+    assert "freestar_sdnotify::ready();" in m and "fn notify_ready" not in m
+    assert m.index("freestar_sdnotify::ready();") > m.index("serve(")
 
 
 def test_the_readme_does_not_claim_a_refused_package_is_never_written():

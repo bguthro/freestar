@@ -658,8 +658,16 @@ An advisor review of the whole run, after the on-unit tasks, found three things;
   connection thread would end the daemon. The fuzz test now counts panics in every thread and asserts none
   (`ba65cbf`). Degenerate AVI sizes (the header values are `i64`, so `abs()` cannot overflow) and extreme thumbnail
   aspect ratios (2000 x 1, 1 x 2000, 4000 x 3) were probed: they already behaved, and are pinned.
-- **Deferred minors:** `file_reply` computes its start offset from a second `metadata()` call (use `stream_position`);
-  `get_server_log` and `get_user_log` read into memory with no lock (bounded by `-n 5000` and a 2 MiB per-file cap);
-  our thumbnails are 144 x 256 where stock's are 148 x 264; the 60 s write timeout and the loopback exemption were
-  checked on the unit but not against stock; `notify_ready()` is copied into four daemons; conversions read whole
-  files into memory (128 MiB cap, one at a time).
+- **Deferred minors, then fixed (host-checked 2026-12-07; not yet on the unit):**
+  - `file_reply` now takes its first byte from the open file's `stream_position`, not `len - remaining`.
+  - `get_server_log` and `get_user_log` take the conversion lock (test: both wait while a conversion holds it).
+  - Thumbnails are 264 px on the long edge with the short edge cut, not rounded: 148 x 264 for a 1080 x 1920 frame,
+    as 191 of 192 of ZWO's own thumbnails on the card are.
+  - `notify_ready()` is one copy in `daemons/sdnotify` (crate `freestar-sdnotify`, path dependency, no outside
+    code), used by the updater, file server, discovery and image-filer daemons.
+  - FITS conversion reads through `fits::read_from`: it reads the header blocks and exactly the data the header
+    describes. A file with a bad header, or a header promising more than the file holds, is refused after one block
+    (before: after reading up to 128 MiB). A valid file still holds its data and the float image in memory: row-by-row
+    conversion is not done, and is the thing to revisit with the 4700 imager daemon.
+  - Not closed: the 60 s write timeout and the loopback idle exemption have not been compared with the stock daemon.
+    That needs a stalled reader against stock 4801, which only a stock boot has.

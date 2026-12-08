@@ -44,29 +44,9 @@ fn main() {
             std::process::exit(1);
         }
     };
-    notify_ready();
+    freestar_sdnotify::ready();
     eprintln!("freestar-discovery: listening on {listen}");
     serve(sock, Arc::new(HostSources::new(paths)), Instant::now(), Arc::new(AtomicBool::new(false)));
-}
-
-/// sd_notify READY=1 (the unit is Type=notify, so `Before=freestar-stock-world` means the port is
-/// bound, not just that the process started). No-op outside systemd. A copy of the file server's:
-/// a fourth daemon should factor it out.
-fn notify_ready() {
-    use std::os::unix::net::UnixDatagram;
-    let Some(path) = std::env::var_os("NOTIFY_SOCKET") else { return };
-    let path = path.to_string_lossy().into_owned();
-    let Ok(sock) = UnixDatagram::unbound() else { return };
-    #[cfg(target_os = "linux")]
-    if let Some(name) = path.strip_prefix('@') {
-        use std::os::linux::net::SocketAddrExt;
-        use std::os::unix::net::SocketAddr;
-        if let Ok(a) = SocketAddr::from_abstract_name(name.as_bytes()) {
-            let _ = sock.send_to_addr(b"READY=1", &a);
-        }
-        return;
-    }
-    let _ = sock.send_to(b"READY=1", &path);
 }
 
 fn usage(bad: &str) -> ! {

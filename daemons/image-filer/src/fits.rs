@@ -75,19 +75,30 @@ fn demosaic(raw: &[f32], w: usize, h: usize, pattern: [u8; 4]) -> Vec<f32> {
 /// row first (checked against ZWO's own JPEG of a real stack, 2024 M 101), unlike the FITS standard. Everything is bounds-checked and the sample count is capped before any
 /// allocation (design §5.3).
 pub fn read(bytes: &[u8]) -> Result<Image, ImageError> {
-    if bytes.len() > MAX_INPUT {
+    read_from(&mut &bytes[..], bytes.len() as u64)
+}
+
+/// Like [`read`], from a stream whose total length is `len` (the file size): only the header blocks and the data the
+/// header describes are read, so a big file's trailing bytes (and a header that promises more than the file holds)
+/// cost nothing. Fails `Malformed` when the stream ends early and `TooLarge` before reading anything when `len`
+/// is over [`MAX_INPUT`].
+pub fn read_from<R: std::io::Read>(input: &mut R, len: u64) -> Result<Image, ImageError> {
+    if len > MAX_INPUT as u64 {
         return Err(ImageError::TooLarge);
     }
     let mut cards: Vec<(String, String)> = Vec::new();
     let mut pos = 0usize;
     let mut first = true;
     let mut ended = false;
+    let mut block = vec![0u8; BLOCK];
     while !ended {
-        if pos + BLOCK > bytes.len() || pos >= MAX_HEADER_BLOCKS * BLOCK {
+        if pos + BLOCK > len as usize || pos >= MAX_HEADER_BLOCKS * BLOCK {
             return Err(ImageError::Malformed);
         }
+        input.read_exact(&mut block).map_err(|_| ImageError::Malformed)?;
+        let bytes = &block[..];
         for c in 0..BLOCK / 80 {
-            let card = &bytes[pos + c * 80..pos + (c + 1) * 80];
+            let card = &bytes[c * 80..(c + 1) * 80];
             let key = String::from_utf8_lossy(&card[..8]).trim().to_owned();
             if first {
                 if key != "SIMPLE" {
@@ -145,10 +156,11 @@ pub fn read(bytes: &[u8]) -> Result<Image, ImageError> {
     }
     let per = (bitpix.unsigned_abs() / 8) as usize;
     let need = samples as usize * per;
-    let data = &bytes[pos..];
-    if data.len() < need {
+    if (need as u64) > len - pos as u64 {
         return Err(ImageError::Malformed);
     }
+    let mut data = vec![0u8; need];
+    input.read_exact(&mut data).map_err(|_| ImageError::Malformed)?;
     let (w, h, planes) = (w as usize, h as usize, planes as usize);
     let mut out = vec![0f32; samples as usize];
     for p in 0..planes {

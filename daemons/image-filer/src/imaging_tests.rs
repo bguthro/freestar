@@ -53,14 +53,18 @@ fn three_planes_make_a_colour_jpeg() {
 }
 
 #[test]
-fn thumbnail_long_edge_is_256_and_small_images_are_not_upscaled() {
+fn thumbnail_long_edge_is_264_like_zwos_and_small_images_are_not_upscaled() {
+    // ZWO's own thumbnails: 191 of 192 on a real card are 148 x 264 for a 1080 x 1920 frame. 1080 * 264 / 1920 is
+    // 148.5, so the short edge is cut, not rounded.
+    let stock = gray(1080, 1920, |x, _| x as f32);
+    assert_eq!(sof(&to_jpeg(&stock, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (148, 264, 1));
     let big = gray(1000, 500, |x, _| x as f32);
-    assert_eq!(sof(&to_jpeg(&big, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (256, 128, 1));
+    assert_eq!(sof(&to_jpeg(&big, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (264, 132, 1));
     let tall = gray(300, 900, |_, y| y as f32);
-    assert_eq!(sof(&to_jpeg(&tall, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (85, 256, 1));
-    // 703 * 256 / 1000 = 179.97: rounds to 180, would floor to 179
+    assert_eq!(sof(&to_jpeg(&tall, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (88, 264, 1));
+    // 703 * 264 / 1000 = 185.6: cut to 185 (rounding would give 186)
     let odd = gray(1000, 703, |x, _| x as f32);
-    assert_eq!(sof(&to_jpeg(&odd, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (256, 180, 1));
+    assert_eq!(sof(&to_jpeg(&odd, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (264, 185, 1));
     let small = gray(100, 50, |x, _| x as f32);
     assert_eq!(sof(&to_jpeg(&small, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()), (100, 50, 1));
 }

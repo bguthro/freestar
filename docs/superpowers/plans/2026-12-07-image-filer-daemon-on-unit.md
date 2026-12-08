@@ -92,7 +92,7 @@ For each reply report only booleans and lengths. Compare with `image-filer-refer
   right way up, and does the stretch look sensible?** (The stretch is a second version, fitted to ZWO's JPEGs on the host; record what looks wrong so the
   next one can be better. Rows keep file order (checked on the host against ZWO's JPEG of a real stack); if the picture is upside down, that is the
   one-line fix, found here.)
-- [ ] `ls /boot/Image/MyWorks/Scratch/`: exactly one new file, `<name>_thn.jpg`, owned by `pi`, long edge 256 px; a
+- [ ] `ls /boot/Image/MyWorks/Scratch/`: exactly one new file, `<name>_thn.jpg`, owned by `pi`, long edge 264 px; a
   second request leaves it unchanged (same mtime). No temporary dot-files remain.
 - [ ] The switch: write `{"thumbnails":"never"}` to `/home/pi/freestar/image-filer.json`, delete the generated
   `_thn.jpg`, request the JPEG again. Expected: a JPEG comes back and **no** `_thn.jpg` appears. Set it back to

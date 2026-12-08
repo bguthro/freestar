@@ -68,8 +68,8 @@ def test_the_crate_builds_from_vendored_sources_only():
 
 def test_the_daemon_tells_systemd_when_the_port_is_bound_and_never_shares_it():
     m = (CRATE / "src" / "main.rs").read_text()
-    assert "READY=1" in m and "NOTIFY_SOCKET" in m
-    assert m.index("notify_ready();") > m.index("bind(&listen)")
+    assert "freestar_sdnotify::ready();" in m and "fn notify_ready" not in m
+    assert m.index("freestar_sdnotify::ready();") > m.index("bind(&listen)")
     code = "\n".join(l for l in (CRATE / "src" / "server.rs").read_text().splitlines() if not l.lstrip().startswith("//"))
     assert "SO_REUSE" not in code and "set_reuse" not in code
 

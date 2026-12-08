@@ -53,9 +53,14 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 name = "freestar-discovery"
 version = "0.1.0"
 dependencies = [
+ "freestar-sdnotify",
  "md-5",
  "serde_json",
 ]
+
+[[package]]
+name = "freestar-sdnotify"
+version = "0.1.0"
 
 [[package]]
 name = "generic-array"

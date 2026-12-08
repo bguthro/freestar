@@ -1,0 +1,10 @@
+[package]
+name = "freestar-sdnotify"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "sd_notify READY=1 for Freestar's daemons (Type=notify units), shared so there is one copy"
+
+[lib]
+name = "freestar_sdnotify"
+path = "src/lib.rs"

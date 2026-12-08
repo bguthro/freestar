@@ -84,8 +84,8 @@ def test_the_daemon_does_not_hard_code_a_model():
 
 def test_the_daemon_tells_systemd_when_the_port_is_bound():
     m = (CRATE / "src" / "main.rs").read_text()
-    assert "READY=1" in m and "NOTIFY_SOCKET" in m
-    assert m.index("notify_ready();") > m.index("bind(listen)")
+    assert "freestar_sdnotify::ready();" in m and "fn notify_ready" not in m
+    assert m.index("freestar_sdnotify::ready();") > m.index("bind(listen)")
 
 
 def test_the_port_is_never_shared():

@@ -7,7 +7,7 @@ use crate::protocol::{self, Parsed, ReplyKind, Request};
 use crate::store::Store;
 use crate::{avi, fits, imaging, zip};
 use std::fs::File;
-use std::io::{self, Read};
+use std::io::{self, Read, Seek};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
@@ -66,7 +66,8 @@ fn bytes(kind: ReplyKind, id: i64, data: Vec<u8>) -> Response {
 fn file_reply(env: &Env, kind: ReplyKind, id: i64, path: &Path, offset: u64) -> Option<Response> {
     let (file, remaining) = env.store.open_range(path, offset).ok()?;
     let len = remaining.min(MAX_REPLY);
-    let start = file.metadata().ok()?.len() - remaining;
+    // Where `open_range` left the file; not `len - remaining`, which a file still being written could skew.
+    let start = (&file).stream_position().ok()?;
     let (mut first, mut last) = (0u8, 0u8);
     if len > 0 {
         let mut b = [0u8];
@@ -141,12 +142,16 @@ fn jpg_of(env: &Env, id: i64, name: &Option<String>) -> Response {
     if len > imaging::MAX_INPUT as u64 {
         return fail();
     }
-    let mut data = Vec::with_capacity(len as usize);
-    if file.take(len).read_to_end(&mut data).is_err() {
-        return fail();
-    }
-    let image = if is_fits { fits::read(&data) } else { avi::first_frame(&data) };
-    drop(data);
+    let image = if is_fits {
+        // Streamed: a file whose header is wrong or promises more than it holds is refused after one block.
+        fits::read_from(&mut file.take(len), len)
+    } else {
+        let mut data = Vec::with_capacity(len as usize);
+        if file.take(len).read_to_end(&mut data).is_err() {
+            return fail();
+        }
+        avi::first_frame(&data)
+    };
     let Ok(image) = image else { return fail() };
     let Ok(jpeg) = imaging::to_jpeg(&image, None, imaging::QUALITY_FULL) else { return fail() };
     // A FITS file gets its stored thumbnail the first time it is converted, unless the owner turned that off.
@@ -169,11 +174,16 @@ pub fn handle(env: &Env, parsed: &Parsed) -> Response {
         Request::GetImgFileInJpg { name } => jpg_of(env, id, name),
         Request::GetImgFile { name, offset } => img_file(env, id, name, *offset),
         Request::GetFitsFile { name, compress } => fits_file(env, id, name, *compress),
-        Request::GetServerLog => zip_reply(id, &logs::collect(env.sources.as_ref())),
+        Request::GetServerLog => {
+            // Built in memory (journal output and every stock log): one at a time, like a conversion.
+            let _guard = imaging::convert_lock();
+            zip_reply(id, &logs::collect(env.sources.as_ref()))
+        }
         Request::GetUserLog => {
             if !env.store.root().join("log").is_dir() {
                 return err(id, protocol::text::OPEN_FILE_FAILED);
             }
+            let _guard = imaging::convert_lock();
             zip_reply(id, &logs::autorun(env.store.root()))
         }
         Request::GetBatchStackThumbnail { frame_type } => match frame_type {
