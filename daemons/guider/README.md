@@ -12,8 +12,8 @@ Design: `docs/superpowers/specs/2026-12-08-guider-daemon-design.md`. Evidence: `
 
 Built and host-tested: the 4400 protocol and server, the mount driver (against a scripted fake mount), the getters and
 `scope_abort_slew`, the imager's non-guiding requests, and the serial bridge. **Not built:** the guiding workflow (plan 3),
-the 4500 image server, the mount setters that were never observed on a device (`scope_goto`, sync, time, location, rate and
-track-mode setters: not guessed), the image/unit wiring and the on-unit proof (plan 4). It has never run on the unit.
+the 4500 image server, the mount setters that were never observed on a device (`scope_sync`, time, rate and track-mode setters:
+not guessed), the image/unit wiring and the on-unit proof (plan 4). It has never run on the unit.
 
 ## What it answers on 4400
 
@@ -22,7 +22,8 @@ track-mode setters: not guessed), the image/unit wiring and the on-unit proof (p
 `scope_get_equ_coord` (which also sends the `ScopeTrack` event, as stock does), `scope_get_state`, `scope_get_horiz_coord`,
 `scope_is_moving`, `scope_get_mode`, `scope_get_track_state`, `scope_get_pierside`, `scope_get_track_mode`,
 `scope_get_slew_rate`, and the setters observed in capture B: `scope_abort_slew`, `scope_move`, `scope_set_track_state`,
-`scope_park` (with its `ScopeHome` events), and `scope_speed_move` for the one case observed (percent at level 1, angle 0,
+`scope_park` (with its `ScopeHome` events), `scope_goto` (with `ScopeGoto`/`ScopeTrack` events; no `:SZ#`, which was not observed),
+`scope_set_eq_mode`, `scope_set_location` and `scope_get_location`, and `scope_speed_move` for the one case observed (percent at level 1, angle 0,
 the rest answers 210 rather than a guessed rate). Anything else is `103 method not found`, which is also what the stock
 32-bit guider says for `flip_calibration` and `get_device_state`. Reply lines are byte-compatible with the stock ones
 (member order, `\r\n`); the imager checks some replies by substring.

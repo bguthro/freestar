@@ -335,3 +335,77 @@ fn a_dead_mount_makes_park_and_moves_fail_cleanly() {
         assert_eq!(call(&off, m, p).unwrap_err().0, 315, "{m}");
     }
 }
+
+// ---- goto, eq mode and location observed in capture G (guider-reference.md, "Goto, eq mode and location") ----
+// Coordinates here are invented; the capture's own were redacted.
+
+#[test]
+fn set_location_writes_st_then_sg_with_the_longitude_west_positive() {
+    let (m, log) = scripted(&[(":St+10*30'00#", &["1"]), (":Sg+020*15'00#", &["1"])]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_set_location", json!([10.5, -20.25])).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":St+10*30'00#", ":Sg+020*15'00#"]);
+    assert_eq!(call(&g, "scope_set_location", json!([91.0, 0.0])).unwrap_err().0, 108);
+    assert_eq!(call(&g, "scope_set_location", json!(["a"])).unwrap_err().0, 108);
+}
+
+#[test]
+fn get_location_reads_gt_gg_and_returns_east_positive_longitude() {
+    let (m, _) = scripted(&[(":Gt#", &["+10*30:00#"]), (":Gg#", &["+020*15:00#"])]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_get_location", json!([])).unwrap().result, "[10.500000,-20.250000]");
+}
+
+#[test]
+fn eq_mode_needs_home_sends_aa_reapplies_the_location_and_emits_mountmode() {
+    let (m, log) = scripted(&[(":GU#", &["nNHG010404000#"]), (":St+10*30'00#", &["1"]), (":Sg+020*15'00#", &["1"])]);
+    let g = Guider::new(m, "Seestar S50");
+    call(&g, "scope_set_location", json!([10.5, -20.25])).unwrap();
+    log.lock().unwrap().clear();
+    let (hub, c) = hub_with_listener();
+    assert_eq!(g.call(&req_p("scope_set_eq_mode", json!({"equ_mode":false})), &hub).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":AA#", ":St+10*30'00#", ":Sg+020*15'00#"]);
+    let ev = event_lines(c, 1).remove(0);
+    assert!(ev.contains("\"Event\":\"MountMode\"") && ev.contains("\"equ_mode\":false"), "{ev}");
+    assert_eq!(call(&g, "scope_set_eq_mode", json!({})).unwrap_err().0, 106);
+}
+
+#[test]
+fn eq_mode_refuses_when_the_mount_is_not_at_home() {
+    let (m, log) = scripted(&[(":GU#", &["NhZ018101221#"])]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_set_eq_mode", json!({"equ_mode":true})).unwrap_err().0, 254);
+    assert_eq!(*log.lock().unwrap(), vec![":GU#"], "nothing is sent when not at home");
+}
+
+#[test]
+fn the_az_mode_is_named_alt_az() {
+    let (m, _) = scripted(&[(":GU#", &["nNHZ010404990#"])]);
+    assert_eq!(call(&Guider::new(m, "Seestar S50"), "scope_get_mode", json!([])).unwrap().result, "\"alt_az\"");
+}
+
+#[test]
+fn goto_writes_the_observed_sequence_then_reports_working_track_on_and_complete() {
+    let (m, log) = scripted(&[(":CD#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"]), (":GU#", &["nhZW018009992#", "NhZ018101221#"])]);
+    let (hub, c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req_p("scope_goto", json!({"ra":1.5,"dec":20.25})), &hub).unwrap().result, "0");
+    assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap().result, "\"ScopeGoto\"");
+    let ev = event_lines(c, 3);
+    assert!(ev[0].contains("\"Event\":\"ScopeGoto\"") && ev[0].contains("\"state\":\"working\",\"lapse_ms\":0,\"close\":true}"), "{}", ev[0]);
+    assert!(ev[1].contains("\"Event\":\"ScopeTrack\"") && ev[1].contains("\"state\":\"on\",\"tracking\":true,\"manual\":false,\"route\":[]}"), "{}", ev[1]);
+    assert!(ev[2].contains("\"state\":\"complete\"") && ev[2].contains("\"close\":false}"), "{}", ev[2]);
+    settle();
+    assert_eq!(&log.lock().unwrap()[..6], &[":CD#", ":Sr01:30:00#", ":Sd+20*15'00#", ":MS#", ":GDd#", ":GU#"]);
+    assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap().result, "\"none\"");
+}
+
+#[test]
+fn goto_is_refused_while_moving_and_when_the_mount_rejects_it_and_for_bad_params() {
+    let (m, log) = scripted(&[(":CD#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["1"])]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_goto", json!({"ra":1.5,"dec":20.25})).unwrap_err().0, 207, "MS answered non-zero");
+    assert_eq!(call(&g, "scope_goto", json!([25.0, 0.0])).unwrap_err().0, 108);
+    assert_eq!(call(&g, "scope_goto", json!({"ra":1.0})).unwrap_err().0, 108);
+    assert!(!log.lock().unwrap().iter().any(|c| c.starts_with(":Sr25") || c == ":GU#"));
+}
