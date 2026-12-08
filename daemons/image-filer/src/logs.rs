@@ -33,7 +33,10 @@ pub fn collect(src: &dyn Sources) -> Vec<(String, Vec<u8>)> {
         out.push((format!("{LOG_PREFIX}dnsmasq.txt"), b));
     }
     let zwo = src.zwo_logs();
-    let learned = licence_values(&zwo);
+    let mut learned = licence_values(&zwo);
+    learned.extend(credential_values(&zwo));
+    learned.sort_by_key(|v| std::cmp::Reverse(v.len()));
+    learned.dedup();
     for (name, b) in zwo {
         out.push((format!("{LOG_PREFIX}{name}"), redact_licence(&b, &learned)));
     }
@@ -130,10 +133,102 @@ fn redact_licence(bytes: &[u8], learned: &[String]) -> Vec<u8> {
             }
             text = redacted;
         }
+        text = redact_credentials(&text);
         for v in learned {
             text = text.replace(v.as_str(), REDACTED);
         }
         out.extend_from_slice(text.as_bytes());
+    }
+    out
+}
+
+/// Names whose value is a credential, longest first (`wpa_passphrase` before `passphrase`).
+const CREDENTIAL_NAMES: [&str; 6] = ["wpa_passphrase", "sae_password", "passphrase", "password", "passwd", "psk"];
+
+/// Byte ranges in `text` that hold a credential: the value of a line that starts `key=` (the access point's
+/// passphrase in a config dump), of `name=value`, `name = "value"` and JSON `"name": "value"` for each of
+/// [`CREDENTIAL_NAMES`], and the inside of a `"key_envelope":{...}` object (encrypted key material the stock
+/// imager sends the app). Empty values are not credentials. Ranges do not overlap.
+fn credential_spans(text: &str) -> Vec<(usize, usize)> {
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let lead = text.len() - text.trim_start().len();
+    if text[lead..].starts_with("key=") {
+        let start = lead + 4;
+        let end = text[start..].find(['\r', '\n']).map_or(text.len(), |n| start + n);
+        if end > start {
+            spans.push((start, end));
+        }
+    }
+    for name in CREDENTIAL_NAMES {
+        for (at, _) in text.match_indices(name) {
+            if text[..at].chars().last().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            let mut i = at + name.len();
+            let rest = |i: usize| &text[i..];
+            if rest(i).starts_with('"') {
+                i += 1; // the closing quote of a JSON key
+            }
+            i += rest(i).len() - rest(i).trim_start_matches([' ', '\t']).len();
+            if !(rest(i).starts_with('=') || rest(i).starts_with(':')) {
+                continue;
+            }
+            i += 1;
+            i += rest(i).len() - rest(i).trim_start_matches([' ', '\t']).len();
+            let (start, end) = if rest(i).starts_with('"') {
+                let inner = i + 1;
+                (inner, text[inner..].find('"').map_or(text.len(), |n| inner + n))
+            } else {
+                (i, text[i..].find(|c: char| c.is_whitespace() || matches!(c, ',' | '}' | ';' | '"')).map_or(text.len(), |n| i + n))
+            };
+            if end > start {
+                spans.push((start, end));
+            }
+        }
+    }
+    if let Some(at) = text.find("\"key_envelope\"") {
+        if let Some(open) = text[at..].find('{').map(|n| at + n + 1) {
+            if let Some(close) = text[open..].find('}').map(|n| open + n) {
+                if close > open {
+                    spans.push((open, close));
+                }
+            }
+        }
+    }
+    spans.sort_unstable();
+    spans.dedup();
+    // keep the first of any overlapping pair
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for s in spans {
+        if out.last().is_none_or(|l| s.0 >= l.1) {
+            out.push(s);
+        }
+    }
+    out
+}
+
+fn redact_credentials(text: &str) -> String {
+    let mut out = text.to_owned();
+    for (s, e) in credential_spans(text).into_iter().rev() {
+        out.replace_range(s..e, REDACTED);
+    }
+    out
+}
+
+/// Credential values (6 characters or more) found in the stock logs, so the same value is removed wherever else
+/// it turns up. Values of `key_envelope` objects are not learned (they are long, and one object is replaced whole).
+fn credential_values(files: &[(String, Vec<u8>)]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (_, bytes) in files {
+        let text = String::from_utf8_lossy(bytes);
+        for line in text.lines() {
+            for (s, e) in credential_spans(line) {
+                let v = &line[s..e];
+                if v.len() >= 6 && !line[..s].ends_with('{') && !out.iter().any(|x| x == v) {
+                    out.push(v.to_owned());
+                }
+            }
+        }
     }
     out
 }

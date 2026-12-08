@@ -154,3 +154,35 @@ fn values_learned_from_a_licence_line_are_removed_everywhere_in_every_stock_log(
     }
     assert!(all.contains("later the serial <redacted> and sign <redacted> turn up"));
 }
+
+#[test]
+fn wifi_and_app_credentials_in_the_stock_logs_are_redacted_and_benign_lines_are_not() {
+    let log = concat!(
+        "12-7_20:45:40.1 [Net]iw dev uap0 info\n",
+        "\tssid=Fake-Net\n",
+        "\tkey=Zz9-fake-ap-pass\n",
+        "\tkey_mgmt=WPA-PSK\n",
+        "12-7_20:45:41.2 [LoadStringSetting]password=hunter22\n",
+        "12-7_20:45:41.3 [LoadStringSetting]scope_name=Seestar\n",
+        "12-7_20:45:42.4 [do_notify1]<-4700:{\"result\":{\"password\":\"abc123\",\"x\":1,\"psk\": \"pre shared\"}}\n",
+        "12-7_20:45:43.5 [do_notify1]<-4700:{\"result\":{\"key_envelope\":{\"version\":1,\"cipher\":\"aes\",\"data\":\"BLOBBLOB\"},\"other\":2}}\n",
+        "12-7_20:45:44.6 later the access point passphrase Zz9-fake-ap-pass shows up\n",
+        "12-7_20:45:45.7 [WaitReq]init key 5;scope_is_moving\n",
+        "[   1.0] Key type asymmetric registered\n",
+        "wpa_passphrase=\n",
+    );
+    let out = imager(log.to_string());
+    for secret in ["Zz9-fake-ap-pass", "hunter22", "abc123", "pre shared", "BLOBBLOB"] {
+        assert!(!out.contains(secret), "{secret} leaked");
+    }
+    assert!(out.contains("\tssid=Fake-Net\n"), "the network name stays, as agreed");
+    assert!(out.contains("\tkey=<redacted>\n\tkey_mgmt=WPA-PSK\n"));
+    assert!(out.contains("[LoadStringSetting]password=<redacted>\n"));
+    assert!(out.contains("[LoadStringSetting]scope_name=Seestar\n"), "other settings are kept");
+    assert!(out.contains("\"password\":\"<redacted>\",\"x\":1,\"psk\": \"<redacted>\""));
+    assert!(out.contains("\"key_envelope\":{<redacted>},\"other\":2"), "the envelope's contents are replaced as a whole");
+    assert!(out.contains("later the access point passphrase <redacted> shows up"));
+    for kept in ["[WaitReq]init key 5;scope_is_moving\n", "[   1.0] Key type asymmetric registered\n", "wpa_passphrase=\n"] {
+        assert!(out.contains(kept), "{kept:?} must be untouched");
+    }
+}

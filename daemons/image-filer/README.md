@@ -36,7 +36,9 @@ The log bundles hold only the kernel log, the `dhcpcd` and `dnsmasq` journals an
 `/tmp/zwo/log/log_*.txt`, with the stock entry names. Wi-Fi logs, hostapd logs and anything under `/home/pi`
 are never included. The stock imager logs its licence check; the serial and the authorisation strings
 (`sn`, `auth_code`, `digest`, `sign`) are replaced with `<redacted>` wherever they appear in those files: on the
-licence line, in the shell lines of the check, and anywhere else the same value turns up. The SSID still appears, because the
+licence line, in the shell lines of the check, and anywhere else the same value turns up. Wi-Fi and app credentials
+in those files are redacted the same way (a `key=`, `psk=`, `passphrase=` or `password=` value, JSON `"password"`
+and `"psk"` strings, and the contents of a `key_envelope` object). The SSID still appears, because the
 kernel and `dhcpcd` logs carry it.
 
 ## The FITS to JPEG stretch (not optimal)
