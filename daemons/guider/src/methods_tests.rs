@@ -135,3 +135,60 @@ fn a_dead_mount_is_a_clean_error_and_unknown_methods_are_103() {
     let off = Guider::new(Mount::new(None), "Seestar S50");
     assert_eq!(off.call(&req("scope_get_mode"), &hub).unwrap_err().0, 315);
 }
+
+fn call(g: &Guider, method: &str, params: serde_json::Value) -> Result<Success, Failure> {
+    let (hub, _c) = hub_with_listener();
+    g.call(&Request { method: method.into(), id: json!(1), params }, &hub)
+}
+
+#[test]
+fn the_imagers_connect_checks_are_satisfied_lexically() {
+    let (g, _l) = guider(&[(":GU#", "G01#")]);
+    assert_eq!(call(&g, "get_connected", serde_json::Value::Null).unwrap().result, "{\"mount\":0,\"mount_name\":\"Seestar S50\"}");
+    let r = protocol::reply_ok("scope_get_mode", &json!(273), &call(&g, "scope_get_mode", serde_json::Value::Null).unwrap().result);
+    assert!(r.contains("\"result\":\"eq\""));
+    let r = protocol::reply_ok("speed_move_ratio", &json!(1228), &call(&g, "speed_move_ratio", json!({"cam_id":0,"pix_scale":2.4,"sel_wide_cam":0})).unwrap().result);
+    assert!(r.contains("\"result\":0"));
+    let off = Guider::new(Mount::new(None), "Seestar S50");
+    assert_eq!(call(&off, "get_connected", serde_json::Value::Null).unwrap().result, "{}");
+}
+
+#[test]
+fn constants_and_settings_match_the_observed_texts() {
+    let (g, _l) = guider(&[]);
+    assert_eq!(call(&g, "test_connection", serde_json::Value::Null).unwrap().result, "\"server connected!\"");
+    assert_eq!(call(&g, "get_app_state", serde_json::Value::Null).unwrap().result, "\"Stopped\"");
+    let s = call(&g, "get_setting", serde_json::Value::Null).unwrap().result;
+    assert!(s.starts_with("{\"focallength\":0,\"cali_dur\":2000,") && s.ends_with("\"snap_mode\":false}") && s.contains("\"min_star_hfd\":1.000000"));
+    assert_eq!(call(&g, "get_mount_list", serde_json::Value::Null).unwrap().result, "[\"Seestar S50\"]");
+    assert_eq!(call(&g, "scan_am5", serde_json::Value::Null).unwrap_err().0, 210);
+}
+
+#[test]
+fn set_setting_and_speed_move_ratio_validate_params() {
+    let (g, _l) = guider(&[]);
+    assert_eq!(call(&g, "set_setting", json!({"guest_mode":true})).unwrap().result, "0");
+    assert_eq!(call(&g, "set_setting", json!({"guest_mode":"yes"})).unwrap_err().0, 106);
+    assert_eq!(call(&g, "set_setting", json!([true])).unwrap_err().0, 107);
+    assert_eq!(call(&g, "speed_move_ratio", json!({"cam_id":0,"pix_scale":"x","sel_wide_cam":0})).unwrap_err().0, 108);
+    assert_eq!(call(&g, "speed_move_ratio", json!({"cam_id":2,"pix_scale":1.0,"sel_wide_cam":0})).unwrap_err().0, 109);
+    assert_eq!(call(&g, "speed_move_ratio", json!({"cam_id":0,"pix_scale":1.0})).unwrap_err().0, 106);
+    assert_eq!(call(&g, "speed_move_ratio", json!(null)).unwrap_err().0, 107);
+}
+
+#[test]
+fn the_ratio_is_minus_one_unless_the_wide_camera_is_selected_and_both_scales_are_known() {
+    let (g, _l) = guider(&[]);
+    call(&g, "speed_move_ratio", json!({"cam_id":0,"pix_scale":2.0,"sel_wide_cam":0})).unwrap();
+    assert_eq!(g.state.lock().unwrap().ratio, -1.0);
+    assert_eq!(call(&g, "speed_move_ratio", json!({"cam_id":0,"pix_scale":2.0,"sel_wide_cam":1})).unwrap_err().0, 300);
+    call(&g, "speed_move_ratio", json!({"cam_id":1,"pix_scale":4.0,"sel_wide_cam":true})).unwrap();
+    assert_eq!(g.state.lock().unwrap().ratio, 0.5);
+    assert_eq!(g.state.lock().unwrap().pix_scale, [Some(2.0), Some(4.0)]);
+}
+
+#[test]
+fn flip_calibration_is_unregistered_like_the_32_bit_guider() {
+    let (g, _l) = guider(&[]);
+    assert_eq!(call(&g, "flip_calibration", serde_json::Value::Null).unwrap_err(), (103, "method not found".to_string()));
+}
