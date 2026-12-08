@@ -53,3 +53,17 @@ Installed with `freestar-upload` (confirmed: `pending: no`, `tries: 0`; the pack
   early). The pattern (replies shifted by one, then fine after a restart) suggests the daemon's reply stream got out of step
   with the mount during start-up, not a configuration fault. No `strace` exists on the Freestar boot, so the bytes of that
   window were not captured. **Mitigation (commit after `a88eef9`, test `a_late_reply_to_a_timed_out_request_is_not_taken_for_the_next_answer`, RED→GREEN):** the daemon now discards bytes already waiting on the line before each exchange, which reproduces and removes the one-behind shift in a test. Not yet on the unit, and not proven to be the cause of the window; **open:** a trace switch that logs command text and reply shape for the next occurrence.
+
+## Goto after the stale-byte release (`0.3.1-98-g9d5f567`), 2026-12-08, owner present
+
+- **Getters:** 18 of 18 identical to stock, right after the reboot.
+- **The mount's clock reads 2000-01-01 after a power cycle** (`scope_get_time` answered `2000-1-1T0:1:40`). Stock sets it
+  from the app. A goto with that clock would aim from the wrong sidereal time, so the daemon-side `scope_set_time` was
+  sent first (answered 0, read back correct to the second).
+- **Sun check** (host clock, the site's private coordinates kept off the record): Sun up at about 18 degrees altitude; target
+  chosen 122 degrees from it, at 40 degrees altitude on the opposite side. Gate: 90 degrees or more, else stop.
+- **The goto was refused.** `scope_goto` answered `207`. By hand with the service stopped: `:CD#` 1, `:Sr#` 1, `:Sd#` 1, then
+  **`:MS#` answered `e7#`**, with status `nNHZ010404000` (not tracking, home). No slew started. `e7` is not in the
+  reference or the spec (the spec's `:MS#` codes are 0 accepted and the below-horizon refusals); the mount reads altitude
+  -89.8 and `scope_get_track_state` says `mount sync failed 502`, so a likely cause is that the mount is not yet
+  aligned or initialised after the power cycle. **Not established.** No park was run (it needs a goto first to be a test).
