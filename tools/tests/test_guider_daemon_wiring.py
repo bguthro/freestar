@@ -38,13 +38,20 @@ def test_ready_is_sent_after_every_listener_is_bound_and_nothing_shares_a_port()
         assert "SO_REUSE" not in c and "set_reuse" not in c, f
 
 
-def test_the_serial_line_is_opened_without_touching_termios_and_only_on_demand():
+def test_the_serial_line_is_set_to_115200_raw_at_every_open_and_only_on_demand():
+    """The kernel leaves /dev/ttyS3 at 9600 baud cooked, and nothing sets it when ZWO's guider is not running
+    (on the unit, 2026-12-08, every mount read timed out). Only mount.rs touches termios."""
     for f in (CRATE / "src").glob("*.rs"):
+        if f.name in ("mount.rs", "mount_tests.rs"):
+            continue
         c = code(f)
-        for forbidden in ("tcsetattr", "cfmakeraw", "termios::", "cfsetspeed"):
+        for forbidden in ("tcsetattr", "cfmakeraw", "cfsetispeed", "cfsetospeed"):
             assert forbidden not in c, (f.name, forbidden)
+    mount = code(CRATE / "src" / "mount.rs")
+    assert "B115200: u32 = 0o10002" in mount and "cfmakeraw(&mut t)" in mount and "tcsetattr(fd, TCSANOW, &t)" in mount
     m = code(CRATE / "src" / "main.rs")
-    assert "OpenOptions::new().read(true).write(true).open(&device)" in m
+    opened = m.index("OpenOptions::new().read(true).write(true).open(&device)")
+    assert opened < m.index("configure_line(&f)") < m.index("DeviceSerial(f)"), "configured after the open and before use"
     assert "with_opener" in m  # opened by the first request, not at start
 
 

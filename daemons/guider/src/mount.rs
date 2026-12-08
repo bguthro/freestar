@@ -40,8 +40,61 @@ extern "C" {
     fn poll(fds: *mut PollFd, nfds: usize, timeout: i32) -> i32;
 }
 
-/// The serial device itself (`/dev/ttyS3`). Opened without touching termios: the line is left as the system
-/// configured it (design decision: only `set_settings` changes the line).
+/// Put a tty into raw mode at 115200 baud, 8 data bits, no parity, one stop bit: the line the mount speaks (spec R2).
+/// The kernel leaves `/dev/ttyS3` at 9600 baud in cooked mode, and nothing else sets it when ZWO's guider is not running
+/// (found on the unit, 2026-12-08: every mount read timed out). Linux only; elsewhere it does nothing.
+#[cfg(target_os = "linux")]
+pub fn configure_line(f: &File) -> io::Result<()> {
+    // glibc's `struct termios` (the same layout on arm, aarch64 and x86-64).
+    #[repr(C)]
+    struct Termios {
+        c_iflag: u32,
+        c_oflag: u32,
+        c_cflag: u32,
+        c_lflag: u32,
+        c_line: u8,
+        c_cc: [u8; 32],
+        c_ispeed: u32,
+        c_ospeed: u32,
+    }
+    extern "C" {
+        fn tcgetattr(fd: i32, t: *mut Termios) -> i32;
+        fn tcsetattr(fd: i32, how: i32, t: *const Termios) -> i32;
+        fn cfmakeraw(t: *mut Termios);
+        fn cfsetispeed(t: *mut Termios, speed: u32) -> i32;
+        fn cfsetospeed(t: *mut Termios, speed: u32) -> i32;
+        fn tcflush(fd: i32, queue: i32) -> i32;
+    }
+    const B115200: u32 = 0o10002;
+    const CLOCAL: u32 = 0o4000;
+    const CREAD: u32 = 0o200;
+    const TCSANOW: i32 = 0;
+    const TCIOFLUSH: i32 = 2;
+    let fd = f.as_raw_fd();
+    // SAFETY: `fd` is an open descriptor owned by `f`; `t` is a properly laid out, zero-initialised termios that the
+    // libc calls fill and read within this function.
+    unsafe {
+        let mut t: Termios = std::mem::zeroed();
+        if tcgetattr(fd, &mut t) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        cfmakeraw(&mut t);
+        t.c_cflag |= CLOCAL | CREAD;
+        if cfsetispeed(&mut t, B115200) != 0 || cfsetospeed(&mut t, B115200) != 0 || tcsetattr(fd, TCSANOW, &t) != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Drop whatever the line collected at the wrong speed.
+        tcflush(fd, TCIOFLUSH);
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn configure_line(_f: &File) -> io::Result<()> {
+    Ok(())
+}
+
+/// The serial device itself (`/dev/ttyS3`). `main` configures the line before wrapping the file (see `configure_line`).
 pub struct DeviceSerial(pub File);
 
 impl Serial for DeviceSerial {

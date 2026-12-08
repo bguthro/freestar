@@ -39,9 +39,9 @@ held by another process) a mount request answers 315.
 
 4030 passes raw bytes between clients and the mount line; 4040 takes `set_settings` and `disconnect`. **With the default
 `admission: "open"`, any client on the network can write to the mount's motor controller.** `"signed"` is not built and
-fails closed (no 4030 client is accepted). `set_settings` stores the settings and answers 0, as stock does; this build
-does not drive termios, so a changed baud rate is not applied (the line stays as the system configured it, and a
-warning is logged once).
+fails closed (no 4030 client is accepted). `set_settings` stores the settings and answers 0, as stock does, but a changed baud rate is not applied: the daemon sets
+the line to 115200 8N1 raw every time it opens `/dev/ttyS3` (the kernel leaves it at 9600 cooked, and nothing else sets it
+without ZWO's guider), and a warning is logged once if a client asks for anything else.
 
 ## Configuration
 

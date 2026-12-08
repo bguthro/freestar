@@ -45,10 +45,11 @@ fn main() {
     }
     let cfg = config::read(&cfg_path);
     let device = cfg.device.clone();
-    // The line is opened on first use, without touching termios, and reopened after `disconnect`. Failing to open
-    // it (the stock guider holds it exclusively) is an error on that request, not a reason to stop serving.
+    // The line is opened on first use, set to 115200 8N1 raw (the kernel leaves it at 9600 cooked and nothing else sets
+    // it), and reopened after `disconnect`. Failing to open it is an error on that request, not a reason to stop serving.
     let opener: Opener = Box::new(move || {
         let f = std::fs::OpenOptions::new().read(true).write(true).open(&device)?;
+        freestar_guider::mount::configure_line(&f)?;
         Ok(Box::new(DeviceSerial(f)) as Box<dyn Serial>)
     });
     let mount = Arc::new(Mount::new(None).with_opener(opener));
