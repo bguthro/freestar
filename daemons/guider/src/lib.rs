@@ -7,6 +7,7 @@ pub mod methods;
 pub mod mount;
 pub mod protocol;
 pub mod server;
+pub mod startup;
 
 use std::collections::HashSet;
 use std::sync::Mutex;

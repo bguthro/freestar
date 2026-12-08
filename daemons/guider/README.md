@@ -45,8 +45,14 @@ without ZWO's guider), and a warning is logged once if a client asks for anythin
 
 ## Configuration
 
+**Start-up.** Like the stock guider, `freestar-guider` configures the mount by itself once it answers: `:GV#` until it
+does, `:GP#`, `:GVT#`, `:SH0#`, then the time (local time and the zone offset from the system clock) and, if `guider.json`
+has a `"site": {"lat": <deg>, "lon": <deg east>}`, the site. A mount that has not had these answers `:GAT#` with `e7#` and
+refuses a goto (found on the unit, 2026-12-08). It retries every 10 s while the mount does not answer. The site lives in the
+unit's file only.
+
 `/home/pi/freestar/guider.json` (all members optional): `device` (default `/dev/ttyS3`), `mount_name` (default
-`Seestar S50`), `admission` (`open` or `signed`). Arguments: `--listen`, `--control`, `--bridge`, `--config`.
+`Seestar S50`), `admission` (`open` or `signed`), `site` (`{"lat":..,"lon":..}`, see Start-up). Arguments: `--listen`, `--control`, `--bridge`, `--config`.
 
 ## Build and test
 

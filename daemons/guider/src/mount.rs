@@ -351,4 +351,4 @@ pub fn parse_dms(s: &str) -> Option<f64> {
 
 #[cfg(test)]
 #[path = "mount_tests.rs"]
-mod tests;
+pub(crate) mod tests;

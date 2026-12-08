@@ -128,6 +128,12 @@ impl Guider {
         self.hub = Some(hub);
         self
     }
+    /// Remember a site set at start-up so `scope_set_eq_mode` re-applies it, as for one set by the imager.
+    pub fn remember_site(&self, lat: f64, lon_east: f64) {
+        let (st, sg) = crate::startup::site_commands(lat, lon_east);
+        *self.last_location.lock().unwrap_or_else(|e| e.into_inner()) = Some((st, sg));
+    }
+
     pub fn with_poll(mut self, poll: Duration) -> Guider {
         self.poll = poll;
         self

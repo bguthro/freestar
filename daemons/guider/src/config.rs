@@ -9,11 +9,14 @@ pub struct Config {
     pub device: String,
     pub mount_name: String,
     pub admission: Admission,
+    /// Where the mount is, `(latitude, longitude east-positive)`, sent at start-up. Absent: the imager's own
+    /// `scope_set_location` is relied on. Lives in the unit's file, never in the repository.
+    pub site: Option<(f64, f64)>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { device: "/dev/ttyS3".into(), mount_name: "Seestar S50".into(), admission: Admission::Open }
+        Config { device: "/dev/ttyS3".into(), mount_name: "Seestar S50".into(), admission: Admission::Open, site: None }
     }
 }
 
@@ -40,6 +43,13 @@ pub fn read(path: &Path) -> Config {
         Some("open") | None => {}
         Some("signed") => c.admission = Admission::Signed,
         Some(_) => crate::warn_once("config-adm", "guider.json \"admission\" must be open or signed; using open"),
+    }
+    if let Some(site) = v.get("site") {
+        let ok = site.get("lat").and_then(|a| a.as_f64()).zip(site.get("lon").and_then(|o| o.as_f64())).filter(|(a, o)| a.abs() <= 90.0 && o.abs() <= 180.0);
+        match ok {
+            Some(pair) => c.site = Some(pair),
+            None => crate::warn_once("config-site", "guider.json \"site\" needs a latitude (-90 to 90) and longitude (-180 to 180); no site is sent at start-up"),
+        }
     }
     c
 }

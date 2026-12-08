@@ -56,6 +56,7 @@ fn main() {
     let hub = Hub::new();
     let engine = freestar_guider::guiding::Engine::new(freestar_guider::guiding::SimCfg { mount_name: cfg.mount_name.clone(), ..Default::default() }, hub.clone());
     let guider = Arc::new(Guider::new(mount.clone(), &cfg.mount_name).with_hub(hub.clone()).with_engine(engine));
+    spawn_startup(mount.clone(), guider.clone(), cfg.site);
     let bridge = Bridge::new(mount, cfg.admission);
     let (l_json, l_ctl, l_raw) = (bind_retry(&json), bind_retry(&control), bind_retry(&raw));
     let _raw = match spawn_raw(l_raw, bridge.clone(), 8) {
@@ -76,4 +77,65 @@ fn main() {
 fn usage(bad: &str) -> ! {
     eprintln!("freestar-guider: bad argument {bad}\nusage: freestar-guider [--listen ADDR:PORT] [--control ADDR:PORT] [--bridge ADDR:PORT] [--config FILE]");
     std::process::exit(2);
+}
+
+/// The local wall clock and its zone, from libc (`localtime_r`).
+fn local_clock() -> freestar_guider::startup::Clock {
+    #[repr(C)]
+    struct Tm {
+        sec: i32,
+        min: i32,
+        hour: i32,
+        mday: i32,
+        mon: i32,
+        year: i32,
+        wday: i32,
+        yday: i32,
+        isdst: i32,
+        gmtoff: std::os::raw::c_long,
+        zone: *const std::os::raw::c_char,
+    }
+    extern "C" {
+        fn time(t: *mut i64) -> i64;
+        fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
+    }
+    // SAFETY: `t` and `tm` live for the call; localtime_r fills `tm` and returns it or null.
+    let tm = unsafe {
+        let t = time(std::ptr::null_mut());
+        let mut tm: Tm = std::mem::zeroed();
+        if localtime_r(&t, &mut tm).is_null() {
+            std::mem::zeroed()
+        } else {
+            tm
+        }
+    };
+    freestar_guider::startup::Clock {
+        year: tm.year + 1900,
+        month: (tm.mon + 1) as u32,
+        day: tm.mday as u32,
+        hour: tm.hour as u32,
+        minute: tm.min as u32,
+        second: tm.sec as u32,
+        west_minutes: -(tm.gmtoff as i32) / 60,
+    }
+}
+
+/// What the stock guider does by itself: once the mount answers, give it the time and site. Retries every 10 s, so a
+/// mount that powers up later still gets it; the first failure of each kind is logged once.
+fn spawn_startup(mount: Arc<Mount>, guider: Arc<Guider>, site: Option<(f64, f64)>) {
+    std::thread::spawn(move || loop {
+        match freestar_guider::startup::run(&mount, site, &local_clock(), 15, Duration::from_secs(2)) {
+            Ok(()) => {
+                if let Some((lat, lon)) = site {
+                    guider.remember_site(lat, lon);
+                }
+                eprintln!("freestar-guider: mount start-up done (time{})", if site.is_some() { " and site set" } else { " set, no site configured" });
+                return;
+            }
+            Err(e) => {
+                freestar_guider::warn_once("startup", &format!("mount start-up failed ({e:?}); retrying every 10 s"));
+                std::thread::sleep(Duration::from_secs(10));
+            }
+        }
+    });
 }

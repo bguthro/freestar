@@ -498,3 +498,13 @@ fn beep_volume_is_207_and_the_guide_rate_is_210_as_observed() {
     assert_eq!(call(&g, "scope_set_guide_rate", json!(0.5)).unwrap_err().0, 210);
     assert_eq!(call(&Guider::new(Arc::new(Mount::new(None)), "x"), "scope_set_guide_rate", json!(0.5)).unwrap_err().0, 315);
 }
+
+#[test]
+fn a_site_given_at_start_up_is_reapplied_by_eq_mode_like_one_set_by_the_imager() {
+    let (m, log) = scripted(&[(":GU#", &["nNHG010404000#"]), (":St+10*30'00#", &["1"]), (":Sg+020*15'00#", &["1"])]);
+    let g = Guider::new(m, "Seestar S50");
+    g.remember_site(10.5, -20.25);
+    let (hub, _c) = hub_with_listener();
+    g.call(&req_p("scope_set_eq_mode", json!({"equ_mode":false})), &hub).unwrap();
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":AA#", ":St+10*30'00#", ":Sg+020*15'00#"]);
+}
