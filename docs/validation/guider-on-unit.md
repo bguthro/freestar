@@ -77,3 +77,39 @@ working goto in capture G), and `scope_park` (completed; state `none`). **`scope
 and `scope_goto` still answers 207.** Not tried, because they are unobserved and could mis-align the mount: `:CM#` (sync) at home
 (refused below the horizon in capture H) and `:CR#` (the spec's inferred reset). Untested guess: the stock guider's `-H` flag
 does something at start-up that clears this, which this daemon does not do. Next: watch a stock boot (no app) to see.
+
+## Stock boot, firmware 10.03 (no app), 2026-12-08, owner present
+
+Booted from `/dev/mmcblk0p6` with Freestar's `enabled` flag removed; the real `zwoair_guider -H` ran. Its own log
+(`/tmp/zwo/log/log_guider.txt`) records every serial write and reply. Version `10.03` / `seestar-3.5`; mount firmware `:GV#` = `2.3.9`.
+
+**The cause of the `e7` / 502: the guider's start-up sequence, which the daemon does not do.** On its own, with no client:
+
+| Step | Serial | Reply |
+|---|---|---|
+| wait for the mount to boot | `:GV#` every 2 s until it answers (answered after about 6 s; the mount says `Seestar started` first) | `2.3.9` |
+| identify | `:GP#` | `S50` |
+| read position and status | `:GR#`, `:GD#:GFR2#:GFD2#`, `:GU#` | as usual |
+| tracking check | `:GAT#` | **`e7#`** (no time or site yet) |
+| | `:GVT#`, `:SH0#` | a time, `1` |
+| tracking check again | `:GU#`, `:GAT#` | `e7#` |
+| set time | `:SG<west offset>#`, `:SC MM/DD/YY#`, `:SL HH:MM:SS#` | `1` each |
+| set site | `:St<lat>#`, `:Sg<lon>#` (the guider's own configured site) | `1` each |
+
+After the site is set, `:GAT#` answers `e5#` (below horizon, home pose) and the track state reads `below horizon` (270), not 502.
+So `e7` is what an unconfigured mount says; on my Freestar run I had set the time but never the site (the daemon had no stored
+location after a restart, so `scope_set_eq_mode` re-sent nothing). **Not yet proven on the unit with the daemon**: next is
+adding this start-up to the daemon from this table, then retrying the goto.
+`MountError::Device(7)` must also answer 502 (the spec's table); it answers 207 now.
+
+The stock guider sets the time from the unit's own clock as local time with the zone offset (`+05:00`), so a unit whose clock is
+UTC labelled local leaves the mount 5 hours ahead. That is the unit-clock problem already noted, not the daemon's.
+
+### Algorithm defaults (read-only getters on the stock guider)
+
+| Axis | Algorithm (names the getter lists) | Values |
+|---|---|---|
+| RA (`ra`) | hysteresis: `minMove`, `hysteresis`, `aggression` | minMove 0.1, hysteresis 0.1, aggression 0.7 |
+| Dec (`dec`) | resist-switch: `minMove`, `fastSwitch`, `aggression` | minMove 0.1, fastSwitch 1, aggression 1.0 |
+
+Other names answer `323 could not get param`.

@@ -246,10 +246,10 @@ fn clear_and_flip_calibration() {
 
 #[test]
 fn each_algorithm_has_the_spec_names() {
-    assert_eq!(Algo::new(Kind::Hysteresis).names(), vec!["hysteresis", "aggression", "minMove"]);
+    assert_eq!(Algo::new(Kind::Hysteresis).names(), vec!["minMove", "hysteresis", "aggression"]);
     assert_eq!(Algo::new(Kind::Lowpass).names(), vec!["slopeWeight", "minMove"]);
     assert_eq!(Algo::new(Kind::Lowpass2).names(), vec!["aggressiveness", "minMove"]);
-    assert_eq!(Algo::new(Kind::ResistSwitch).names(), vec!["aggression", "fastSwitch", "minMove"]);
+    assert_eq!(Algo::new(Kind::ResistSwitch).names(), vec!["minMove", "fastSwitch", "aggression"]);
 }
 
 fn set(k: Kind, name: &str, v: f64) -> (Result<(), SetError>, f64) {
@@ -311,6 +311,7 @@ fn min_move_suppresses_small_errors_and_aggression_scales_the_correction() {
     assert!((a.correct(1.0) - 0.5).abs() < 1e-12);
     let mut r = Algo::new(Kind::ResistSwitch);
     r.set("fastSwitch", 0.0).unwrap();
+    r.set("minMove", 0.2).unwrap(); // the test's own value, not the default
     assert!(r.correct(1.0) > 0.0);
     assert_eq!(r.correct(-0.3), 0.0, "a small reversal is resisted without fast switching");
     assert!(r.correct(-2.0) < 0.0, "a large one is not");
@@ -319,8 +320,8 @@ fn min_move_suppresses_small_errors_and_aggression_scales_the_correction() {
 #[test]
 fn the_engine_addresses_algorithms_by_axis_name() {
     let r = rig(cfg());
-    assert_eq!(r.e.algo_names("RA").unwrap(), vec!["hysteresis", "aggression", "minMove"]);
-    assert_eq!(r.e.algo_names("y").unwrap(), vec!["aggression", "fastSwitch", "minMove"]);
+    assert_eq!(r.e.algo_names("RA").unwrap(), vec!["minMove", "hysteresis", "aggression"]);
+    assert_eq!(r.e.algo_names("y").unwrap(), vec!["minMove", "fastSwitch", "aggression"]);
     assert!(r.e.algo_names("z").is_none());
     assert_eq!(r.e.algo_get("dec", "nope"), Err(Some(())));
     assert_eq!(r.e.algo_get("z", "x"), Err(None));
@@ -440,4 +441,13 @@ fn guide_steps_carry_the_spec_member_order() {
         assert!(i >= at, "{k} out of order in {line}");
         at = i;
     }
+}
+
+#[test]
+fn the_defaults_of_the_two_observed_algorithms_are_the_stock_ones() {
+    // read from the stock guider on firmware 10.03 (docs/validation/guider-on-unit.md): RA hysteresis, Dec resist-switch
+    let h = Algo::new(Kind::Hysteresis);
+    assert_eq!((h.get("minMove"), h.get("hysteresis"), h.get("aggression")), (Some(0.1), Some(0.1), Some(0.7)));
+    let r = Algo::new(Kind::ResistSwitch);
+    assert_eq!((r.get("minMove"), r.get("fastSwitch"), r.get("aggression")), (Some(0.1), Some(1.0), Some(1.0)));
 }
