@@ -29,6 +29,14 @@ REQUIRED = {
         "## Evidence",
         "## Still unknown",
     ],
+    "docs/validation/guider-imager-requests.md": ["## Inputs", "## Requests", "## Limits"],
+    "docs/validation/guider-gaps-for-seestar-spec.md": [
+        "## Methods the guider registers that the catalog lacks",
+        "## Differences between the 32-bit and 64-bit builds",
+        "## Events the imager consumes",
+        "## Wide camera and speed_move_ratio",
+        "## Notes for the maintainers",
+    ],
 }
 
 LABELS = ("READ", "OBSERVED", "INFERRED")
