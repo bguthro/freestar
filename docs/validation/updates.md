@@ -571,3 +571,16 @@ Host only; nothing was run on the unit. The on-unit steps are in
   `rust:1.94-slim` container the crate's 84 library tests pass, including
   `open_range_refuses_a_path_outside_the_store_even_if_resolve_was_skipped`. Not mutation-checked: removing the
   re-check was not tried against that test.
+
+### Re-check after the stretch, orientation and demosaic changes (2026-12-07)
+
+Host only. After commits `9a6254c` (FITS rows keep file order), `0b91b7c` (stretch fitted to ZWO's JPEGs),
+`df34c88` (Bayer demosaic) and `0815daa` (per-plane stretch), at `0c7f3f1`:
+
+- **Reproducible again.** `os/check-reproducible.sh out/p2` built the root image twice: both gave sha256
+  `1a89deb3336532cb477b9da1744c915c95f958c7774ae0997361f53099b731ec` (110,534,656 bytes).
+- **In the image:** `/usr/lib/freestar/freestar-image-filer` is 0755, 527,456 bytes, a 32-bit ARM ELF; the unit is enabled.
+- **Tests.** Crate: 93 library tests, 11 loopback tests and the 1 500-stream fuzz test pass; clippy is clean.
+  Repository suite: 719 passed.
+- **Mutation check, Linux.** With the `/proc/self/fd` re-check disabled in a copy of the crate,
+  `open_range_refuses_a_path_outside_the_store_even_if_resolve_was_skipped` fails in `rust:1.94-slim`.
