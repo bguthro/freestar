@@ -26,6 +26,39 @@ pub struct Guider {
     moving: Arc<Mutex<Option<&'static str>>>,
 }
 
+/// `+HH:MM` (west-positive) as hours.
+fn parse_offset(s: &str) -> Option<f64> {
+    let (neg, r) = match s.strip_prefix('-') {
+        Some(r) => (true, r),
+        None => (false, s.strip_prefix('+').unwrap_or(s)),
+    };
+    let (h, m) = r.split_once(':')?;
+    let v = h.parse::<f64>().ok()? + m.parse::<f64>().ok()? / 60.0;
+    Some(if neg { -v } else { v })
+}
+
+/// Days since 1970-01-01 of a proleptic Gregorian date (Howard Hinnant's algorithm).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146097 + doe - 719468
+}
+
+fn civil_from_days(z: i64) -> (i64, i64, i64) {
+    let z = z + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
+}
+
 /// One movement the watcher follows (goto, home).
 struct Watch {
     name: &'static str,
@@ -281,7 +314,7 @@ impl Handler for Guider {
                     None | Some(Value::Null) => 1,
                     Some(d) => d.as_i64().filter(|n| (1..=9).contains(n)).ok_or((204, "out of limit".to_string()))?,
                 };
-                m.send_only(":R9#").map_err(fail)?;
+                m.send_only(&format!(":R{}#", self.slew_index.load(Ordering::Relaxed) + 2)).map_err(fail)?;
                 m.send_only(&format!(":MT{letter}{dur:02}#")).map_err(fail)?;
                 Ok(Success::new("0"))
             }
@@ -386,6 +419,119 @@ impl Handler for Guider {
                 let _ = m.exchange(":GDd#", 1);
                 self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| !s.ends_with('2'), working_close: true, complete_close: false, tracking_on: true });
                 Ok(Success::new("0"))
+            }
+            "scope_get_time" => {
+                // :GL local time, :GC date (MM/DD/YY), :GG offset (west-positive); the reply is UTC and the offset east-positive
+                let first = |v: Vec<String>| v.into_iter().next().unwrap_or_default();
+                let local = first(m.exchange(":GL#", 1).map_err(fail)?);
+                let date = first(m.exchange(":GC#", 1).map_err(fail)?);
+                let off = first(m.exchange(":GG#", 1).map_err(fail)?);
+                let bad = || (207, "fail to operate".to_string());
+                let hm: Vec<i64> = local.split(':').filter_map(|x| x.parse().ok()).collect();
+                let md: Vec<i64> = date.split('/').filter_map(|x| x.parse().ok()).collect();
+                let west = parse_offset(&off).ok_or_else(bad)?;
+                if hm.len() != 3 || md.len() != 3 {
+                    return Err(bad());
+                }
+                let secs = days_from_civil(2000 + md[2], md[0], md[1]) * 86400 + hm[0] * 3600 + hm[1] * 60 + hm[2] + (west * 3600.0) as i64;
+                let (y, mo, d) = civil_from_days(secs.div_euclid(86400));
+                let r = secs.rem_euclid(86400);
+                let east = -west;
+                let off_txt = if east.fract() == 0.0 { format!("{}", east as i64) } else { format!("{east}") };
+                Ok(Success::new(format!("[\"{y}-{mo}-{d}T{}:{}:{}\",\"{off_txt}\"]", r / 3600, r / 60 % 60, r % 60)))
+            }
+            "scope_set_time" => {
+                let o = object(&req.params)?;
+                let utc = o.get("utc").and_then(|v| v.as_str()).ok_or((105, "expected string param".to_string()))?;
+                let east: f64 = match o.get("offset") {
+                    Some(Value::String(t)) => t.trim().parse().ok(),
+                    Some(v) => v.as_f64(),
+                    None => None,
+                }
+                .ok_or((108, "expected float param".to_string()))?;
+                let (date, time) = utc.get(..19).and_then(|t| t.split_once('T')).ok_or((207, "fail to operate".to_string()))?;
+                let dp: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
+                let tp: Vec<i64> = time.split(':').filter_map(|x| x.parse().ok()).collect();
+                if dp.len() != 3 || tp.len() != 3 {
+                    return Err((207, "fail to operate".into()));
+                }
+                let secs = days_from_civil(dp[0], dp[1], dp[2]) * 86400 + tp[0] * 3600 + tp[1] * 60 + tp[2] + (east * 3600.0) as i64;
+                let (y, mo, d) = civil_from_days(secs.div_euclid(86400));
+                let r = secs.rem_euclid(86400);
+                if y % 100 <= 21 {
+                    return Err((207, "fail to operate".into()));
+                }
+                let west = -east;
+                let sign = if west < 0.0 { '-' } else { '+' };
+                let mins = (west.abs() * 60.0).round() as i64;
+                let cmds = [
+                    format!(":SG{sign}{:02}:{:02}#", mins / 60, mins % 60),
+                    format!(":SC{mo:02}/{d:02}/{:02}#", y % 100),
+                    format!(":SL{:02}:{:02}:{:02}#", r / 3600, r / 60 % 60, r % 60),
+                ];
+                for c in &cmds {
+                    if m.ack(c).map_err(fail)? != b'1' {
+                        return Err((207, "fail to operate".into()));
+                    }
+                }
+                Ok(Success::new("0"))
+            }
+            "scope_sync" => {
+                let (ra, dec) = match &req.params {
+                    Value::Array(a) => (a.first().and_then(|v| v.as_f64()), a.get(1).and_then(|v| v.as_f64())),
+                    Value::Object(o) => (o.get("ra").and_then(|v| v.as_f64()), o.get("dec").and_then(|v| v.as_f64())),
+                    _ => (None, None),
+                };
+                let (ra, dec) = ra.zip(dec).filter(|(r, d)| (0.0..24.0).contains(r) && d.abs() <= 90.0).ok_or((108, "expected float param".to_string()))?;
+                // observed: :Sr (ack 1), :Sd, :CM#; refused below the horizon with 270 (what :Sd and :CM# answered was not seen)
+                let ok = m.ack(&format!(":Sr{}#", hms(ra))).map_err(fail)? == b'1'
+                    && m.ack(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)? == b'1'
+                    && m.ack(":CM#").map_err(fail)? == b'1';
+                if ok {
+                    return Ok(Success::new("0"));
+                }
+                match m.tracking_reason().map_err(fail)? {
+                    Err((c, t)) => Err((c, t.to_string())),
+                    Ok(()) => Err((207, "fail to operate".into())),
+                }
+            }
+            "scope_set_track_mode" => {
+                let name = match &req.params {
+                    Value::String(t) => Some(t.as_str()),
+                    Value::Array(a) => a.first().and_then(|v| v.as_str()),
+                    _ => None,
+                }
+                .ok_or((105, "expected string param".to_string()))?;
+                let cmd = match name.to_ascii_lowercase().as_str() {
+                    "sidereal" => ":TQ#",
+                    "solar" => ":TS#",
+                    "lunar" => ":TL#",
+                    _ => return Err((209, "invalid value".into())),
+                };
+                m.send_only(cmd).map_err(fail)?;
+                Ok(Success::new("0"))
+            }
+            "scope_set_slew_rate" => {
+                let n = match &req.params {
+                    Value::Array(a) => a.first().and_then(|v| v.as_i64()),
+                    v => v.as_i64(),
+                }
+                .ok_or((104, "expected int param".to_string()))?;
+                if !(0..SLEW_RATES.len() as i64).contains(&n) {
+                    return Err((209, "invalid value".into()));
+                }
+                self.slew_index.store(n as usize, Ordering::Relaxed);
+                Ok(Success::new("0"))
+            }
+            "scope_get_beep_volume" | "scope_set_beep_volume" => {
+                // observed: this mount does not answer :GBu# / :SBu<n>#; the stock reply is 207
+                let _ = m.status().map_err(fail)?;
+                Err((207, "fail to operate".into()))
+            }
+            "scope_set_guide_rate" | "scope_get_guide_rate" => {
+                // observed 210, no serial traffic (the mount has no guide-rate capability)
+                let _ = m.status().map_err(fail)?;
+                Err((210, "not supported".into()))
             }
             "test_connection" => Ok(Success::new("\"server connected!\"")),
             "get_connected" => Ok(Success::new(if m.is_connected() {

@@ -18,3 +18,7 @@ Goto: Ruling: scope_goto sends no :SZ# (none observed without a compass angle) �
 Goto: Ruling: ScopeGoto/ScopeHome 'close' flags: goto working=true complete=false; park true/true — three observations disagree (park alt-az showed false/true) — cost: wrong 'close' on some events.
 Goto: Ruling: scope_set_eq_mode re-applies the last location this process saw (observed re-sent :St/:Sg); after a restart nothing is re-sent — cost: the mount keeps the old site until the imager sets it.
 Still unobserved: scope_sync, time setters, slew/guide rate, track mode, beep, dither, :SZ#.
+Capture H (time, sync, track mode, slew rate, beep, guide rate) done 2026-12-08, owner present. Remaining unobserved: dither, :SZ#, a sync that succeeds.
+Remaining: Ruling: scope_sync treats a refusal at any step as the tracking reason (:GAT#, 270 below horizon) else 207 — what :Sd/:CM# answered was not seen — cost: a wrong code or a refused sync that succeeds on the mount.
+Remaining: Ruling: scope_set_time passes seconds as given (the stock wrote one second less, :SL...52 for ...53) — cost: a one-second clock difference.
+Remaining: Ruling: beep and guide-rate answers send :GU# only to detect a dead mount (315); stock sent :GBu# / :SBu<n># which got no reply — cost: none visible.
