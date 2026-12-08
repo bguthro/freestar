@@ -89,7 +89,7 @@ For each reply report only booleans and lengths. Compare with `image-filer-refer
 - [ ] With permission, copy the file to `/boot/Image/MyWorks/Scratch/` (a folder we create and later remove). Note
   its size and name (not contents).
 - [ ] `get_img_file_in_jpg`: a JPEG comes back (starts `FF D8`, ends `FF D9`), imgType 4. The owner views it: **is it
-  right way up, and does the stretch look sensible?** (The stretch is a first version; record what looks wrong so the
+  right way up, and does the stretch look sensible?** (The stretch is a second version, fitted to ZWO's JPEGs on the host; record what looks wrong so the
   next one can be better. Rows keep file order (checked on the host against ZWO's JPEG of a real stack); if the picture is upside down, that is the
   one-line fix, found here.)
 - [ ] `ls /boot/Image/MyWorks/Scratch/`: exactly one new file, `<name>_thn.jpg`, owned by `pi`, long edge 256 px; a

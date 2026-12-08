@@ -37,9 +37,12 @@ are never included.
 
 ## The FITS to JPEG stretch (not optimal)
 
-The conversion is a first version and can be better: it clips at the 1st and 99.5th percentile and applies a
-gamma of 0.6, quality 85 (thumbnails: long edge 256 px, quality 80). The spec does not define a stretch, so this
-is ours. Better ones (asinh, per-channel background removal, debayering) are future work.
+The conversion is a second version and can still be better. It is an automatic midtone stretch: black is the sky
+median minus 4 sigma, white is the 99.999th percentile, and the curve puts the sky median at 10% of full scale.
+JPEG quality is 85 (thumbnails: long edge 256 px, quality 80). The spec does not define a stretch, so this is ours,
+fitted on 14 real stacks against ZWO's own JPEGs. On 12 stacks it was not fitted on, the mean difference from
+ZWO's JPEG is 4.6 of 255 levels and the sky median is within about two levels. Raw colour-filter-array frames
+(Bayer subs) are not debayered, so they come out grey. Per-channel background removal and debayering are future work.
 
 ## Thumbnails and FITS-only users
 

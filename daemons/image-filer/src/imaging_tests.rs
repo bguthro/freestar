@@ -66,14 +66,40 @@ fn thumbnail_long_edge_is_256_and_small_images_are_not_upscaled() {
 }
 
 #[test]
-fn stretch_clips_percentiles_and_an_outlier_does_not_ruin_it() {
-    let mut vals: Vec<f32> = (0..1000).map(|v| v as f32).collect();
-    vals.push(1.0e9); // one hot pixel
-    let img = Image { width: 1001, height: 1, planes: 1, data: vals };
+fn stretch_puts_the_sky_median_at_ten_percent_and_a_hot_pixel_does_not_move_it() {
+    // A real frame has millions of samples, so one hot pixel sits above the 99.999th percentile.
+    let mut vals: Vec<f32> = (0..200_000).map(|v| 1000.0 + (v % 100) as f32).collect();
+    vals.push(1.0e9);
+    let n = vals.len() as u32;
+    let img = Image { width: n, height: 1, planes: 1, data: vals };
     let s = stretch(&img).unwrap();
-    assert_eq!(s[1000], 255); // the outlier clips to white
-    assert_eq!(s[0], 0); // below the 1st percentile
-    assert!((150..=185).contains(&s[500]), "value 500 of 0..999 maps to the middle, got {}", s[500]);
+    assert_eq!(s[200_000], 255); // the outlier clips to white
+    let mut sorted = s.clone();
+    sorted.sort_unstable();
+    let median = sorted[sorted.len() / 2];
+    assert!((24..=28).contains(&median), "the sky median maps to 10% of 255, got {median}");
+}
+
+#[test]
+fn stretch_clips_below_the_black_point_to_zero() {
+    // 99% sky around 1000 +-10, 1% much darker pixels (dead area): those fall under median - 4 sigma.
+    let img = gray(200, 100, |x, y| if y < 1 { 100.0 } else { 1000.0 + ((x * 31 + y * 17) % 21) as f32 - 10.0 });
+    let s = stretch(&img).unwrap();
+    assert!(s[..200].iter().all(|&v| v == 0), "dark pixels clip to black");
+}
+
+#[test]
+fn stretch_puts_a_typical_sky_background_near_ten_percent_like_zwo() {
+    // Fitted on 14 stacks against ZWO's own JPEGs: the sky median lands near 26 of 255, bright stars reach white.
+    let img = gray(400, 400, |x, y| {
+        let noise = ((x * 7919 + y * 104_729) % 101) as f32; // 0..100 around a 1000 background
+        if (x % 40 == 20) && (y % 40 == 20) { 60_000.0 } else { 1000.0 + noise }
+    });
+    let mut s = stretch(&img).unwrap();
+    assert_eq!(s[20 * 400 + 20], 255, "a star is white");
+    s.sort_unstable();
+    let median = s[s.len() / 2];
+    assert!((15..=40).contains(&median), "sky median should be dark but visible, got {median}");
 }
 
 #[test]

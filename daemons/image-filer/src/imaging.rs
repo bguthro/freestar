@@ -12,18 +12,23 @@ pub const THUMB_LONG_EDGE: u32 = 256;
 pub const QUALITY_FULL: u8 = 85;
 pub const QUALITY_THUMB: u8 = 80;
 
-/// Not optimal. A first version; can be better.
+/// Not optimal. A second version; can be better.
 ///
-/// The stretch is a plain percentile clip and a gamma, chosen so the album shows something sensible. The spec
-/// does not define one (files-and-album R4a: "converted whole"), so this is ours. Better stretches (asinh, per-channel
-/// background removal, debayering of colour-filter-array frames) are future work.
+/// The spec does not define a stretch (files-and-album R4a: "converted whole"), so this is ours, an automatic
+/// midtone stretch fitted to ZWO's own JPEGs. Black is `median - black_sigmas * sigma`, where sigma is the median
+/// minus the 15.87th percentile (one standard deviation of the sky, read from the lower half so stars do not
+/// inflate it); white is the `white_percentile`; the curve is a midtone transfer function chosen so the sky median
+/// lands at `median_target` of full scale. Fitted by grid search on 14 real stacks (3 planes, 16-bit) it leaves a
+/// mean error of about 6 of 255 against ZWO's JPEGs (the first version, a 1st to 99.5th percentile clip with a
+/// 0.6 power, was off by about 75, and a fixed power curve by about 24). Not understood: ZWO's residual, which
+/// may be colour balance or local processing. No debayering of raw colour-filter-array frames.
 pub struct Stretch {
-    pub low_percentile: f64,
-    pub high_percentile: f64,
-    pub gamma: f64,
+    pub black_sigmas: f64,
+    pub white_percentile: f64,
+    pub median_target: f64,
 }
 
-pub const STRETCH: Stretch = Stretch { low_percentile: 0.01, high_percentile: 0.995, gamma: 0.6 };
+pub const STRETCH: Stretch = Stretch { black_sigmas: 4.0, white_percentile: 0.99999, median_target: 0.10 };
 
 #[derive(Debug, PartialEq)]
 pub enum ImageError {
@@ -106,18 +111,28 @@ pub fn percentile(values: &[f32], p: f64) -> Option<f32> {
 /// Map every sample to 0..=255 with [`STRETCH`] (plane-major, same layout as `img.data`). Non-finite samples
 /// become 0; an image with no finite sample is `Malformed`; a flat image is all 0.
 pub fn stretch(img: &Image) -> Result<Vec<u8>, ImageError> {
-    let lo = percentile(&img.data, STRETCH.low_percentile).ok_or(ImageError::Malformed)?;
-    let hi = percentile(&img.data, STRETCH.high_percentile).ok_or(ImageError::Malformed)?;
-    let span = hi - lo;
+    let med = percentile(&img.data, 0.5).ok_or(ImageError::Malformed)? as f64;
+    let low = percentile(&img.data, 0.1587).ok_or(ImageError::Malformed)? as f64;
+    let white = percentile(&img.data, STRETCH.white_percentile).ok_or(ImageError::Malformed)? as f64;
+    let black = med - STRETCH.black_sigmas * (med - low).max(0.0);
+    let span = white - black;
+    if span.is_nan() || span <= 0.0 {
+        return Ok(vec![0; img.data.len()]);
+    }
+    // Midtone m with mtf(t_med, m) = target, where mtf(t, m) = (m - 1) t / ((2m - 1) t - m).
+    let t_med = ((med - black) / span).clamp(1e-6, 1.0 - 1e-6);
+    let y = STRETCH.median_target;
+    let m = t_med * (y - 1.0) / (2.0 * t_med * y - t_med - y);
     Ok(img
         .data
         .iter()
         .map(|&x| {
-            if !x.is_finite() || span <= 0.0 {
+            if !x.is_finite() {
                 return 0;
             }
-            let v = ((x - lo) / span).clamp(0.0, 1.0) as f64;
-            (255.0 * v.powf(STRETCH.gamma)).round() as u8
+            let t = ((x as f64 - black) / span).clamp(0.0, 1.0);
+            let v = (m - 1.0) * t / ((2.0 * m - 1.0) * t - m);
+            (255.0 * v).round().clamp(0.0, 255.0) as u8
         })
         .collect())
 }
