@@ -28,8 +28,8 @@ was proved working in capture C, which saw 36 packet records.) 4500 had no clien
 
 ## Owner action
 
-Capture B ran later the same day; see "Setters (capture B)" below. Still unobserved: `scope_goto`, `scope_sync`, time and
-location setters, rate and track-mode setters, and `dither` (it was daytime; goto was excluded for the Sun).
+Capture B ran later the same day; see "Setters (capture B)" below. Capture G (below) then observed goto, eq mode and location. Still unobserved: `scope_sync`, time setters, rate and
+track-mode setters, and `dither`.
 
 ## Getter replies
 
@@ -90,6 +90,34 @@ The mount was at home, below the horizon (so the `below horizon` answers). Raw f
 Status strings from `:GU#` (shapes only): moving to home `nhG0101...#`/`nhGW01...#`, at home `nNHG010404...#`; the `:GDd#` axis reply
 is a decimal such as `-90.0000#` at home. Reply texts for `:Td#`/`:Te#` are one byte, not `#`-terminated (`1` ok, `0` refused).
 The mount's axis coordinate moved by a few degrees from the 1 s north move; park returned it to `-90.0000`.
+
+## Goto, eq mode and location (capture G)
+
+OBSERVED 2026-12-08, stock boot, owner at the scope, daytime. Target: alt 60 deg, on the side opposite the Sun (95 deg from it, Sun at
+25 deg altitude); computed in the driver script, never in a request by name. All coordinates below are redacted (`<lat>`, `<lon>`,
+`<ra>`, `<dec>`). Plan context: `docs/superpowers/plans/2026-12-08-guider-setters-capture.md` (extended here with a goto after the owner said go).
+
+| Request | Serial writes (order, reply) | Reply and events |
+|---|---|---|
+| `scope_set_location` `[lat, lon]` | `:St<lat>#` (reply `1`), `:Sg<lon>#` (reply `1`) | `"result":0` |
+| `scope_get_location` | `:Gt#` (`+DD*MM:SS#`), `:Gg#` (`+DDD*MM:SS#`), again once | `"result":[lat,lon]` |
+| `scope_set_eq_mode` `{"equ_mode":false}` | `:GU#` (home flag read), `:AA#` (no reply read), then `:St...#` `:Sg...#` again (location re-applied) | event `MountMode` `{"equ_mode":false}` first, then `"result":0`; `scope_get_mode` then answers `"alt_az"` (was `"eq"`) |
+| `scope_goto` `{"ra":h,"dec":d}` (RA in hours) | `:CD#` (reply `1`), `:Sr<hh:mm:ss>#` (`1`), `:Sd<+dd*mm:ss>#` (`1`), `:MS#` (reply `0` = accepted), `:GDd#`, then `:GU#` about every 500 ms | `"result":0`; event `ScopeGoto` `{"state":"working","lapse_ms":0,"close":true}` right after the reply; on arrival `ScopeTrack` `{"state":"on","tracking":true,"manual":false,"route":[]}` then `ScopeGoto` `{"state":"complete","lapse_ms":28671,"close":false}`; `scope_is_moving` answers `"ScopeGoto"` while it runs, then `"none"` |
+| `scope_get_state` | `:GA#`, `:GZ#`, `:GR#`, `:GD#:GFR2#:GFD2#` | `{"alt","az","ra","dec"}` |
+| `scope_park` `{"equ_mode":false}` | `:hC#`, `:GDd#`, `:GU#` about every 500 ms, then `:GDd#` twice, `:Q#` | `ScopeHome` `working` (`close:false`) then `complete` (`lapse_ms` 25998, `close:true`, `equ_mode:false`) |
+
+Notes:
+- The goto in alt-az mode wrote **no** `:SZ#` (the spec expects it with a compass angle; none was available here) and the mount
+  tracked by itself after `:MS#`: no `:Te#`/`:GAT#` was written on arrival, only the `ScopeTrack` on event.
+- Status strings during the goto: `nhZW018909992#` ... `nhZW018009992#`; at the end `NhZ018101221#` (capital `N`: tracking), the
+  `Z` is alt-az mode where `G` was equatorial, `W` / `E` seen while moving. After park: `nNHZ010404990#`.
+- Writes use `*` for degrees and `'` for minutes in `:St`/`:Sg` (`+DD*MM'SS#`), reads return `:` (`+DD*MM:SS#`). The serial longitude
+  is **west-positive** (a west-longitude site, sent as a negative east-positive JSON value, is written with a plus sign in `:Sg`),
+  while `scope_get_location` returns the east-positive value.
+- `:Sr` takes `hh:mm:ss` (RA hours), `:Sd` `+dd*mm:ss`; `:CD#` was the "coordinate set" command in alt-az mode (`:CE#` not seen).
+- The unit's clock was **5 hours fast** (it showed the right hour labelled EST, i.e. it is set in UTC but zoned EST). The Sun position
+  computed from the unit's clock came out at -5 deg at midday; the check caught it. Anything on the unit that uses time (the
+  imager's start, Sun checks, the ephemeris) must not trust that clock before the app sets it.
 
 ## Camera and frames
 
