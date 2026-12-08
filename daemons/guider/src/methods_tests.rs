@@ -508,3 +508,32 @@ fn a_site_given_at_start_up_is_reapplied_by_eq_mode_like_one_set_by_the_imager()
     g.call(&req_p("scope_set_eq_mode", json!({"equ_mode":false})), &hub).unwrap();
     assert_eq!(*log.lock().unwrap(), vec![":GU#", ":AA#", ":St+10*30'00#", ":Sg+020*15'00#"]);
 }
+
+#[test]
+fn speed_move_clamps_the_rate_at_1440() {
+    // review: spec R17 clamps :Rvr to 1440; 1e6 percent used to be sent as :Rvr14400000.00#
+    let (m, log) = scripted(&[(":GU#", &["nNHG010404000#"])]);
+    let g = Guider::new(m, "Seestar S50");
+    call(&g, "scope_speed_move", json!({"percent":1000000,"angle":0,"level":1,"dur_sec":1})).unwrap();
+    settle();
+    assert_eq!(log.lock().unwrap()[0], ":Rvr1440.00#");
+}
+
+#[test]
+fn a_park_during_a_goto_is_refused_and_the_goto_keeps_its_watcher() {
+    let (m, _log) = scripted(&[(":CD#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"]), (":GU#", &["nhZW018009992#"])]);
+    let (hub, _c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req_p("scope_goto", json!({"ra":1.5,"dec":20.25})), &hub).unwrap().result, "0");
+    assert_eq!(g.call(&req_p("scope_park", json!({"equ_mode":false})), &hub).unwrap_err().0, 203);
+    assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap().result, "\"ScopeGoto\"");
+}
+
+#[test]
+fn a_second_park_while_parking_is_refused_so_watchers_do_not_pile_up() {
+    let (m, _log) = scripted(&[(":GDd#", &["-86.9098#"]), (":GU#", &["nhG010101994#"])]);
+    let (hub, _c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req_p("scope_park", json!({"equ_mode":false})), &hub).unwrap().result, "0");
+    assert_eq!(g.call(&req_p("scope_park", json!({"equ_mode":false})), &hub).unwrap_err().0, 203);
+}

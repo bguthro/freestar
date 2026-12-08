@@ -39,7 +39,8 @@ impl Default for LineSettings {
 pub struct Bridge {
     mount: Arc<Mount>,
     admission: Admission,
-    clients: Mutex<Vec<TcpStream>>,
+    clients: Mutex<Vec<(u64, TcpStream)>>,
+    next_id: std::sync::atomic::AtomicU64,
     settings: Mutex<LineSettings>,
     /// Settings that were accepted but could not be applied (termios is not driven by this build): spec R6 says
     /// the reply is still 0, so this is how a test or the journal can tell.
@@ -48,7 +49,7 @@ pub struct Bridge {
 
 impl Bridge {
     pub fn new(mount: Arc<Mount>, admission: Admission) -> Arc<Bridge> {
-        Arc::new(Bridge { mount, admission, clients: Mutex::new(Vec::new()), settings: Mutex::default(), unapplied: Mutex::default() })
+        Arc::new(Bridge { mount, admission, clients: Mutex::new(Vec::new()), next_id: Default::default(), settings: Mutex::default(), unapplied: Mutex::default() })
     }
 
     pub fn settings(&self) -> LineSettings {
@@ -57,7 +58,7 @@ impl Bridge {
 
     fn broadcast(&self, bytes: &[u8]) {
         let mut clients = self.clients.lock().unwrap_or_else(|e| e.into_inner());
-        clients.retain_mut(|c| c.write_all(bytes).is_ok());
+        clients.retain_mut(|(_, c)| c.write_all(bytes).is_ok());
     }
 
     /// One pass of the reader: line bytes to every client.
@@ -77,7 +78,8 @@ fn client(mut stream: TcpStream, bridge: Arc<Bridge>) {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let Ok(copy) = stream.try_clone() else { return };
-    bridge.clients.lock().unwrap_or_else(|e| e.into_inner()).push(copy);
+    let id = bridge.next_id.fetch_add(1, Ordering::Relaxed);
+    bridge.clients.lock().unwrap_or_else(|e| e.into_inner()).push((id, copy));
     let mut buf = [0u8; 1024];
     loop {
         match stream.read(&mut buf) {
@@ -89,6 +91,8 @@ fn client(mut stream: TcpStream, bridge: Arc<Bridge>) {
             }
         }
     }
+    // free the slot now: the mount speaks only when spoken to, so no later broadcast would prune it
+    bridge.clients.lock().unwrap_or_else(|e| e.into_inner()).retain(|(i, _)| *i != id);
     let _ = stream.shutdown(std::net::Shutdown::Both);
 }
 

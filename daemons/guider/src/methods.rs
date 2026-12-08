@@ -21,6 +21,9 @@ pub struct Guider {
     /// Where the park watcher's events go (it outlives the request that started it).
     hub: Option<Arc<Hub>>,
     last_location: Mutex<Option<(String, String)>>,
+    /// Held from the check for a running goto or park to the start of its watcher, so two clients cannot interleave
+    /// `:Sr`/`:Sd` or start two motions.
+    motion: Mutex<()>,
     /// The guiding engine; without one the guiding methods are not registered (103).
     engine: Option<Arc<Engine>>,
     /// How often the park watcher reads the status (stock: every 500 ms).
@@ -115,7 +118,7 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Mutex::new(None), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
     }
 
     pub fn with_engine(mut self, engine: Arc<Engine>) -> Guider {
@@ -299,7 +302,7 @@ impl Handler for Guider {
                 if level != 1 || angle != 0 || !(1..=99).contains(&dur) || percent < 0.0 {
                     return Err((210, "not supported".into()));
                 }
-                m.send_only(&format!(":Rvr{:.2}#", percent * 14.4)).map_err(fail)?;
+                m.send_only(&format!(":Rvr{:.2}#", (percent * 14.4).min(1440.0))).map_err(fail)?; // spec R17: at most 1440
                 m.send_only(&format!(":MTe{dur:02}#")).map_err(fail)?;
                 m.send_only(":Qn#").map_err(fail)?;
                 let _ = m.status();
@@ -371,6 +374,10 @@ impl Handler for Guider {
             }
             "scope_park" => {
                 let equ_mode = req.params.get("equ_mode").and_then(|v| v.as_bool());
+                let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
+                if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                    return Err((203, "equipment is moving".into()));
+                }
                 m.send_only(":hC#").map_err(fail)?;
                 let _ = m.exchange(":GDd#", 1);
                 self.watch(Watch { name: "ScopeHome", equ_mode, done: |s| s.contains('H'), working_close: true, complete_close: true, tracking_on: false });
@@ -419,6 +426,7 @@ impl Handler for Guider {
                     _ => (None, None),
                 };
                 let (ra, dec) = ra.zip(dec).filter(|(r, d)| (0.0..24.0).contains(r) && d.abs() <= 90.0).ok_or((108, "expected float param".to_string()))?;
+                let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
                 if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
                     return Err((203, "equipment is moving".into()));
                 }

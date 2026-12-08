@@ -120,22 +120,19 @@ fn local_clock() -> freestar_guider::startup::Clock {
     }
 }
 
-/// What the stock guider does by itself: once the mount answers, give it the time and site. Retries every 10 s, so a
-/// mount that powers up later still gets it; the first failure of each kind is logged once.
+/// What the stock guider does by itself: once the mount answers, give it the time and site. A mount that does not
+/// answer is waited for, every 10 s, indefinitely; a refused command stops it (repeating would override the client).
 fn spawn_startup(mount: Arc<Mount>, guider: Arc<Guider>, site: Option<(f64, f64)>) {
-    std::thread::spawn(move || loop {
-        match freestar_guider::startup::run(&mount, site, &local_clock(), 15, Duration::from_secs(2)) {
+    std::thread::spawn(move || {
+        let pause = Duration::from_secs(2);
+        match freestar_guider::startup::run_until_done(&mount, site, local_clock, 15, pause, Duration::from_secs(10), None) {
             Ok(()) => {
                 if let Some((lat, lon)) = site {
                     guider.remember_site(lat, lon);
                 }
                 eprintln!("freestar-guider: mount start-up done (time{})", if site.is_some() { " and site set" } else { " set, no site configured" });
-                return;
             }
-            Err(e) => {
-                freestar_guider::warn_once("startup", &format!("mount start-up failed ({e:?}); retrying every 10 s"));
-                std::thread::sleep(Duration::from_secs(10));
-            }
+            Err(e) => eprintln!("freestar-guider: mount start-up stopped ({e:?}); the time and site are left to the imager"),
         }
     });
 }

@@ -143,3 +143,17 @@ fn disconnect_closes_the_line_and_it_reopens_on_the_next_write() {
     assert_eq!(opened.lock().unwrap().len(), 2);
     assert_eq!(ctl(&c, "nope", Value::Null).unwrap_err().0, 103);
 }
+
+#[test]
+fn a_client_that_hangs_up_frees_its_slot_even_if_the_mount_never_speaks() {
+    // review: slots were only freed when a later broadcast failed, and the mount speaks only when spoken to
+    let (m, _line, _got) = mount();
+    let br = Bridge::new(m, Admission::Open);
+    let srv = spawn_raw(TcpListener::bind("127.0.0.1:0").unwrap(), br.clone(), 2).unwrap();
+    for _ in 0..4 {
+        let c = TcpStream::connect(srv.addr).unwrap();
+        assert!(wait_for(|| br.client_count() == 1));
+        drop(c);
+        assert!(wait_for(|| br.client_count() == 0), "the slot was not freed");
+    }
+}
