@@ -53,7 +53,7 @@ fn main() {
     });
     let mount = Arc::new(Mount::new(None).with_opener(opener));
     let hub = Hub::new();
-    let guider = Arc::new(Guider::new(mount.clone(), &cfg.mount_name));
+    let guider = Arc::new(Guider::new(mount.clone(), &cfg.mount_name).with_hub(hub.clone()));
     let bridge = Bridge::new(mount, cfg.admission);
     let (l_json, l_ctl, l_raw) = (bind_retry(&json), bind_retry(&control), bind_retry(&raw));
     let _raw = match spawn_raw(l_raw, bridge.clone(), 8) {

@@ -12,8 +12,8 @@ Design: `docs/superpowers/specs/2026-12-08-guider-daemon-design.md`. Evidence: `
 
 Built and host-tested: the 4400 protocol and server, the mount driver (against a scripted fake mount), the getters and
 `scope_abort_slew`, the imager's non-guiding requests, and the serial bridge. **Not built:** the guiding workflow (plan 3),
-the 4500 image server, the mount setters (goto, park, sync, time, location, speed moves: not observed on a device yet,
-so not guessed), the image/unit wiring and the on-unit proof (plan 4). It has never run on the unit.
+the 4500 image server, the mount setters that were never observed on a device (`scope_goto`, sync, time, location, rate and
+track-mode setters: not guessed), the image/unit wiring and the on-unit proof (plan 4). It has never run on the unit.
 
 ## What it answers on 4400
 
@@ -21,11 +21,13 @@ so not guessed), the image/unit wiring and the on-unit proof (plan 4). It has ne
 (answers 210), `get_mount_list`, `can_goto`, `get_pixel_scale`, `scope_get_cap`, and the mount getters
 `scope_get_equ_coord` (which also sends the `ScopeTrack` event, as stock does), `scope_get_state`, `scope_get_horiz_coord`,
 `scope_is_moving`, `scope_get_mode`, `scope_get_track_state`, `scope_get_pierside`, `scope_get_track_mode`,
-`scope_get_slew_rate`, and `scope_abort_slew`. Anything else is `103 method not found`, which is also what the stock
+`scope_get_slew_rate`, and the setters observed in capture B: `scope_abort_slew`, `scope_move`, `scope_set_track_state`,
+`scope_park` (with its `ScopeHome` events), and `scope_speed_move` for the one case observed (percent at level 1, angle 0,
+the rest answers 210 rather than a guessed rate). Anything else is `103 method not found`, which is also what the stock
 32-bit guider says for `flip_calibration` and `get_device_state`. Reply lines are byte-compatible with the stock ones
 (member order, `\r\n`); the imager checks some replies by substring.
 
-The mount is touched only when a request needs it; nothing polls the line. With no mount (the device is absent or
+The mount is touched only when a request needs it; nothing polls the line except the park watcher, which reads the status every 500 ms until the mount is home (as stock does). With no mount (the device is absent or
 held by another process) a mount request answers 315.
 
 ## The serial bridge

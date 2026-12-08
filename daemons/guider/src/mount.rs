@@ -195,6 +195,18 @@ impl Mount {
         Ok(self.exchange(cmd, 1)?.remove(0))
     }
 
+    /// A set command answered by one status byte (spec R4): `1` means accepted. Returns the byte.
+    pub fn ack(&self, cmd: &str) -> Result<u8, MountError> {
+        let mut guard = self.link.lock().unwrap_or_else(|e| e.into_inner());
+        let link = self.ensure_open(&mut guard)?;
+        link.write_all(cmd.as_bytes()).map_err(|_| MountError::Write)?;
+        let mut b = [0u8; 1];
+        match link.read_some(&mut b, self.timeout) {
+            Ok(1) => Ok(b[0]),
+            _ => Err(MountError::Read),
+        }
+    }
+
     /// Write a command that the mount does not answer (abort, rates).
     pub fn send_only(&self, cmd: &str) -> Result<(), MountError> {
         self.exchange(cmd, 0).map(|_| ())

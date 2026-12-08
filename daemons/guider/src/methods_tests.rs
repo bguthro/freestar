@@ -192,3 +192,146 @@ fn flip_calibration_is_unregistered_like_the_32_bit_guider() {
     let (g, _l) = guider(&[]);
     assert_eq!(call(&g, "flip_calibration", serde_json::Value::Null).unwrap_err(), (103, "method not found".to_string()));
 }
+
+// ---- setters observed in capture B (docs/validation/guider-reference.md, "Setters (capture B)") ----
+
+/// A mount that splits input on `#`, logs each command, and answers from per-command queues (the last answer
+/// repeats). An answer with no `#` is a one-byte acknowledgement.
+fn scripted(script: &[(&str, &[&str])]) -> (Arc<Mount>, Arc<Mutex<Vec<String>>>) {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let l = log.clone();
+    let mut script: std::collections::HashMap<String, Vec<String>> =
+        script.iter().map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect())).collect();
+    std::thread::spawn(move || {
+        let mut pending = String::new();
+        let mut buf = [0u8; 128];
+        loop {
+            let n = match b.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => n,
+            };
+            pending.push_str(&String::from_utf8_lossy(&buf[..n]));
+            while let Some(i) = pending.find('#') {
+                let cmd: String = pending.drain(..=i).collect();
+                l.lock().unwrap().push(cmd.clone());
+                if let Some(q) = script.get_mut(&cmd) {
+                    let r = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
+                    let _ = b.write_all(r.as_bytes());
+                }
+            }
+        }
+    });
+    (Arc::new(Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(300))), log)
+}
+
+fn settle() {
+    std::thread::sleep(Duration::from_millis(80));
+}
+
+fn event_lines(c: std::net::TcpStream, n: usize) -> Vec<String> {
+    use std::io::BufRead;
+    c.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    let mut r = std::io::BufReader::new(c);
+    (0..n)
+        .map(|_| {
+            let mut s = String::new();
+            r.read_line(&mut s).unwrap();
+            s
+        })
+        .collect()
+}
+
+#[test]
+fn speed_move_writes_the_observed_commands_and_the_stop_writes_four_aborts() {
+    let (m, log) = scripted(&[(":GU#", &["nNHG010404000#"])]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_speed_move", json!({"percent":10,"angle":0,"level":1,"dur_sec":1})).unwrap().result, "0");
+    settle();
+    assert_eq!(*log.lock().unwrap(), vec![":Rvr144.00#", ":MTe01#", ":Qn#", ":GU#"]);
+    log.lock().unwrap().clear();
+    assert_eq!(call(&g, "scope_speed_move", json!({"percent":0,"angle":0,"level":1,"dur_sec":1})).unwrap().result, "0");
+    settle();
+    assert_eq!(*log.lock().unwrap(), vec![":Qe#", ":Qn#", ":Qe#", ":Qn#"]);
+}
+
+#[test]
+fn speed_move_outside_the_observed_case_is_refused_not_guessed() {
+    let (m, log) = scripted(&[]);
+    let g = Guider::new(m, "Seestar S50");
+    for p in [json!({"percent":10,"angle":90,"level":1,"dur_sec":1}), json!({"percent":10,"angle":0,"level":3,"dur_sec":1}), json!({"percent":-10,"angle":0,"level":1,"dur_sec":1})] {
+        assert_eq!(call(&g, "scope_speed_move", p).unwrap_err().0, 210);
+    }
+    assert_eq!(call(&g, "scope_speed_move", json!({"percent":10,"angle":0,"level":"x","dur_sec":1})).unwrap_err().0, 104);
+    assert_eq!(call(&g, "scope_speed_move", json!([1])).unwrap_err().0, 107);
+    settle();
+    assert!(log.lock().unwrap().is_empty(), "nothing is written to the mount for a refused move");
+}
+
+#[test]
+fn move_uses_r9_then_a_timed_move_and_none_is_a_general_stop() {
+    let (m, log) = scripted(&[]);
+    let g = Guider::new(m, "Seestar S50");
+    assert_eq!(call(&g, "scope_move", json!({"direction":"north","duration_sec":1})).unwrap().result, "0");
+    assert_eq!(call(&g, "scope_move", json!(["west", 9])).unwrap().result, "0");
+    assert_eq!(call(&g, "scope_move", json!(["none"])).unwrap().result, "0");
+    settle();
+    assert_eq!(*log.lock().unwrap(), vec![":R9#", ":MTn01#", ":R9#", ":MTw09#", ":Q#"]);
+    assert_eq!(call(&g, "scope_move", json!(["up"])).unwrap_err().0, 209);
+    assert_eq!(call(&g, "scope_move", json!([5])).unwrap_err().0, 105);
+    assert_eq!(call(&g, "scope_move", json!(["north", 10])).unwrap_err().0, 204);
+    assert_eq!(call(&g, "scope_move", json!(["north", 0])).unwrap_err().0, 204);
+}
+
+#[test]
+fn track_off_sends_td_and_a_manual_scopetrack_event_before_the_reply() {
+    let (m, log) = scripted(&[(":Td#", &["1"])]);
+    let g = Guider::new(m, "Seestar S50");
+    let (hub, c) = hub_with_listener();
+    assert_eq!(g.call(&req_p("scope_set_track_state", json!([false])), &hub).unwrap().result, "0");
+    let ev = event_lines(c, 1).remove(0);
+    assert!(ev.contains("\"state\":\"off\",\"tracking\":false,\"manual\":true,\"route\":[]}"), "{ev}");
+    assert_eq!(*log.lock().unwrap(), vec![":Td#"]);
+}
+
+fn req_p(method: &str, params: serde_json::Value) -> Request {
+    Request { method: method.into(), id: json!(1), params }
+}
+
+#[test]
+fn track_on_below_the_horizon_answers_270_with_the_observed_serial_order_and_event() {
+    let (m, log) = scripted(&[(":Te#", &["0"]), (":GAT#", &["e5#"]), (":GU#", &["nNG018000890#"])]);
+    let g = Guider::new(m, "Seestar S50");
+    let (hub, c) = hub_with_listener();
+    let e = g.call(&req_p("scope_set_track_state", json!([true])), &hub).unwrap_err();
+    assert_eq!(e, (270, "below horizon".to_string()));
+    let ev = event_lines(c, 1).remove(0);
+    assert!(ev.contains("\"manual\":true,\"error\":\"below horizon\",\"code\":270,\"route\":[]}"), "{ev}");
+    assert_eq!(*log.lock().unwrap(), vec![":Te#", ":GAT#", ":GU#", ":GAT#"]);
+    assert_eq!(call(&g, "scope_set_track_state", json!("yes")).unwrap_err().0, 106);
+}
+
+#[test]
+fn park_sends_hc_watches_the_status_and_reports_working_then_complete() {
+    let (m, log) = scripted(&[(":GDd#", &["-86.9098#", "-90.0000#"]), (":GU#", &["nhG010101994#", "nhG018301994#", "nNHG010404990#"])]);
+    let (hub, c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req_p("scope_park", json!({"equ_mode":true})), &hub).unwrap().result, "0");
+    assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap().result, "\"ScopeHome\"");
+    let ev = event_lines(c, 2);
+    assert!(ev[0].contains("{\"Event\":\"ScopeHome\"") && ev[0].contains("\"state\":\"working\",\"lapse_ms\":0,\"close\":true}"), "{}", ev[0]);
+    assert!(ev[1].contains("\"state\":\"complete\"") && ev[1].contains("\"close\":true,\"equ_mode\":true}"), "{}", ev[1]);
+    settle();
+    assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap().result, "\"none\"");
+    let l = log.lock().unwrap();
+    assert_eq!(&l[..3], &[":hC#", ":GDd#", ":GU#"]);
+    assert!(l.iter().filter(|c| *c == ":GU#").count() >= 3 && l.iter().filter(|c| *c == ":GDd#").count() == 3);
+}
+
+#[test]
+fn a_dead_mount_makes_park_and_moves_fail_cleanly() {
+    let off = Guider::new(Arc::new(Mount::new(None)), "Seestar S50");
+    for (m, p) in [("scope_park", json!({"equ_mode":true})), ("scope_move", json!(["north", 1])), ("scope_set_track_state", json!([false]))] {
+        assert_eq!(call(&off, m, p).unwrap_err().0, 315, "{m}");
+    }
+}
