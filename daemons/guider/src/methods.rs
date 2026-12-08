@@ -5,13 +5,13 @@ use crate::protocol::{self, Request};
 use crate::server::{Failure, Handler, Hub, Success};
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 const SLEW_RATES: [&str; 8] = ["1X", "2X", "4X", "8X", "20X", "60X", "MAX/2", "MAX"];
 const TRACK_MODES: [&str; 3] = ["Sidereal", "Solar", "Lunar"];
 
 pub struct Guider {
-    pub mount: Mount,
+    pub mount: Arc<Mount>,
     /// The mount's marketing name, from the model table (`get_connected` reports it as `mount_name`).
     pub mount_name: String,
     slew_index: AtomicUsize,
@@ -48,7 +48,7 @@ fn fail(e: MountError) -> Failure {
 }
 
 impl Guider {
-    pub fn new(mount: Mount, mount_name: &str) -> Guider {
+    pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
         Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }) }
     }
 

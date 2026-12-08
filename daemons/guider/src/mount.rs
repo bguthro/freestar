@@ -90,21 +90,63 @@ impl MountError {
 
 const REPLY_MAX: usize = 32;
 
+/// Opens the serial link again after `disconnect`, using the stored settings.
+pub type Opener = Box<dyn Fn() -> io::Result<Box<dyn Serial>> + Send + Sync>;
+
 pub struct Mount {
     link: Mutex<Option<Box<dyn Serial>>>,
+    opener: Option<Opener>,
     timeout: Duration,
 }
 
 impl Mount {
     pub fn new(link: Option<Box<dyn Serial>>) -> Mount {
-        Mount { link: Mutex::new(link), timeout: Duration::from_secs(2) }
+        Mount { link: Mutex::new(link), opener: None, timeout: Duration::from_secs(2) }
     }
     pub fn with_timeout(mut self, t: Duration) -> Mount {
         self.timeout = t;
         self
     }
+    /// With an opener the link reopens on the next request after `disconnect` (spec R8).
+    pub fn with_opener(mut self, o: Opener) -> Mount {
+        self.opener = Some(o);
+        self
+    }
     pub fn is_connected(&self) -> bool {
-        self.link.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+        self.opener.is_some() || self.link.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
+    /// Close the serial descriptor. It reopens on the next write if there is an opener.
+    pub fn disconnect(&self) {
+        *self.link.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    fn ensure_open<'a>(&self, guard: &'a mut Option<Box<dyn Serial>>) -> Result<&'a mut Box<dyn Serial>, MountError> {
+        if guard.is_none() {
+            let open = self.opener.as_ref().ok_or(MountError::NotConnected)?;
+            *guard = Some(open().map_err(|_| MountError::Write)?);
+        }
+        guard.as_mut().ok_or(MountError::NotConnected)
+    }
+
+    /// The bridge's write: bytes from a 4030 client go to the line as one write, with no reply read
+    /// (spec serial-bridge R2, R3: writes interleave with the driver's at write-call granularity).
+    pub fn bridge_write(&self, bytes: &[u8]) -> Result<(), MountError> {
+        let mut guard = self.link.lock().unwrap_or_else(|e| e.into_inner());
+        let link = self.ensure_open(&mut guard)?;
+        link.write_all(bytes).map_err(|_| MountError::Write)
+    }
+
+    /// The bridge's read: whatever the line has within `wait`, or nothing. Never waits for the driver: if an
+    /// exchange is in progress this returns empty at once, so the driver's replies are never taken.
+    pub fn bridge_read(&self, wait: Duration) -> Vec<u8> {
+        let Ok(mut guard) = self.link.try_lock() else { return Vec::new() };
+        let Some(link) = guard.as_mut() else { return Vec::new() };
+        let mut buf = [0u8; 256];
+        match link.read_some(&mut buf, wait) {
+            Ok(n) if n > 0 => buf[..n].to_vec(),
+            _ => Vec::new(),
+        }
     }
 
     fn read_reply(&self, link: &mut dyn Serial) -> Result<String, MountError> {
@@ -139,7 +181,7 @@ impl Mount {
     /// terminated replies. A failed read leaves the link as it is; the next request tries again.
     pub fn exchange(&self, cmd: &str, replies: usize) -> Result<Vec<String>, MountError> {
         let mut guard = self.link.lock().unwrap_or_else(|e| e.into_inner());
-        let link = guard.as_mut().ok_or(MountError::NotConnected)?;
+        let link = self.ensure_open(&mut guard)?;
         link.write_all(cmd.as_bytes()).map_err(|_| MountError::Write)?;
         let mut out = Vec::new();
         for _ in 0..replies {
