@@ -29,6 +29,14 @@ REQUIRED = {
         "## Evidence",
         "## Still unknown",
     ],
+    "docs/superpowers/plans/2026-12-08-guider-reference-capture.md": [
+        "## Preconditions (owner present)",
+        "## Tools on the unit",
+        "## Captures",
+        "## What is never recorded",
+        "## Stop conditions",
+        "## Reference document outline",
+    ],
     "docs/research/phd2-reuse.md": [
         "## Licence (checked 2026-12-08)",
         "## Verdict",
@@ -63,3 +71,9 @@ def test_each_evidence_document_has_its_headings_and_a_label(path):
 def test_phd2_reuse_document_names_the_upstream_repository():
     text = (REPO / "docs/research/phd2-reuse.md").read_text()
     assert "https://github.com/OpenPHDGuiding/phd2" in text
+
+
+def test_capture_plan_states_its_safety_phrases():
+    text = (REPO / "docs/superpowers/plans/2026-12-08-guider-reference-capture.md").read_text()
+    for phrase in ("stock boot", "read-only", "no write to /dev/ttyS3", "owner present"):
+        assert phrase in text, phrase
