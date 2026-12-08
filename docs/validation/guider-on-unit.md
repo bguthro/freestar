@@ -67,3 +67,13 @@ Installed with `freestar-upload` (confirmed: `pending: no`, `tries: 0`; the pack
   reference or the spec (the spec's `:MS#` codes are 0 accepted and the below-horizon refusals); the mount reads altitude
   -89.8 and `scope_get_track_state` says `mount sync failed 502`, so a likely cause is that the mount is not yet
   aligned or initialised after the power cycle. **Not established.** No park was run (it needs a goto first to be a test).
+
+### Follow-up: what did not clear the `e7`
+
+The spec's error table (`mount-serial-commands.md` R15) says `e7#` is code 502, `mount sync failed`; the daemon answers 207 for it
+instead (to fix, with a test). The imager's own log shows the same 502 from the start. Tried, each read back afterwards:
+`scope_set_time` from host UTC (clock was 2000-01-01), `scope_set_eq_mode {"equ_mode":false}` (the step that preceded the
+working goto in capture G), and `scope_park` (completed; state `none`). **`scope_get_track_state` still says `mount sync failed`
+and `scope_goto` still answers 207.** Not tried, because they are unobserved and could mis-align the mount: `:CM#` (sync) at home
+(refused below the horizon in capture H) and `:CR#` (the spec's inferred reset). Untested guess: the stock guider's `-H` flag
+does something at start-up that clears this, which this daemon does not do. Next: watch a stock boot (no app) to see.
