@@ -37,6 +37,16 @@ REQUIRED = {
         "## Stop conditions",
         "## Reference document outline",
     ],
+    "docs/validation/guider-reference.md": [
+        "## Setup",
+        "## Idle serial traffic",
+        "## 4400 and 4500 traffic at rest",
+        "## Owner action",
+        "## Getter replies",
+        "## Camera and frames",
+        "## What this changes in the design",
+        "## Not captured",
+    ],
     "docs/research/phd2-reuse.md": [
         "## Licence (checked 2026-12-08)",
         "## Verdict",
