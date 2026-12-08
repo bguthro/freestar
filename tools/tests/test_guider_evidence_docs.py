@@ -19,6 +19,16 @@ REQUIRED = {
         "## Evidence",
         "## Still unknown",
     ],
+    "docs/validation/guider-stock-world-without-guider.md": [
+        "## Question",
+        "## How the stock world starts and restarts the guider",
+        "## What the stock imager does when 4400 is unavailable or answers differently",
+        "## Options",
+        "## Recommendation",
+        "## Proof on the unit",
+        "## Evidence",
+        "## Still unknown",
+    ],
 }
 
 LABELS = ("READ", "OBSERVED", "INFERRED")
