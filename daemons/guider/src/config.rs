@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `/home/pi/freestar/guider.json`: the mount's serial device and name, and bridge admission. The defaults are the
+//! only model known so far (the S50: `/dev/ttyS3`, "Seestar S50"); another model is a config value, not code.
+use crate::bridge::Admission;
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    pub device: String,
+    pub mount_name: String,
+    pub admission: Admission,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { device: "/dev/ttyS3".into(), mount_name: "Seestar S50".into(), admission: Admission::Open }
+    }
+}
+
+/// A missing file is the default. An unreadable file, bad JSON or an invalid member keeps the default for that
+/// member, with one log line per process (a typo must not stop the guider).
+pub fn read(path: &Path) -> Config {
+    let mut c = Config::default();
+    let Ok(text) = std::fs::read_to_string(path) else { return c };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+        crate::warn_once("config", "guider.json is not valid JSON; using the defaults");
+        return c;
+    };
+    if let Some(d) = v.get("device").and_then(|d| d.as_str()).filter(|d| d.starts_with("/dev/")) {
+        c.device = d.to_owned();
+    } else if v.get("device").is_some() {
+        crate::warn_once("config-device", "guider.json \"device\" must be a path under /dev; using the default");
+    }
+    if let Some(n) = v.get("mount_name").and_then(|d| d.as_str()).filter(|d| !d.is_empty() && d.len() <= 64 && !d.contains('"') && !d.contains('\\')) {
+        c.mount_name = n.to_owned();
+    } else if v.get("mount_name").is_some() {
+        crate::warn_once("config-name", "guider.json \"mount_name\" must be 1 to 64 characters without quotes or backslashes; using the default");
+    }
+    match v.get("admission").and_then(|a| a.as_str()) {
+        Some("open") | None => {}
+        Some("signed") => c.admission = Admission::Signed,
+        Some(_) => crate::warn_once("config-adm", "guider.json \"admission\" must be open or signed; using open"),
+    }
+    c
+}
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;

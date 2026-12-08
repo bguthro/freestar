@@ -1,0 +1,68 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Crate-level wiring of the guider daemon (plan 2). Image and unit wiring is plan 4."""
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent.parent
+CRATE = REPO / "daemons" / "guider"
+
+
+def code(path):
+    text = path.read_text().split("#[cfg(test)]")[0]
+    return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("//"))
+
+
+def test_the_crate_builds_from_vendored_sources_only_and_is_locked():
+    cfg = (CRATE / ".cargo" / "config.toml").read_text()
+    assert 'replace-with = "vendored-sources"' in cfg and 'directory = "vendor"' in cfg
+    assert 'linker = "arm-linux-gnueabihf-gcc"' in cfg
+    assert (CRATE / "Cargo.lock").is_file()
+    assert "1.94.1" in (CRATE / "rust-toolchain.toml").read_text()
+    for crate in ("serde_json", "serde", "itoa", "memchr"):
+        assert (CRATE / "vendor" / crate / "Cargo.toml").is_file(), crate
+    for not_needed in ("jpeg-encoder", "miniz_oxide"):
+        assert not (CRATE / "vendor" / not_needed).exists(), not_needed
+
+
+def test_release_profile_aborts_on_panic_and_the_crate_is_gpl():
+    t = (CRATE / "Cargo.toml").read_text()
+    assert 'panic = "abort"' in t and 'license = "GPL-3.0-or-later"' in t
+    assert 'freestar-sdnotify = { path = "../sdnotify" }' in t
+
+
+def test_ready_is_sent_after_every_listener_is_bound_and_nothing_shares_a_port():
+    m = (CRATE / "src" / "main.rs").read_text()
+    assert "freestar_sdnotify::ready();" in m
+    assert m.index("freestar_sdnotify::ready();") > m.index("bind_retry(&raw)")
+    for f in ("server.rs", "bridge.rs", "main.rs"):
+        c = code(CRATE / "src" / f)
+        assert "SO_REUSE" not in c and "set_reuse" not in c, f
+
+
+def test_the_serial_line_is_opened_without_touching_termios_and_only_on_demand():
+    for f in (CRATE / "src").glob("*.rs"):
+        c = code(f)
+        for forbidden in ("tcsetattr", "cfmakeraw", "termios::", "cfsetspeed"):
+            assert forbidden not in c, (f.name, forbidden)
+    m = code(CRATE / "src" / "main.rs")
+    assert "OpenOptions::new().read(true).write(true).open(&device)" in m
+    assert "with_opener" in m  # opened by the first request, not at start
+
+
+def test_nothing_in_the_daemon_polls_the_mount():
+    # the stock guider is silent at rest (docs/validation/guider-reference.md): requests drive the line
+    c = code(CRATE / "src" / "methods.rs") + code(CRATE / "src" / "server.rs")
+    assert "thread::sleep" not in c.replace("Duration::from_millis(10)", "")  # only the accept loop sleeps
+
+
+def test_signed_admission_is_documented_as_fail_closed_and_open_as_unauthenticated():
+    r = (CRATE / "README.md").read_text()
+    assert "any client on the network can write to the mount" in r
+    assert "fails closed" in r
+    d = (REPO / "daemons" / "README.md").read_text()
+    assert "guider" in d and "4400" in d
+
+
+def test_no_zwo_file_or_capture_is_committed_in_the_crate():
+    names = [p.name for p in CRATE.rglob("*") if p.is_file() and "vendor" not in p.parts and "target" not in p.parts and "spec" not in p.parts]
+    for n in names:
+        assert not n.endswith((".pcap", ".strace", ".sal")), n

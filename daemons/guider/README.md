@@ -1,0 +1,48 @@
+# freestar-guider
+
+Freestar's open replacement for the stock guider (`zwoair_guider`): the JSON server on **TCP 4400**, the mount driver
+for `/dev/ttyS3`, and the serial bridge on **TCP 4030** (raw) and **TCP 4040** (control). Clean room: behaviour only
+(bytes, texts, order, timing), never ZWO code.
+
+Design: `docs/superpowers/specs/2026-12-08-guider-daemon-design.md`. Evidence: `docs/validation/guider-reference.md`
+(OBSERVED on a stock boot), `guider-frame-source.md`, `guider-stock-world-without-guider.md`,
+`guider-imager-requests.md`, `guider-gaps-for-seestar-spec.md`. Plans: `docs/superpowers/plans/2026-12-08-guider-daemon-*.md`.
+
+## Status (plan 2 of 4)
+
+Built and host-tested: the 4400 protocol and server, the mount driver (against a scripted fake mount), the getters and
+`scope_abort_slew`, the imager's non-guiding requests, and the serial bridge. **Not built:** the guiding workflow (plan 3),
+the 4500 image server, the mount setters (goto, park, sync, time, location, speed moves: not observed on a device yet,
+so not guessed), the image/unit wiring and the on-unit proof (plan 4). It has never run on the unit.
+
+## What it answers on 4400
+
+`test_connection`, `get_connected`, `get_app_state`, `get_setting`, `set_setting`, `speed_move_ratio`, `scan_am5`
+(answers 210), `get_mount_list`, `can_goto`, `get_pixel_scale`, `scope_get_cap`, and the mount getters
+`scope_get_equ_coord` (which also sends the `ScopeTrack` event, as stock does), `scope_get_state`, `scope_get_horiz_coord`,
+`scope_is_moving`, `scope_get_mode`, `scope_get_track_state`, `scope_get_pierside`, `scope_get_track_mode`,
+`scope_get_slew_rate`, and `scope_abort_slew`. Anything else is `103 method not found`, which is also what the stock
+32-bit guider says for `flip_calibration` and `get_device_state`. Reply lines are byte-compatible with the stock ones
+(member order, `\r\n`); the imager checks some replies by substring.
+
+The mount is touched only when a request needs it; nothing polls the line. With no mount (the device is absent or
+held by another process) a mount request answers 315.
+
+## The serial bridge
+
+4030 passes raw bytes between clients and the mount line; 4040 takes `set_settings` and `disconnect`. **With the default
+`admission: "open"`, any client on the network can write to the mount's motor controller.** `"signed"` is not built and
+fails closed (no 4030 client is accepted). `set_settings` stores the settings and answers 0, as stock does; this build
+does not drive termios, so a changed baud rate is not applied (the line stays as the system configured it, and a
+warning is logged once).
+
+## Configuration
+
+`/home/pi/freestar/guider.json` (all members optional): `device` (default `/dev/ttyS3`), `mount_name` (default
+`Seestar S50`), `admission` (`open` or `signed`). Arguments: `--listen`, `--control`, `--bridge`, `--config`.
+
+## Build and test
+
+`cargo test --offline` (all dependencies are vendored; the pinned toolchain is in `rust-toolchain.toml`). The black-box
+test runs the real binary and fuzzes all three listeners, failing on any thread panic. The release profile uses
+`panic = "abort"`.

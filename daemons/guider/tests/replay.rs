@@ -33,13 +33,13 @@ fn every_imager_template_gets_one_well_formed_reply_with_its_id() {
     let tpls = templates();
     assert_eq!(tpls.len(), 61, "the requests document lists 61 names");
     let l = bind("127.0.0.1:0").unwrap();
-    let srv = spawn(l, Arc::new(Guider::new(Mount::new(None), "Seestar S50")), Hub::new(), Options::default()).unwrap();
+    let srv = spawn(l, Arc::new(Guider::new(Arc::new(Mount::new(None)), "Seestar S50")), Hub::new(), Options::default()).unwrap();
     let mut s = TcpStream::connect(srv.addr).unwrap();
     s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     let mut r = BufReader::new(s.try_clone().unwrap());
     for (name, tpl) in tpls {
         let req = fill(&tpl);
-        let id = serde_json::from_str::<Value>(&req.trim_start_matches('[').trim_end_matches(']').to_string())
+        let id = serde_json::from_str::<Value>(req.trim_start_matches('[').trim_end_matches(']'))
             .ok()
             .and_then(|v| v.get("id").cloned());
         s.write_all(format!("{req}\n").as_bytes()).unwrap();

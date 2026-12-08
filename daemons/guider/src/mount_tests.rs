@@ -182,3 +182,10 @@ fn bridge_read_never_takes_the_drivers_reply() {
     assert!(t0.elapsed() < Duration::from_millis(100), "bridge_read must not wait for the driver");
     assert_eq!(t.join().unwrap().unwrap(), "n01");
 }
+
+#[test]
+fn an_opener_that_cannot_open_the_device_means_no_mount_not_a_write_error() {
+    let opener: Opener = Box::new(|| Err(io::Error::from(io::ErrorKind::NotFound)));
+    let m = Mount::new(None).with_opener(opener);
+    assert_eq!(m.status().unwrap_err(), MountError::NotConnected);
+}
