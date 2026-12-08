@@ -58,11 +58,21 @@ fn json_str(s: &str) -> String {
 
 /// A success reply. `result_json` is raw JSON text (so numbers keep their formatting).
 pub fn reply_ok(method: &str, id: &Value, result_json: &str) -> String {
+    reply_ok_with(method, id, result_json, &[])
+}
+
+/// A success reply with extra `(name, raw JSON)` members after `code`, as `scope_get_track_state` sends them.
+pub fn reply_ok_with(method: &str, id: &Value, result_json: &str, extra: &[(String, String)]) -> String {
+    let mut tail = String::new();
+    for (k, v) in extra {
+        tail.push_str(&format!(",{}:{}", json_str(k), v));
+    }
     format!(
-        "{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",\"method\":{},\"result\":{},\"code\":0,\"id\":{}}}\r\n",
+        "{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",\"method\":{},\"result\":{},\"code\":0{},\"id\":{}}}\r\n",
         timestamp(),
         json_str(method),
         result_json,
+        tail,
         id
     )
 }

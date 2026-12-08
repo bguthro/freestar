@@ -4,12 +4,12 @@ use std::io::{BufRead, BufReader};
 
 struct Echo;
 impl Handler for Echo {
-    fn call(&self, req: &Request, hub: &Hub) -> Result<String, Failure> {
+    fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure> {
         match req.method.as_str() {
-            "ping" => Ok("0".into()),
+            "ping" => Ok(Success::new("0")),
             "shout" => {
                 hub.broadcast(&protocol::event("Shout", &[]));
-                Ok("0".into())
+                Ok(Success::new("0"))
             }
             _ => Err((103, "method not found".into())),
         }
