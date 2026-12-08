@@ -124,7 +124,8 @@ impl Mount {
     fn ensure_open<'a>(&self, guard: &'a mut Option<Box<dyn Serial>>) -> Result<&'a mut Box<dyn Serial>, MountError> {
         if guard.is_none() {
             let open = self.opener.as_ref().ok_or(MountError::NotConnected)?;
-            *guard = Some(open().map_err(|_| MountError::Write)?);
+            // the device is absent or held by another process (the stock guider holds it exclusively): no mount
+            *guard = Some(open().map_err(|_| MountError::NotConnected)?);
         }
         guard.as_mut().ok_or(MountError::NotConnected)
     }

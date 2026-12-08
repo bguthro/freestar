@@ -62,7 +62,7 @@ impl Bridge {
 
     /// One pass of the reader: line bytes to every client.
     pub fn pump_once(&self) {
-        let bytes = self.mount.bridge_read(Duration::from_millis(30));
+        let bytes = self.mount.bridge_read(Duration::from_millis(10));
         if !bytes.is_empty() {
             self.broadcast(&bytes);
         }
@@ -126,6 +126,8 @@ pub fn spawn_raw(listener: TcpListener, bridge: Arc<Bridge>, max_clients: usize)
                 std::thread::sleep(Duration::from_millis(20));
             } else {
                 b2.pump_once();
+                // a std Mutex is not fair: without this pause the reader re-takes the line before a waiting driver exchange
+                std::thread::sleep(Duration::from_millis(15));
             }
         }
     });
