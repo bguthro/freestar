@@ -632,5 +632,12 @@ installed with `freestar-upload` under Freestar: `0.3.1-53-g8ccdb80`, `0.3.1-54-
   the Lunar entry (its `_thn.jpg` still `4caf9192…`) and the macOS metadata files that were already there (2019, 2024).
 - **Corrections to the plan.** `systemctl start --no-block freestar-stock-world` needs `sudo`. A first Task E run
   was spoiled by a bug in my client script, and the thumbnails were deleted and the run repeated.
-- **Own slip, recorded.** While locating the leftover licence lines I printed a few log lines unmasked in the session
-  output (the Wi-Fi network name and a device MAC address). Nothing was saved or committed.
+- **Own slips, recorded.**
+  1. While locating the leftover licence lines I printed a few log lines unmasked in the session output (the Wi-Fi
+     network name and three device MAC addresses). None of that was written to a file.
+  2. **The real licence values were committed.** I copied the serial, the `auth_code`, the digest and the first
+     characters of the `sign` string from that output into the redaction tests (`daemons/image-filer/src/logs_tests.rs`)
+     in commits `b6b7df7` and `3c63a9d`, pushed to `bguthro/freestar` (private). An advisor review caught it. The
+     fixtures now use fabricated values of the same shape; the values remain in those two commits until history is
+     rewritten, which is the owner's decision.
+  The earlier line "nothing was saved or committed" was wrong for the second item.

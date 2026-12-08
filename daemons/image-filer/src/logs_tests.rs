@@ -86,7 +86,7 @@ fn autorun_picks_only_matching_names() {
 
 #[test]
 fn licence_values_in_the_stock_logs_are_redacted_and_nothing_else_is() {
-    let line = "12-7_20:15:59.599052 [ParsePlusLicense]sn:REDACTED-SN, cpuId:, auth_code:REDACTED-AUTH_CODE, digest:REDACTED-DIGEST, sign:REDACTED-SIGN+/AAA==\n";
+    let line = "12-7_20:15:59.599052 [ParsePlusLicense]sn:a1b2c3d4, cpuId:, auth_code:00112233445566778899aabbccddeeff, digest:RkFLRS1ESUdFU1QtRk9SLVRFU1RTLU9OTFktMDEyMzQ=, sign:FAKEPREFIX123+/AAA==\n";
     let other = "12-7_20:16:00.000000 [Main]sn:99, design:keep, digest of the frame is fine\n";
     let f = Fake {
         kernel: Some(b"dmesg sn:123 auth_code:abc".to_vec()),
@@ -96,7 +96,7 @@ fn licence_values_in_the_stock_logs_are_redacted_and_nothing_else_is() {
     };
     let got = collect(&f);
     let imager = String::from_utf8(got.iter().find(|(n, _)| n.ends_with("log_imager.txt")).unwrap().1.clone()).unwrap();
-    for secret in ["REDACTED-SN", "REDACTED-AUTH_CODE", "REDACTED-DIGEST", "REDACTED-SIGN"] {
+    for secret in ["a1b2c3d4", "00112233445566778899aabbccddeeff", "FAKEPREFIX123", "FAKEPREFIX123"] {
         assert!(!imager.contains(secret), "{secret} leaked");
     }
     assert!(imager.contains("[ParsePlusLicense]sn:<redacted>, cpuId:<redacted>, auth_code:<redacted>, digest:<redacted>, sign:<redacted>\n"));
@@ -106,9 +106,9 @@ fn licence_values_in_the_stock_logs_are_redacted_and_nothing_else_is() {
     assert_eq!(got.iter().find(|(n, _)| n.ends_with("dmesg.txt")).unwrap().1, b"dmesg sn:123 auth_code:abc");
 }
 
-const SN: &str = "REDACTED-SN";
-const AUTH: &str = "REDACTED-AUTH_CODE";
-const DIGEST: &str = "REDACTED-DIGEST";
+const SN: &str = "a1b2c3d4";
+const AUTH: &str = "00112233445566778899aabbccddeeff";
+const DIGEST: &str = "RkFLRS1ESUdFU1QtRk9SLVRFU1RTLU9OTFktMDEyMzQ=";
 
 fn popen_lines() -> String {
     format!(
