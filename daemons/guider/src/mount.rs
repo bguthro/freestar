@@ -143,6 +143,19 @@ impl MountError {
 
 const REPLY_MAX: usize = 32;
 
+/// Throw away bytes already waiting on the line: the late reply to a request that timed out would otherwise be taken
+/// for the answer to the next one, and every reply after it would be one behind (seen on the unit, 2026-12-08).
+fn discard_pending(link: &mut dyn Serial) {
+    let mut sink = [0u8; 64];
+    // Bounded, so a mount that never stops talking cannot hold the lock.
+    for _ in 0..16 {
+        match link.read_some(&mut sink, Duration::ZERO) {
+            Ok(n) if n > 0 => {}
+            _ => break,
+        }
+    }
+}
+
 /// Opens the serial link again after `disconnect`, using the stored settings.
 pub type Opener = Box<dyn Fn() -> io::Result<Box<dyn Serial>> + Send + Sync>;
 
@@ -236,6 +249,7 @@ impl Mount {
     pub fn exchange(&self, cmd: &str, replies: usize) -> Result<Vec<String>, MountError> {
         let mut guard = self.link.lock().unwrap_or_else(|e| e.into_inner());
         let link = self.ensure_open(&mut guard)?;
+        discard_pending(link.as_mut());
         link.write_all(cmd.as_bytes()).map_err(|_| MountError::Write)?;
         let mut out = Vec::new();
         for _ in 0..replies {

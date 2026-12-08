@@ -253,3 +253,37 @@ mod line {
         assert_eq!(t.c_oflag & 0o1, 0, "no output processing (OPOST)");
     }
 }
+
+#[test]
+fn a_late_reply_to_a_timed_out_request_is_not_taken_for_the_next_answer() {
+    // The mount answers :GR# only after the driver gave up; the next request (:GD#) must get its own reply.
+    let (a, mut b) = UnixStream::pair().unwrap();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 64];
+        let mut seen = String::new();
+        loop {
+            let n = match b.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => n,
+            };
+            seen.push_str(&String::from_utf8_lossy(&buf[..n]));
+            while let Some(i) = seen.find('#') {
+                let cmd: String = seen.drain(..=i).collect();
+                match cmd.as_str() {
+                    ":GR#" => {
+                        std::thread::sleep(Duration::from_millis(250)); // later than the driver's 100 ms
+                        let _ = b.write_all(b"12:00:00#");
+                    }
+                    ":GD#" => {
+                        let _ = b.write_all(b"-10*00:00#");
+                    }
+                    _ => {}
+                }
+            }
+        }
+    });
+    let m = Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(100));
+    assert_eq!(m.exchange(":GR#", 1), Err(MountError::Read));
+    std::thread::sleep(Duration::from_millis(300)); // the stale reply has arrived by now
+    assert_eq!(m.exchange(":GD#", 1).unwrap(), vec!["-10*00:00".to_string()]);
+}
