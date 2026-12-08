@@ -29,6 +29,14 @@ REQUIRED = {
         "## Evidence",
         "## Still unknown",
     ],
+    "docs/research/phd2-reuse.md": [
+        "## Licence (checked 2026-12-08)",
+        "## Verdict",
+        "## Method to PHD2 map",
+        "## Parameters and defaults fixed by the spec",
+        "## Evidence",
+        "## Still unknown",
+    ],
     "docs/validation/guider-imager-requests.md": ["## Inputs", "## Requests", "## Limits"],
     "docs/validation/guider-gaps-for-seestar-spec.md": [
         "## Methods the guider registers that the catalog lacks",
@@ -50,3 +58,8 @@ def test_each_evidence_document_has_its_headings_and_a_label(path):
     for heading in REQUIRED[path]:
         assert heading in text, f"{path}: missing heading {heading!r}"
     assert any(label in text for label in LABELS), f"{path}: no READ/OBSERVED/INFERRED label"
+
+
+def test_phd2_reuse_document_names_the_upstream_repository():
+    text = (ROOT / "docs/research/phd2-reuse.md").read_text()
+    assert "https://github.com/OpenPHDGuiding/phd2" in text
