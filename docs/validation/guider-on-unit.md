@@ -52,5 +52,4 @@ Installed with `freestar-upload` (confirmed: `pending: no`, `tries: 0`; the pack
   reproduce on the next boot. At 27 s of uptime on that second boot every mount getter failed (the mount is not ready that
   early). The pattern (replies shifted by one, then fine after a restart) suggests the daemon's reply stream got out of step
   with the mount during start-up, not a configuration fault. No `strace` exists on the Freestar boot, so the bytes of that
-  window were not captured. **Open:** make the daemon resynchronise (flush the line before each exchange, or after a timeout),
-  and add a trace switch that logs command text and reply shape for the next occurrence.
+  window were not captured. **Mitigation (commit after `a88eef9`, test `a_late_reply_to_a_timed_out_request_is_not_taken_for_the_next_answer`, RED→GREEN):** the daemon now discards bytes already waiting on the line before each exchange, which reproduces and removes the one-behind shift in a test. Not yet on the unit, and not proven to be the cause of the window; **open:** a trace switch that logs command text and reply shape for the next occurrence.
