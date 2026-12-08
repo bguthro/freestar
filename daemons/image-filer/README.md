@@ -37,7 +37,7 @@ are never included.
 
 ## The FITS to JPEG stretch (not optimal)
 
-The conversion is a second version and can still be better. It is an automatic midtone stretch: black is the sky
+The conversion is a third version and can be better. It is an automatic midtone stretch: black is the sky
 median minus 4 sigma, white is the 99.999th percentile, and the curve puts the sky median at 10% of full scale.
 JPEG quality is 85 (thumbnails: long edge 256 px, quality 80). The spec does not define a stretch, so this is ours,
 fitted on 14 real stacks against ZWO's own JPEGs. On 12 stacks it was not fitted on, the mean difference from
