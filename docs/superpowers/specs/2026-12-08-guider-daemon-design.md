@@ -20,7 +20,7 @@ All from the unit's own `zwoair_imager` (sha256 `00134ab9...`, identical to firm
 The catalog has 93 guider methods. Calibration of the method on the other groups: 236 of 285 imager methods,
 13 of 15 file methods, 7 of 8 updater methods appear in the app, so an absent name is real evidence.
 
-- The stock **imager** hard-codes requests to the guider: 34 catalogued methods, plus `get_app_state`,
+- The stock **imager** hard-codes JSON request templates to the guider: 34 catalogued methods, plus `get_app_state`,
   `get_setting` (`dither_raonly`, `guide_log_name`), `set_setting` (`dither_raonly`) and `test_connection`, which
   the 93-method catalog does not list. The dithering path is `loop`, `find_star`, `guide`, `dither`,
   `stop_capture`, `flip_calibration`, `get_flip_calibration`; the imager also has its own `StartDither`,
@@ -118,7 +118,7 @@ they choose (park, goto). Tool availability on the unit (`strace`, `tcpdump`) is
 needs the owner is listed in the plan and waits for their go.
 
 **Verification.** Host: a pty-backed fake mount that speaks the `:cmd#` protocol, a fake imager client replaying
-the 61 hard-coded request templates, a replay of recorded guide frames (from the imager's frame path) through the
+the imager's 61 hard-coded request names (with their templates), a replay of recorded guide frames (from the imager's frame path) through the
 guiding code, a black-box test against the real binary like the other daemons, and a fuzz test that counts panics
 in every thread (release builds use `panic = "abort"`). On the unit: Freestar boot, `freestar-guider` replaces
 the stock guider, then the owner-approved tasks (read-only getters, then goto/park, then a dither run).
