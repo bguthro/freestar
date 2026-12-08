@@ -27,7 +27,7 @@ fn guider(script: &'static [(&'static str, &'static str)]) -> (Guider, Arc<Mutex
         }
     });
     let mount = Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(150));
-    (Guider::new(mount, "Seestar S50"), log)
+    (Guider::new(Arc::new(mount), "Seestar S50"), log)
 }
 
 fn req(method: &str) -> Request {
@@ -132,7 +132,7 @@ fn a_dead_mount_is_a_clean_error_and_unknown_methods_are_103() {
     let (hub, _c) = hub_with_listener();
     assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap_err().0, 519);
     assert_eq!(g.call(&req("get_device_state"), &hub).unwrap_err(), (103, "method not found".to_string()));
-    let off = Guider::new(Mount::new(None), "Seestar S50");
+    let off = Guider::new(Arc::new(Mount::new(None)), "Seestar S50");
     assert_eq!(off.call(&req("scope_get_mode"), &hub).unwrap_err().0, 315);
 }
 
@@ -149,7 +149,7 @@ fn the_imagers_connect_checks_are_satisfied_lexically() {
     assert!(r.contains("\"result\":\"eq\""));
     let r = protocol::reply_ok("speed_move_ratio", &json!(1228), &call(&g, "speed_move_ratio", json!({"cam_id":0,"pix_scale":2.4,"sel_wide_cam":0})).unwrap().result);
     assert!(r.contains("\"result\":0"));
-    let off = Guider::new(Mount::new(None), "Seestar S50");
+    let off = Guider::new(Arc::new(Mount::new(None)), "Seestar S50");
     assert_eq!(call(&off, "get_connected", serde_json::Value::Null).unwrap().result, "{}");
 }
 

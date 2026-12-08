@@ -135,3 +135,50 @@ fn pier_side_and_tracking_mode() {
     let (m, _f) = fake(&[(":Gm#", Some("?#"))]);
     assert_eq!(m.pier_side().unwrap(), None);
 }
+
+#[test]
+fn disconnect_reopens_on_the_next_request_when_there_is_an_opener() {
+    let opens = Arc::new(Mutex::new(0));
+    let o = opens.clone();
+    let opener: Opener = Box::new(move || {
+        *o.lock().unwrap() += 1;
+        let (a, mut b) = UnixStream::pair()?;
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 16];
+            while let Ok(n) = b.read(&mut buf) {
+                if n == 0 || b.write_all(b"n01#").is_err() {
+                    return;
+                }
+            }
+        });
+        Ok(Box::new(StreamSerial(a)) as Box<dyn Serial>)
+    });
+    let m = Mount::new(None).with_opener(opener).with_timeout(Duration::from_millis(200));
+    assert_eq!(m.status().unwrap(), "n01");
+    m.disconnect();
+    assert_eq!(m.status().unwrap(), "n01");
+    assert_eq!(*opens.lock().unwrap(), 2);
+}
+
+#[test]
+fn bridge_read_never_takes_the_drivers_reply() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 16];
+        while let Ok(n) = b.read(&mut buf) {
+            if n == 0 {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(150));
+            let _ = b.write_all(b"n01#");
+        }
+    });
+    let m = Arc::new(Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_secs(2)));
+    let m2 = m.clone();
+    let t = std::thread::spawn(move || m2.status());
+    std::thread::sleep(Duration::from_millis(40)); // the exchange now holds the link, waiting for its reply
+    let t0 = Instant::now();
+    assert!(m.bridge_read(Duration::from_millis(500)).is_empty());
+    assert!(t0.elapsed() < Duration::from_millis(100), "bridge_read must not wait for the driver");
+    assert_eq!(t.join().unwrap().unwrap(), "n01");
+}
