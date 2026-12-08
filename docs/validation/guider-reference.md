@@ -34,7 +34,7 @@ behaviour for `scope_park`, goto and `dither` on the serial line therefore remai
 ## Getter replies
 
 OBSERVED: a second client connected to 4400 sent one request per second. The guider sent **no greeting** to a new
-client (no bytes in 1.5 s; the `Version` greeting noted earlier is not sent on connect). Every reply is one line ending
+client (no bytes in 1.5 s; the `Version` greeting from earlier research notes was not seen). Every reply is one line ending
 `\r\n`, with members in the order `jsonrpc`, `Timestamp`, `method`, then `result` or `error`, then `code`, then `id`.
 `Timestamp` is `<seconds>.<9 digits>`. Replies (coordinate values replaced):
 
@@ -69,8 +69,9 @@ action was taken. Streaming on 4500 was not triggered.
 
 ## What this changes in the design
 
-- **No greeting on connect.** The design's `Version` greeting claim must be dropped or restated: the imager does not
-  receive one on connect either (INFERRED from its silent connection). Re-check against the spec before relying on it.
+- **No greeting on connect** to a second client. Earlier research notes said the guider sends a `Version` greeting; it did
+  not to our client. It may be sent only to the imager's first connection (unverified), so the daemon should not send one
+  until that is checked against the spec.
 - **Reply shape is exact:** `jsonrpc`, `Timestamp`, `method`, `result`/`error`, `code`, `id`, `\r\n`; events lack `jsonrpc`.
 - **`get_device_state` answers 103** on the guider: the imager's relay does not rely on it. The gaps document listed it
   as a guider-registered name; it is a string but not a handled method.
