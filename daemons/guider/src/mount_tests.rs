@@ -287,3 +287,28 @@ fn a_late_reply_to_a_timed_out_request_is_not_taken_for_the_next_answer() {
     std::thread::sleep(Duration::from_millis(300)); // the stale reply has arrived by now
     assert_eq!(m.exchange(":GD#", 1).unwrap(), vec!["-10*00:00".to_string()]);
 }
+
+#[test]
+fn an_error_reply_to_an_ack_command_is_read_to_its_end_so_the_next_ack_is_not_one_byte_behind() {
+    let (m, _f) = fake(&[(":MS#", Some("e5#")), (":CD#", Some("1"))]);
+    assert_eq!(m.ack(":MS#"), Err(MountError::Device(5)));
+    assert_eq!(m.ack(":CD#"), Ok(b'1'));
+}
+
+#[test]
+fn a_stale_byte_on_the_line_is_dropped_before_an_ack_command() {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    b.write_all(b"X").unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    std::thread::spawn(move || {
+        let mut buf = [0u8; 16];
+        while let Ok(n) = b.read(&mut buf) {
+            if n == 0 {
+                return;
+            }
+            let _ = b.write_all(b"1");
+        }
+    });
+    let m = Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(200));
+    assert_eq!(m.ack(":CD#"), Ok(b'1'));
+}

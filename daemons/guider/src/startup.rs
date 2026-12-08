@@ -49,7 +49,7 @@ fn mount_err(e: MountError) -> StartupError {
 
 /// Wait for the mount (`:GV#`, up to `attempts` times, `pause` apart), identify it, then set the time and, if given,
 /// the site (latitude, longitude east-positive).
-pub fn run(mount: &Mount, site: Option<(f64, f64)>, clock: &Clock, attempts: u32, pause: Duration) -> Result<(), StartupError> {
+pub fn run(mount: &Mount, site: Option<(f64, f64)>, clock: impl Fn() -> Clock, attempts: u32, pause: Duration) -> Result<(), StartupError> {
     let mut answered = false;
     for i in 0..attempts {
         if mount.exchange(":GV#", 1).is_ok() {
@@ -63,6 +63,8 @@ pub fn run(mount: &Mount, site: Option<(f64, f64)>, clock: &Clock, attempts: u32
     if !answered {
         return Err(StartupError::NoAnswer);
     }
+    // read now, after the wait: the mount's clock is set to this instant, not to the moment the daemon started
+    let clock = clock();
     mount.exchange(":GP#", 1).map_err(mount_err)?;
     mount.exchange(":GVT#", 1).map_err(mount_err)?;
     let one = |cmd: &str| -> Result<(), StartupError> {
@@ -82,6 +84,32 @@ pub fn run(mount: &Mount, site: Option<(f64, f64)>, clock: &Clock, attempts: u32
         one(&sg)?;
     }
     Ok(())
+}
+
+/// `run`, repeated by what went wrong: a mount that does not answer is waited for (`max_rounds` times, or forever with
+/// `None`); a refused command stops at once, because repeating it would only override whatever a client has set since;
+/// any other mount error gets three tries.
+pub fn run_until_done(mount: &Mount, site: Option<(f64, f64)>, clock: impl Fn() -> Clock, attempts: u32, pause: Duration, retry_pause: Duration, max_rounds: Option<u32>) -> Result<(), StartupError> {
+    let (mut rounds, mut hard) = (0u32, 0u32);
+    loop {
+        match run(mount, site, &clock, attempts, pause) {
+            Ok(()) => return Ok(()),
+            Err(StartupError::Refused) => return Err(StartupError::Refused),
+            Err(StartupError::NoAnswer) => {
+                rounds += 1;
+                if max_rounds.is_some_and(|m| rounds >= m) {
+                    return Err(StartupError::NoAnswer);
+                }
+            }
+            Err(e @ StartupError::Mount(_)) => {
+                hard += 1;
+                if hard >= 3 {
+                    return Err(e);
+                }
+            }
+        }
+        std::thread::sleep(retry_pause);
+    }
 }
 
 #[cfg(test)]
