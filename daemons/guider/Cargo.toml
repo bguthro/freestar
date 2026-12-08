@@ -1,0 +1,25 @@
+[package]
+name = "freestar-guider"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Freestar's open replacement for the stock guider (TCP 4400 JSON, 4500 guide images, 4030/4040 serial bridge)"
+
+[lib]
+name = "freestar_guider"
+path = "src/lib.rs"
+
+[[bin]]
+name = "freestar-guider"
+path = "src/main.rs"
+
+[dependencies]
+freestar-sdnotify = { path = "../sdnotify" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
