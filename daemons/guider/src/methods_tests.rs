@@ -457,7 +457,8 @@ fn sync_below_the_horizon_is_refused_with_270_after_sr_sd_cm() {
 
 #[test]
 fn sync_succeeds_when_the_mount_acknowledges_each_step() {
-    let (m, log) = scripted(&[(":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":CM#", &["1"])]);
+    let (m, log) = scripted(&[(":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":CM#", &["N/A#"])]);
+    // observed on the unit under a clear sky, 2026-12-08: a successful :CM# answers N/A# (not a one-byte 1)
     assert_eq!(call(&Guider::new(m, "x"), "scope_sync", json!({"ra":1.5,"dec":20.25})).unwrap().result, "0");
     assert_eq!(*log.lock().unwrap(), vec![":Sr01:30:00#", ":Sd+20*15'00#", ":CM#"]);
 }
@@ -536,4 +537,12 @@ fn a_second_park_while_parking_is_refused_so_watchers_do_not_pile_up() {
     let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
     assert_eq!(g.call(&req_p("scope_park", json!({"equ_mode":false})), &hub).unwrap().result, "0");
     assert_eq!(g.call(&req_p("scope_park", json!({"equ_mode":false})), &hub).unwrap_err().0, 203);
+}
+
+#[test]
+fn a_sync_the_mount_refuses_with_an_error_reply_maps_it_per_the_spec() {
+    for (reply, code) in [("e5#", 270), ("e11#", 209), ("e3#", 207)] {
+        let (m, _log) = scripted(&[(":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":CM#", &[reply])]);
+        assert_eq!(call(&Guider::new(m, "x"), "scope_sync", json!([1.5, 20.25])).unwrap_err().0, code, "{reply}");
+    }
 }

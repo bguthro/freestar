@@ -125,3 +125,11 @@ Other names answer `323 could not get param`.
 - **Park:** `scope_park {"equ_mode":false}` answered 0, `ScopeHome working`, then `ScopeHome complete` (`lapse_ms` 24730,
   `equ_mode` false) after 25 s; altitude -89.8, track state `below horizon`.
 - Still unobserved: `dither` (needs a real star), `:SZ#`, a successful sync. Not implemented: the stock guider's `-H` go-home.
+
+## Under a clear sky (scope outside, 2026-12-08 evening, owner present)
+
+- Sun 19.5 degrees below the horizon; goto to a target 159 degrees from it: `scope_goto` 0, tracking on after arrival.
+- **A successful sync, observed:** `:Sr` and `:Sd` answer `1`; **`:CM#` answers `N/A#`** (the LX200 form), read to `#`, not a
+  one-byte `1`. The daemon had read one byte and called it a failure (207) and left the tail of the reply on the line; fixed
+  (`sync_succeeds_when_the_mount_acknowledges_each_step`, `a_sync_the_mount_refuses_with_an_error_reply_maps_it_per_the_spec`).
+  `e5#` is 270 and `e11#` is 209 `invalid value` (spec); the mount's position did not change on a sync to its own reported position.

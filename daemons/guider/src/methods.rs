@@ -505,12 +505,16 @@ impl Handler for Guider {
                     _ => (None, None),
                 };
                 let (ra, dec) = ra.zip(dec).filter(|(r, d)| (0.0..24.0).contains(r) && d.abs() <= 90.0).ok_or((108, "expected float param".to_string()))?;
-                // observed: :Sr (ack 1), :Sd, :CM#; refused below the horizon with 270 (what :Sd and :CM# answered was not seen)
-                let ok = m.ack(&format!(":Sr{}#", hms(ra))).map_err(fail)? == b'1'
-                    && m.ack(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)? == b'1'
-                    && m.ack(":CM#").map_err(fail)? == b'1';
+                // observed: :Sr (ack 1), :Sd (ack 1), then :CM#, which answers `N/A#` on success (seen under a clear sky)
+                // and `e5#` below the horizon, `e11#` for 209 (spec); other `e..#` is a failure
+                let ok = m.ack(&format!(":Sr{}#", hms(ra))).map_err(fail)? == b'1' && m.ack(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)? == b'1';
                 if ok {
-                    return Ok(Success::new("0"));
+                    return match m.exchange(":CM#", 1) {
+                        Ok(_) => Ok(Success::new("0")),
+                        Err(MountError::Device(5)) => Err((270, "below horizon".into())),
+                        Err(MountError::Device(11)) => Err((209, "invalid value".into())),
+                        Err(e) => Err(fail(e)),
+                    };
                 }
                 match m.tracking_reason().map_err(fail)? {
                     Err((c, t)) => Err((c, t.to_string())),
