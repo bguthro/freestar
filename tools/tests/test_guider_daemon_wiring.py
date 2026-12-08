@@ -48,10 +48,12 @@ def test_the_serial_line_is_opened_without_touching_termios_and_only_on_demand()
     assert "with_opener" in m  # opened by the first request, not at start
 
 
-def test_nothing_in_the_daemon_polls_the_mount():
-    # the stock guider is silent at rest (docs/validation/guider-reference.md): requests drive the line
-    c = code(CRATE / "src" / "methods.rs") + code(CRATE / "src" / "server.rs")
-    assert "thread::sleep" not in c.replace("Duration::from_millis(10)", "")  # only the accept loop sleeps
+def test_nothing_in_the_daemon_polls_the_mount_except_the_park_watcher():
+    # the stock guider is silent at rest (docs/validation/guider-reference.md); it polls :GU# only while a park runs
+    server = code(CRATE / "src" / "server.rs").replace("Duration::from_millis(10)", "")
+    assert "thread::sleep" not in server
+    methods = code(CRATE / "src" / "methods.rs")
+    assert methods.count("thread::sleep") == 1 and "std::thread::sleep(poll)" in methods
 
 
 def test_signed_admission_is_documented_as_fail_closed_and_open_as_unauthenticated():
