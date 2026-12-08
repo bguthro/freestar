@@ -80,6 +80,10 @@ impl Hub {
             }
         }
     }
+    #[cfg(test)]
+    pub(crate) fn add_for_test(&self, s: TcpStream) {
+        self.add(s);
+    }
     pub fn len(&self) -> usize {
         self.clients.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
