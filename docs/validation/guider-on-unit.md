@@ -35,3 +35,22 @@ identical** to the stock replies, apart from `scope_get_mode`, which is `alt_az`
 `scope_get_axle_coord`, `get_func_state` (103, not built; stock answers them).
 
 My slip: the cleanup `pkill -f` matched its own shell, so the service stayed stopped for about a minute until restarted by hand.
+
+## After the fix: release `0.3.1-96-gf930789` (image `0.3.1-95-ga88eef9`, the fix commit)
+
+Installed with `freestar-upload` (confirmed: `pending: no`, `tries: 0`; the package is named from the current git commit,
+`-96`, a docs-only commit after the `-95` image it carries).
+
+- **Direct probe of the mount** (service stopped, Python on `/dev/ttyS3` at 115200 raw): the mount answered every command
+  the failing getters use, with the replies the reference records (`:GU#`, `:GR#`, `:GD#:GFR2#:GFD2#`, `:GA#`, `:GZ#`, `:GT#`, `:Gm#`
+  answers `#`). So the line and the mount were fine.
+- **Getter comparison against the stock replies** (18 requests, mode expected `alt_az`): **18 of 18 identical** after a service
+  restart, 18 of 18 on repeats 20 s apart, and 18 of 18 on a second reboot from 48 s of uptime onward.
+- **Not understood: one failing window.** On the first boot after the install, 15 of 18 matched on every run for several minutes:
+  `scope_get_equ_coord` (`248 invalid buffer size`), `scope_get_state` and `scope_get_track_mode` (`519 FD read error`) failed
+  the same way each time, `scope_get_mode` answered `none`, and a restart of the service cleared it at once. It did not
+  reproduce on the next boot. At 27 s of uptime on that second boot every mount getter failed (the mount is not ready that
+  early). The pattern (replies shifted by one, then fine after a restart) suggests the daemon's reply stream got out of step
+  with the mount during start-up, not a configuration fault. No `strace` exists on the Freestar boot, so the bytes of that
+  window were not captured. **Open:** make the daemon resynchronise (flush the line before each exchange, or after a timeout),
+  and add a trace switch that logs command text and reply shape for the next occurrence.
