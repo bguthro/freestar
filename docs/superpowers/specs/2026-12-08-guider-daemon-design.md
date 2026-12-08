@@ -36,8 +36,11 @@ The catalog has 93 guider methods. Calibration of the method on the other groups
 - ALP's real code uses 15 of 93, none of them guiding.
 - The guider is **built from PHD2** (`WorkerThread`, `MyDev`, `usImage`, `GuideCamera`, `GuiderOneStar`,
   `GuidingLog`, PHD2's `.cpp` names in its error strings). It links no ZWO camera library: its camera classes are
-  `ScopeOnCamera` and `CameraSimulator`, and it uses `memfd_create`. Frames therefore come from the imager by a
-  route not yet established (see Open items).
+  `ScopeOnCamera` and `CameraSimulator`. **Correction (plan 1, Task 2, 2026-12-08):** the first version of this
+  design said the guider uses `memfd_create` and receives frames from the imager. That was wrong: `memfd_create` is
+  Crashpad's, and the guider has no real-frame input at all. Its only camera is PHD2's simulator
+  (`docs/validation/guider-frame-source.md`), so the guiding half is probably a simulated guide engine, not image
+  processing. Still INFERRED until observed on the unit (Task 7).
 
 ## Goals
 
@@ -133,9 +136,9 @@ only `set_settings` changes the line. The bridge belongs in this daemon.
 
 ## What is left to the builder (open items to resolve in the spec phase, in this order)
 
-1. **Frame source.** How the imager hands guide frames to the guider (`memfd_create`, a local socket, a file in
-   `/tmp/zwo/`?). Determines whether the guider can be replaced without touching the imager, and what a host
-   replay needs. Static analysis of both binaries, then an observation.
+1. **Frame source.** Settled statically (see the correction above): there is no frame hand-off. Open: which camera
+   choice the stock firmware selects at run time, and how `guide` and `dither` move the real mount. Needs an
+   observation (plan 1, Task 7).
 2. **How to run the stock world without the stock guider.** `zwoair_daemon.sh` starts and may restart it. Options:
    a Freestar-boot override that omits it; a bind-mounted stub. The mechanism, and what the stock imager does when
    4400 answers from a different process, must be shown on the unit.
