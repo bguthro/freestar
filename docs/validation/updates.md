@@ -658,7 +658,7 @@ An advisor review of the whole run, after the on-unit tasks, found three things;
   connection thread would end the daemon. The fuzz test now counts panics in every thread and asserts none
   (`ba65cbf`). Degenerate AVI sizes (the header values are `i64`, so `abs()` cannot overflow) and extreme thumbnail
   aspect ratios (2000 x 1, 1 x 2000, 4000 x 3) were probed: they already behaved, and are pinned.
-- **Deferred minors, then fixed (host-checked 2026-12-07; not yet on the unit):**
+- **Deferred minors, then fixed (host-checked 2026-12-07; installed as `0.3.1-62-gbdf0cce`, confirmed 2026-12-08T03:11Z, p3 `9752a118…`):**
   - `file_reply` now takes its first byte from the open file's `stream_position`, not `len - remaining`.
   - `get_server_log` and `get_user_log` take the conversion lock (test: both wait while a conversion holds it).
   - Thumbnails are 264 px on the long edge with the short edge cut, not rounded: 148 x 264 for a 1080 x 1920 frame,
@@ -669,5 +669,9 @@ An advisor review of the whole run, after the on-unit tasks, found three things;
     describes. A file with a bad header, or a header promising more than the file holds, is refused after one block
     (before: after reading up to 128 MiB). A valid file still holds its data and the float image in memory: row-by-row
     conversion is not done, and is the thing to revisit with the 4700 imager daemon.
+  - On the unit: all four daemons active after the install (the image-filer is `Type=notify`, so the shared `ready()`
+    ran), `test_connection` and `get_server_log` answer. Not exercised on the unit: a FITS conversion and the 264 px
+    thumbnail (no FITS files are on it now; the host tests cover them). The package is named 62 because the version
+    is read from git when packaging; the rootfs inside is the 61 / `5f9c221` build, with the same code.
   - Not closed: the 60 s write timeout and the loopback idle exemption have not been compared with the stock daemon.
     That needs a stalled reader against stock 4801, which only a stock boot has.
