@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+/// A scripted mount on the far end of a socketpair: it splits input on `#`, logs each command and answers
+/// from `script` (`None` = stay silent, so the driver's read times out).
+pub struct FakeMount {
+    pub log: Arc<Mutex<Vec<String>>>,
+}
+
+pub fn fake(script: &[(&str, Option<&str>)]) -> (Mount, FakeMount) {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    let script: HashMap<String, Option<String>> = script.iter().map(|(k, v)| (k.to_string(), v.map(|s| s.to_string()))).collect();
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let l = log.clone();
+    std::thread::spawn(move || {
+        let mut pending = String::new();
+        let mut buf = [0u8; 256];
+        loop {
+            let n = match b.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => n,
+            };
+            pending.push_str(&String::from_utf8_lossy(&buf[..n]));
+            while let Some(i) = pending.find('#') {
+                let cmd: String = pending.drain(..=i).collect();
+                l.lock().unwrap().push(cmd.clone());
+                if let Some(Some(reply)) = script.get(&cmd) {
+                    let _ = b.write_all(reply.as_bytes());
+                }
+            }
+        }
+    });
+    (Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(150)), FakeMount { log })
+}
+
+#[test]
+fn parses_the_observed_coordinate_shapes() {
+    assert!((parse_hms("03:11:16").unwrap() - 3.187778).abs() < 1e-6);
+    assert!((parse_dms("-90*00:00").unwrap() + 90.0).abs() < 1e-9);
+    assert!((parse_dms("-12*30:01").unwrap() + 12.500278).abs() < 1e-6);
+    assert_eq!(parse_dms("000*00:00"), Some(0.0));
+    assert!((parse_dms("-00*30:00").unwrap() + 0.5).abs() < 1e-9, "the sign survives a zero degree field");
+    assert_eq!(parse_dms("garbage"), None);
+    assert_eq!(parse_hms("12:xx:00"), None);
+}
+
+#[test]
+fn equ_coord_writes_the_observed_commands_and_drains_the_extra_replies() {
+    // the three commands arrive in one write, so the fake answers by whole write rather than by `#`
+    let (m2, f2) = {
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let l = log.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 64];
+            loop {
+                let n = match b.read(&mut buf) {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => n,
+                };
+                let s = String::from_utf8_lossy(&buf[..n]).into_owned();
+                l.lock().unwrap().push(s.clone());
+                if s == ":GR#" {
+                    let _ = b.write_all(b"03:11:16#");
+                } else if s == ":GD#:GFR2#:GFD2#" {
+                    let _ = b.write_all(b"-90*00:00#0#-3686400#");
+                }
+            }
+        });
+        (Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(150)), FakeMount { log })
+    };
+    let (ra, dec) = m2.equ_coord().unwrap();
+    assert!((ra - 3.187778).abs() < 1e-6 && (dec + 90.0).abs() < 1e-9);
+    assert_eq!(*f2.log.lock().unwrap(), vec![":GR#".to_string(), ":GD#:GFR2#:GFD2#".to_string()]);
+}
+
+#[test]
+fn horiz_coord_uses_ga_then_gz() {
+    let (m, f) = fake(&[(":GA#", Some("-12*30:01#")), (":GZ#", Some("000*00:00#"))]);
+    let (alt, az) = m.horiz_coord().unwrap();
+    assert!((alt + 12.500278).abs() < 1e-6 && az == 0.0);
+    assert_eq!(*f.log.lock().unwrap(), vec![":GA#", ":GZ#"]);
+}
+
+#[test]
+fn a_silent_mount_times_out_with_519_and_the_next_request_still_works() {
+    let (m, _f) = fake(&[(":GA#", None), (":GU#", Some("n01#"))]);
+    let e = m.horiz_coord().unwrap_err();
+    assert_eq!(e, MountError::Read);
+    assert_eq!(e.failure(), (519, "FD read error".to_string()));
+    assert_eq!(m.status().unwrap(), "n01");
+}
+
+#[test]
+fn garbage_without_a_terminator_is_a_buffer_error_not_a_hang() {
+    let (m, _f) = fake(&[(":GU#", Some("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"))]);
+    assert_eq!(m.status().unwrap_err(), MountError::BufferFull);
+    assert_eq!(MountError::BufferFull.failure().0, 248);
+}
+
+#[test]
+fn device_errors_map_per_the_spec() {
+    let (m, _f) = fake(&[(":GAT#", Some("e5#"))]);
+    assert_eq!(m.tracking_reason().unwrap(), Err((270, "below horizon")));
+    let (m, _f) = fake(&[(":GAT#", Some("e13#"))]);
+    assert_eq!(m.tracking_reason().unwrap(), Err((527, "alt exceed limit")));
+    let (m, _f) = fake(&[(":GAT#", Some("e99#"))]);
+    assert_eq!(m.tracking_reason().unwrap(), Err((207, "fail to operate")));
+    let (m, _f) = fake(&[(":GAT#", Some("1#"))]);
+    assert_eq!(m.tracking_reason().unwrap(), Ok(()));
+}
+
+#[test]
+fn no_link_is_315_and_nothing_is_written() {
+    let m = Mount::new(None);
+    assert!(!m.is_connected());
+    assert_eq!(m.status().unwrap_err().failure(), (315, "mount is not connected".to_string()));
+}
+
+#[test]
+fn a_closed_link_fails_the_write_or_read_cleanly() {
+    let (a, b) = UnixStream::pair().unwrap();
+    drop(b);
+    let m = Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(100));
+    assert!(matches!(m.status().unwrap_err(), MountError::Write | MountError::Read));
+}
+
+#[test]
+fn pier_side_and_tracking_mode() {
+    let (m, _f) = fake(&[(":Gm#", Some("E#")), (":GT#", Some("2#"))]);
+    assert_eq!(m.pier_side().unwrap(), Some(false));
+    assert_eq!(m.tracking_mode_index().unwrap(), 2);
+    let (m, _f) = fake(&[(":Gm#", Some("?#"))]);
+    assert_eq!(m.pier_side().unwrap(), None);
+}

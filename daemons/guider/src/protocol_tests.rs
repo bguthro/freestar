@@ -99,3 +99,12 @@ fn reader_reports_an_oversize_line_once_and_recovers() {
     assert_eq!(l[0], Line::Oversize);
     assert!(matches!(l[1], Line::Ok(_)));
 }
+
+#[test]
+fn extra_members_sit_between_code_and_id() {
+    let r = reply_ok_with("scope_get_track_state", &json!(9101), "false", &[("track_error".into(), "\"below horizon\"".into()), ("track_code".into(), "270".into())]);
+    assert_eq!(
+        strip_ts(&r),
+        "{\"jsonrpc\":\"2.0\",\"Timestamp\":\"<T>\",\"method\":\"scope_get_track_state\",\"result\":false,\"code\":0,\"track_error\":\"below horizon\",\"track_code\":270,\"id\":9101}\r\n"
+    );
+}

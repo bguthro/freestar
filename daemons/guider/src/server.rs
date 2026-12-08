@@ -26,9 +26,26 @@ impl Default for Options {
 /// A method's failure: the error `code` and `error` text of the reply.
 pub type Failure = (i64, String);
 
+/// A method's success: raw result JSON, plus members some replies carry after `code` (e.g. `track_error`).
+#[derive(Debug, PartialEq)]
+pub struct Success {
+    pub result: String,
+    pub extra: Vec<(String, String)>,
+}
+
+impl Success {
+    pub fn new(result: impl Into<String>) -> Success {
+        Success { result: result.into(), extra: Vec::new() }
+    }
+    pub fn with(mut self, name: &str, raw_json: impl Into<String>) -> Success {
+        self.extra.push((name.to_owned(), raw_json.into()));
+        self
+    }
+}
+
 /// Answers one request with raw result JSON, or fails. May emit events through the hub (before the reply).
 pub trait Handler: Send + Sync {
-    fn call(&self, req: &Request, hub: &Hub) -> Result<String, Failure>;
+    fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure>;
 }
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -88,7 +105,7 @@ fn answer(handler: &dyn Handler, hub: &Hub, line: Line) -> String {
         Line::Ok(bytes) => match protocol::parse_line(&bytes) {
             Err(e) => protocol::dispatcher_error(&e),
             Ok(req) => match handler.call(&req, hub) {
-                Ok(result) => protocol::reply_ok(&req.method, &req.id, &result),
+                Ok(ok) => protocol::reply_ok_with(&req.method, &req.id, &ok.result, &ok.extra),
                 Err((code, text)) => protocol::reply_err(&req.method, &req.id, code, &text),
             },
         },
