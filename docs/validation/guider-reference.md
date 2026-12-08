@@ -59,6 +59,17 @@ Serial commands the guider wrote for these getters (OBSERVED, `/dev/ttyS3` fd 14
 `HH:MM:SS#`, `±DD*MM:SS#`, `0#`, `-3686400#`, `e5#`, `±DD*MM:SS#`, `DDD*MM:SS#` (a coordinate-valued reply is not
 recorded). Reads return in about 3 to 20 ms.
 
+### More getters (OBSERVED 2026-12-08, same stock boot, read-only; coordinate values not recorded)
+
+`scope_get_mode` -> `"result":"eq"`. `scope_get_track_state` -> `"result":false,"code":0,"track_error":"below horizon","track_code":270`
+(extra members sit between `code` and `id`). `scope_get_pierside` -> `"result":"unknown"`. `scope_get_track_mode` ->
+`{"name":"Sidereal","list":["Sidereal","Solar","Lunar"],"index":0}`. `scope_get_slew_rate` ->
+`{"list":["1X","2X","4X","8X","20X","60X","MAX/2","MAX"],"index":7}`. `scope_get_beep_volume` -> error 207 `fail to operate`.
+`scope_get_guide_rate` -> error 210 `not supported`. `scope_get_horiz_coord` -> a 2-number array; `scope_get_ra_dec` -> a
+3-number array; `scope_get_axle_coord` -> a 2-number array. `get_mount_list` -> `["Seestar S50"]`. `get_pixel_scale` -> `null`.
+`can_goto` -> `true`. `scope_get_cap` -> `["position","park","sync","time","location","move","move_timed","ctrl_track","goto","track_mode","horiz_coord"]`.
+`get_func_state` -> `{"dark_library":{"is_working":false}}` with no `result` or `code` member.
+
 ## Camera and frames
 
 OBSERVED: during 190 s idle and during every getter, no thread opened any file other than `/etc/hosts` once (a name
