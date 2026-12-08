@@ -42,8 +42,9 @@ median minus 4 sigma, white is the 99.999th percentile, and the curve puts the s
 JPEG quality is 85 (thumbnails: long edge 256 px, quality 80). The spec does not define a stretch, so this is ours,
 fitted on 14 real stacks against ZWO's own JPEGs. On 12 stacks it was not fitted on, the mean difference from
 ZWO's JPEG is 4.6 of 255 levels and the sky median is within about two levels. Raw 2-axis frames with a `BAYERPAT`
-header (the scope's subs) are demosaiced with plain bilinear interpolation first; they get no white balance, so the
-sky shows a slight green cast. Per-channel background removal, white balance and a better demosaic are future work.
+header (the scope's subs) are demosaiced with plain bilinear interpolation first; each colour plane is stretched on its
+own (black, white and midtone per plane, as ZWO's JPEGs behave), which removes the green cast raw subs otherwise show.
+A better demosaic is future work. The per-plane stretch costs about 0.1 level against ZWO's JPEGs on stacks (4.7).
 
 ## Thumbnails and FITS-only users
 

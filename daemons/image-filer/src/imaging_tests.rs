@@ -160,3 +160,23 @@ fn second_conversion_waits_for_the_first() {
     t.join().unwrap();
     assert!(got.load(Ordering::SeqCst));
 }
+
+#[test]
+fn stretch_balances_the_sky_of_each_colour_plane() {
+    // A raw sub: the green plane sits 15 counts above red and blue. Each plane gets its own black point and curve, so
+    // the three skies come out equally bright and there is no colour cast.
+    let n = 200 * 200;
+    let mut data = Vec::new();
+    for offset in [0.0f32, 15.0, 0.0] {
+        data.extend((0..n).map(|i| 1000.0 + offset + ((i * 7919) % 101) as f32));
+    }
+    let img = Image { width: 200, height: 200, planes: 3, data };
+    let s = stretch(&img).unwrap();
+    let med = |p: usize| {
+        let mut v = s[p * n..(p + 1) * n].to_vec();
+        v.sort_unstable();
+        v[n / 2] as i32
+    };
+    let (r, g, b) = (med(0), med(1), med(2));
+    assert!((r - g).abs() <= 1 && (b - g).abs() <= 1, "skies should match, got {r} {g} {b}");
+}
