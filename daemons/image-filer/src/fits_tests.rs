@@ -115,3 +115,65 @@ fn fits_rejects_oversized_input() {
     let big = vec![0u8; MAX_INPUT + 1];
     assert_eq!(read(&big), Err(ImageError::TooLarge));
 }
+
+/// A w x h frame whose sites hold `r`, `g`, `b` according to `pattern` (top-left, top-right, bottom-left, bottom-right).
+fn mosaic(pattern: &str, w: usize, h: usize, (r, g, b): (u8, u8, u8)) -> Vec<u8> {
+    let p: Vec<char> = pattern.chars().collect();
+    let data: Vec<u8> = (0..h).flat_map(|y| (0..w).map(move |x| (y, x))).map(|(y, x)| match p[(y % 2) * 2 + x % 2] {
+        'R' => r,
+        'G' => g,
+        _ => b,
+    }).collect();
+    fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", &w.to_string()), ("NAXIS2", &h.to_string()), ("BAYERPAT", &format!("'{pattern}'"))], &data)
+}
+
+#[test]
+fn bayer_frame_becomes_three_planes_with_the_right_colour_in_every_pattern() {
+    for pattern in ["RGGB", "BGGR", "GRBG", "GBRG"] {
+        let img = read(&mosaic(pattern, 6, 5, (200, 100, 20))).unwrap();
+        assert_eq!((img.width, img.height, img.planes), (6, 5, 3), "{pattern}");
+        let n = 6 * 5;
+        for i in 0..n {
+            assert_eq!((img.data[i], img.data[n + i], img.data[2 * n + i]), (200., 100., 20.), "{pattern} pixel {i}");
+        }
+    }
+}
+
+#[test]
+fn bayer_interpolates_between_neighbours() {
+    // GRBG, one row of reds 0 and 100 at x=1 and x=3 on row 0: the green site at x=2 sees red 0 and 100 beside it.
+    let data = [50, 0, 50, 100, 50, 50, 50, 50, 50, 0, 50, 100, 50, 50, 50, 50];
+    let f = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "4"), ("NAXIS2", "4"), ("BAYERPAT", "'GRBG'")], &data);
+    let img = read(&f).unwrap();
+    assert_eq!(img.data[2], 50.); // red plane, row 0, x=2: mean of the reds at x=1 and x=3
+    assert_eq!(img.data[1], 0.); // a red site keeps its own value
+}
+
+#[test]
+fn stacks_that_carry_bayerpat_are_left_alone() {
+    let f = fits(&[("BITPIX", "8"), ("NAXIS", "3"), ("NAXIS1", "2"), ("NAXIS2", "2"), ("NAXIS3", "3"), ("BAYERPAT", "'GRBG'")], &[1; 12]);
+    let img = read(&f).unwrap();
+    assert_eq!((img.planes, img.data.len()), (3, 12));
+}
+
+#[test]
+fn unknown_or_absent_bayer_pattern_stays_grey() {
+    let f = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "2"), ("BAYERPAT", "'XXXX'")], &[1, 2, 3, 4]);
+    assert_eq!(read(&f).unwrap().planes, 1);
+}
+
+#[test]
+fn bayer_handles_one_pixel_wide_frames_without_panicking() {
+    let f = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "1"), ("NAXIS2", "3"), ("BAYERPAT", "'RGGB'")], &[1, 2, 3]);
+    assert_eq!(read(&f).unwrap().planes, 3);
+}
+
+#[test]
+fn bayer_pattern_card_with_a_trailing_comment_is_understood() {
+    // Exactly as the Seestar writes it: BAYERPAT= 'GRBG    '           / Bayer pattern
+    let mut f = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "2"), ("BAYERPAT", "'GRBG'")], &[1, 2, 3, 4]);
+    let c = format!("{:<80}", "BAYERPAT= 'GRBG    '           / Bayer pattern");
+    let at = 80 * 5;
+    f[at..at + 80].copy_from_slice(c.as_bytes());
+    assert_eq!(read(&f).unwrap().planes, 3);
+}

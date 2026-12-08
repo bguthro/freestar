@@ -41,8 +41,9 @@ The conversion is a second version and can still be better. It is an automatic m
 median minus 4 sigma, white is the 99.999th percentile, and the curve puts the sky median at 10% of full scale.
 JPEG quality is 85 (thumbnails: long edge 256 px, quality 80). The spec does not define a stretch, so this is ours,
 fitted on 14 real stacks against ZWO's own JPEGs. On 12 stacks it was not fitted on, the mean difference from
-ZWO's JPEG is 4.6 of 255 levels and the sky median is within about two levels. Raw colour-filter-array frames
-(Bayer subs) are not debayered, so they come out grey. Per-channel background removal and debayering are future work.
+ZWO's JPEG is 4.6 of 255 levels and the sky median is within about two levels. Raw 2-axis frames with a `BAYERPAT`
+header (the scope's subs) are demosaiced with plain bilinear interpolation first; they get no white balance, so the
+sky shows a slight green cast. Per-channel background removal, white balance and a better demosaic are future work.
 
 ## Thumbnails and FITS-only users
 

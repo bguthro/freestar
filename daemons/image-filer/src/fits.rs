@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! A reader for the primary HDU of a FITS file: `BITPIX` 8, 16, 32 and -32, 2 or 3 axes (1 or 3 planes).
+//! A reader for the primary HDU of a FITS file: `BITPIX` 8, 16, 32 and -32, 2 or 3 axes (1 or 3 planes). A 2-axis
+//! file with a `BAYERPAT` header is a raw colour-filter frame and is demosaiced (bilinear) into 3 planes.
 use crate::imaging::{Image, ImageError, MAX_INPUT, MAX_SAMPLES};
 
 const BLOCK: usize = 2880;
@@ -13,6 +14,61 @@ fn value_of(card: &[u8]) -> Option<String> {
     let t = raw.trim_start();
     let v = if t.starts_with('\'') { t.to_owned() } else { t.split('/').next().unwrap_or("").to_owned() };
     Some(v.trim().to_owned())
+}
+
+/// Colour (0 red, 1 green, 2 blue) at the top-left, top-right, bottom-left and bottom-right of each 2x2 block.
+fn bayer_pattern(v: &str) -> Option<[u8; 4]> {
+    // A string value is quoted and may be followed by a comment: take what is between the first two quotes.
+    let t = match v.strip_prefix('\'') {
+        Some(rest) => rest.split('\'').next().unwrap_or(""),
+        None => v,
+    }
+    .trim();
+    let mut out = [0u8; 4];
+    if t.len() != 4 {
+        return None;
+    }
+    for (o, ch) in out.iter_mut().zip(t.chars()) {
+        *o = match ch.to_ascii_uppercase() {
+            'R' => 0,
+            'G' => 1,
+            'B' => 2,
+            _ => return None,
+        };
+    }
+    // A real pattern has one red, one blue and two greens.
+    let count = |c: u8| out.iter().filter(|&&x| x == c).count();
+    (count(0) == 1 && count(1) == 2 && count(2) == 1).then_some(out)
+}
+
+/// Bilinear demosaic: a site keeps its own colour; each other colour is the mean of that colour's sites in the 3x3
+/// neighbourhood (edges use what exists). Returns three planes, red, green, blue.
+fn demosaic(raw: &[f32], w: usize, h: usize, pattern: [u8; 4]) -> Vec<f32> {
+    let site = |y: usize, x: usize| pattern[(y % 2) * 2 + x % 2];
+    let mut out = vec![0f32; 3 * w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let own = site(y, x);
+            for colour in 0..3u8 {
+                let v = if colour == own {
+                    raw[y * w + x]
+                } else {
+                    let (mut sum, mut n) = (0f32, 0u32);
+                    for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                        for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                            if site(yy, xx) == colour {
+                                sum += raw[yy * w + xx];
+                                n += 1;
+                            }
+                        }
+                    }
+                    if n == 0 { raw[y * w + x] } else { sum / n as f32 }
+                };
+                out[(colour as usize * h + y) * w + x] = v;
+            }
+        }
+    }
+    out
 }
 
 /// Read the primary HDU. Values are `raw * BSCALE + BZERO` as `f32`; rows keep file order: the Seestar writes the top
@@ -73,10 +129,11 @@ pub fn read(bytes: &[u8]) -> Result<Image, ImageError> {
     if w == 0 || h == 0 {
         return Err(ImageError::Malformed);
     }
+    let pattern = if naxis == 2 { get("BAYERPAT").and_then(bayer_pattern) } else { None };
     let samples = w
         .checked_mul(h)
         .and_then(|n| n.checked_mul(planes))
-        .filter(|&n| n <= MAX_SAMPLES)
+        .filter(|&n| n <= MAX_SAMPLES && (pattern.is_none() || n * 3 <= MAX_SAMPLES))
         .ok_or(ImageError::TooLarge)?;
     let float = |k: &str, default: f64| match get(k) {
         None => Ok(default),
@@ -107,6 +164,9 @@ pub fn read(bytes: &[u8]) -> Result<Image, ImageError> {
                 out[(p * h + r) * w + c] = (raw * bscale + bzero) as f32;
             }
         }
+    }
+    if let Some(p) = pattern {
+        return Ok(Image { width: w as u32, height: h as u32, planes: 3, data: demosaic(&out, w, h, p) });
     }
     Ok(Image { width: w as u32, height: h as u32, planes: planes as u8, data: out })
 }

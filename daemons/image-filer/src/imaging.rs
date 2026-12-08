@@ -21,7 +21,7 @@ pub const QUALITY_THUMB: u8 = 80;
 /// lands at `median_target` of full scale. Fitted by grid search on 14 real stacks (3 planes, 16-bit) it leaves a
 /// mean error of about 6 of 255 against ZWO's JPEGs (the first version, a 1st to 99.5th percentile clip with a
 /// 0.6 power, was off by about 75, and a fixed power curve by about 24). Not understood: ZWO's residual, which
-/// may be colour balance or local processing. No debayering of raw colour-filter-array frames.
+/// may be colour balance or local processing. Raw Bayer frames are demosaiced in `fits` (bilinear, no white balance).
 pub struct Stretch {
     pub black_sigmas: f64,
     pub white_percentile: f64,
