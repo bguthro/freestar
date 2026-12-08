@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The 4400 method table. Reply texts are those observed on a stock guider (`docs/validation/guider-reference.md`).
-use crate::mount::{Mount, MountError};
+use crate::mount::{Mount, MountError, parse_dms};
 use crate::protocol::{self, Request};
 use crate::server::{Failure, Handler, Hub, Success};
 use serde_json::Value;
@@ -19,10 +19,33 @@ pub struct Guider {
     state: Mutex<State>,
     /// Where the park watcher's events go (it outlives the request that started it).
     hub: Option<Arc<Hub>>,
+    last_location: Mutex<Option<(String, String)>>,
     /// How often the park watcher reads the status (stock: every 500 ms).
     poll: Duration,
     /// The movement the watcher is running, so `scope_is_moving` can name it while it runs.
     moving: Arc<Mutex<Option<&'static str>>>,
+}
+
+/// One movement the watcher follows (goto, home).
+struct Watch {
+    name: &'static str,
+    equ_mode: Option<bool>,
+    done: fn(&str) -> bool,
+    working_close: bool,
+    complete_close: bool,
+    tracking_on: bool,
+}
+
+/// `+DD*MM'SS` with the sign, degrees zero-padded to `width` digits (the serial form of :St :Sg :Sd).
+fn sexagesimal(v: f64, width: usize) -> String {
+    let total = (v.abs() * 3600.0).round() as u64;
+    format!("{}{:0w$}*{:02}'{:02}", if v < 0.0 { '-' } else { '+' }, total / 3600, total / 60 % 60, total % 60, w = width)
+}
+
+/// `hh:mm:ss` for a right ascension in hours.
+fn hms(h: f64) -> String {
+    let total = (h * 3600.0).round() as u64 % 86400;
+    format!("{:02}:{:02}:{:02}", total / 3600, total / 60 % 60, total % 60)
 }
 
 /// What the imager writes into the guider and the guider remembers.
@@ -56,7 +79,7 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Mutex::new(None), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
     }
 
     /// Events from the park watcher go to this hub.
@@ -86,6 +109,50 @@ impl Guider {
                     ("route", "[]"),
                 ],
             ));
+        }
+    }
+
+    /// Start the movement watcher: poll the status until `done`, then report the terminal event (stock: every 500 ms).
+    fn watch(&self, w: Watch) {
+        *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = Some(w.name);
+        let events = self.hub.clone().unwrap_or_else(|| Arc::new(Hub::default()));
+        events.broadcast(&protocol::event(w.name, &[("state", "\"working\""), ("lapse_ms", "0"), ("close", if w.working_close { "true" } else { "false" })]));
+        let (mount, moving, poll) = (self.mount.clone(), self.moving.clone(), self.poll);
+        let spawned = std::thread::Builder::new().spawn(move || {
+            let t0 = Instant::now();
+            let mut state = "fail";
+            while t0.elapsed() < Duration::from_secs(120) {
+                std::thread::sleep(poll);
+                if let Ok(s) = mount.status() {
+                    if (w.done)(&s) {
+                        state = "complete";
+                        break;
+                    }
+                }
+            }
+            if state == "complete" {
+                if w.name == "ScopeHome" {
+                    let _ = mount.exchange(":GDd#", 1);
+                    let _ = mount.exchange(":GDd#", 1);
+                }
+            } else {
+                let _ = mount.send_only(":Q#");
+            }
+            *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if state == "complete" && w.tracking_on {
+                events.broadcast(&protocol::event("ScopeTrack", &[("state", "\"on\""), ("tracking", "true"), ("manual", "false"), ("route", "[]")]));
+            }
+            let ms = t0.elapsed().as_millis().to_string();
+            let close = if w.complete_close { "true" } else { "false" };
+            let mut members = vec![("state", format!("\"{state}\"")), ("lapse_ms", ms), ("close", close.to_string())];
+            if let Some(b) = w.equ_mode {
+                members.push(("equ_mode", b.to_string()));
+            }
+            let m2: Vec<(&str, &str)> = members.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            events.broadcast(&protocol::event(w.name, &m2));
+        });
+        if spawned.is_err() {
+            *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
     }
 
@@ -130,7 +197,7 @@ impl Handler for Guider {
                 let mode = if s.contains('G') {
                     "eq"
                 } else if s.contains('Z') {
-                    "az"
+                    "alt_az"
                 } else {
                     "none"
                 };
@@ -259,41 +326,65 @@ impl Handler for Guider {
                 let equ_mode = req.params.get("equ_mode").and_then(|v| v.as_bool());
                 m.send_only(":hC#").map_err(fail)?;
                 let _ = m.exchange(":GDd#", 1);
-                *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = Some("ScopeHome");
-                let events = self.hub.clone().unwrap_or_else(|| Arc::new(Hub::default()));
-                events.broadcast(&protocol::event("ScopeHome", &[("state", "\"working\""), ("lapse_ms", "0"), ("close", "true")]));
-                let (mount, moving, poll) = (self.mount.clone(), self.moving.clone(), self.poll);
-                let spawned = std::thread::Builder::new().spawn(move || {
-                    let t0 = Instant::now();
-                    let mut state = "fail";
-                    while t0.elapsed() < Duration::from_secs(120) {
-                        std::thread::sleep(poll);
-                        if let Ok(s) = mount.status() {
-                            if s.contains('H') {
-                                state = "complete";
-                                break;
-                            }
-                        }
-                    }
-                    if state == "complete" {
-                        let _ = mount.exchange(":GDd#", 1);
-                        let _ = mount.exchange(":GDd#", 1);
-                    } else {
-                        let _ = mount.send_only(":Q#");
-                    }
-                    *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                    let ms = t0.elapsed().as_millis().to_string();
-                    let mut members = vec![("state", format!("\"{state}\"")), ("lapse_ms", ms), ("close", "true".to_string())];
-                    if let Some(b) = equ_mode {
-                        members.push(("equ_mode", b.to_string()));
-                    }
-                    let m2: Vec<(&str, &str)> = members.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                    events.broadcast(&protocol::event("ScopeHome", &m2));
-                });
-                if spawned.is_err() {
-                    *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                self.watch(Watch { name: "ScopeHome", equ_mode, done: |s| s.contains('H'), working_close: true, complete_close: true, tracking_on: false });
+                Ok(Success::new("0"))
+            }
+            "scope_set_location" => {
+                let (lat, lon) = match &req.params {
+                    Value::Array(a) => (a.first().and_then(|v| v.as_f64()), a.get(1).and_then(|v| v.as_f64())),
+                    Value::Object(o) => (o.get("lat").and_then(|v| v.as_f64()), o.get("lon").and_then(|v| v.as_f64())),
+                    _ => (None, None),
+                };
+                let (lat, lon) = lat.zip(lon).filter(|(a, o)| a.abs() <= 90.0 && o.abs() <= 180.0).ok_or((108, "expected float param".to_string()))?;
+                // :St<lat> then :Sg<lon>, the longitude west-positive (observed)
+                let (st, sg) = (format!(":St{}#", sexagesimal(lat, 2)), format!(":Sg{}#", sexagesimal(-lon, 3)));
+                let ok_t = m.ack(&st).map_err(fail)?;
+                let ok_g = m.ack(&sg).map_err(fail)?;
+                *self.last_location.lock().unwrap_or_else(|e| e.into_inner()) = Some((st, sg));
+                if ok_t != b'1' || ok_g != b'1' {
                     return Err((207, "fail to operate".into()));
                 }
+                Ok(Success::new("0"))
+            }
+            "scope_get_location" => {
+                let lat = parse_dms(m.exchange(":Gt#", 1).map_err(fail)?.first().map(|s| s.as_str()).unwrap_or("")).ok_or((207, "fail to operate".to_string()))?;
+                let lon = parse_dms(m.exchange(":Gg#", 1).map_err(fail)?.first().map(|s| s.as_str()).unwrap_or("")).ok_or((207, "fail to operate".to_string()))?;
+                Ok(Success::new(format!("[{},{}]", f6(lat), f6(-lon))))
+            }
+            "scope_set_eq_mode" => {
+                let on = req.params.get("equ_mode").and_then(|v| v.as_bool()).ok_or((106, "expected bool param".to_string()))?;
+                let st = m.status().map_err(fail)?;
+                if !st.contains('H') {
+                    return Err((254, "not at home".into()));
+                }
+                m.send_only(if on { ":AP#" } else { ":AA#" }).map_err(fail)?;
+                if let Some(loc) = self.last_location.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+                    let _ = m.ack(&loc.0);
+                    let _ = m.ack(&loc.1);
+                }
+                hub.broadcast(&protocol::event("MountMode", &[("equ_mode", if on { "true" } else { "false" })]));
+                Ok(Success::new("0"))
+            }
+            "scope_goto" => {
+                let (ra, dec) = match &req.params {
+                    Value::Array(a) => (a.first().and_then(|v| v.as_f64()), a.get(1).and_then(|v| v.as_f64())),
+                    Value::Object(o) => (o.get("ra").and_then(|v| v.as_f64()), o.get("dec").and_then(|v| v.as_f64())),
+                    _ => (None, None),
+                };
+                let (ra, dec) = ra.zip(dec).filter(|(r, d)| (0.0..24.0).contains(r) && d.abs() <= 90.0).ok_or((108, "expected float param".to_string()))?;
+                if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                    return Err((203, "equipment is moving".into()));
+                }
+                let ok = |c: &str| m.ack(c).map(|b| b == b'1');
+                if !(ok(":CD#").map_err(fail)? && ok(&format!(":Sr{}#", hms(ra))).map_err(fail)? && ok(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)?) {
+                    return Err((207, "fail to operate".into()));
+                }
+                // :MS# answers 0 when the slew is accepted
+                if m.ack(":MS#").map_err(fail)? != b'0' {
+                    return Err((207, "fail to operate".into()));
+                }
+                let _ = m.exchange(":GDd#", 1);
+                self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| !s.ends_with('2'), working_close: true, complete_close: false, tracking_on: true });
                 Ok(Success::new("0"))
             }
             "test_connection" => Ok(Success::new("\"server connected!\"")),
