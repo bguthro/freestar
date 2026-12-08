@@ -113,3 +113,15 @@ UTC labelled local leaves the mount 5 hours ahead. That is the unit-clock proble
 | Dec (`dec`) | resist-switch: `minMove`, `fastSwitch`, `aggression` | minMove 0.1, fastSwitch 1, aggression 1.0 |
 
 Other names answer `323 could not get param`.
+
+## Start-up, goto and park on the daemon (release `0.3.1-103-g217a531`), 2026-12-08, owner present
+
+- **Start-up confirmed as the fix.** After the reboot the daemon logged `mount start-up done (time and site set)` about 26 s after it
+  began listening; `scope_get_track_state` read `below horizon` (270), as on stock, not 502; `scope_get_time` returned the correct
+  UTC. (The site comes from the unit's own `/home/pi/freestar/guider.json`, mode 600; it is not in the repository.)
+- **Goto:** Sun up at about 15 degrees; target 125 degrees from it at 40 degrees altitude on the opposite side (gate: 90 or more).
+  `scope_goto` answered 0, event `ScopeGoto working`; after 23 s the scope read altitude 39.96, azimuth 37.36, tracking on
+  (`scope_get_track_state` true), `scope_is_moving` `none`.
+- **Park:** `scope_park {"equ_mode":false}` answered 0, `ScopeHome working`, then `ScopeHome complete` (`lapse_ms` 24730,
+  `equ_mode` false) after 25 s; altitude -89.8, track state `below horizon`.
+- Still unobserved: `dither` (needs a real star), `:SZ#`, a successful sync. Not implemented: the stock guider's `-H` go-home.
