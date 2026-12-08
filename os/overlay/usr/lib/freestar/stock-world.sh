@@ -31,6 +31,8 @@ IMAGES=/boot/Image
 excluded() {
   case $1 in
     mmcblk*|loop*|mem|kmem|port|mtd*|nvmem*|disk|block|char|mapper|pts|shm) return 0;;
+    # The mount's serial line: freestar-guider owns it, so the world must not see it.
+    ttyS3) return 0;;
   esac
   return 1
 }
@@ -101,6 +103,14 @@ do_mount() {
   # unit (2026-12-06). So the directory is empty and read-only inside the
   # world, and the upgrade fails at its first write, changing nothing. The
   # host's /tmp is untouched (slave bind); no ZWO file is edited.
+  # ZWO's watchdog starts the guider when no process is named zwoair_guider. A stub with that name
+  # keeps it quiet, so only freestar-guider (a host service) ever drives the mount. In the world only.
+  g=$W/home/pi/ASIAIR/bin/zwoair_guider
+  if [ -e "$g" ]; then
+    bind /usr/lib/freestar/zwoair-guider-stub.sh "$g"
+  else
+    echo "stock-world: $g is missing; nothing to replace" >&2
+  fi
   mkdir -p "$W/tmp/zwo/update"
   mount -t tmpfs -o ro,mode=0755,size=4k tmpfs "$W/tmp/zwo/update"
   echo "stock-world: ZWO upgrades are blocked while Freestar runs (/tmp/zwo/update is read-only); boot stock software to upgrade" >&2

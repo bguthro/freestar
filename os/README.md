@@ -208,6 +208,18 @@ ZWO's own responder answers. Which model the scope is comes from `/proc/device-t
 up in `/usr/lib/freestar/models.json` (data, so a new model is a new row). A field with no source
 is left out of the reply. Tests: `cd daemons/discovery && cargo test`.
 
+### The guider daemon (freestar-guider)
+
+`freestar-guider` is Freestar's replacement for ZWO's guider: a Rust program (`daemons/guider/`, written from `seestar-spec` and
+from captures of the stock guider, never from a ZWO binary) that answers the guider's JSON port (TCP 4400), owns the mount's serial
+line (`/dev/ttyS3`) and offers the serial bridge (4030, 4040). `freestar-guider.service` starts before the stock world and holds
+its ports first. ZWO's watchdog starts the real guider whenever no process is named `zwoair_guider`, so `stock-world.sh`
+bind-mounts a stub script (`zwoair-guider-stub.sh`, which only sleeps and ignores its arguments) over
+`/home/pi/ASIAIR/bin/zwoair_guider` inside the stock world: no ZWO file is edited, and the real guider never runs. The world's
+`/dev` has no `ttyS3`. The guiding workflow runs against a simulated star for now (`daemons/guider/README.md`). Design:
+`docs/validation/guider-stock-world-without-guider.md`. Tests: `cd daemons/guider && cargo test`,
+`tools/tests/test_guider_unit_wiring.py`.
+
 ### The image-filer daemon (freestar-image-filer)
 
 `freestar-image-filer` answers the album and file socket (TCP 4801) in place of the stock imager's file channel:
