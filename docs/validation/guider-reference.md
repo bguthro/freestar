@@ -28,8 +28,8 @@ was proved working in capture C, which saw 36 packet records.) 4500 had no clien
 
 ## Owner action
 
-**Not captured.** The owner did not perform park, goto or dither during the session (capture B in the plan). Guider
-behaviour for `scope_park`, goto and `dither` on the serial line therefore remains unobserved.
+Capture B ran later the same day; see "Setters (capture B)" below. Still unobserved: `scope_goto`, `scope_sync`, time and
+location setters, rate and track-mode setters, and `dither` (it was daytime; goto was excluded for the Sun).
 
 ## Getter replies
 
@@ -69,6 +69,27 @@ recorded). Reads return in about 3 to 20 ms.
 3-number array; `scope_get_axle_coord` -> a 2-number array. `get_mount_list` -> `["Seestar S50"]`. `get_pixel_scale` -> `null`.
 `can_goto` -> `true`. `scope_get_cap` -> `["position","park","sync","time","location","move","move_timed","ctrl_track","goto","track_mode","horiz_coord"]`.
 `get_func_state` -> `{"dark_library":{"is_working":false}}` with no `result` or `code` member.
+
+## Setters (capture B)
+
+OBSERVED 2026-12-08, stock boot, owner at the scope, daytime (so **no goto**). `strace` on the stock guider plus the loopback
+sniffer; commands sent to 4400 from the unit, one at a time, 10 s apart. Plan: `docs/superpowers/plans/2026-12-08-guider-setters-capture.md`.
+The mount was at home, below the horizon (so the `below horizon` answers). Raw files were deleted from the unit and the host.
+
+| Request | Serial writes (order) | Reply and events |
+|---|---|---|
+| `scope_abort_slew` | `:Q#` (no reply read) | `"result":0` |
+| `scope_speed_move` `{"percent":10,"angle":0,"level":1,"dur_sec":1}` | `:Rvr144.00#`, `:MTe01#`, `:Qn#`, then `:GU#` | `"result":0` returned at once, motion not awaited |
+| `scope_speed_move` `{"percent":0,...}` (stop) | `:Qe#`, `:Qn#`, `:Qe#`, `:Qn#` | `"result":0` after about 70 ms |
+| `scope_move` `{"direction":"north","duration_sec":1}` | `:R9#`, `:MTn01#` | `"result":0` |
+| `scope_move` `["none"]` | `:Q#` | `"result":0` |
+| `scope_set_track_state` `[false]` | `:Td#` (1-byte reply `1`) | event `{"Event":"ScopeTrack","state":"off","tracking":false,"manual":true,"route":[]}` before the reply, then `"result":0` |
+| `scope_set_track_state` `[true]` | `:Te#` (1-byte reply `0`), `:GAT#` (reply `e5#`), `:GU#`, `:GAT#` (`e5#`) | event `ScopeTrack` as above plus `"error":"below horizon","code":270` before the reply, then `"error":"below horizon","code":270` (no result) |
+| `scope_park` `{"equ_mode":true}` | `:hC#`, `:GDd#`, then `:GU#` about every 520 ms until the status shows home, then `:GDd#` twice | `"result":0`; event `{"Event":"ScopeHome","state":"working","lapse_ms":0,"close":true}` right after the reply; about 3.7 s later `{"Event":"ScopeHome","state":"complete","lapse_ms":3703,"close":true,"equ_mode":true}`; `scope_is_moving` answers `"ScopeHome"` while it runs, then `"none"` |
+
+Status strings from `:GU#` (shapes only): moving to home `nhG0101...#`/`nhGW01...#`, at home `nNHG010404...#`; the `:GDd#` axis reply
+is a decimal such as `-90.0000#` at home. Reply texts for `:Td#`/`:Te#` are one byte, not `#`-terminated (`1` ok, `0` refused).
+The mount's axis coordinate moved by a few degrees from the 1 s north move; park returned it to `-90.0000`.
 
 ## Camera and frames
 
