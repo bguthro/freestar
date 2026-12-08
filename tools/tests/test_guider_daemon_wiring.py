@@ -75,3 +75,15 @@ def test_no_zwo_file_or_capture_is_committed_in_the_crate():
     names = [p.name for p in CRATE.rglob("*") if p.is_file() and "vendor" not in p.parts and "target" not in p.parts and "spec" not in p.parts]
     for n in names:
         assert not n.endswith((".pcap", ".strace", ".sal")), n
+
+
+def test_the_daemon_runs_the_stock_start_up_in_the_background_and_keeps_the_site_out_of_the_repo():
+    m = code(CRATE / "src" / "main.rs")
+    assert "spawn_startup(mount.clone(), guider.clone(), cfg.site)" in m
+    assert "localtime_r" in m  # the zone comes from the system, as the stock guider's does
+    s = code(CRATE / "src" / "startup.rs")
+    for cmd in (":GV#", ":GP#", ":GVT#", ":SH0#", ":SG", ":SC", ":SL"):
+        assert cmd in s, cmd
+    for name in ("startup.rs", "startup_tests.rs", "main.rs", "config.rs", "config_tests.rs"):
+        text = (CRATE / "src" / name).read_text()
+        assert "42.5" not in text and "71.58" not in text and "42*30" not in text, name  # the owner's site is private

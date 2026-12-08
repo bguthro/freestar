@@ -23,3 +23,11 @@ fn members_are_read_and_bad_ones_keep_their_defaults() {
     let c = with(r#"{"device":"ttyS3","mount_name":"a\"b","admission":"maybe"}"#);
     assert_eq!(c, Config::default());
 }
+
+#[test]
+fn the_site_is_optional_and_must_be_a_real_latitude_and_longitude() {
+    assert_eq!(Config::default().site, None);
+    assert_eq!(with(r#"{"site":{"lat":10.5,"lon":-20.25}}"#).site, Some((10.5, -20.25)));
+    assert_eq!(with(r#"{"site":{"lat":91.0,"lon":0.0}}"#).site, None);
+    assert_eq!(with(r#"{"site":{"lat":10.0}}"#).site, None);
+}
