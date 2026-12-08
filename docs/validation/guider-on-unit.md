@@ -100,7 +100,7 @@ After the site is set, `:GAT#` answers `e5#` (below horizon, home pose) and the 
 So `e7` is what an unconfigured mount says; on my Freestar run I had set the time but never the site (the daemon had no stored
 location after a restart, so `scope_set_eq_mode` re-sent nothing). **Not yet proven on the unit with the daemon**: next is
 adding this start-up to the daemon from this table, then retrying the goto.
-`MountError::Device(7)` must also answer 502 (the spec's table); it answers 207 now.
+The 502 mapping for `:GAT#` already exists in the daemon (`tracking_reason`); `:MS#` answering `e7#` becoming 207 follows the spec's "other `e..#`" row for a goto, so no change is needed there. (An earlier note in this document said otherwise; that was wrong.)
 
 The stock guider sets the time from the unit's own clock as local time with the zone offset (`+05:00`), so a unit whose clock is
 UTC labelled local leaves the mount 5 hours ahead. That is the unit-clock problem already noted, not the daemon's.
