@@ -184,3 +184,18 @@ plate solves completed, then `flip_calibration` was asked with nothing calibrate
 The stock 10.03 guider binary does contain `flip_calibration` (and `get_flip_calibration`, `FlipRACal`); the earlier note that the
 32-bit guider lacks it is about 9.x. Ruling: with no calibration the flip is now a no-op that answers 0 (stock holds a calibration
 loaded from its config; whether it would succeed or fail with none is not known). Open: the 104 on `scope_move_left_by_angle`.
+
+### Sixth attempt, and a second stock capture (strace, no app): negative angles and `scope_fine_move`
+
+The sixth stack run (release `0.3.1-115-gd430bbf`) **started the stack and took 7 frames** (`Stack` `start`, 7 `frame_complete`),
+but `3PPA` still ended `fail 207`; `flip_calibration` now answered 0. The unhandled requests were `scope_move_left_by_angle` with
+`[-15]` (refused 104: negative) and `scope_fine_move` twice (103: not implemented). From the stock guider on the parked pose:
+
+- `scope_move_left_by_angle [-15]`: same loop as a positive angle, `:Rvr1440.00#` with the timed move **`:MTw02#`** instead of
+  `:MTe02#` (the guider's own log says `axis_speed=-1440`; the serial rate is the absolute value). It stopped at 16.59 degrees
+  (`:Q#`). The log line reads "moved(deg)" as a positive number. The direction the `:GDr#` reading takes was not captured (trace
+  was `write` only), so the daemon takes the shortest difference as a magnitude.
+- `scope_fine_move {"speed":[3,2],"dur_sec":1}`: `:GDd#` (altitude, -89.8), the guider log says "alt=85 too large", "ratio=10, speed
+  x=30", then `:Rvr16.00#` `:MTe01#` `:Rvd2.00#` `:MTn01#` (x clamped to 16; the stock reply came after the move ended). The south
+  and west forms for negative values, and the axis abort for tiny rates (`:Qe#` `:Qn#`, taken from the stop in `scope_speed_move`),
+  are inferred, not captured. `dur_sec` outside 1..99 is refused 207 (my choice; the spec keeps zero and negatives).

@@ -224,13 +224,16 @@ impl Guider {
             let angle = || mount.exchange(":GDr#", 1).ok().and_then(|r| r.first().and_then(|s| s.trim_end_matches('#').parse::<f64>().ok()));
             events.broadcast(&protocol::event("MoveByAngle", &[("state", "\"start\"")]));
             let (t0, start) = (Instant::now(), angle());
+            let (target, west) = (degree.abs() as f64, degree < 0);
+            let timed = if west { ":MTw02#" } else { ":MTe02#" }; // observed: the sign only picks the timed-move direction
             let (mut reported, mut state) = (0.0_f64, "fail");
             while let Some(start) = start.filter(|_| t0.elapsed() < Duration::from_secs(120)) {
-                if mount.send_only(":Rvr1440.00#").is_err() || mount.send_only(":MTe02#").is_err() {
+                if mount.send_only(":Rvr1440.00#").is_err() || mount.send_only(timed).is_err() {
                     break;
                 }
-                let moved = angle().map_or(0.0, |a| (a - start).rem_euclid(360.0));
-                let done = moved >= degree as f64;
+                // the angle moved, whichever way the axis reads: the shortest signed difference, taken as a magnitude
+                let moved = angle().map_or(0.0, |a| ((a - start + 180.0).rem_euclid(360.0) - 180.0).abs());
+                let done = moved >= target;
                 if done || moved - reported >= 1.0 {
                     reported = moved;
                     events.broadcast(&protocol::event("MoveByAngle", &[("state", "\"moving\""), ("value", &format!("{moved:.6}"))]));
@@ -440,7 +443,7 @@ impl Handler for Guider {
                     _ => None,
                 }
                 .and_then(|v| v.as_i64())
-                .filter(|d| (1..=360).contains(d))
+                .filter(|d| (1..=360).contains(&d.abs()))
                 .ok_or_else(|| {
                     // an angle is not private: log what the imager sent once, to learn the shape it uses
                     crate::warn_once("move-left-params", &format!("move_left_by_angle refused, params {}", req.params));
@@ -451,6 +454,55 @@ impl Handler for Guider {
                     return Err((203, "equipment is moving".into()));
                 }
                 self.move_by_angle(degree);
+                Ok(Success::new("0"))
+            }
+            "scope_fine_move" => {
+                // observed on the stock guider and spec card: read the altitude, scale x by 1/cos(altitude) (altitude capped at 85,
+                // factor 10 where cos < 0.1), clamp to [-16, 16] unless `limit` is false, divide by dur_sec, then per axis a rate
+                // command and a timed move (x: :Rvr :MTe/:MTw, y: :Rvd :MTn/:MTs), and wait for the mount to stop
+                let o = req.params.as_object();
+                let speed = o.and_then(|o| o.get("speed")).and_then(|v| v.as_array()).filter(|a| a.len() >= 2);
+                let (x, y) = match speed.map(|a| (a[0].as_f64(), a[1].as_f64())) {
+                    Some((Some(x), Some(y))) => (x, y),
+                    _ => return Err((207, "fail to operate".into())),
+                };
+                let dur = o.and_then(|o| o.get("dur_sec")).and_then(|v| v.as_i64()).unwrap_or(1);
+                if !(1..=99).contains(&dur) {
+                    return Err((207, "fail to operate".into())); // the spec keeps 0 and negatives; they would divide by zero or reverse
+                }
+                let limit = match o.and_then(|o| o.get("limit")) {
+                    Some(Value::Bool(b)) => *b,
+                    Some(Value::Number(n)) => n.as_i64() != Some(0),
+                    _ => true,
+                };
+                let alt = m.exchange(":GDd#", 1).ok().and_then(|r| r.first().and_then(|s| s.trim_end_matches('#').parse::<f64>().ok()));
+                let mut x = x;
+                if let Some(alt) = alt {
+                    let c = alt.abs().min(85.0).to_radians().cos();
+                    x *= if c > 0.1 { f64::from((1.0 / c) as f32) } else { 10.0 };
+                }
+                let (mut x, mut y) = (x, y);
+                if limit {
+                    x = x.clamp(-16.0, 16.0);
+                    y = y.clamp(-16.0, 16.0);
+                }
+                for (v, rate, plus, minus, abort) in [(x, "r", 'e', 'w', ":Qe#"), (y, "d", 'n', 's', ":Qn#")] {
+                    let v = f64::from((v / dur as f64) as f32);
+                    if v.abs() < 0.01 {
+                        m.send_only(abort).map_err(fail)?; // a rate this small is an axis abort, not a move
+                        continue;
+                    }
+                    m.send_only(&format!(":Rv{rate}{:.2}#", v.abs())).map_err(fail)?;
+                    m.send_only(&format!(":MT{}{dur:02}#", if v < 0.0 { minus } else { plus })).map_err(fail)?;
+                }
+                // wait for the stop (the handler replies after it); give up a few seconds after the move should have ended
+                let t0 = Instant::now();
+                while t0.elapsed() < Duration::from_secs(dur as u64 + 5) {
+                    std::thread::sleep(self.poll);
+                    if m.status().map(|s| s.ends_with('0')).unwrap_or(false) {
+                        break;
+                    }
+                }
                 Ok(Success::new("0"))
             }
             "scope_park" => {
