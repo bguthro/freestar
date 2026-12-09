@@ -8,15 +8,16 @@ Design: `docs/superpowers/specs/2026-12-08-guider-daemon-design.md`. Evidence: `
 (OBSERVED on a stock boot), `guider-frame-source.md`, `guider-stock-world-without-guider.md`,
 `guider-imager-requests.md`, `guider-gaps-for-seestar-spec.md`. Plans: `docs/superpowers/plans/2026-12-08-guider-daemon-*.md`.
 
-## Status (plan 2 of 4)
+## Status
 
-Built and host-tested: the 4400 protocol and server, the mount driver (against a scripted fake mount), the getters and
-`scope_abort_slew`, the imager's non-guiding requests, and the serial bridge. The guiding workflow (plan 3) is built against a **simulated guide star**: the stock guider has no real frame input, so
-`loop`, `find_star`, `guide`, `dither`, `stop_capture`, calibration, the paused state, the algorithm parameters (names, ranges and the
-R34a substitutes) and the settle state machine drive a deterministic model star that responds to the pulses the engine sends
-(`src/guiding.rs`, `src/methods_guiding.rs`). The guide algorithms' control laws are approximations from behaviour. **Not built:**
-the 4500 image server, real guide pulses to the mount (the serial form is unobserved), a successful `scope_sync` and `dither`
-on a real star (never observed), the image/unit wiring and the on-unit proof (plan 4). It has never run on the unit.
+Built, host-tested and **running on the unit** (Freestar boot; results in `docs/validation/guider-on-unit.md`): the 4400 protocol
+and server, the mount driver, the getters, goto, park, sync, abort, `scope_move_left_by_angle`, `scope_fine_move`, the stock mount
+start-up (time and site), and the serial bridge. The stock imager's dithered stack ran end to end on it (588 good frames over three
+hours, no guider restarts). Note that the S50 imager's own dither is `scope_fine_move` plus `scope_sync`: it never sent `guide`,
+`dither` or `loop` to the guider, so those are exercised only on the host. The guiding workflow (`src/guiding.rs`,
+`src/methods_guiding.rs`) drives a **simulated guide star**, because the stock guider has no real frame input; its control laws
+are approximations from behaviour. **Not built or not observed:** real guide pulses to the mount (the serial form is unobserved),
+`:SZ#`, and the stock `-H` go-home.
 
 ## What it answers on 4400
 
@@ -32,7 +33,7 @@ the rest answers 210 rather than a guessed rate). Anything else is `103 method n
 32-bit guider says for `flip_calibration` and `get_device_state`. Reply lines are byte-compatible with the stock ones
 (member order, `\r\n`); the imager checks some replies by substring.
 
-The mount is touched only when a request needs it; nothing polls the line except the park watcher, which reads the status every 500 ms until the mount is home (as stock does). With no mount (the device is absent or
+The mount is touched only when a request needs it; nothing polls the line at rest. While a motion runs, the goto and park watcher reads the status every 500 ms until it ends, the move-by-angle worker reads the axis angle (`:GDr#`), and a fine move waits for the stop (as stock does). With no mount (the device is absent or
 held by another process) a mount request answers 315.
 
 ## The serial bridge

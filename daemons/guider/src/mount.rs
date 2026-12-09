@@ -68,6 +68,8 @@ pub fn configure_line(f: &File) -> io::Result<()> {
     const B115200: u32 = 0o10002;
     const CLOCAL: u32 = 0o4000;
     const CREAD: u32 = 0o200;
+    const CSTOPB: u32 = 0o100;
+    const CRTSCTS: u32 = 0o20000000000;
     const TCSANOW: i32 = 0;
     const TCIOFLUSH: i32 = 2;
     let fd = f.as_raw_fd();
@@ -80,6 +82,7 @@ pub fn configure_line(f: &File) -> io::Result<()> {
         }
         cfmakeraw(&mut t);
         t.c_cflag |= CLOCAL | CREAD;
+        t.c_cflag &= !(CSTOPB | CRTSCTS); // cfmakeraw leaves one extra stop bit and hardware flow control as they were
         if cfsetispeed(&mut t, B115200) != 0 || cfsetospeed(&mut t, B115200) != 0 || tcsetattr(fd, TCSANOW, &t) != 0 {
             return Err(io::Error::last_os_error());
         }
