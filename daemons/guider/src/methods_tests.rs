@@ -596,3 +596,11 @@ fn a_failed_cd_only_logs_and_the_goto_goes_on() {
     assert_eq!(g.call(&req_p("scope_goto", json!({"ra":1.5,"dec":20.25})), &hub).unwrap().result, "0");
     assert!(log.lock().unwrap().contains(&":MS#".to_string()));
 }
+
+#[test]
+fn get_flip_calibration_is_a_cached_boolean_that_starts_false() {
+    // spec card: a boolean copied from a stored byte of the mount object; no hardware access
+    let (m, log) = scripted(&[]);
+    assert_eq!(call(&Guider::new(m, "Seestar S50"), "get_flip_calibration", json!([])).unwrap().result, "false");
+    assert!(log.lock().unwrap().is_empty());
+}

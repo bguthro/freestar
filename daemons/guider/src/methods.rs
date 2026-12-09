@@ -238,6 +238,7 @@ impl Handler for Guider {
                 let (ra, dec) = m.equ_coord().map_err(fail)?;
                 Ok(Success::new(format!("{{\"alt\":{},\"az\":{},\"ra\":{},\"dec\":{}}}", f6(alt), f6(az), f6(ra), f6(dec))))
             }
+            "get_flip_calibration" => Ok(Success::new("false")), // a cached flag; no meridian-flip calibration is stored here
             "scope_get_ra_dec" => {
                 // the position, then the local sidereal time (INFERRED third value, from the mount's longitude and the clock)
                 let (ra, dec) = m.equ_coord().map_err(fail)?;
