@@ -155,3 +155,13 @@ about 40 degrees altitude first, the frames show stars, **the plate solve comple
 `scope_move_left_by_angle` was asked once (103, **not implemented**). The cause of the 207s was not captured (the trace logs codes
 only). Goto refusals now map per spec R18 (`e13` 527, `e3` 203, `e5`/`e6` 270) and a failed `:CD#` only logs, so the imager sees
 the real code.
+
+### Fourth attempt (release `0.3.1-111-g361347a`): the imager's requests now all succeed except one
+
+Scope raised first, four minutes, dither 50 px every 3 frames. Requests (method and code, trace on): `scope_get_ra_dec` 118 (0),
+`scope_goto` 5 (**all 0, no refusals**; the goto-refusal log stayed empty), `scope_sync` 2 (0), `scope_set_track_state` 3 (0),
+`scope_get_axle_coord`, `get_flip_calibration`, `scope_get_cap`, `scope_set_track_mode`, `scope_get_pierside` (0), and
+**`scope_move_left_by_angle` once, answered 103 (not implemented)**. Imager events: six plate solves completed, two failed (251,
+each failing one auto-goto step); the polar-alignment routine (`3PPA`) never finished and the run never reached `guide`,
+`dither` or `loop` requests. What `scope_move_left_by_angle` sends to the mount is not recorded anywhere in hand (the spec gives
+the handler contract but not the serial bytes), so it was not implemented; it is the likeliest reason the routine stalls.
