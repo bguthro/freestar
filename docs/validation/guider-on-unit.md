@@ -145,3 +145,13 @@ about four minutes were: `scope_get_track_state` (17), `scope_get_ra_dec` (5, **
 `scope_get_ra_dec` (three numbers, the third inferred to be the local sidereal time) and `scope_get_axle_coord` (two numbers,
 `:GDd#` then `:GDr#`) are now implemented from the spec; `get_func_state` (answered 103) is not, because its reply shape
 (no `result` or `code`) is not pinned down.
+
+### Third attempt, with the scope raised first (it had been parked, i.e. pointing down, for the first two)
+
+The earlier solve frame (taken from the parked pose) was pure noise: no stars, no gradient. With the scope raised by a goto to
+about 40 degrees altitude first, the frames show stars, **the plate solve completed (four times)** and the imager's own
+`scope_sync` was accepted (0). The run then stuck in the imager's polar-alignment (3PPA) gotos: `scope_goto` answered 207 four times
+(and 0 three times), each followed by `AutoGotoStep fail 501`; `scope_get_ra_dec` was asked 45 times (103 then); and
+`scope_move_left_by_angle` was asked once (103, **not implemented**). The cause of the 207s was not captured (the trace logs codes
+only). Goto refusals now map per spec R18 (`e13` 527, `e3` 203, `e5`/`e6` 270) and a failed `:CD#` only logs, so the imager sees
+the real code.
