@@ -213,7 +213,9 @@ fn calibration_fails_when_the_star_does_not_respond() {
 #[test]
 fn clear_and_flip_calibration() {
     let mut r = rig(cfg());
-    assert_eq!(r.e.flip_calibration().unwrap_err().0, 207);
+    // the imager's polar alignment sends this with nothing calibrated yet and fails on an error: a no-op that answers 0
+    r.e.flip_calibration().unwrap();
+    assert!(r.names().is_empty() && !r.e.calibrated());
     r.selected();
     r.e.guide(false, SETTLE).unwrap();
     r.steps(2 * CAL_STEPS + 1);

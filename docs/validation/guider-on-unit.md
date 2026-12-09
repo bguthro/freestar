@@ -175,3 +175,12 @@ and read `0.0008`, `0.7156`, `2.7406`, `5.9219` degrees; at 5.9219 (>= 5) it sen
 report is my reading of two data points), then `complete`. `scope_is_moving` answered `move` during the run, `none` after.
 Overshoot is large (5.92 for 5) because the timed move keeps running between polls. Implemented as observed; the 1..=360 range
 check on the request is my choice (104 otherwise), and the spec's "can move" 210 check is not implemented.
+
+### Fifth attempt (release `0.3.1-113-g996deb7`): polar alignment now moves, then ends on `flip_calibration`
+
+`scope_move_left_by_angle` was asked twice: the first answered 104 (the request's parameters are not recorded by the trace; likely not
+an integer `degree`), the second 0 and ran (events `start`, six `moving`, `complete`). `3PPA` then reported `move1` and went on, ten
+plate solves completed, then `flip_calibration` was asked with nothing calibrated, answered 207, and **`3PPA` ended `fail 207`**.
+The stock 10.03 guider binary does contain `flip_calibration` (and `get_flip_calibration`, `FlipRACal`); the earlier note that the
+32-bit guider lacks it is about 9.x. Ruling: with no calibration the flip is now a no-op that answers 0 (stock holds a calibration
+loaded from its config; whether it would succeed or fail with none is not known). Open: the 104 on `scope_move_left_by_angle`.

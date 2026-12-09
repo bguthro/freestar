@@ -510,11 +510,12 @@ impl Engine {
         st.rate = (0.0, 0.0);
     }
 
-    /// Flip the RA calibration; 207 when there is none to flip.
+    /// Flip the RA calibration. With none yet it is a no-op that succeeds: the imager's polar alignment sends it first
+    /// (observed 2026-12-08, where a 207 here ended the alignment) and stock holds a calibration loaded from its config.
     pub fn flip_calibration(&self) -> Result<(), Failure> {
         let mut st = self.st();
         if !st.calibrated {
-            return Err((207, "fail to operate".into()));
+            return Ok(());
         }
         st.rate.0 = -st.rate.0;
         drop(st);
