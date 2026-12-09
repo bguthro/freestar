@@ -5,6 +5,7 @@ use freestar_guider::methods::Guider;
 use freestar_guider::mount::{DeviceSerial, Mount, Opener, Serial};
 use freestar_guider::server::{bind, serve, Hub, Options};
 use std::net::TcpListener;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +30,12 @@ fn bind_retry(addr: &str) -> TcpListener {
     }
 }
 
+/// `O_NOCTTY`: opening the serial device must not make it this daemon's controlling terminal (the Linux value).
+#[cfg(target_os = "linux")]
+const O_NOCTTY: i32 = 0o400;
+#[cfg(not(target_os = "linux"))]
+const O_NOCTTY: i32 = 0;
+
 fn main() {
     let (mut json, mut control, mut raw) = ("0.0.0.0:4400".to_string(), "0.0.0.0:4040".to_string(), "0.0.0.0:4030".to_string());
     let mut cfg_path = PathBuf::from("/home/pi/freestar/guider.json");
@@ -48,7 +55,7 @@ fn main() {
     // The line is opened on first use, set to 115200 8N1 raw (the kernel leaves it at 9600 cooked and nothing else sets
     // it), and reopened after `disconnect`. Failing to open it is an error on that request, not a reason to stop serving.
     let opener: Opener = Box::new(move || {
-        let f = std::fs::OpenOptions::new().read(true).write(true).open(&device)?;
+        let f = std::fs::OpenOptions::new().read(true).write(true).custom_flags(O_NOCTTY).open(&device)?;
         freestar_guider::mount::configure_line(&f)?;
         Ok(Box::new(DeviceSerial(f)) as Box<dyn Serial>)
     });
@@ -102,8 +109,9 @@ fn local_clock() -> freestar_guider::startup::Clock {
         zone: *const std::os::raw::c_char,
     }
     extern "C" {
-        fn time(t: *mut i64) -> i64;
-        fn localtime_r(t: *const i64, out: *mut Tm) -> *mut Tm;
+        // time_t is a C long: 32 bits on the unit's armv7, 64 on a host
+        fn time(t: *mut std::os::raw::c_long) -> std::os::raw::c_long;
+        fn localtime_r(t: *const std::os::raw::c_long, out: *mut Tm) -> *mut Tm;
     }
     // SAFETY: `t` and `tm` live for the call; localtime_r fills `tm` and returns it or null.
     let tm = unsafe {

@@ -90,7 +90,11 @@ def test_the_stub_process_is_named_zwoair_guider_and_ignores_its_arguments(tmp_p
         assert p.poll() is None, "the stub keeps running"
     finally:
         os.killpg(p.pid, signal.SIGTERM)
-        p.wait()
+        try:
+            p.wait(timeout=10)
+        except subprocess.TimeoutExpired:  # never wait forever on a stub that kept an ignored signal
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
 
 
 def test_the_world_binds_the_stub_over_zwos_guider_and_only_there(tmp_path):

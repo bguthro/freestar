@@ -227,7 +227,7 @@ mod line {
             let slave = std::fs::OpenOptions::new().read(true).write(true).open(name).unwrap();
             let mut t: Termios = std::mem::zeroed();
             assert_eq!(tcgetattr(slave.as_raw_fd(), &mut t), 0);
-            t.c_cflag = (t.c_cflag & !0o10017) | 0o13; // B9600
+            t.c_cflag = (t.c_cflag & !0o10017) | 0o13 | 0o100 | 0o20000000000; // B9600, with CSTOPB and CRTSCTS set as a bad bootloader might leave them
             t.c_lflag |= 0o2 | 0o10; // ICANON | ECHO
             assert_eq!(tcsetattr(slave.as_raw_fd(), 0, &t), 0);
             (master, slave)
@@ -247,6 +247,7 @@ mod line {
         assert_eq!(t.c_cflag & 0o10017, 0o10002, "115200 baud (B115200)");
         assert_eq!(t.c_cflag & 0o60, 0o60, "8 data bits (CS8)");
         assert_eq!(t.c_cflag & (0o400 | 0o100), 0, "no parity, one stop bit");
+        assert_eq!(t.c_cflag & 0o20000000000, 0, "no hardware flow control (CRTSCTS)");
         assert_ne!(t.c_cflag & 0o200, 0, "receiver on (CREAD)");
         assert_eq!(t.c_lflag & (0o2 | 0o10 | 0o1 | 0o100000), 0, "no canonical mode, echo or signals");
         assert_eq!(t.c_iflag & (0o400 | 0o2000 | 0o4 | 0o40), 0, "no flow control or newline translation (IXON IXOFF? ICRNL INLCR)");

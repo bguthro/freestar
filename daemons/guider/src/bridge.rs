@@ -42,7 +42,8 @@ pub struct Bridge {
     clients: Mutex<Vec<(u64, TcpStream)>>,
     next_id: std::sync::atomic::AtomicU64,
     settings: Mutex<LineSettings>,
-    /// Settings that were accepted but could not be applied (termios is not driven by this build): spec R6 says
+    /// Settings a client asked for that were accepted but not applied (the daemon fixes the line at 115200 8N1 when it opens the
+    /// device, see `mount::configure_line`, and does not change it on request): spec R6 says
     /// the reply is still 0, so this is how a test or the journal can tell.
     pub unapplied: Mutex<Vec<LineSettings>>,
 }
@@ -173,7 +174,7 @@ impl Handler for Control {
                 }
                 if next != *cur {
                     self.0.unapplied.lock().unwrap_or_else(|e| e.into_inner()).push(next.clone());
-                    crate::warn_once("termios", "line settings stored but not applied: this build does not drive termios");
+                    crate::warn_once("termios", "line settings stored but not applied: the line stays at the 115200 8N1 set when the device was opened");
                     *cur = next;
                 }
                 Ok(Success::new("0"))

@@ -20,3 +20,11 @@ Final: Ruling: a park during a goto, and a second park, now answer 203 "equipmen
 Final: Ruling: a refused start-up command stops the start-up for the life of the process (the imager's own set_time/set_location remain) — costs a mount left without time/site until the service restarts.
 Final: minor (deferred): time/localtime_r declared with i64 (c_long on armv7); serial open lacks O_NOCTTY; 8N1 does not clear CSTOPB/CRTSCTS; 4400 cap counts loopback; scope_abort_slew differs from stock on write failure and sends only :Q#; scope_set_time accepts any offset; guide engine can print inf/NaN; get_connected always reports a mount; stale README status and bridge.rs termios comment; goto :MS# errors (e5/e13/e3) collapse to 207; ack waits 2 s where R4 says 1 s.
 Final: not on the unit yet: the fix pass needs a new image and a reboot.
+
+Minors worked 2026-12-09 (owner asked for them):
+- fixed: time_t read as i64 -> c_long (wiring test); serial open lacked O_NOCTTY (wiring test); 8N1 did not clear CSTOPB/CRTSCTS (pty test RED in the Linux container, then GREEN); guide engine printed NaN/inf (num and f6 tests); scope_set_time accepted any offset and could overflow (offset range test, 207 outside -12..+14); scope_abort_slew now replies 0 on a failed write, 315 with no mount (spec card; two tests); stale README status and bridge termios text updated; the polling wiring test now names the three motion-bound loops.
+- Ruling: the 4400 connection cap keeps counting loopback clients — the imager holds one or two of 16 slots, network clients are not starved — costs nothing.
+- Ruling: get_connected keeps reporting a mount whenever the serial line is open — telling "open" from "answering" needs a probe write and stock does not probe — a client with a dead mount sees failures on the first real request instead.
+- Ruling: the ack timeout stays 2 s where spec R4 says 1 s — more lenient, nothing observed needs it tighter — a mount that stalls 1-2 s makes a request wait 1 s longer before failing.
+- goto :MS# error mapping (e13/e3/e5/e6) was done on 2026-12-08 evening (spec R18).
+- Known flake: tests/blackbox.rs fuzz test can fail on macOS with "Can't assign requested address" (local ports exhausted by its many connections); passes on rerun.
