@@ -116,7 +116,7 @@ fn number(o: &serde_json::Map<String, Value>, k: &str) -> Result<f64, Failure> {
 }
 
 fn f6(v: f64) -> String {
-    format!("{v:.6}")
+    format!("{:.6}", if v.is_finite() { v } else { 0.0 }) // JSON has no NaN or infinity
 }
 
 fn fail(e: MountError) -> Failure {
@@ -345,7 +345,10 @@ impl Handler for Guider {
                 Ok(Success::new(format!("{{\"list\":[{}],\"index\":{}}}", list.join(","), self.slew_index.load(Ordering::Relaxed))))
             }
             "scope_abort_slew" => {
-                m.send_only(":Q#").map_err(fail)?;
+                if !m.is_connected() {
+                    return Err((315, "mount is not connected".into()));
+                }
+                let _ = m.send_only(":Q#"); // spec: the driver result is ignored; the reply is 0 even when the write fails
                 Ok(Success::new("0"))
             }
             "scope_speed_move" => {
@@ -618,6 +621,9 @@ impl Handler for Guider {
                     None => None,
                 }
                 .ok_or((108, "expected float param".to_string()))?;
+                if !east.is_finite() || !(-12.0..=14.0).contains(&east) {
+                    return Err((207, "fail to operate".into())); // no zone lies outside -12..+14 h; this also keeps the sums below from overflowing
+                }
                 let (date, time) = utc.get(..19).and_then(|t| t.split_once('T')).ok_or((207, "fail to operate".to_string()))?;
                 let dp: Vec<i64> = date.split('-').filter_map(|x| x.parse().ok()).collect();
                 let tp: Vec<i64> = time.split(':').filter_map(|x| x.parse().ok()).collect();
