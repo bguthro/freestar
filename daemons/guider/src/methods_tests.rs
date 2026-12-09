@@ -546,3 +546,33 @@ fn a_sync_the_mount_refuses_with_an_error_reply_maps_it_per_the_spec() {
         assert_eq!(call(&Guider::new(m, "x"), "scope_sync", json!([1.5, 20.25])).unwrap_err().0, code, "{reply}");
     }
 }
+
+#[test]
+fn local_sidereal_time_matches_gmst_at_j2000_and_shifts_with_longitude() {
+    // 2000-01-01 12:00:00 UTC is unix 946728000; GMST there is 18.697374558 h (the standard constant)
+    assert!((lst_hours(946_728_000, 0.0) - 18.697374558).abs() < 1e-6);
+    assert!((lst_hours(946_728_000, 15.0) - 19.697374558).abs() < 1e-6, "15 degrees east is one hour later");
+    assert!(lst_hours(946_728_000, -300.0 + 15.0) >= 0.0 && lst_hours(946_728_000, 200.0) < 24.0);
+}
+
+#[test]
+fn get_ra_dec_answers_a_three_number_array_and_axle_coord_two_from_gdd_and_gdr() {
+    let (m, log) = scripted(&[
+        (":GR#", &["01:30:00#"]),
+        (":GD#", &["+20*15:00#"]),
+        (":GFR2#", &["0#"]),
+        (":GFD2#", &["5#"]),
+        (":Gg#", &["+020*15:00#"]),
+        (":GU#", &["nNHG010404000#"]),
+        (":GAT#", &["e5#"]),
+        (":GDd#", &["12.5#"]),
+        (":GDr#", &["-3.25#"]),
+    ]);
+    let g = Guider::new(m, "Seestar S50");
+    let r = call(&g, "scope_get_ra_dec", json!([])).unwrap().result;
+    let nums: Vec<f64> = r.trim_matches(|c| c == '[' || c == ']').split(',').map(|x| x.parse().unwrap()).collect();
+    assert_eq!(nums.len(), 3, "{r}");
+    assert!((nums[0] - 1.5).abs() < 1e-5 && (nums[1] - 20.25).abs() < 1e-5 && (0.0..24.0).contains(&nums[2]), "{r}");
+    assert_eq!(call(&g, "scope_get_axle_coord", json!([])).unwrap().result, "[12.500000,-3.250000]");
+    assert!(log.lock().unwrap().contains(&":GDr#".to_string()));
+}

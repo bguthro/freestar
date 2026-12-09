@@ -81,6 +81,13 @@ fn sexagesimal(v: f64, width: usize) -> String {
     format!("{}{:0w$}*{:02}'{:02}", if v < 0.0 { '-' } else { '+' }, total / 3600, total / 60 % 60, total % 60, w = width)
 }
 
+/// Local sidereal time in hours (0 to 24) for a unix time and an east-positive longitude in degrees (the standard GMST
+/// formula; the third value of `scope_get_ra_dec` is inferred to be this).
+fn lst_hours(unix_secs: i64, lon_east: f64) -> f64 {
+    let days_since_j2000 = (unix_secs as f64 - 946_728_000.0) / 86400.0;
+    (18.697374558 + 24.06570982441908 * days_since_j2000 + lon_east / 15.0).rem_euclid(24.0)
+}
+
 /// `hh:mm:ss` for a right ascension in hours.
 fn hms(h: f64) -> String {
     let total = (h * 3600.0).round() as u64 % 86400;
@@ -230,6 +237,22 @@ impl Handler for Guider {
                 let (alt, az) = m.horiz_coord().map_err(fail)?;
                 let (ra, dec) = m.equ_coord().map_err(fail)?;
                 Ok(Success::new(format!("{{\"alt\":{},\"az\":{},\"ra\":{},\"dec\":{}}}", f6(alt), f6(az), f6(ra), f6(dec))))
+            }
+            "scope_get_ra_dec" => {
+                // the position, then the local sidereal time (INFERRED third value, from the mount's longitude and the clock)
+                let (ra, dec) = m.equ_coord().map_err(fail)?;
+                self.emit_track_event(hub);
+                let lon_west = parse_dms(m.exchange(":Gg#", 1).map_err(fail)?.first().map(|s| s.as_str()).unwrap_or("")).ok_or((207, "fail to operate".to_string()))?;
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                Ok(Success::new(format!("[{},{},{}]", f6(ra), f6(dec), f6(lst_hours(now, -lon_west)))))
+            }
+            "scope_get_axle_coord" => {
+                // :GDd# then :GDr# (spec; the axes' units and frame are unresolved)
+                let num = |c: &str| -> Result<f64, Failure> {
+                    m.exchange(c, 1).map_err(fail)?.first().and_then(|t| t.trim().parse::<f64>().ok()).ok_or((207, "fail to operate".to_string()))
+                };
+                let (d, r) = (num(":GDd#")?, num(":GDr#")?);
+                Ok(Success::new(format!("[{},{}]", f6(d), f6(r))))
             }
             "scope_get_horiz_coord" => {
                 let (alt, az) = m.horiz_coord().map_err(fail)?;
