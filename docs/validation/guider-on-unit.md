@@ -226,3 +226,14 @@ enabled (50 pixels, every 3 frames) the two fine moves came at 21:55:24 and 21:5
 those guider methods are not used. They stay implemented and host-tested (and observed in the stock captures), but the S50's stack does not call
 them. The one refused goto (`21:51:52`, right after a sync) was refused at the target step (`:Sr` and `:Sd` answered something
 other than `1`; the byte was not logged), and the imager's next goto 38 s later succeeded.
+
+### Overnight soak (release `0.3.1-119-g7de2b48`), 2026-12-08 22:12 to 2026-12-09 01:13, owner asleep
+
+A script on the unit (`soak.py`, which parks the scope at its deadline of 5.5 hours or on any error) ran the stock imager's
+dithered stack at altitude 65 for three hours. **588 good frames**, 62 bad (the early `stack error 263` ones plus later "too few
+stars" alerts); from about 01:05 good frames stopped and the sky was judged clouded or dewed, so the run was ended by hand and the scope parked
+(the script's own `pkill` was matched by my remote shell and it was killed before it could park, so I stopped the view and
+parked myself). Guider: **0 restarts**, resident memory about 1.1 MB after 3 hours, no refusals, no panics, every request answered 0:
+`scope_get_ra_dec` 806, `scope_get_track_state` 656, `scope_sync` 224, `scope_fine_move` 213 (the dithers), `scope_goto` 12,
+`scope_move_left_by_angle` 3, `flip_calibration` 1. The refused goto of the earlier run did not recur, so the byte-logging
+change has nothing to report yet.
