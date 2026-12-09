@@ -245,3 +245,11 @@ line reads 115200 baud; the daemon is a session leader with **no controlling ter
 `O_NOCTTY` took effect); the mount's clock reads 14:59:25 UTC with offset -5 at a unit clock of 09:59 EST, so the `time_t` change
 (C long on armv7) left the start-up's clock correct. The goto, move-by-angle and fine-move paths were not exercised on this release (no
 slews indoors).
+
+### The serial bridge on the unit (release `0.3.1-122-g394768c`), read-only commands, scope parked indoors, 2026-12-09
+
+Through **4030** (raw): `:GV#` answered `2.3.9#`, `:GP#` `S50#`, and `:GR#:GD#` sent together `03:42:21#-42*18:02#` (two replies in order).
+A 4400 request made while a 4030 client was connected answered normally. On **4040**: `set_settings` with 115200 answered 0; with
+9600 answered 0 and the daemon logged once "line settings stored but not applied: the line stays at the 115200 8N1 set when the device
+was opened" (the line still read 115200 baud afterwards); a non-object `setting` answered 107; `disconnect` answered 0, and the next
+4030 write reopened the line (`:GV#` answered `2.3.9#`). Admission was the default `open`. Not built: `signed` admission (fails closed).
