@@ -71,7 +71,13 @@ fn main() {
     std::thread::spawn(move || serve(l_ctl, ctl, ctl_hub, Options::default()));
     freestar_sdnotify::ready();
     eprintln!("freestar-guider: listening on {json}, {control}, {raw}");
-    serve(l_json, guider, hub, Options::default());
+    let handler: Arc<dyn freestar_guider::server::Handler> = if cfg.trace {
+        eprintln!("freestar-guider: request trace on (method and reply code only)");
+        Arc::new(freestar_guider::trace::Traced::new(guider, |line| eprintln!("freestar-guider: req {line}")))
+    } else {
+        guider
+    };
+    serve(l_json, handler, hub, Options::default());
 }
 
 fn usage(bad: &str) -> ! {

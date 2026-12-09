@@ -31,3 +31,10 @@ fn the_site_is_optional_and_must_be_a_real_latitude_and_longitude() {
     assert_eq!(with(r#"{"site":{"lat":91.0,"lon":0.0}}"#).site, None);
     assert_eq!(with(r#"{"site":{"lat":10.0}}"#).site, None);
 }
+
+#[test]
+fn the_request_trace_is_off_unless_asked_for() {
+    assert!(!Config::default().trace);
+    assert!(with(r#"{"trace":true}"#).trace);
+    assert!(!with(r#"{"trace":"yes"}"#).trace);
+}
