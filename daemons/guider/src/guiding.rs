@@ -264,6 +264,9 @@ pub struct Engine {
 }
 
 fn num(v: f64) -> String {
+    if !v.is_finite() {
+        return "0".to_string(); // JSON has no NaN or infinity
+    }
     if v.fract() == 0.0 && v.abs() < 1e15 {
         format!("{}", v as i64)
     } else {

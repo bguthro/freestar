@@ -678,3 +678,38 @@ fn scope_fine_move_needs_a_numeric_speed_pair() {
     }
     assert!(log.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_fixed_point_number_that_is_not_finite_prints_as_zero() {
+    assert_eq!((f6(f64::NAN), f6(f64::INFINITY), f6(1.5)), ("0.000000".to_string(), "0.000000".to_string(), "1.500000".to_string()));
+}
+
+#[test]
+fn set_time_refuses_a_zone_offset_no_zone_has_and_never_panics_on_a_huge_one() {
+    // zones run from -12 to +14 hours; anything else (or a value that would overflow the arithmetic) is refused untouched
+    let (m, log) = scripted(&[]);
+    let g = Guider::new(m, "Seestar S50");
+    for off in ["15", "-13", "99", "1e300", "NaN", "inf", "-1e18"] {
+        assert_eq!(call(&g, "scope_set_time", json!({"utc":"2026-12-08T16:49:53Z","offset":off})).unwrap_err().0, 207, "{off}");
+    }
+    assert!(log.lock().unwrap().is_empty(), "nothing reached the mount");
+}
+
+struct DeadSerial;
+impl crate::mount::Serial for DeadSerial {
+    fn write_all(&mut self, _bytes: &[u8]) -> std::io::Result<()> {
+        Err(std::io::Error::new(std::io::ErrorKind::BrokenPipe, "gone"))
+    }
+    fn read_some(&mut self, _buf: &mut [u8], _timeout: Duration) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+
+#[test]
+fn abort_slew_replies_zero_even_when_the_write_fails() {
+    // spec card: the driver result is ignored and the reply is always 0 (a connected mount is still required, 315)
+    let g = Guider::new(Arc::new(Mount::new(Some(Box::new(DeadSerial)))), "Seestar S50");
+    assert_eq!(call(&g, "scope_abort_slew", json!([])).unwrap().result, "0");
+    let g = Guider::new(Arc::new(Mount::new(None)), "Seestar S50");
+    assert_eq!(call(&g, "scope_abort_slew", json!([])).unwrap_err().0, 315);
+}

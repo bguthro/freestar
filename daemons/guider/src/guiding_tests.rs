@@ -453,3 +453,12 @@ fn the_defaults_of_the_two_observed_algorithms_are_the_stock_ones() {
     let r = Algo::new(Kind::ResistSwitch);
     assert_eq!((r.get("minMove"), r.get("fastSwitch"), r.get("aggression")), (Some(0.1), Some(1.0), Some(1.0)));
 }
+
+#[test]
+fn a_number_that_is_not_finite_prints_as_zero_so_the_json_stays_valid() {
+    // JSON has no NaN or infinity: `{}` would print them as text and break the reply for the whole client
+    for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(num(v), "0");
+    }
+    assert_eq!((num(2.0), num(0.25)), ("2".to_string(), "0.25".to_string()));
+}
