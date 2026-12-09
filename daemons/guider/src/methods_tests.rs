@@ -604,3 +604,35 @@ fn get_flip_calibration_is_a_cached_boolean_that_starts_false() {
     assert_eq!(call(&Guider::new(m, "Seestar S50"), "get_flip_calibration", json!([])).unwrap().result, "false");
     assert!(log.lock().unwrap().is_empty());
 }
+
+// ---- move_left_by_angle, observed on the stock guider (firmware 10.03) with a 5 degree request ----
+
+#[test]
+fn move_left_by_angle_repeats_the_timed_move_until_the_angle_is_reached_then_stops() {
+    // stock: :GDr# for the start angle, then :Rvr1440.00# :MTe02# :GDr# until moved >= the request, then :Q#
+    let (m, log) = scripted(&[(":GDr#", &["0.0000#", "0.0008#", "0.7156#", "2.7406#", "5.9219#"])]);
+    let (hub, c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req_p("scope_move_left_by_angle", json!({"degree":5})), &hub).unwrap().result, "0");
+    let ev = event_lines(c, 4);
+    assert!(ev[0].contains("\"Event\":\"MoveByAngle\"") && ev[0].contains("\"state\":\"start\""), "{}", ev[0]);
+    assert!(ev[1].contains("\"state\":\"moving\",\"value\":2.740600"), "{}", ev[1]); // 0.7156 moved < 1 degree since the last report: not reported
+    assert!(ev[2].contains("\"state\":\"moving\",\"value\":5.921900"), "{}", ev[2]);
+    assert!(ev[3].contains("\"state\":\"complete\""), "{}", ev[3]);
+    settle();
+    let l = log.lock().unwrap().clone();
+    assert_eq!(&l[..4], &[":GDr#", ":Rvr1440.00#", ":MTe02#", ":GDr#"]);
+    assert_eq!(l.iter().filter(|c| *c == ":MTe02#").count(), 4);
+    assert_eq!(l.last().unwrap(), ":Q#");
+}
+
+#[test]
+fn move_left_by_angle_needs_an_integer_degree_and_is_refused_while_moving() {
+    let (m, log) = scripted(&[(":GDr#", &["0.0000#"])]);
+    let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
+    assert_eq!(call(&g, "scope_move_left_by_angle", json!({"degree":2.5})).unwrap_err().0, 104);
+    assert_eq!(call(&g, "scope_move_left_by_angle", json!({})).unwrap_err().0, 104);
+    assert!(log.lock().unwrap().is_empty());
+    assert_eq!(call(&g, "scope_move_left_by_angle", json!([90])).unwrap().result, "0"); // the array form is accepted too
+    assert_eq!(call(&g, "scope_move_left_by_angle", json!({"degree":5})).unwrap_err().0, 203);
+}

@@ -213,6 +213,43 @@ impl Guider {
         }
     }
 
+    /// move_left_by_angle as the stock guider runs it (observed, firmware 10.03): read the start angle with `:GDr#`, then
+    /// repeat `:Rvr1440.00#` `:MTe02#` (a 2 s timed move at full speed) and `:GDr#` every poll until the angle moved reaches
+    /// the request, then `:Q#`. `MoveByAngle` events: start, moving (value, each time it has grown by a degree), complete.
+    fn move_by_angle(&self, degree: i64) {
+        *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = Some("MoveByAngle");
+        let events = self.hub.clone().unwrap_or_else(|| Arc::new(Hub::default()));
+        let (mount, moving, poll) = (self.mount.clone(), self.moving.clone(), self.poll);
+        let spawned = std::thread::Builder::new().spawn(move || {
+            let angle = || mount.exchange(":GDr#", 1).ok().and_then(|r| r.first().and_then(|s| s.trim_end_matches('#').parse::<f64>().ok()));
+            events.broadcast(&protocol::event("MoveByAngle", &[("state", "\"start\"")]));
+            let (t0, start) = (Instant::now(), angle());
+            let (mut reported, mut state) = (0.0_f64, "fail");
+            while let Some(start) = start.filter(|_| t0.elapsed() < Duration::from_secs(120)) {
+                if mount.send_only(":Rvr1440.00#").is_err() || mount.send_only(":MTe02#").is_err() {
+                    break;
+                }
+                let moved = angle().map_or(0.0, |a| (a - start).rem_euclid(360.0));
+                let done = moved >= degree as f64;
+                if done || moved - reported >= 1.0 {
+                    reported = moved;
+                    events.broadcast(&protocol::event("MoveByAngle", &[("state", "\"moving\""), ("value", &format!("{moved:.6}"))]));
+                }
+                if done {
+                    state = "complete";
+                    break;
+                }
+                std::thread::sleep(poll);
+            }
+            let _ = mount.send_only(":Q#");
+            *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            events.broadcast(&protocol::event("MoveByAngle", &[("state", &format!("\"{state}\""))]));
+        });
+        if spawned.is_err() {
+            *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
     fn move_name(status: &str) -> &'static str {
         match status.chars().last() {
             Some('2') => "ScopeGoto",
@@ -395,6 +432,22 @@ impl Handler for Guider {
                     None if on && ack != b'1' => Err((207, "fail to operate".into())),
                     None => Ok(Success::new("0")),
                 }
+            }
+            "scope_move_left_by_angle" => {
+                let degree = match &req.params {
+                    Value::Object(o) => o.get("degree"),
+                    Value::Array(a) => a.first(),
+                    _ => None,
+                }
+                .and_then(|v| v.as_i64())
+                .filter(|d| (1..=360).contains(d))
+                .ok_or((104, "expected int param".to_string()))?;
+                let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
+                if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                    return Err((203, "equipment is moving".into()));
+                }
+                self.move_by_angle(degree);
+                Ok(Success::new("0"))
             }
             "scope_park" => {
                 let equ_mode = req.params.get("equ_mode").and_then(|v| v.as_bool());

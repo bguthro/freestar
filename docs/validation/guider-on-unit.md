@@ -165,3 +165,13 @@ Scope raised first, four minutes, dither 50 px every 3 frames. Requests (method 
 each failing one auto-goto step); the polar-alignment routine (`3PPA`) never finished and the run never reached `guide`,
 `dither` or `loop` requests. What `scope_move_left_by_angle` sends to the mount is not recorded anywhere in hand (the spec gives
 the handler contract but not the serial bytes), so it was not implemented; it is the likeliest reason the routine stalls.
+
+### `scope_move_left_by_angle`, read from the stock guider (firmware 10.03, strace on the serial line, no app), 2026-12-08
+
+One request, `{"degree":5}` from the parked pose (alt-az mode, base rotation only). Stock replied `0`, then ran a worker:
+`:GDr#` (start angle, `0.0000`), then repeated `:Rvr1440.00#` `:MTe02#` `:GDr#` about every 0.5 s (the set commands get no reply)
+and read `0.0008`, `0.7156`, `2.7406`, `5.9219` degrees; at 5.9219 (>= 5) it sent `:Q#`. Events: `MoveByAngle` `start`,
+`moving` with `"value":2.740600` and `5.921900` (not for 0.7156: reported when the angle has grown by a degree since the last
+report is my reading of two data points), then `complete`. `scope_is_moving` answered `move` during the run, `none` after.
+Overshoot is large (5.92 for 5) because the timed move keeps running between polls. Implemented as observed; the 1..=360 range
+check on the request is my choice (104 otherwise), and the spec's "can move" 210 check is not implemented.
