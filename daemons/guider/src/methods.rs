@@ -565,11 +565,10 @@ impl Handler for Guider {
                 }
                 // spec R18 step 4: a failed :CD# only logs; the target is sent whatever it answers
                 let _ = m.ack(":CD#");
-                let one = |c: &str| m.ack(c).map(|b| b == b'1');
-                // why a goto was refused is logged once per kind (mount reply codes only, never coordinates)
-                let sr = one(&format!(":Sr{}#", hms(ra)));
-                let sd = one(&format!(":Sd{}#", sexagesimal(dec, 2)));
-                if !matches!(sr, Ok(true)) || !matches!(sd, Ok(true)) {
+                // why a goto was refused is logged once per kind (the mount's reply bytes only, never coordinates)
+                let sr = m.ack(&format!(":Sr{}#", hms(ra)));
+                let sd = m.ack(&format!(":Sd{}#", sexagesimal(dec, 2)));
+                if !matches!(sr, Ok(b'1')) || !matches!(sd, Ok(b'1')) {
                     crate::warn_once(&format!("goto-target-{sr:?}-{sd:?}"), &format!("goto refused at the target step (:Sr {sr:?}, :Sd {sd:?})"));
                     return Err(sr.and(sd).map(|_| (207, "fail to operate".to_string())).unwrap_or_else(fail));
                 }
