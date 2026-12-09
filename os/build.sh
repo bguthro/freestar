@@ -19,6 +19,7 @@ if [ ! -f /.dockerenv ]; then
   docker build -q -t freestar-os-build "$here" >/dev/null
   exec docker run --rm --privileged -e VERSION="$version" \
     -v "$here":/os:ro -v "$here/../daemons":/daemons:ro -v "$kout":/kout:ro -v "$out":/out \
+    -v freestar-cargo-cache:/cargo-cache -e CARGO_HOME=/cargo-cache \
     freestar-os-build /os/build.sh /kout /out
 fi
 
@@ -33,23 +34,23 @@ rm -rf /build && mkdir -p /build
 # mksquashfs write comes from it.
 s=$SNAPSHOT
 export SOURCE_DATE_EPOCH=$(date -u -d "${s:0:4}-${s:4:2}-${s:6:2}T${s:9:2}:${s:11:2}:${s:13:2}Z" +%s)
-# The updater daemon (daemons/updater), cross-built for armhf from vendored sources:
-# no network, pinned toolchain (os/Dockerfile), paths remapped so the binary does not
+# The updater daemon (daemons/updater), cross-built for armhf from the registry crates Cargo.lock pins
+# (--locked, checksummed; CARGO_HOME is a persistent volume), pinned toolchain (os/Dockerfile), paths remapped so the binary does not
 # depend on where it was built.
 (cd /daemons/updater && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
-  cargo build --release --locked --offline --target armv7-unknown-linux-gnueabihf --target-dir /build/rust)
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust)
 # The file server daemon (daemons/fileserver): the same way.
 (cd /daemons/fileserver && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
-  cargo build --release --locked --offline --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-fileserver)
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-fileserver)
 # The discovery daemon (daemons/discovery): the same way.
 (cd /daemons/discovery && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
-  cargo build --release --locked --offline --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-discovery)
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-discovery)
 # The album and file socket daemon (daemons/image-filer): the same way.
 (cd /daemons/image-filer && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
-  cargo build --release --locked --offline --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-image-filer)
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-image-filer)
 # The guider daemon (daemons/guider): the same way.
 (cd /daemons/guider && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
-  cargo build --release --locked --offline --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-guider)
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-guider)
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
 mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \

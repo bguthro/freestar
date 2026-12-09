@@ -38,7 +38,6 @@ aborting a running receive on `stop_recv` (it ends by its idle limit), the mount
 | `src/main.rs` | arguments and start |
 | `tests/server.rs` | loopback tests with a fake installer |
 | `spec/` | the vendored seestar-spec catalog files used by the conformance test (CC0; `REVISION`) |
-| `vendor/` | vendored crates (the build is offline) |
 
 ## Run and test
 

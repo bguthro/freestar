@@ -41,10 +41,10 @@ def test_build_installs_the_binary():
     assert "armv7-unknown-linux-gnueabihf" in b
 
 
-def test_binary_is_cross_built_offline_and_locked():
+def test_binary_is_cross_built_and_locked():
     b = (OS / "build.sh").read_text()
     cargo = [l for l in b.splitlines() if "cargo build" in l][0]
-    for flag in ("--release", "--locked", "--offline", "--target armv7-unknown-linux-gnueabihf"):
+    for flag in ("--release", "--locked", "--target armv7-unknown-linux-gnueabihf"):
         assert flag in cargo, flag
     d = (OS / "Dockerfile").read_text()
     assert "gcc-arm-linux-gnueabihf" in d
@@ -52,11 +52,11 @@ def test_binary_is_cross_built_offline_and_locked():
     assert "1.94.1" in (CRATE / "rust-toolchain.toml").read_text()
 
 
-def test_the_crate_builds_from_vendored_sources_only():
+def test_the_crate_fetches_from_the_registry_and_is_locked():
     cfg = (CRATE / ".cargo" / "config.toml").read_text()
-    assert 'replace-with = "vendored-sources"' in cfg
+    assert "vendored-sources" not in cfg and not (CRATE / "vendor").exists()
     assert 'linker = "arm-linux-gnueabihf-gcc"' in cfg
-    assert (CRATE / "vendor").is_dir() and (CRATE / "Cargo.lock").is_file()
+    assert (CRATE / "Cargo.lock").is_file()
 
 
 def test_the_build_mounts_the_crate_read_only():
