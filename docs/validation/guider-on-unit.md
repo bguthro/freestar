@@ -199,3 +199,14 @@ but `3PPA` still ended `fail 207`; `flip_calibration` now answered 0. The unhand
   x=30", then `:Rvr16.00#` `:MTe01#` `:Rvd2.00#` `:MTn01#` (x clamped to 16; the stock reply came after the move ended). The south
   and west forms for negative values, and the axis abort for tiny rates (`:Qe#` `:Qn#`, taken from the stop in `scope_speed_move`),
   are inferred, not captured. `dur_sec` outside 1..99 is refused 207 (my choice; the spec keeps zero and negatives).
+
+### Seventh attempt (release `0.3.1-116-gb377200`): every request answered; the sky failed the plate solves
+
+Requests (trace on): `scope_move_left_by_angle` 3 (all 0, each ran: `start`, six `moving`, `complete`), `scope_goto` 6 (0),
+`flip_calibration` 1 (0), `get_flip_calibration` 2 (0), `scope_set_location` 1 (0), `scope_get_ra_dec` 80 (0); **no request was
+refused and nothing returned 103.** `scope_fine_move` was not asked this run. The polar alignment (`3PPA`) went through `move1`, `delay1`,
+`move2`, `delay2`, but all six plate solves then failed (251), the autofocus found no star (279) and `3PPA` ended `fail 252`
+(`Initialise fail 207` follows). The last solve frame is **a smooth bright gradient, no stars**: by then the alignment had turned the
+scope from azimuth 118 to about 201 degrees at altitude 40, so it was looking at something bright (a light, a wall or the Moon;
+not identified). In the earlier runs the frames at the starting azimuths showed stars and solved, so this is the sky or the
+surroundings, not the daemon. Still unobserved: `guide`, `dither`, `loop` and `scope_fine_move` from a real run.
