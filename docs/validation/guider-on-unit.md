@@ -133,3 +133,15 @@ Other names answer `323 could not get param`.
   one-byte `1`. The daemon had read one byte and called it a failure (207) and left the tail of the reply on the line; fixed
   (`sync_succeeds_when_the_mount_acknowledges_each_step`, `a_sync_the_mount_refuses_with_an_error_reply_maps_it_per_the_spec`).
   `e5#` is 270 and `e11#` is 209 `invalid value` (spec); the mount's position did not change on a sync to its own reported position.
+
+### Two stacking attempts through the imager's own API (4700), scope outside, dither 50 px every 3 frames
+
+Neither reached guiding or a dither. Both times the imager began a polar-alignment routine by itself, slewed the scope
+(`AutoGoto`), ran an autofocus, and **the plate solve failed (251)**; the second run also failed the polar-alignment step (207)
+and the autofocus (279). Whether the sky was the cause (cloud, haze, an obstruction, a cover) is not established.
+With the request trace on (`"trace": true` in `guider.json`: method and reply code only), the imager's requests to the daemon over
+about four minutes were: `scope_get_track_state` (17), `scope_get_ra_dec` (5, **answered 103**), `scope_set_track_state` (2; one
+270, one 0), `scope_get_track_mode`, `scope_get_axle_coord` (**103**), `get_app_state`. No `guide`, `dither` or `loop` request was sent.
+`scope_get_ra_dec` (three numbers, the third inferred to be the local sidereal time) and `scope_get_axle_coord` (two numbers,
+`:GDd#` then `:GDr#`) are now implemented from the spec; `get_func_state` (answered 103) is not, because its reply shape
+(no `result` or `code`) is not pinned down.
