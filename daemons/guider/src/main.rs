@@ -64,7 +64,14 @@ fn main() {
     let engine = freestar_guider::guiding::Engine::new(freestar_guider::guiding::SimCfg { mount_name: cfg.mount_name.clone(), ..Default::default() }, hub.clone());
     let guider = Arc::new(Guider::new(mount.clone(), &cfg.mount_name).with_hub(hub.clone()).with_engine(engine));
     spawn_startup(mount.clone(), guider.clone(), cfg.site);
-    let bridge = Bridge::new(mount, cfg.admission);
+    let key = cfg.public_key.as_deref().and_then(|p| match std::fs::read_to_string(p).ok().and_then(|t| freestar_guider::bridge::parse_public_key(&t)) {
+        Some(k) => Some(k),
+        None => {
+            eprintln!("freestar-guider: cannot read an RSA public key from {p}; signed admission will verify nobody");
+            None
+        }
+    });
+    let bridge = Bridge::with_key(mount, cfg.admission, key);
     let (l_json, l_ctl, l_raw) = (bind_retry(&json), bind_retry(&control), bind_retry(&raw));
     let _raw = match spawn_raw(l_raw, bridge.clone(), 8) {
         Ok(r) => r,

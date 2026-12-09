@@ -38,3 +38,11 @@ fn the_request_trace_is_off_unless_asked_for() {
     assert!(with(r#"{"trace":true}"#).trace);
     assert!(!with(r#"{"trace":"yes"}"#).trace);
 }
+
+#[test]
+fn public_key_must_be_an_absolute_path() {
+    assert_eq!(with(r#"{"public_key":"/home/pi/freestar/bridge.pem"}"#).public_key.as_deref(), Some("/home/pi/freestar/bridge.pem"));
+    assert_eq!(with(r#"{"public_key":"bridge.pem"}"#).public_key, None);
+    assert_eq!(with(r#"{"public_key":5}"#).public_key, None);
+    assert_eq!(with("{}").public_key, None);
+}

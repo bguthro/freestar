@@ -39,8 +39,18 @@ held by another process) a mount request answers 315.
 ## The serial bridge
 
 4030 passes raw bytes between clients and the mount line; 4040 takes `set_settings` and `disconnect`. **With the default
-`admission: "open"`, any client on the network can write to the mount's motor controller.** `"signed"` is not built and
-fails closed (no 4030 client is accepted). `set_settings` stores the settings and answers 0, as stock does, but a changed baud rate is not applied: the daemon sets
+`admission: "open"`, any client on the network can write to the mount's motor controller.**
+
+`"admission": "signed"` gates 4030 by source address, as stock does. A client first completes the handshake on 4040:
+`get_verify_str` returns a random 32-character challenge (`{"str": ...}`), then `verify_client` with `{"sign", "data"}`, where
+`data` is that challenge and `sign` is its base64 SHA1withRSA signature. The signature is checked against the RSA public key
+in the PEM file named by `public_key` in `guider.json` (`BEGIN PUBLIC KEY` or `BEGIN RSA PUBLIC KEY`; the key is the owner's
+to provide, none is shipped). On success the reply is `0` (firmware 9.31 style; the 9.75 encrypted-RPC envelope is not built).
+A 4030 client is accepted only while a verified 4040 client from the same address is connected, and is dropped when the last
+one goes. A challenge is good for one attempt, a failed attempt clears verification, and without a usable key nobody verifies
+(fails closed). Under `open` the two handshake methods answer 103.
+
+`set_settings` stores the settings and answers 0, as stock does, but a changed baud rate is not applied: the daemon sets
 the line to 115200 8N1 raw every time it opens `/dev/ttyS3` (the kernel leaves it at 9600 cooked, and nothing else sets it
 without ZWO's guider), and a warning is logged once if a client asks for anything else.
 
@@ -53,7 +63,7 @@ refuses a goto (found on the unit, 2026-12-08). It retries every 10 s while the 
 unit's file only.
 
 `/home/pi/freestar/guider.json` (all members optional): `device` (default `/dev/ttyS3`), `mount_name` (default
-`Seestar S50`), `admission` (`open` or `signed`), `site` (`{"lat":..,"lon":..}`, see Start-up), `trace` (`true` logs each 4400 request as `method -> code` to the journal, never parameters). Arguments: `--listen`, `--control`, `--bridge`, `--config`.
+`Seestar S50`), `admission` (`open` or `signed`), `public_key` (absolute path of the PEM a `signed` bridge checks against), `site` (`{"lat":..,"lon":..}`, see Start-up), `trace` (`true` logs each 4400 request as `method -> code` to the journal, never parameters). Arguments: `--listen`, `--control`, `--bridge`, `--config`.
 
 ## Build and test
 

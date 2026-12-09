@@ -157,3 +157,185 @@ fn a_client_that_hangs_up_frees_its_slot_even_if_the_mount_never_speaks() {
         assert!(wait_for(|| br.client_count() == 0), "the slot was not freed");
     }
 }
+
+// ---- signed admission -------------------------------------------------------------------------------------------------
+// The key pair in src/testdata is a throwaway generated for these tests; it is not ZWO's and opens nothing.
+
+use rsa::pkcs1v15::{Signature, SigningKey};
+use rsa::pkcs8::DecodePrivateKey;
+use rsa::signature::{SignatureEncoding, Signer};
+use std::net::IpAddr;
+
+const TEST_PRIVATE: &str = include_str!("testdata/signed-test-key.pem");
+const TEST_PUBLIC: &str = include_str!("testdata/signed-test-key.pub.pem");
+
+fn sign(data: &str) -> String {
+    use base64::Engine;
+    let k = SigningKey::<sha1::Sha1>::new(rsa::RsaPrivateKey::from_pkcs8_pem(TEST_PRIVATE).unwrap());
+    let sig: Signature = k.sign(data.as_bytes());
+    base64::engine::general_purpose::STANDARD.encode(sig.to_bytes())
+}
+
+fn signed_bridge() -> (Arc<Bridge>, Control, UnixStream, Arc<Mutex<Vec<u8>>>) {
+    let (m, line, got) = mount();
+    let br = Bridge::with_key(m, Admission::Signed, crate::bridge::parse_public_key(TEST_PUBLIC));
+    (br.clone(), Control(br), line, got)
+}
+
+fn conn(id: u64, ip: &str) -> ConnInfo {
+    ConnInfo { id, peer: ip.parse::<IpAddr>().unwrap() }
+}
+
+fn call(c: &Control, ci: &ConnInfo, method: &str, params: Value) -> Result<Success, Failure> {
+    c.call_conn(&Request { method: method.into(), id: json!(1), params }, &Hub::default(), ci)
+}
+
+fn challenge(c: &Control, ci: &ConnInfo) -> String {
+    let r = call(c, ci, "get_verify_str", Value::Null).unwrap();
+    serde_json::from_str::<Value>(&r.result).unwrap()["str"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn get_verify_str_issues_a_fresh_32_character_challenge() {
+    let (_br, c, _l, _g) = signed_bridge();
+    let ci = conn(1, "10.0.0.5");
+    let (a, b) = (challenge(&c, &ci), challenge(&c, &ci));
+    assert_eq!((a.len(), b.len()), (32, 32));
+    assert_ne!(a, b);
+}
+
+#[test]
+fn a_correct_signature_verifies_the_client_and_its_address_is_admitted() {
+    let (br, c, _l, _g) = signed_bridge();
+    let ci = conn(1, "10.0.0.5");
+    assert!(!br.admitted("10.0.0.5".parse().unwrap()));
+    let data = challenge(&c, &ci);
+    let r = call(&c, &ci, "verify_client", json!({"sign": sign(&data), "data": data})).unwrap();
+    assert_eq!(r.result, "0");
+    assert!(br.admitted("10.0.0.5".parse().unwrap()));
+    assert!(!br.admitted("10.0.0.6".parse().unwrap()), "admission is by source address");
+}
+
+#[test]
+fn a_wrong_signature_a_foreign_challenge_or_no_challenge_is_refused_with_207() {
+    let (br, c, _l, _g) = signed_bridge();
+    let ci = conn(1, "10.0.0.5");
+    let ip: IpAddr = "10.0.0.5".parse().unwrap();
+    // no get_verify_str yet
+    assert_eq!(call(&c, &ci, "verify_client", json!({"sign": sign("x"), "data": "x"})).unwrap_err().0, 207);
+    let data = challenge(&c, &ci);
+    // a signature over something else
+    assert_eq!(call(&c, &ci, "verify_client", json!({"sign": sign("other"), "data": data})).unwrap_err().0, 207);
+    // a valid signature, but over data that is not the challenge this connection was given
+    let data = challenge(&c, &ci);
+    assert_eq!(call(&c, &ci, "verify_client", json!({"sign": sign("other"), "data": "other"})).unwrap_err().0, 207);
+    // not base64, and a truncated signature
+    assert_eq!(call(&c, &ci, "verify_client", json!({"sign": "!!!", "data": data})).unwrap_err().0, 207);
+    assert_eq!(call(&c, &ci, "verify_client", json!({"sign": "AAAA", "data": data})).unwrap_err().0, 207);
+    assert!(!br.admitted(ip));
+}
+
+#[test]
+fn a_challenge_is_good_for_one_attempt() {
+    let (br, c, _l, _g) = signed_bridge();
+    let ci = conn(1, "10.0.0.5");
+    let data = challenge(&c, &ci);
+    let good = json!({"sign": sign(&data), "data": data});
+    assert!(call(&c, &ci, "verify_client", good.clone()).is_ok());
+    // replaying the same pair on another connection (an eavesdropper) does not verify it
+    let other = conn(2, "10.0.0.9");
+    assert_eq!(call(&c, &other, "verify_client", good).unwrap_err().0, 207);
+    assert!(!br.admitted("10.0.0.9".parse().unwrap()));
+}
+
+#[test]
+fn wrong_parameter_types_answer_105() {
+    let (_br, c, _l, _g) = signed_bridge();
+    let ci = conn(1, "10.0.0.5");
+    challenge(&c, &ci);
+    for p in [Value::Null, json!({"sign": 5, "data": "x"}), json!({"sign": "x"}), json!({"data": "x"}), json!("x")] {
+        assert_eq!(call(&c, &ci, "verify_client", p).unwrap_err().0, 105);
+    }
+}
+
+#[test]
+fn a_new_get_verify_str_or_a_failed_attempt_clears_verification() {
+    let (br, c, _l, _g) = signed_bridge();
+    let ci = conn(1, "10.0.0.5");
+    let ip: IpAddr = "10.0.0.5".parse().unwrap();
+    let data = challenge(&c, &ci);
+    call(&c, &ci, "verify_client", json!({"sign": sign(&data), "data": data})).unwrap();
+    assert!(br.admitted(ip));
+    challenge(&c, &ci);
+    assert!(!br.admitted(ip), "get_verify_str resets the socket");
+    let data = challenge(&c, &ci);
+    call(&c, &ci, "verify_client", json!({"sign": sign(&data), "data": data})).unwrap();
+    assert!(br.admitted(ip));
+    let _ = call(&c, &ci, "verify_client", json!({"sign": "AAAA", "data": "x"}));
+    assert!(!br.admitted(ip), "a failed attempt leaves the socket unverified");
+}
+
+#[test]
+fn signed_without_a_usable_key_verifies_nobody() {
+    let (m, _l, _g) = mount();
+    let br = Bridge::with_key(m, Admission::Signed, None);
+    let c = Control(br.clone());
+    let ci = conn(1, "10.0.0.5");
+    let data = challenge(&c, &ci);
+    assert_eq!(call(&c, &ci, "verify_client", json!({"sign": sign(&data), "data": data})).unwrap_err().0, 207);
+    assert!(!br.admitted("10.0.0.5".parse().unwrap()));
+}
+
+#[test]
+fn open_admission_does_not_answer_the_handshake() {
+    let (m, _l, _g) = mount();
+    let c = Control(Bridge::new(m, Admission::Open));
+    assert_eq!(call(&c, &conn(1, "10.0.0.5"), "get_verify_str", Value::Null).unwrap_err().0, 103);
+}
+
+#[test]
+fn a_4030_client_is_admitted_only_while_its_address_has_a_verified_4040_client() {
+    let (br, c, _l, _g) = signed_bridge();
+    let srv = spawn_raw(TcpListener::bind("127.0.0.1:0").unwrap(), br.clone(), 4).unwrap();
+    let refused = |srv: &RawRunning| {
+        let mut s = TcpStream::connect(srv.addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        matches!(s.read(&mut [0u8; 1]), Ok(0) | Err(_))
+    };
+    assert!(refused(&srv), "before verifying");
+    let ci = conn(1, "127.0.0.1");
+    let data = challenge(&c, &ci);
+    call(&c, &ci, "verify_client", json!({"sign": sign(&data), "data": data})).unwrap();
+    let mut s = TcpStream::connect(srv.addr).unwrap();
+    assert!(wait_for(|| br.client_count() == 1), "admitted once verified");
+    // the verified 4040 client goes away: the 4030 connection is closed with it
+    c.closed(&ci);
+    s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    assert!(matches!(s.read(&mut [0u8; 1]), Ok(0) | Err(_)));
+    assert!(wait_for(|| br.client_count() == 0));
+    assert!(refused(&srv), "and a new one is refused again");
+}
+
+#[test]
+fn a_second_verified_client_at_the_address_keeps_the_bridge_open() {
+    let (br, c, _l, _g) = signed_bridge();
+    let srv = spawn_raw(TcpListener::bind("127.0.0.1:0").unwrap(), br.clone(), 4).unwrap();
+    let (a, b) = (conn(1, "127.0.0.1"), conn(2, "127.0.0.1"));
+    for ci in [&a, &b] {
+        let data = challenge(&c, ci);
+        call(&c, ci, "verify_client", json!({"sign": sign(&data), "data": data})).unwrap();
+    }
+    let mut s = TcpStream::connect(srv.addr).unwrap();
+    assert!(wait_for(|| br.client_count() == 1));
+    c.closed(&a);
+    s.set_read_timeout(Some(Duration::from_millis(300))).unwrap();
+    assert!(matches!(s.read(&mut [0u8; 1]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock || e.kind() == std::io::ErrorKind::TimedOut));
+    assert_eq!(br.client_count(), 1);
+}
+
+#[test]
+fn public_keys_parse_in_both_pem_forms_and_garbage_does_not() {
+    assert!(crate::bridge::parse_public_key(TEST_PUBLIC).is_some());
+    assert!(crate::bridge::parse_public_key("-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----\n").is_none());
+    assert!(crate::bridge::parse_public_key("").is_none());
+}
