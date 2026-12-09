@@ -636,3 +636,45 @@ fn move_left_by_angle_needs_an_integer_degree_and_is_refused_while_moving() {
     assert_eq!(call(&g, "scope_move_left_by_angle", json!([90])).unwrap().result, "0"); // the array form is accepted too
     assert_eq!(call(&g, "scope_move_left_by_angle", json!({"degree":5})).unwrap_err().0, 203);
 }
+
+#[test]
+fn a_negative_angle_moves_the_other_way_with_the_same_speed() {
+    // stock, `[-15]` from the parked pose: :Rvr1440.00# as for a positive angle, but the timed move is :MTw02# (west)
+    let (m, log) = scripted(&[(":GDr#", &["0.0000#", "359.2000#", "353.0000#", "344.0000#"])]);
+    let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
+    assert_eq!(call(&g, "scope_move_left_by_angle", json!([-15])).unwrap().result, "0");
+    for _ in 0..50 {
+        settle();
+        if log.lock().unwrap().last().map(|c| c == ":Q#").unwrap_or(false) {
+            break;
+        }
+    }
+    let l = log.lock().unwrap().clone();
+    assert_eq!(&l[..3], &[":GDr#", ":Rvr1440.00#", ":MTw02#"]);
+    assert!(!l.iter().any(|c| c == ":MTe02#") && l.last().unwrap() == ":Q#", "{l:?}");
+}
+
+#[test]
+fn scope_fine_move_sends_a_rate_and_a_timed_move_per_axis_with_the_altitude_compensation() {
+    // stock, speed [3,2] dur_sec 1 at the parked pose (altitude -89.8): the altitude is capped at 85, so x is multiplied by
+    // 10 (cos 85 < 0.1), clamped to 16, and sent as :Rvr16.00# :MTe01#; y is :Rvd2.00# :MTn01#
+    let (m, log) = scripted(&[(":GDd#", &["-89.8000#"]), (":GU#", &["NZ010004900#"])]);
+    let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
+    assert_eq!(call(&g, "scope_fine_move", json!({"speed":[3,2],"dur_sec":1})).unwrap().result, "0");
+    assert_eq!(&log.lock().unwrap()[..5], &[":GDd#", ":Rvr16.00#", ":MTe01#", ":Rvd2.00#", ":MTn01#"]);
+    // negative values go west and south, and the clamp can be turned off (30 stays 30)
+    let (m, log) = scripted(&[(":GDd#", &["-89.8000#"]), (":GU#", &["NZ010004900#"])]);
+    let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
+    assert_eq!(call(&g, "scope_fine_move", json!({"speed":[-3,-2],"dur_sec":2,"limit":false})).unwrap().result, "0");
+    assert_eq!(&log.lock().unwrap()[..5], &[":GDd#", ":Rvr15.00#", ":MTw02#", ":Rvd1.00#", ":MTs02#"]);
+}
+
+#[test]
+fn scope_fine_move_needs_a_numeric_speed_pair() {
+    let (m, log) = scripted(&[]);
+    let g = Guider::new(m, "Seestar S50");
+    for p in [json!({}), json!({"speed":[1]}), json!({"speed":"ab"}), json!({"speed":[true, 2]}), json!([1, 2])] {
+        assert_eq!(call(&g, "scope_fine_move", p).unwrap_err().0, 207);
+    }
+    assert!(log.lock().unwrap().is_empty());
+}
