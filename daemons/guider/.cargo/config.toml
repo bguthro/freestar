@@ -1,10 +1,5 @@
-# Every dependency is vendored (daemons/guider/vendor): the build needs no network
-# and the sources are reviewable in the repository.
-[source.crates-io]
-replace-with = "vendored-sources"
-
-[source.vendored-sources]
-directory = "vendor"
+# Dependencies are fetched from crates.io at build time; Cargo.lock pins the exact versions and their checksums
+# (builds run with --locked), and os/build.sh keeps a persistent cargo cache so a crate downloads once.
 
 [target.armv7-unknown-linux-gnueabihf]
 linker = "arm-linux-gnueabihf-gcc"

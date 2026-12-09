@@ -11,16 +11,12 @@ def code(path):
     return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("//"))
 
 
-def test_the_crate_builds_from_vendored_sources_only_and_is_locked():
+def test_the_crate_fetches_from_the_registry_and_is_locked():
     cfg = (CRATE / ".cargo" / "config.toml").read_text()
-    assert 'replace-with = "vendored-sources"' in cfg and 'directory = "vendor"' in cfg
+    assert "vendored-sources" not in cfg and not (CRATE / "vendor").exists()
     assert 'linker = "arm-linux-gnueabihf-gcc"' in cfg
     assert (CRATE / "Cargo.lock").is_file()
     assert "1.94.1" in (CRATE / "rust-toolchain.toml").read_text()
-    for crate in ("serde_json", "serde", "itoa", "memchr"):
-        assert (CRATE / "vendor" / crate / "Cargo.toml").is_file(), crate
-    for not_needed in ("jpeg-encoder", "miniz_oxide"):
-        assert not (CRATE / "vendor" / not_needed).exists(), not_needed
 
 
 def test_release_profile_aborts_on_panic_and_the_crate_is_gpl():

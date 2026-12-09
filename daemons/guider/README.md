@@ -67,6 +67,6 @@ unit's file only.
 
 ## Build and test
 
-`cargo test --offline` (all dependencies are vendored; the pinned toolchain is in `rust-toolchain.toml`). The black-box
+`cargo test` (dependencies come from crates.io, pinned by `Cargo.lock`; the pinned toolchain is in `rust-toolchain.toml`). The black-box
 test runs the real binary and fuzzes all three listeners, failing on any thread panic. The release profile uses
 `panic = "abort"`.

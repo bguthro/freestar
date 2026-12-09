@@ -44,7 +44,6 @@ Downloads are paced by the file `/tmp/zwo/http_download_rate_limit` (bytes per s
 | `tests/server.rs` | loopback tests of every status and header |
 | `tests/fuzz.rs` | a deterministic fuzz pass |
 | `spec/` | the vendored seestar-spec chapter (CC0; `REVISION`) |
-| `vendor/` | the one dependency, `httparse` (the build is offline) |
 
 ## Run and test
 

@@ -253,3 +253,21 @@ A 4400 request made while a 4030 client was connected answered normally. On **40
 9600 answered 0 and the daemon logged once "line settings stored but not applied: the line stays at the 115200 8N1 set when the device
 was opened" (the line still read 115200 baud afterwards); a non-object `setting` answered 107; `disconnect` answered 0, and the next
 4030 write reopened the line (`:GV#` answered `2.3.9#`). Admission was the default `open`. Not built: `signed` admission (fails closed).
+
+### Signed bridge admission with ZWO's compatibility key (release `0.3.1-125-g8aeea46`), 2026-12-09
+
+`guider.json` got `"admission": "signed"` and `"public_key"` pointing at the public half of the compatibility key seestar_alp uses
+(derived with `openssl rsa -pubout`; the private key stays outside the repository). The client ran from the development Mac over the
+LAN, so the source address was real, and signed the challenge as seestar_alp does (SHA1withRSA, base64). Results:
+
+1. 4030 before any handshake: closed at accept.
+2. `get_verify_str`: a 32-character challenge, code 0.
+3. `verify_client` signed with a different (throwaway) key: code 207, and 4030 still closed.
+4. `verify_client` signed with the compatibility key: code 0.
+5. 4030 while that 4040 client stays connected: `:GV#` answered `2.3.9#`.
+6. The 4040 client disconnects: the open 4030 connection is closed.
+7. A new 4030 client afterwards: closed.
+
+The unit was then set back to `open` (its previous `guider.json`) and 4030 answered without a handshake. The 9.75 encrypted-RPC key
+envelope is not built: the reply is `0`, which seestar_alp accepts. Not exercised: seestar_alp's own client code (a script with the
+same signing steps was used).

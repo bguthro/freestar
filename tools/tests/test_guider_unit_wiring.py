@@ -55,13 +55,16 @@ def test_the_unit_is_enabled_and_the_binary_installed_0755_in_the_image():
     assert re.search(r"install -m 0755 /build/rust-guider/armv7-unknown-linux-gnueabihf/release/freestar-guider\s*\\?\s*\"\$1\"/usr/lib/freestar/freestar-guider", b)
 
 
-def test_the_binary_is_cross_built_offline_and_locked_from_vendored_sources():
+def test_the_binary_is_cross_built_and_locked():
     b = (OS / "build.sh").read_text()
     i = b.index("cd /daemons/guider")
     cargo = b[i:i + 400].split(")")[0]
-    for flag in ("cargo build", "--release", "--locked", "--offline", "--target armv7-unknown-linux-gnueabihf"):
+    for flag in ("cargo build", "--release", "--locked", "--target armv7-unknown-linux-gnueabihf"):
         assert flag in cargo, flag
-    assert 'replace-with = "vendored-sources"' in (REPO / "daemons" / "guider" / ".cargo" / "config.toml").read_text()
+    assert "replace-with" not in (REPO / "daemons" / "guider" / ".cargo" / "config.toml").read_text()
+    assert not (REPO / "daemons" / "guider" / "vendor").exists()
+    assert "--offline" not in cargo
+    assert "freestar-cargo-cache:/cargo-cache" in b and "CARGO_HOME=/cargo-cache" in b
 
 
 def test_the_stub_never_opens_the_serial_line_a_port_or_execs():

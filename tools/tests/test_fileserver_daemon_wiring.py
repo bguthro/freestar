@@ -52,20 +52,20 @@ def test_build_installs_the_binary():
     assert re.search(r"install -m 0755 /build/rust-fileserver/armv7-unknown-linux-gnueabihf/release/freestar-fileserver\s*\\?\s*\"\$1\"/usr/lib/freestar/freestar-fileserver", b)
 
 
-def test_binary_is_cross_built_offline_and_locked():
+def test_binary_is_cross_built_and_locked():
     b = (OS / "build.sh").read_text()
     i = b.index("cd /daemons/fileserver")
     cargo = b[i:i + 400].split(")")[0]
-    for flag in ("cargo build", "--release", "--locked", "--offline", "--target armv7-unknown-linux-gnueabihf"):
+    for flag in ("cargo build", "--release", "--locked", "--target armv7-unknown-linux-gnueabihf"):
         assert flag in cargo, flag
     assert "1.94.1" in (CRATE / "rust-toolchain.toml").read_text()
 
 
-def test_the_crate_builds_from_vendored_sources_only():
+def test_the_crate_fetches_from_the_registry_and_is_locked():
     cfg = (CRATE / ".cargo" / "config.toml").read_text()
-    assert 'replace-with = "vendored-sources"' in cfg
+    assert "vendored-sources" not in cfg and not (CRATE / "vendor").exists()
     assert 'linker = "arm-linux-gnueabihf-gcc"' in cfg
-    assert (CRATE / "vendor" / "httparse").is_dir() and (CRATE / "Cargo.lock").is_file()
+    assert (CRATE / "Cargo.lock").is_file()
     # httparse is the only outside dependency; the other package is our own sdnotify crate, by path (no source)
     lock = (CRATE / "Cargo.lock").read_text()
     assert lock.count("[[package]]") == 3, lock
