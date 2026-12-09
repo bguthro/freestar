@@ -46,6 +46,19 @@ impl Success {
 /// Answers one request with raw result JSON, or fails. May emit events through the hub (before the reply).
 pub trait Handler: Send + Sync {
     fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure>;
+    /// Like `call`, with the connection the request arrived on. A handler that keeps per-connection state overrides this.
+    fn call_conn(&self, req: &Request, hub: &Hub, _conn: &ConnInfo) -> Result<Success, Failure> {
+        self.call(req, hub)
+    }
+    /// The connection has closed.
+    fn closed(&self, _conn: &ConnInfo) {}
+}
+
+/// Who is on the other end of a connection: a number unique to this server, and the peer's address.
+#[derive(Clone, Copy, Debug)]
+pub struct ConnInfo {
+    pub id: u64,
+    pub peer: std::net::IpAddr,
 }
 
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -103,12 +116,12 @@ impl Drop for Slot {
     }
 }
 
-fn answer(handler: &dyn Handler, hub: &Hub, line: Line) -> String {
+fn answer(handler: &dyn Handler, hub: &Hub, line: Line, conn: &ConnInfo) -> String {
     match line {
         Line::Oversize => protocol::dispatcher_error(&protocol::ProtoError::Parse("request too long".into())),
         Line::Ok(bytes) => match protocol::parse_line(&bytes) {
             Err(e) => protocol::dispatcher_error(&e),
-            Ok(req) => match handler.call(&req, hub) {
+            Ok(req) => match handler.call_conn(&req, hub, conn) {
                 Ok(ok) => protocol::reply_ok_with(&req.method, &req.id, &ok.result, &ok.extra),
                 Err((code, text)) => protocol::reply_err(&req.method, &req.id, code, &text),
             },
@@ -124,7 +137,9 @@ fn connection(stream: TcpStream, handler: &dyn Handler, hub: &Hub, idle: Option<
         Ok(r) => r,
         Err(_) => return,
     };
+    let peer = stream.peer_addr().map(|a| a.ip()).unwrap_or(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
     let (id, writer) = hub.add(stream);
+    let conn = ConnInfo { id, peer };
     let mut reader = LineReader::new();
     let mut buf = [0u8; 8192];
     'outer: loop {
@@ -135,7 +150,7 @@ fn connection(stream: TcpStream, handler: &dyn Handler, hub: &Hub, idle: Option<
             Err(_) => break,
         };
         for line in reader.feed(&buf[..n]) {
-            let reply = answer(handler, hub, line);
+            let reply = answer(handler, hub, line, &conn);
             let ok = writer.lock().map(|mut w| w.write_all(reply.as_bytes()).is_ok()).unwrap_or(false);
             if !ok {
                 break 'outer;
@@ -143,6 +158,7 @@ fn connection(stream: TcpStream, handler: &dyn Handler, hub: &Hub, idle: Option<
         }
     }
     hub.remove(id);
+    handler.closed(&conn);
 }
 
 fn serve_until(listener: TcpListener, handler: Arc<dyn Handler>, hub: Arc<Hub>, opts: Options, stop: Arc<AtomicBool>) {

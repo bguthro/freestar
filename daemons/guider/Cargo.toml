@@ -16,6 +16,10 @@ path = "src/main.rs"
 [dependencies]
 freestar-sdnotify = { path = "../sdnotify" }
 serde_json = { version = "1", features = ["preserve_order"] }
+# signed bridge admission: verify SHA1withRSA signatures (audited RustCrypto, pure Rust, no C)
+rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha1"] }
+sha1 = "0.10"
+base64 = "0.22"
 
 [profile.release]
 opt-level = "s"

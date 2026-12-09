@@ -2,6 +2,7 @@
 //! `/home/pi/freestar/guider.json`: the mount's serial device and name, and bridge admission. The defaults are the
 //! only model known so far (the S50: `/dev/ttyS3`, "Seestar S50"); another model is a config value, not code.
 use crate::bridge::Admission;
+use serde_json::Value;
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -9,6 +10,8 @@ pub struct Config {
     pub device: String,
     pub mount_name: String,
     pub admission: Admission,
+    /// A PEM file holding the RSA public key a `signed` bridge checks clients against (`public_key`). Ignored when open.
+    pub public_key: Option<String>,
     /// Where the mount is, `(latitude, longitude east-positive)`, sent at start-up. Absent: the imager's own
     /// `scope_set_location` is relied on. Lives in the unit's file, never in the repository.
     pub site: Option<(f64, f64)>,
@@ -18,7 +21,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { device: "/dev/ttyS3".into(), mount_name: "Seestar S50".into(), admission: Admission::Open, site: None, trace: false }
+        Config { device: "/dev/ttyS3".into(), mount_name: "Seestar S50".into(), admission: Admission::Open, public_key: None, site: None, trace: false }
     }
 }
 
@@ -45,6 +48,11 @@ pub fn read(path: &Path) -> Config {
         Some("open") | None => {}
         Some("signed") => c.admission = Admission::Signed,
         Some(_) => crate::warn_once("config-adm", "guider.json \"admission\" must be open or signed; using open"),
+    }
+    match v.get("public_key") {
+        Some(Value::String(p)) if p.starts_with('/') => c.public_key = Some(p.clone()),
+        Some(_) => crate::warn_once("config-key", "guider.json \"public_key\" must be an absolute path to a PEM file; no key is loaded"),
+        None => {}
     }
     c.trace = v.get("trace").and_then(|t| t.as_bool()).unwrap_or(false);
     if let Some(site) = v.get("site") {
