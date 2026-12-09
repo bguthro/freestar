@@ -441,7 +441,11 @@ impl Handler for Guider {
                 }
                 .and_then(|v| v.as_i64())
                 .filter(|d| (1..=360).contains(d))
-                .ok_or((104, "expected int param".to_string()))?;
+                .ok_or_else(|| {
+                    // an angle is not private: log what the imager sent once, to learn the shape it uses
+                    crate::warn_once("move-left-params", &format!("move_left_by_angle refused, params {}", req.params));
+                    (104, "expected int param".to_string())
+                })?;
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
                 if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
                     return Err((203, "equipment is moving".into()));
