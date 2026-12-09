@@ -237,3 +237,11 @@ parked myself). Guider: **0 restarts**, resident memory about 1.1 MB after 3 hou
 `scope_get_ra_dec` 806, `scope_get_track_state` 656, `scope_sync` 224, `scope_fine_move` 213 (the dithers), `scope_goto` 12,
 `scope_move_left_by_angle` 3, `flip_calibration` 1. The refused goto of the earlier run did not recur, so the byte-logging
 change has nothing to report yet.
+
+### Release `0.3.1-122-g394768c` (the review minors), scope indoors, parked, no motion, 2026-12-09
+
+Installed and checked with static requests only: start-up done (time and site set); **18 of 18 getters identical to stock**; the serial
+line reads 115200 baud; the daemon is a session leader with **no controlling terminal** (`tty_nr` 0 in `/proc/<pid>/stat`, so
+`O_NOCTTY` took effect); the mount's clock reads 14:59:25 UTC with offset -5 at a unit clock of 09:59 EST, so the `time_t` change
+(C long on armv7) left the start-up's clock correct. The goto, move-by-angle and fine-move paths were not exercised on this release (no
+slews indoors).
