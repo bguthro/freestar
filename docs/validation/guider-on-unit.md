@@ -210,3 +210,19 @@ refused and nothing returned 103.** `scope_fine_move` was not asked this run. Th
 scope from azimuth 118 to about 201 degrees at altitude 40, so it was looking at something bright (a light, a wall or the Moon;
 not identified). In the earlier runs the frames at the starting azimuths showed stars and solved, so this is the sky or the
 surroundings, not the daemon. Still unobserved: `guide`, `dither`, `loop` and `scope_fine_move` from a real run.
+
+### Eighth attempt (release `0.3.1-116-gb377200`), started at 65 degrees altitude: the stock stack runs end to end
+
+Advice from the owner (a map of the yard showed roofs to the south-southwest): start higher. At altitude 65, azimuth 122, no polar
+alignment was needed and **the imager's stack ran for about six minutes: 11 good frames** (`Stack frame_complete 0`) after six that
+failed with `stack error 263` before the first plate solve and sync (the imager was still pointing and syncing itself; once
+`scope_sync` had been accepted every frame was good). Requests (trace on, none returned 103 or an error except one goto):
+`scope_get_ra_dec` 54, `scope_goto` 4 (one refused 207), `scope_sync` 5 (0), `scope_fine_move` 2 (0), `flip_calibration` 1 (0),
+`get_flip_calibration` 2 (0).
+
+**The imager's dither is `scope_fine_move` followed by `scope_sync`**, not the guider's `dither` request: with `stack_dither`
+enabled (50 pixels, every 3 frames) the two fine moves came at 21:55:24 and 21:56:12, each a few seconds after a third good frame, each with a
+`scope_sync` in the same second. **No `guide`, `dither` or `loop` request was sent in any run**, so in the S50's plain stack
+those guider methods are not used. They stay implemented and host-tested (and observed in the stock captures), but the S50's stack does not call
+them. The one refused goto (`21:51:52`, right after a sync) was refused at the target step (`:Sr` and `:Sd` answered something
+other than `1`; the byte was not logged), and the imager's next goto 38 s later succeeded.
