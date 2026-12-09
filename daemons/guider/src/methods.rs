@@ -456,11 +456,19 @@ impl Handler for Guider {
                 // spec R18 step 4: a failed :CD# only logs; the target is sent whatever it answers
                 let _ = m.ack(":CD#");
                 let one = |c: &str| m.ack(c).map(|b| b == b'1');
-                if !(one(&format!(":Sr{}#", hms(ra))).map_err(fail)? && one(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)?) {
-                    return Err((207, "fail to operate".into()));
+                // why a goto was refused is logged once per kind (mount reply codes only, never coordinates)
+                let sr = one(&format!(":Sr{}#", hms(ra)));
+                let sd = one(&format!(":Sd{}#", sexagesimal(dec, 2)));
+                if !matches!(sr, Ok(true)) || !matches!(sd, Ok(true)) {
+                    crate::warn_once(&format!("goto-target-{sr:?}-{sd:?}"), &format!("goto refused at the target step (:Sr {sr:?}, :Sd {sd:?})"));
+                    return Err(sr.and(sd).map(|_| (207, "fail to operate".to_string())).unwrap_or_else(fail));
                 }
                 // :MS# answers 0 when the slew is accepted; `e..#` maps per spec R18
-                match m.ack(":MS#") {
+                let ms = m.ack(":MS#");
+                if !matches!(ms, Ok(b'0')) {
+                    crate::warn_once(&format!("goto-ms-{ms:?}"), &format!("goto refused by :MS# ({ms:?})"));
+                }
+                match ms {
                     Ok(b'0') => {}
                     Ok(_) => return Err((207, "fail to operate".into())),
                     Err(MountError::Device(13)) => return Err((527, "alt exceed limit".into())),
