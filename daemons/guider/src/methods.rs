@@ -453,13 +453,20 @@ impl Handler for Guider {
                 if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
                     return Err((203, "equipment is moving".into()));
                 }
-                let ok = |c: &str| m.ack(c).map(|b| b == b'1');
-                if !(ok(":CD#").map_err(fail)? && ok(&format!(":Sr{}#", hms(ra))).map_err(fail)? && ok(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)?) {
+                // spec R18 step 4: a failed :CD# only logs; the target is sent whatever it answers
+                let _ = m.ack(":CD#");
+                let one = |c: &str| m.ack(c).map(|b| b == b'1');
+                if !(one(&format!(":Sr{}#", hms(ra))).map_err(fail)? && one(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)?) {
                     return Err((207, "fail to operate".into()));
                 }
-                // :MS# answers 0 when the slew is accepted
-                if m.ack(":MS#").map_err(fail)? != b'0' {
-                    return Err((207, "fail to operate".into()));
+                // :MS# answers 0 when the slew is accepted; `e..#` maps per spec R18
+                match m.ack(":MS#") {
+                    Ok(b'0') => {}
+                    Ok(_) => return Err((207, "fail to operate".into())),
+                    Err(MountError::Device(13)) => return Err((527, "alt exceed limit".into())),
+                    Err(MountError::Device(3)) => return Err((203, "equipment is moving".into())),
+                    Err(MountError::Device(5 | 6)) => return Err((270, "below horizon".into())),
+                    Err(e) => return Err(fail(e)),
                 }
                 let _ = m.exchange(":GDd#", 1);
                 self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| !s.ends_with('2'), working_close: true, complete_close: false, tracking_on: true });

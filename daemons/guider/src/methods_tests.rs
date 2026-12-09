@@ -576,3 +576,23 @@ fn get_ra_dec_answers_a_three_number_array_and_axle_coord_two_from_gdd_and_gdr()
     assert_eq!(call(&g, "scope_get_axle_coord", json!([])).unwrap().result, "[12.500000,-3.250000]");
     assert!(log.lock().unwrap().contains(&":GDr#".to_string()));
 }
+
+#[test]
+fn a_goto_the_mount_refuses_maps_its_error_reply_per_the_spec() {
+    // spec R18: e13 -> 527, e3 -> 203, e5 and e6 -> 270, any other e.. -> 207
+    for (reply, code) in [("e13#", 527), ("e3#", 203), ("e5#", 270), ("e6#", 270), ("e9#", 207)] {
+        let (m, _log) = scripted(&[(":CD#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &[reply])]);
+        let g = Guider::new(m, "Seestar S50");
+        assert_eq!(call(&g, "scope_goto", json!({"ra":1.5,"dec":20.25})).unwrap_err().0, code, "{reply}");
+    }
+}
+
+#[test]
+fn a_failed_cd_only_logs_and_the_goto_goes_on() {
+    // spec R18 step 4: `:CE#`/`:CD#` failure only logs
+    let (m, log) = scripted(&[(":CD#", &["0"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"]), (":GU#", &["NhZ018101221#"])]);
+    let (hub, _c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req_p("scope_goto", json!({"ra":1.5,"dec":20.25})), &hub).unwrap().result, "0");
+    assert!(log.lock().unwrap().contains(&":MS#".to_string()));
+}
