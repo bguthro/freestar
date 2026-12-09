@@ -127,5 +127,5 @@ fn guide_and_dither_validate_their_parameters_before_touching_the_engine() {
     assert_eq!(c.call(r#"{"method":"set_paused","params":{"type":"full"},"id":14}"#)["code"], 106);
     assert_eq!(c.call(r#"{"method":"get_paused","id":15}"#)["result"], false);
     assert_eq!(c.call(r#"{"method":"get_calibrated","id":16}"#)["result"], false);
-    assert_eq!(c.call(r#"{"method":"flip_calibration","id":17}"#)["code"], 207);
+    assert_eq!(c.call(r#"{"method":"flip_calibration","id":17}"#)["code"], 0); // nothing calibrated: a no-op that succeeds
 }
