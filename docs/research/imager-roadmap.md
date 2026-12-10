@@ -28,7 +28,7 @@ focuser, beeper, magnetometer and LED drivers already have open versions. Five d
 | 1 system | network, power, time, location, settings, object lists, plans (about 100 methods, no hardware) | stage 0 | medium | app-visible parity checked method by method with the stock answers |
 | 2 solving | plate solving and annotation from stored frames; star detection and matching | stage 0, astrometry.net packaged for armv7 | medium | solve stored frames; compare with stock results |
 | 3 camera | capture from the open sensor and capture drivers; exposure and gain control; frame formats | stage 0, the camera path document, ISP decision | large, uncertain | dark frames indoors compared with stock |
-| 4 imaging | live view, stacking, dark and flat calibration, recording, RTSP streams, events on 4800 | stages 2 and 3 | large | stacked frames and a stream under the stock app's expectations |
+| 4 imaging | live view, stacking, dark and flat calibration, recording, RTSP streams, the 4800 image socket | stages 2 and 3 | large | stacked frames and a stream under the stock app's expectations |
 | 5 control | focus and filter wheel, polar alignment, mosaic and scheduler | stages 2 to 4 | medium | on-sky only |
 | 6 radio and kernel | Bluetooth stack and app, ISP/GPU/Wi-Fi vendor modules, supervisor and crash handler | independent of 1 to 5 | very large, unknown | per item |
 
