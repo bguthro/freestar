@@ -247,23 +247,43 @@
 
 ### Task 9: On the unit (owner present)
 
+*Rewritten 2026-12-10 after the final review. Power stays with stock (Task 6 dropped), `get_setting` stays with stock, and Freestar answers only `test_connection`, `test`, `pi_get_time`, `need_reboot` and `get_power_supply`, plus the `set_setting` write-through for `lang` and `beep_volume`.*
+
 **Files:**
 - Create: `docs/validation/system-on-unit.md`
 - Modify: `docs/research/imager-roadmap.md` (stage 1 row), `docs/research/deferred.md`
 
-- [ ] **Step 1: Package with `out/p3i/zImage`.** Confirm that zImage is inside the last confirmed release's saved boot image before uploading (memory: release kernel is p3i). Install with `freestar-upload` over a Freestar boot, and wait for `pending: no`.
-- [ ] **Step 2: Parity.** Run `system_parity.py` against the unit (`ssh -L 14700:127.0.0.1:4700`). Expected: every `probe: true` method matches. Fix any diff or move the method to `stock` by ruling, then re-run.
-- [ ] **Step 3: Write-through.** For each setter:
-  - set a value through 4700;
-  - read it back through Freestar, and through stock on loopback;
-  - both show the new value;
-  - a value stock rejects reaches the client as stock's error, and Freestar's getter is unchanged.
-- [ ] **Step 4: Failure paths.**
-  - `sudo systemctl stop freestar-system`: every method still answers (through stock).
-  - Start it again: the log shows the seed.
-  - `systemctl kill -s KILL freestar-system` during a request: that request is still answered.
-  - Set `to_stock: ["group:time"]` and restart the front: time methods are answered by stock.
-- [ ] **Step 5: Power, owner at the unit.**
-  - `pi_reboot` through 4700: the unit reboots into the same confirmed release.
-  - `pi_shutdown`: the unit powers off cleanly, and the owner powers it on again.
-- [ ] **Step 6: Write** `docs/validation/system-on-unit.md` (OBSERVED, shapes and codes only). Update the roadmap's stage 1 row and the deferred list. Commit `docs(system): on-unit validation`.
+- [ ] **Step 1: Package and install.**
+  - Build with `os/build.sh`, then package with `out/p3i/zImage`. Before uploading, confirm that zImage is the one inside the last confirmed release's saved boot image (memory: release kernel is p3i).
+  - Ask the owner, then install with `freestar-upload` over a Freestar boot, and wait for `pending: no`.
+  - Check:
+    - `systemctl is-active freestar-system freestar-front`
+    - `journalctl -u freestar-system` shows the seed, then READY
+    - `systemctl is-system-running` reaches `running`
+    - `/usr/share/freestar/system-classification.json` exists
+- [ ] **Step 2: Parity. Preconditions are mandatory; without them a clean run means nothing.**
+  - Preconditions:
+    - `freestar-system` is active;
+    - `front.json` has no `to_stock`;
+    - the harness opens a fresh connection after any restart of either daemon;
+    - the phone app is not holding a front slot.
+  - Run `system_parity.py` against the unit (`ssh -L 14700:127.0.0.1:4700`).
+  - Confirm in the front journal that the probes were routed to the system daemon.
+  - Expected: all 5 probe methods match by value, as Fix 4 compares them, including `get_power_supply`'s error text and `pi_get_time`'s `time_zone` (this confirms the trailing-newline question).
+  - Fix any diff, or move the method to `stock` by ruling, then run again.
+- [ ] **Step 3: Write-through.** For `lang` and then `beep_volume`, each set to its current value, so nothing changes:
+  - Send `set_setting` through 4700 and record the reply.
+  - Send the same `set_setting` to stock on loopback and compare the reply shape and code with the 4700 reply. This reply is never probed, so this check stands in for parity.
+  - Check that `/home/pi/freestar/system.json` holds the value and is mode 0600.
+  - Send a value stock rejects, such as a wrong type. Stock's error reaches the client, and `system.json` is unchanged.
+  - Restart `freestar-system`. The journal shows the seed, and stock's `get_setting` values match `system.json`.
+  - Also confirm that `lang` and `beep_volume` are top-level members of stock's `get_setting` result, which is what the seed assumes.
+- [ ] **Step 4: Refusals and batches.**
+  - Send `get_factory_test_state` through 4700. Freestar refuses it: the stock imager gets nothing, as the stock journal or the front journal shows. Never send `popen` or `format_emmc`, even to test refusal.
+  - Send a two-element batch of harmless methods to stock on loopback, to learn whether stock accepts batches at all. Record the result.
+- [ ] **Step 5: Failure paths.**
+  - `sudo systemctl stop freestar-system`. A fresh client still gets answers for every method, through stock.
+  - `sudo systemctl start --no-block freestar-system`. The seed appears in the journal, and a fresh client is routed to the daemon again.
+  - Set `to_stock: ["group:time"]` and restart the front. `pi_get_time` is answered by stock (front journal). Remove it and restart again.
+  - `sudo systemctl mask freestar-system` and reboot. The front runs, everything goes to stock, and the release confirms. Then unmask and reboot. This is the rollback path the README documents.
+- [ ] **Step 6: Write** `docs/validation/system-on-unit.md` (OBSERVED; shapes, codes and outcomes only, no values that could carry location). Update the roadmap's stage 1 row and the deferred list. Commit `docs(system): on-unit validation`.
