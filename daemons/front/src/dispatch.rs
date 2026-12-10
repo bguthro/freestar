@@ -271,14 +271,19 @@ impl Dispatch {
 
     /// Writes a request to stock as a plain relay, noting each element of a write-through method so its reply is not
     /// taken for a later write-through's. Every stock-bound path comes through here, so a request naming a refuse method
-    /// (alone or in a batch) stops here: the front answers it with its refusal and stock never sees it.
+    /// (alone or in a batch) stops here: the front answers it with its refusal and stock never sees it. Text that does
+    /// not parse is dropped here as well: the refuse filter needs the parse, so it must never reach stock (the session
+    /// closes such a client before this; this is the second guard).
     fn stock_bound(&self, g: &mut Inner, text: &str, acts: &mut Vec<Act>) {
+        let Ok(v) = serde_json::from_str::<Value>(text) else {
+            eprintln!("<7>freestar-front: {} unparsable request bound for the imager; dropped", self.peer);
+            return;
+        };
         if let Some(reply) = self.routes.refusal(text) {
             eprintln!("<7>freestar-front: {} a refused method was bound for the imager; answered by the front", self.peer);
             acts.push(Act::Deliver(reply));
             return;
         }
-        let v = parse(text);
         let elems = match &v {
             Value::Array(a) => a.iter().collect(),
             _ => vec![&v],

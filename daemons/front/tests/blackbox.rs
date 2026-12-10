@@ -23,7 +23,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const IDLE: Duration = Duration::from_millis(300);
 
 /// A stand-in for the imager: answers each request line `{"jsonrpc","method","id","code":0,"result":"echo:<method>"}`
-/// (method `slow` after 2 s), keeps a write handle per connection so a test can push events, and reports each EOF.
+/// (method `slow` after 2 s; a line it cannot parse is logged as `stock:<unparsable>` and not answered), keeps a write handle per connection so a test can push events, and reports each EOF.
 /// A request whose first string param is `"reject"` gets code 209 (`"reject_late"`: after 800 ms), and `"slow"` (500 ms)
 /// or `"late"` (800 ms) is answered from another thread, so replies to later requests can overtake it. Each request's method is logged as `stock:<method>`.
 struct FakeUpstream {
@@ -73,7 +73,11 @@ fn echo(s: TcpStream, closed: Sender<()>, log: Log) {
     let w = Arc::new(Mutex::new(s.try_clone().unwrap()));
     for line in BufReader::new(s).lines() {
         let Ok(line) = line else { break };
-        let v: Value = serde_json::from_str(&line).unwrap();
+        let Ok(v) = serde_json::from_str::<Value>(&line) else {
+            // logged unanswered, so a test sees anything unparsable the front let through
+            log.lock().unwrap().push("stock:<unparsable>".into());
+            continue;
+        };
         let method = v["method"].as_str().unwrap_or_default().to_owned();
         log.lock().unwrap().push(format!("stock:{method}"));
         if method == "slow" {
@@ -454,8 +458,8 @@ fn line_at_the_limit_is_accepted() {
     let up = FakeUpstream::start();
     let mut c = Client::connect(front(up.addr));
     c.ping();
-    // not JSON, so an unverified session drops it; the connection must survive
-    c.send(&"A".repeat(MAX_LINE));
+    // a JSON string, not a request, so an unverified session drops it; the connection must survive
+    c.send(&format!("\"{}\"", "A".repeat(MAX_LINE - 2)));
     c.ping();
 }
 
@@ -771,4 +775,58 @@ fn inflight_refuse_request_is_answered_by_the_front_when_system_is_lost() {
     assert_eq!(by_id[&6]["result"], "echo:need_reboot");
     assert_eq!(received(&up.log, "popen"), ["system:popen"]);
     assert_eq!(received(&up.log, "need_reboot"), ["system:need_reboot", "stock:need_reboot"]);
+}
+
+/// `method` with params nested `depth` arrays deep.
+fn nested(method: &str, depth: usize) -> String {
+    format!(r#"{{"id":1,"method":"{method}","params":{}1{}}}"#, "[".repeat(depth), "]".repeat(depth))
+}
+
+/// The log entries of requests that reached the fake imager.
+fn stock_received(log: &Log) -> Vec<String> {
+    log.lock().unwrap().iter().filter(|e| e.starts_with("stock:")).cloned().collect()
+}
+
+#[test]
+fn sealed_refuse_request_too_deep_to_parse_closes_and_never_reaches_stock() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    // past serde_json's recursion limit (128), which the stock imager's parser still accepts
+    let req = nested("popen", 129);
+    assert!(serde_json::from_str::<Value>(&req).is_err(), "the request must be past serde_json's depth limit");
+    c.send(&s.seal(&req).unwrap());
+    c.expect_closed();
+    assert_eq!(stock_received(&up.log), Vec::<String>::new());
+}
+
+#[test]
+fn sealed_truncated_request_closes_and_never_reaches_stock() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    c.send(&s.seal(r#"{"id":1,"method":"popen","params":{"cmd":"id"}"#).unwrap());
+    c.expect_closed();
+    assert_eq!(stock_received(&up.log), Vec::<String>::new());
+}
+
+#[test]
+fn unverified_request_too_deep_to_parse_closes_and_never_reaches_stock() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front(up.addr));
+    c.ping();
+    c.send(&nested("test_connection", 129));
+    c.expect_closed();
+    assert_eq!(stock_received(&up.log), Vec::<String>::new());
+}
+
+#[test]
+fn sealed_request_nested_ten_deep_reaches_stock() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    let req: Value = serde_json::from_str(&nested("get_device_state", 10)).unwrap();
+    let r = c.call_with(&mut s, req);
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(1), json!("echo:get_device_state")));
+    assert_eq!(received(&up.log, "get_device_state"), ["stock:get_device_state"]);
 }

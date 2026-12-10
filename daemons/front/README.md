@@ -31,7 +31,9 @@ through the redirect (the same handshake, the same cap), so blocking it would pr
 
 Per client: the handshake is answered locally; before it completes only `test_connection` is forwarded. After it,
 `rpc1:` records are decrypted and forwarded, and the plaintext methods the spec allows (R34) are forwarded as they are;
-any other plaintext, a bad record or a replay closes the connection. Once verified, replies and events from the imager
+any other plaintext, a bad record or a replay closes the connection. A request line or decrypted record that serde_json
+cannot parse (malformed, or nested past its depth limit of 128) closes the connection, verified or not, and is never
+relayed: the refuse filter needs the parse, and the stock imager's parser is more lenient. Once verified, replies and events from the imager
 go back encrypted, except replies to plaintext requests. Before verification a client gets the `test_connection` reply
 and the imager's events in plaintext (spec events/envelope.md R13: an admitted connection still receives broadcasts),
 but not the imager's `Version` greeting, which describes the front's own loopback connection, nor any other reply. A
