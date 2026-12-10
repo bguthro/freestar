@@ -741,3 +741,34 @@ fn two_system_requests_with_one_id_both_get_replies() {
         assert_eq!((r["id"].clone(), r["result"].clone()), (json!(10), json!("system:pi_get_time")));
     }
 }
+
+#[test]
+fn refuse_request_goes_to_system_while_it_is_up() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    let r = c.call_with(&mut s, json!({"id": 5, "method": "popen", "params": {"cmd": "id"}}));
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(5), json!("system:popen")));
+    assert_eq!(received(&up.log, "popen"), ["system:popen"]);
+}
+
+#[test]
+fn inflight_refuse_request_is_answered_by_the_front_when_system_is_lost() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    // freestar-system holds popen unanswered, then drops the connection on need_reboot: both are inflight when it is
+    // lost. need_reboot is resent to stock; popen is answered by the front and never reaches stock
+    c.send(&s.seal(&json!({"id": 5, "method": "popen", "params": {"lang": "sysnever"}}).to_string()).unwrap());
+    c.send(&s.seal(&json!({"id": 6, "method": "need_reboot"}).to_string()).unwrap());
+    let mut by_id = std::collections::HashMap::new();
+    for _ in 0..2 {
+        let r = c.recv_sealed(&mut s);
+        by_id.insert(r["id"].as_u64().unwrap(), r);
+    }
+    let refused = &by_id[&5];
+    assert_eq!((refused["method"].clone(), refused["code"].clone(), refused["error"].clone()), (json!("popen"), json!(210), json!("not supported")));
+    assert_eq!(by_id[&6]["result"], "echo:need_reboot");
+    assert_eq!(received(&up.log, "popen"), ["system:popen"]);
+    assert_eq!(received(&up.log, "need_reboot"), ["system:need_reboot", "stock:need_reboot"]);
+}
