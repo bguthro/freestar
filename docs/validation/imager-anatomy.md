@@ -54,9 +54,33 @@ READ (ZWO classes, with function counts):
 
 ## Threads and queues
 
-READ at the symbol level only: `CMyThread` (21 functions) is the project's thread wrapper, plus `std::thread` and `pthread_create`
-call sites. Thread roles and the queues between them were not traced. A body-level pass on `CMyThread` users and the capture and stack
-entry points would give them.
+READ at the symbol level (the functions that call `CMyThread`'s start functions, plus the thread entry points by name; roles are INFERRED from
+the names, no body was read for this section). Long-running work runs as named **function states**: `CMyThread` (`Start`, `StartNamed`,
+`StartBlock`, `StartNamedArgs`, `Stop`, `Wait`, `IsRun`, `IsExpired`) wraps `std::thread`/`pthread_create`, and `S_FUNC_TREE` (about 42
+functions: `Find`, `FindBy`, `StopByName`, `Ignore`) is the registry of running function states, which is the mechanism behind the spec's
+function states (`control/function-states.md`) and the exclusive "occupy" checks in `CheckRelayReq2Slave`. About 80 `Start...` functions
+spawn such threads, in these roles:
+
+| role | threads (function names) |
+|---|---|
+| network servers | `socket_json_server::startServer`, `common_netThd` (one loop per server), `initNetThr` for the binary (4800), event (4700), event2 (4701), file (4801) and UDP (4720) servers, `handle_cli_input_event`, `CReqWaiter::StartSocketHandler` (waits on guider replies), `CNetLink::StartListen` (network link changes), `networkThread_UDP`, `connectionHandlerThread` |
+| capture and saving | `StartExposure`, `StartCaptureRaw`, `ExecuteCaptureRaw`, `AutoSaveExpProcess`, `StartSaveThr`, `begin_streaming`, `FocusStreamingThread`, `StartExportImage`, `thread_push_fake_stream` |
+| recording and streaming | `StartWriteAvi`, `WriteAviImgData`, `EnableWriteAviThr`, `StartReadAvi`, `StartRtmp`, `RunRtmpCap`, `RtmpFunc`, `StartSaveRtspImg` |
+| stacking | `StartBlolkStack` (sic), `StackFunc`, `StartBatchStack`, `StartPlanetStack`, `ASIStackPrivate` post-processing thread, `ASIStarryStack` write thread, `startDeNoise`, sky replay (`BeginSkyReplaySession`) |
+| viewing and plans | `ViewFunc`, `StartViewStarStage`, `StartViewPlan`, `ViewPlanFunc`, `AutoSavePlan`, `StartDemonstrate`, `LoadPlanThr` |
+| solving | `StartSolve`, `StartSolveImg`, `StartBlockSolve`, `StartBlockSolveImg`, `StartAnnotate`, `StartAnnotateStackedImg`, `DoRefreshSolveStatus`, `StartCheckPhotoMetry`, `StartFindStar` |
+| mount, goto, guiding | `StartAutoGoto`, `StartBlockAutoGoto`, `StartLoopGuide`, `handleGuideStarLost`, `StartObjTrack`, `StartSmartFollow`, `startScopeMoveRound`, `StartCenterPixel`, `ScanSunFunc` / `StartScanSun` |
+| polar alignment | `StartPAFunc`, `ThreePointPaFunc` |
+| sensors and compass | `startCompassCalibrationInternal`, `stopCompassCalibration`, `ICM42670::ReadThread`, `MPU6500::ReadThread`, `StartCalibGSen` |
+| focus and filter wheel | `StartAutoFocus`, `StartBlockAutoFocus`, `StartBlockEafGoHome`, `eaf_move_*` (default, S30, S30P variants), `eaf_get_position`, `SetWheelPosition`, `WheelMoveThr`, `DelaySavePos`, `img_focuser_gpio::Open` |
+| calibration frames | `StartDark`, `StartBlockDark`, `StartHPC`, `StartCreateCalib` |
+| system and hardware | `GPIOController` (`StartRingBeep`, `SetBatteryLedStyle`, `Init`), `CheckPowKeyFunc`, `StartShutdown`, `StartCopyLog`, `StartCheckStation`, `StartSetEth0`, `StartWritemountBoot`, `CStorageHotPlug` (`ExportPartition`, `StartScanSdx`), `SetAlpacaEnable`, `StartVerifySound`, `LoadSetting`, `DevInit` |
+| remote access | `RemoteManager::startP2PMonitorThread` and the TUTK threads (`IOTC` session, `RDT` send and receive, `MQTT` send and receive) |
+
+Queues between threads were not traced (no body read). The visible hand-offs are: the per-server `common_netThd` loops feed the handler
+table, the handlers start function-state threads, and the function-state registry is what stops or refuses a conflicting start. For a
+replacement this is the threading model to keep: a server loop per socket, one registered, stoppable function state per long-running
+operation, mutual exclusion in one registry. An Alpaca server (`SetAlpacaEnable`) and a sensors path (`ICM42670`, `MPU6500`) also exist.
 
 ## Files and devices it opens
 
@@ -92,7 +116,7 @@ READ: `file`, strings, and the decompiled function names and counts in `iscope_d
 
 ## Still unknown
 
-What the ONNX/RKNN models are for. Thread roles and queues. The handler-to-method mapping is done by name (`imager-request-surface.md`, "Handler mapping"): 272 exact matches, 13 differences. Whether
+What the ONNX/RKNN models are for. The queues between threads (bodies not read). The handler-to-method mapping is done by name (`imager-request-surface.md`, "Handler mapping"): 272 exact matches, 13 differences. Whether
 `astrometry-engine` or `solve-field` ships on the unit, and its index files. The behaviour of the four ZWO libraries (specify by inputs and
 outputs). The RTSP code's origin (a ZWO class with 115 functions, probably own or a small library). Which remote-access features the app
 needs from the TUTK path, if any, for a LAN-only replacement.
