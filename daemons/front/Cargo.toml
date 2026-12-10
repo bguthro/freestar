@@ -1,0 +1,26 @@
+[package]
+name = "freestar-front"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Freestar's front for TCP 4700: the signed handshake and rpc1 encryption with clients, plain JSON to the stock imager"
+
+[lib]
+name = "freestar_front"
+path = "src/lib.rs"
+
+[[bin]]
+name = "freestar-front"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+# the handshake, key envelope and rpc1 records live in the shared crate
+seestar-crypto = { path = "../seestar-crypto" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
