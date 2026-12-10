@@ -385,6 +385,28 @@ guest-mode switch; with guest mode off, every client uses the main table.
 Observed difference to report: the spec counts the main table at 269 names (264 in the 32-bit build); the v3.5.0 table has 275. The extra
 entries are catalog methods, so the spec's counts may describe an older 32-bit build than v3.5.0.
 
+## Guest mode
+
+READ (v3.5.0: `set_setting`, `SetSettingGuest`, `LoadSetting`, `init_guest_mode`, `switch_guest_mode`, `guest_mode_set_master`, `is_master_cli`),
+compared with the spec (`control/session-handshake/verification-and-roles.md` R35 to R37a), which this build matches:
+
+- **Switch.** Guest mode is `set_setting {"guest_mode": <bool>}` on the main table. The imager also loads it at start-up from the setting
+  `setting2/imager/simulate/guest_enable` (default off). On a dual-camera model the main process relays the same `set_setting` to the aux process.
+- **Effect.** `init_guest_mode` sets the flag only on the control servers (4700 and 4702) and sets the connection cap: **2** distinct
+  clients with guest mode off, **8** with it on (spec R35).
+- **Turning it off** is master-only; it then closes every connected non-master client. **Master claiming** is `set_setting {"master_cli": true}`
+  (release with `false`) and works only with guest mode on, when there is no master or the caller is the master, and never for a local
+  connection; the error codes are 210 (guest mode off), 300 (not allowed) and 200 (spec R37a; the binary's `guest_mode_set_master` returns 210 and 300 as described).
+  The master is identified by the client UUID the client sets (`cli_uuid`, with `cli_name`), not by address; a non-master `set_setting` is
+  limited to those identity members, which is what `set_setting_guest` is for.
+- **What a replacement must keep:** the default off; the 2 and 8 caps; the five-request guest table; master claim and release with their
+  error codes; `Client` events listing names, master index and `is_master`; closing guests when guest mode goes off; and, on a front
+  that relays to the stock imager, passing `set_setting` guest and master changes through unchanged so the stock imager's state and
+  the front's agree (or keeping that state in one place).
+
+Local connections (our daemons on 127.0.0.1) always use the main table and are never counted as guests, so Freestar's own daemons are
+unaffected by guest mode.
+
 ## Dependencies between subsystems
 
 INFERRED. Camera, stacking and focus need the sensor path (`imager-camera-path.md`, not yet written). Mount and motion go through the
@@ -413,4 +435,4 @@ READ: catalog at `cb1c987`. OBSERVED: none new this pass. The grouping has not b
 
 ## Still unknown
 
-How guest mode is switched on and by whom (`switch_guest_mode`'s callers); the process-type split (`g_proc_type`) and the second imager process; frequency of each method in a real session; the events each stage must emit to keep the app working.
+Whether the guest and master state survives a restart beyond the start-up setting (the stored master MAC, spec R37); frequency of each method in a real session; the events each stage must emit to keep the app working.
