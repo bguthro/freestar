@@ -50,7 +50,7 @@ So raw capture through `rkcif` is open end to end; anything through the ISP is v
 
 ## Trace window
 
-**Run 2026-12-10, owner-approved; did not reach the camera.** Scope indoors and parked, unit on Freestar (Debian 13, kernel 4.19.111).
+**First run 2026-12-10, owner-approved; did not reach the camera.** Scope indoors and parked, unit on Freestar (Debian 13, kernel 4.19.111).
 Debian trixie's armhf `strace` 6.13 (libc only) was copied to `/tmp` (tmpfs) and attached to `zwoair_imager` with
 `-f -tt -s 24 -e trace=ioctl,openat,mmap,read,write`; it ran about 48 seconds and was then stopped; all files were removed from the unit
 afterwards, and the raw trace stays in the session scratchpad.
@@ -71,12 +71,44 @@ OBSERVED, in order:
    8-byte argument) 167 times each, about 3.5 per second; a 24-byte `read` loop on `/dev/iio:device1` (the IMU); network `SIOCGIF*` queries;
    battery reads of `/sys/class/power_supply/bq25890-charger/temp` failing every second (file absent under Freestar).
 
-Questions still unanswered by a trace: the video nodes and pixel formats in use, the `VIDIOC_REQBUFS` count, sensor `VIDIOC_S_CTRL` use and
-the requested frame rate.
+**Second run, 2026-12-10 08:40, with a verified client: captured the live-view pipeline.** Same strace (adding `close`), 4700 client doing
+`get_verify_str` and `verify_client` with the compatibility key. The imager (firmware 10.03, `firmware_ver_int` 3003) answered with a
+`key_envelope` (RSA-OAEP-SHA256-wrapped AES-128-GCM key, HKDF-SHA256, message format `rpc1`), and every later request had to be sent
+encrypted as `rpc1:` lines (seestar_alp's `device/rpc_crypto.py` does this); a plaintext request after verification resets the connection.
+`iscope_start_view {"mode":"scenery"}` then `iscope_stop_view` 16 s later both returned 0, `test_connection` answered every 5 s throughout,
+no stall. Afterwards the imager was restarted (`kill -TERM`; the supervisor relaunched it in seconds) and magnetometer data resumed. The
+restart made the imager try a crash-report upload, which failed (`smbclient not found`), so nothing left the unit.
+
+OBSERVED pipeline (node names from sysfs):
+
+| step | node | calls | format and buffers |
+|---|---|---|---|
+| sensor | `v4l-subdev2` `m00_f_imx462 5-001a` | `VIDIOC_S_CTRL` x110: `EXPOSURE` 96 to 3375 lines, `ANALOGUE_GAIN` 3 to 133, `VBLANK` 45 to 2297, `HFLIP` and `VFLIP` 0 once; `QUERYCTRL`, `SUBDEV_G_FMT`, `G_FRAME_INTERVAL`; three private ioctls (`'V'` 0xc6, 0xc8, 0xc9, the Rockchip module ioctls) | auto-exposure was running: a write set (exposure, gain, vblank) about every 4 frames |
+| LVDS receiver | `v4l-subdev3` `rkcif-lvds-subdev` | `'V'` 0xc0 write, once per frame | |
+| raw capture | `video0` `stream_cif_mipi_id0` (and a CIF capture node opened at start-up, fd 16: `S_SELECTION`, `S_CROP` 0,0,1920,1080, `S_FMT`) | `REQBUFS` 4 MMAP, `EXPBUF`, `QBUF`/`DQBUF` | **SRGGB12, 1920x1080**, multiplanar capture |
+| ISP read-back | `video12` `rkisp_rawrd2_s` (`video11` `rawrd0_m` and `video13` `rawrd1_l` set up too) | `REQBUFS` 4 **DMABUF**, output | SRGGB12 1920x1080: CIF buffers handed to the ISP by dma-buf, no copy |
+| ISP 3A in/out | `video15` `rkisp-input-params`, `video14` `rkisp-statistics`, `video4` `rkcif-mipi-luma` | 4 MMAP each, one per frame | metadata queues for RKAIQ |
+| ISP subdevs | `v4l-subdev4` `rkisp-isp-subdev`, `v4l-subdev0` `rkispp-subdev` | `SUBDEV_S_FMT` | |
+| post-processor | `video23` `rkispp_input_params`, `video24` `rkispp-stats` | 4 MMAP each; `DQEVENT` per frame | |
+| output | `video19` `rkispp_scale0` | `REQBUFS` 4 MMAP | **NV12 1920x1080**, one plane, 3,110,400 bytes |
+| encoder | `/dev/mpp_service` | about one call per frame (strace names them `V4L2_SUBDEV_IR_TX_NOTIFY`, a number clash) | hardware H.264/H.265 for the live stream |
+| media graph | `/dev/media1`, `/dev/media2` | `MEDIA_IOC_ENUM_ENTITIES` / `ENUM_LINKS` | topology walk at start; no `SETUP_LINK` seen |
+
+`video6` `rkisp_selfpath` was opened but not used. Rate: 154 frames in 13.3 s on `video0`, `video12` and `video19` alike, about **11.6 fps**
+in a dark room (the vertical blanking stretched to 2297 lines by auto-exposure). Stop order: `STREAMOFF` and `REQBUFS 0` on every queue,
+encoder first. Every buffer queue has **4** buffers (this answers the anatomy's open V4L2 buffer count).
+
+For a replacement: the live-view path is sensor, CIF raw SRGGB12, dma-buf into the ISP, ISP post-processor NV12, MPP encode. Exposure and
+gain are plain V4L2 controls on the sensor subdev, so manual capture can drive `V4L2_CID_EXPOSURE`, `V4L2_CID_ANALOGUE_GAIN` and
+`V4L2_CID_VBLANK` directly, and a raw stacking frame can be taken from `video0` without the ISP at all. Scenery view runs RKAIQ
+auto-exposure; star modes were not traced.
+
+Questions still unanswered: star-mode capture (manual exposure, long frames, whether the ISP is bypassed); the fd 16 node's name; the
+private module ioctls' payloads.
 
 ## Evidence
 
-OBSERVED: sysfs names above; the trace window results (idle only). READ: driver spec and imager strings. INFERRED: everything about topology choices and the exposure path.
+OBSERVED: sysfs names above; both trace runs (idle, then scenery live view). READ: driver spec and imager strings. INFERRED: everything about topology choices and the exposure path.
 
 ## Still unknown
 
