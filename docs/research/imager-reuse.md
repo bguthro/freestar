@@ -17,6 +17,28 @@ a non-commercial or no-redistribution clause. When reuse is not possible, implem
 ZWO libraries (`libstar_detection`, `libstar_match`, `libzhistogram`, `libsensor_tilt`) are never reused, only specified by behaviour.
 The target is armv7 Linux with 512 MB-class memory, so pure Rust or small C libraries beat large frameworks.
 
+## Outside projects checked (2026-12-10)
+
+- **sidneycadot/ZWO-ASI-ReverseEngineering** (public domain, inactive). A 2015 study of the USB protocol of one ZWO desktop camera
+  (ASI120MM-S, Aptina MT9M034 sensor) and its `libASICamera2` SDK; it also commits ZWO's SDK binaries. **Not usable**: the S50's camera is
+  an IMX462 on the RV1126's own LVDS/ISP path, with no USB camera and no `libASICamera2`. Nothing in it applies, and we must not take the
+  ZWO binaries it carries.
+- **mconsidine/diofinder** (GPL-3.0, same licence as Freestar, active). A Raspberry Pi plate-solving finder: camera process, solver
+  process, Flask web UI, LX200 output, three-point polar alignment, dark/hot-pixel handling, OTA. Useful parts, in order:
+  1. **Plate solver.** Its solver stack is Rust: `mconsidine/olive-solve` (Apache-2.0; a Rust port of cedar-solve/tetra3; the `tetra3`
+     crate is plain Rust, the Python binding is a separate crate) and `mconsidine/sycamore-extract` (Apache-2.0 star extractor; pyo3 is
+     not optional in its `Cargo.toml`, so using it from Rust needs a small feature-gate patch). This is a credible alternative to packaging
+     astrometry.net for stage 2: in-process, a hint-seeded solve takes about 10 ms, no index-file daemon. **Open risk:** diofinder solves
+     a 13.5 degree field; the S50 field is about 1.3 by 0.7 degrees, which needs a much deeper star database (Gaia-derived, CC BY-SA 3.0
+     IGO, attribution required). A test on a saved S50 frame with a narrow-field database is the deciding experiment; the mount
+     position as the attitude hint should help.
+  2. **Polar alignment geometry** (`polar.py`, about 200 lines): fit the RA axis through three solves, then split the error into azimuth and
+     altitude for a given latitude. Same method the stock three-point routine uses; read it as a check on our own implementation.
+  3. **Patterns:** a lock-free triple-buffer frame slot between camera and solver, a dark-frame fast path (skip frames with peak under 20
+     ADU), a solver-hang watchdog, FOV self-calibration. Ideas only; the camera side (picamera2/libcamera) does not apply to the RV1126.
+  Not wanted: its Python runtime (Freestar daemons are Rust), its LX200 server (the app speaks the Seestar protocol).
+- Both projects are young (olive-solve and sycamore have no outside users yet); pin by commit and run their tests in our build.
+
 ## Plate solving
 
 The stock imager appears to run **astrometry.net** (BSD-3-Clause) as a separate `astrometry-engine` process. Reusing the same engine,
