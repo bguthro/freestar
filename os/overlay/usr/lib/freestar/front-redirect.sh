@@ -16,9 +16,13 @@ case "${1:-}" in
     ;;
   del)
     while ipt -D 2>/dev/null; do :; done
-    if ipt -C 2>/dev/null; then
-      echo "front-redirect: the 4700 redirect is still in place; outside 4700 may reach a closed port" >&2
-    fi
+    # -C exits 1 only when the rule is gone; 0 is a rule left behind, anything else (the lock still held) is unknown
+    ipt -C 2>/dev/null
+    case $? in
+      1) ;;
+      0) echo "front-redirect: the 4700 redirect is still in place; outside 4700 may reach a closed port" >&2 ;;
+      *) echo "front-redirect: could not confirm the 4700 redirect is gone; outside 4700 may reach a closed port" >&2 ;;
+    esac
     ;;
   *)
     echo "usage: front-redirect.sh add|del" >&2
