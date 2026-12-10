@@ -7,8 +7,10 @@ classification gives to Freestar, on **loopback TCP 4706**. Everything else stay
 - Plan: `docs/superpowers/plans/2026-12-10-system-methods.md`.
 - Classification and its schema: `classification.json` and `docs/validation/system-classification.md`.
 
-Status: the core (Task 3) and the five `answer` handlers (Task 4) are built and host-tested. No `write_through`
-handler is registered yet, so those methods reply 103 `not built`. It has not been run on the unit.
+Status: the core (Task 3), the five `answer` handlers (Task 4) and the `set_setting` write-through (Task 5) are built
+and host-tested. `set_setting` stores `lang` and `beep_volume` as received, replies result int 0 and sends no event
+(stock already sent `Setting`); an unowned member gets 105, params that are not a member object get 102, and nothing is
+stored. It has not been run on the unit.
 
 ## Wire
 
