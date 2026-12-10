@@ -19,6 +19,8 @@ use std::time::{Duration, Instant};
 const TEST_PRIVATE: &str = include_str!("../../seestar-crypto/src/testdata/signed-test-key.pem");
 const TEST_PUBLIC: &str = include_str!("../../seestar-crypto/src/testdata/signed-test-key.pub.pem");
 const WAIT: Duration = Duration::from_secs(5);
+/// A short receive-idle time, so the idle tests run fast.
+const IDLE: Duration = Duration::from_millis(300);
 
 /// A stand-in for the imager: answers each request line `{"jsonrpc","method","id","code":0,"result":"echo:<method>"}`
 /// (method `slow` after 2 s), keeps a write handle per connection so a test can push events, and reports each EOF.
@@ -248,7 +250,7 @@ fn refused_client_that_spoke_first_still_reads_the_alert() {
 #[test]
 fn unverified_client_is_closed_after_idle() {
     let up = FakeUpstream::start();
-    let mut c = Client::connect(front_with(up.addr, ServeOptions { unverified_idle: Duration::from_millis(300) }));
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE }));
     // lines keep it open past the idle time
     for _ in 0..4 {
         std::thread::sleep(Duration::from_millis(150));
@@ -262,12 +264,45 @@ fn unverified_client_is_closed_after_idle() {
 }
 
 #[test]
-fn verified_client_is_not_closed_when_idle() {
+fn verified_client_is_closed_after_idle() {
     let up = FakeUpstream::start();
-    let mut c = Client::connect(front_with(up.addr, ServeOptions { unverified_idle: Duration::from_millis(300) }));
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE }));
     let mut s = c.handshake();
-    std::thread::sleep(Duration::from_millis(800));
+    // a sealed request renews the timer as any received bytes do
     assert_eq!(c.call(&mut s, 10, "test_connection")["result"], "echo:test_connection");
+    let t0 = Instant::now();
+    c.expect_closed();
+    let quiet = t0.elapsed();
+    assert!(quiet >= Duration::from_millis(250), "closed after only {quiet:?} of silence");
+    assert!(quiet < Duration::from_secs(2), "closed only after {quiet:?}");
+}
+
+#[test]
+fn verified_client_sending_heartbeats_stays_open() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE }));
+    let mut s = c.handshake();
+    for id in 10..20 {
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(c.call(&mut s, id, "test_connection")["result"], "echo:test_connection");
+    }
+}
+
+#[test]
+fn any_received_bytes_renew_the_idle_timer() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE }));
+    // one line trickled a byte at a time over more than twice the idle time: never a complete line, never silent
+    let line = br#"{"id":5,"method":"test_connection"}"#;
+    for b in &line[..10] {
+        c.w.write_all(std::slice::from_ref(b)).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    c.w.write_all(&line[10..]).unwrap();
+    c.w.write_all(b"\r\n").unwrap();
+    let r: Value = serde_json::from_str(&c.recv()).unwrap();
+    assert_eq!(r["result"], "echo:test_connection");
+    c.ping();
 }
 
 #[test]
