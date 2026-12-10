@@ -39,8 +39,8 @@ enum State {
 pub struct ClientSession {
     key: Arc<RsaPublicKey>,
     state: State,
-    /// Serialized ids of requests forwarded in plaintext, whose replies keep that format (R39).
-    awaiting: VecDeque<String>,
+    /// Serialized id and method of requests forwarded in plaintext, whose replies keep that format (R39).
+    awaiting: VecDeque<(String, String)>,
     #[cfg(test)]
     fixed: Option<(String, [u8; 48])>,
 }
@@ -60,6 +60,74 @@ fn elements(v: &Value) -> Option<Vec<&Value>> {
         Value::Object(_) => Some(vec![v]),
         _ => None,
     }
+}
+
+/// Reads a request line only to see whether an object (the line itself, or a batch element) repeats `method` or `id`:
+/// serde_json's `Value` keeps the last of two equal keys, but the imager may act on the first (R34 rejects these).
+struct KeyCheck {
+    top: bool,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for KeyCheck {
+    type Value = ();
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for KeyCheck {
+    type Value = ();
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a JSON value")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        let (mut method, mut id) = (false, false);
+        while let Some(k) = map.next_key::<String>()? {
+            let seen = match k.as_str() {
+                "method" => &mut method,
+                "id" => &mut id,
+                _ => &mut false,
+            };
+            if std::mem::replace(seen, true) {
+                return Err(serde::de::Error::custom("duplicated key"));
+            }
+            map.next_value::<serde::de::IgnoredAny>()?;
+        }
+        Ok(())
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        if self.top {
+            while seq.next_element_seed(KeyCheck { top: false })?.is_some() {}
+        } else {
+            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+        }
+        Ok(())
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_str<E>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+    fn visit_unit<E>(self) -> Result<(), E> {
+        Ok(())
+    }
+}
+
+/// True if no request object in `text` repeats `method` or `id`.
+fn no_duplicate_keys(text: &str) -> bool {
+    use serde::de::DeserializeSeed;
+    let mut d = serde_json::Deserializer::from_str(text);
+    KeyCheck { top: true }.deserialize(&mut d).and_then(|_| d.end()).is_ok()
 }
 
 /// `text` as one line toward the imager: trailing line breaks dropped, and JSON spread over several lines re-written
@@ -189,6 +257,9 @@ impl ClientSession {
             return vec![Out::Close("record is not one request line")];
         };
         if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            if !no_duplicate_keys(&text) {
+                return vec![Out::Close("duplicated method or id")];
+            }
             if method_of(&v).is_some_and(is_handshake) {
                 return self.handshake(&v);
             }
@@ -199,7 +270,7 @@ impl ClientSession {
             }
             // a sealed request's reply is sealed (R39), even if a plaintext request with the same id is still awaited
             for id in elements(&v).unwrap_or_default().iter().filter_map(|e| e.get("id")).map(Value::to_string) {
-                self.awaiting.retain(|a| *a != id);
+                self.awaiting.retain(|(a, _)| *a != id);
             }
         }
         vec![Out::ToUpstream(text.into_owned())]
@@ -211,6 +282,9 @@ impl ClientSession {
         let armed = self.verified();
         let refuse = || if armed { vec![Out::Close("plaintext request not allowed")] } else { vec![] };
         let Ok(v) = serde_json::from_str::<Value>(line) else { return refuse() };
+        if !no_duplicate_keys(line) {
+            return refuse();
+        }
         if method_of(&v).is_some_and(is_handshake) {
             return self.handshake(&v);
         }
@@ -219,19 +293,19 @@ impl ClientSession {
         if !elems.iter().all(|e| method_of(e).is_some_and(allowed)) {
             return refuse();
         }
-        let Some(line) = one_line(line) else { return refuse() };
         for e in &elems {
-            match e.get("id") {
-                None | Some(Value::Null) => {}
-                Some(id) => {
+            match (e.get("id"), method_of(e)) {
+                (None | Some(Value::Null), _) | (_, None) => {}
+                (Some(id), Some(m)) => {
                     if self.awaiting.len() == MAX_AWAITING {
                         self.awaiting.pop_front();
                     }
-                    self.awaiting.push_back(id.to_string());
+                    self.awaiting.push_back((id.to_string(), m.to_owned()));
                 }
             }
         }
-        vec![Out::ToUpstream(line.into_owned())]
+        // the imager gets exactly what was checked, written compactly on one line
+        vec![Out::ToUpstream(v.to_string())]
     }
 
     /// `get_verify_str` or `verify_client`, answered in plaintext (R39) whatever format it arrived in.
@@ -265,17 +339,22 @@ impl ClientSession {
         reply_ok(method, &id, &serde_json::json!({ "key_envelope": envelope.json }))
     }
 
-    /// True if `v` is a reply to requests forwarded in plaintext (every element's id awaited); those ids are consumed.
+    /// True if `v` is a reply to requests forwarded in plaintext: every element carries an awaited id and the same
+    /// `method` as that request (a reply without `method` is not matched). Those entries are consumed.
     fn take_awaited(&mut self, v: &Value) -> bool {
         let Some(elems) = elements(v).filter(|e| !e.is_empty()) else { return false };
-        let Some(ids) = elems.iter().map(|e| e.get("id").map(Value::to_string)).collect::<Option<Vec<_>>>() else {
+        let Some(keys) = elems
+            .iter()
+            .map(|e| Some((e.get("id")?.to_string(), method_of(e)?.to_owned())))
+            .collect::<Option<Vec<_>>>()
+        else {
             return false;
         };
-        if !ids.iter().all(|i| self.awaiting.contains(i)) {
+        if !keys.iter().all(|k| self.awaiting.contains(k)) {
             return false;
         }
-        for i in &ids {
-            if let Some(pos) = self.awaiting.iter().position(|a| a == i) {
+        for k in &keys {
+            if let Some(pos) = self.awaiting.iter().position(|a| a == k) {
                 self.awaiting.remove(pos);
             }
         }

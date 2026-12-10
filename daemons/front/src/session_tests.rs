@@ -196,7 +196,7 @@ fn unverified_test_connection_reply_goes_back_and_other_upstream_lines_are_dropp
     s.from_client(r#"{"id":"t","method":"test_connection"}"#);
     assert_eq!(s.from_upstream(r#"{"Event":"PiStatus","temp":30}"#), vec![]);
     assert_eq!(s.from_upstream(r#"{"id":8,"code":0}"#), vec![]);
-    let reply = r#"{"result":"server connected!","code":0,"id":"t"}"#;
+    let reply = r#"{"method":"test_connection","result":"server connected!","code":0,"id":"t"}"#;
     assert_eq!(s.from_upstream(reply), vec![Out::ToClient(reply.into())]);
     // answered once only
     assert_eq!(s.from_upstream(reply), vec![]);
@@ -320,7 +320,7 @@ fn plain_batch_of_allowlisted_methods_is_forwarded_and_its_reply_goes_plain() {
     let (mut s, _c) = armed();
     let line = r#"[{"id":21,"method":"test_connection"},{"id":22,"method":"pi_get_ap"}]"#;
     assert_eq!(s.from_client(line), vec![Out::ToUpstream(line.into())]);
-    let reply = r#"[{"code":0,"id":21},{"code":0,"id":22}]"#;
+    let reply = r#"[{"method":"test_connection","code":0,"id":21},{"method":"pi_get_ap","code":0,"id":22}]"#;
     assert_eq!(s.from_upstream(reply), vec![Out::ToClient(reply.into())]);
 }
 
@@ -331,9 +331,12 @@ fn awaiting_plain_ids_are_bounded() {
         s.from_client(&format!(r#"{{"id":{i},"method":"test_connection"}}"#));
     }
     // id 0 was the oldest and fell out: its reply is sealed
-    let out = one_to_client(s.from_upstream(r#"{"code":0,"id":0}"#));
-    assert_eq!(c.open(&out).unwrap(), r#"{"code":0,"id":0}"#);
-    assert_eq!(s.from_upstream(r#"{"code":0,"id":64}"#), vec![Out::ToClient(r#"{"code":0,"id":64}"#.into())]);
+    // (the reply carries no allowlisted method of its own: id 0 has no id-less event path either)
+    let r0 = r#"{"method":"test_connection","code":0,"id":0}"#;
+    let out = one_to_client(s.from_upstream(r0));
+    assert_eq!(c.open(&out).unwrap(), r0);
+    let r64 = r#"{"method":"test_connection","code":0,"id":64}"#;
+    assert_eq!(s.from_upstream(r64), vec![Out::ToClient(r64.into())]);
 }
 
 #[test]
@@ -363,4 +366,67 @@ fn a_sealed_request_reusing_an_awaited_id_gets_a_sealed_reply() {
     s.from_client(&c.seal(r#"{"id":40,"method":"get_device_state"}"#).unwrap());
     let reply = r#"{"code":0,"id":40}"#;
     assert_eq!(c.open(&one_to_client(s.from_upstream(reply))).unwrap(), reply);
+}
+
+#[test]
+fn duplicate_method_or_id_is_dropped_when_unverified() {
+    let mut s = fixed();
+    for line in [
+        r#"{"id":1,"method":"get_device_state","method":"test_connection"}"#,
+        r#"{"id":1,"id":2,"method":"test_connection"}"#,
+        r#"[{"id":1,"method":"test_connection"},{"id":2,"method":"pi_get_time","method":"test_connection"}]"#,
+        r#"{"id":1,"method":"get_device_state","meth\u006fd":"test_connection"}"#,
+    ] {
+        assert_eq!(s.from_client(line), vec![], "{line}");
+    }
+}
+
+#[test]
+fn duplicate_method_or_id_closes_when_armed() {
+    for line in [
+        r#"{"id":1,"method":"get_device_state","method":"test_connection"}"#,
+        r#"{"id":1,"id":2,"method":"test_connection"}"#,
+        r#"[{"id":1,"method":"pi_get_ap"},{"id":2,"method":"pi_get_time","method":"pi_get_ap"}]"#,
+    ] {
+        let (mut s, mut c) = armed();
+        assert!(is_close(&s.from_client(line)), "{line}");
+        let (mut s, _c2) = armed();
+        assert!(is_close(&s.from_client(&c.seal(line).unwrap())), "sealed {line}");
+    }
+}
+
+#[test]
+fn plain_requests_are_forwarded_as_checked() {
+    let mut s = fixed();
+    let out = s.from_client(r#"{ "id" : 1 , "method" : "test_connection" }"#);
+    assert_eq!(out, vec![Out::ToUpstream(r#"{"id":1,"method":"test_connection"}"#.into())]);
+}
+
+#[test]
+fn sealed_reply_stays_sealed_when_a_plain_request_reuses_its_id() {
+    let (mut s, mut c) = armed();
+    s.from_client(&c.seal(r#"{"id":7,"method":"get_device_state"}"#).unwrap());
+    s.from_client(r#"{"id":7,"method":"test_connection"}"#);
+    let reply = r#"{"jsonrpc":"2.0","method":"get_device_state","result":{},"code":0,"id":7}"#;
+    assert_eq!(c.open(&one_to_client(s.from_upstream(reply))).unwrap(), reply);
+    let plain = r#"{"jsonrpc":"2.0","method":"test_connection","result":"server connected!","code":0,"id":7}"#;
+    assert_eq!(s.from_upstream(plain), vec![Out::ToClient(plain.into())]);
+}
+
+#[test]
+fn reply_without_method_to_an_awaited_id_stays_sealed() {
+    let (mut s, mut c) = armed();
+    s.from_client(r#"{"id":8,"method":"test_connection"}"#);
+    let reply = r#"{"code":0,"id":8}"#;
+    assert_eq!(c.open(&one_to_client(s.from_upstream(reply))).unwrap(), reply);
+}
+
+#[test]
+fn sealed_reply_is_not_sent_plain_after_a_re_handshake() {
+    let (mut s, mut c) = armed();
+    s.from_client(&c.seal(r#"{"id":7,"method":"get_device_state"}"#).unwrap());
+    s.from_client(r#"{"id":1,"method":"get_verify_str"}"#);
+    s.from_client(r#"{"id":7,"method":"test_connection"}"#);
+    let reply = r#"{"jsonrpc":"2.0","method":"get_device_state","result":{},"code":0,"id":7}"#;
+    assert_eq!(s.from_upstream(reply), vec![]);
 }
