@@ -339,9 +339,7 @@ last items is INFERRED):
   firmware would.
 - **Handler-shaped functions with no catalog method (27):** mostly internal status printers or helpers (`Print...State`, `FormatStorage`,
   `parse_id`, `append_photometry_json_double`). `set_plan_func` and `set_setting_guest` do not occur as strings, so they are internal helpers,
-  not requests. `scan_iscope`, `GetSetting` and `get_pcbid` do occur as exact strings, so they may be wire names the catalog lacks (report
-  `scan_iscope` and `get_pcbid` to `seestar-spec` as possible gaps; `GetSetting` may only be a log label). Which ones are reachable on 4700
-  needs the registration table, which grep over the function bodies did not show (the table is data).
+  not requests. `scan_iscope`, `GetSetting` and `get_pcbid` do occur as exact strings, so they may be wire names the catalog lacks (the registration table below shows none of them is a request).
 
 Catalog methods with no handler / handlers with no catalog method (full lists):
 
@@ -351,6 +349,24 @@ Catalog methods with no imager handler (relayed to the guider, or built under an
 Imager handlers with no catalog method (undocumented in the spec):
 `CheckRelayReq2Slave` @0x00053c74, `FormatFileList` @0x0035e0b4, `FormatStorage` @0x00073d34, `FormatViewPlan` @0x003de2d4, `GetSetting` @0x0008dee4, `PrintAutoGotoInfo` @0x001075f4, `PrintBatchStackState` @0x0035ead0, `PrintCenterPixel` @0x00114ec0, `PrintCheckPhotoMetry` @0x001a9698, `PrintClibLoc` @0x0007371c, `PrintMakeHPCStatus` @0x0038f9ec, `PrintPlanetStackState` @0x002d4450, `PrintRtspState` @0x000f1840, `PrintState` @0x00100928, `PrintVerInfo` @0x00081444, `append_photometry_json_double` @0x00053a38, `get_pcbid` @0x0007563c, `parse_id` @0x00050abc, `pi_get_AP` @0x0005d6e4, `pi_set_AP` @0x000986e0, `printState` @0x003ced90, `print_plan_state` @0x003e03d8, `print_target_state` @0x003dae00, `response_save_error` @0x000563e0, `scan_iscope` @0x00199778, `set_plan_func` @0x0008cfc4, `set_setting_guest` @0x00061128
 
+
+## Registration table
+
+READ (`tools/research/imager_regtable.py`: ELF data segment plus decompiled file names; no body read). The imager registers its requests in
+two tables of 8-byte entries (a pointer to the wire-name string, the handler's address):
+
+- **Main table, 275 entries** at data address `0xa0e9e0`. Its names are **exactly the 275 catalog methods that have a handler**; nothing in the
+  table is missing from the catalog. The 10 catalog methods not in it are `get_verify_str` and `verify_client` (answered by the port-level check)
+  and the eight absent from this build (previous section). Entries whose handler symbol differs from the wire name: `get_pcdid` (handler `get_pcbid`),
+  `pi_get_ap` (handler `pi_get_AP`), `pi_set_ap` (handler `pi_set_AP`).
+- **Guest table, 5 entries** at `0xa0f280`: `get_device_state`, `get_phone_list`, `set_setting` (handler `set_setting_guest`), `test_connection`,
+  `iscope_get_app_state`. INFERRED: the small set served to clients that are not verified; it resolves `set_setting_guest`, which is a
+  wire-name `set_setting` with a restricted handler. The spec's `secure-communication.md` should say which requests an unverified client may make.
+
+Consequences. The spec catalog is complete for the S50 v3.5.0 main table: **no undocumented request exists there**, so `scan_iscope`, `GetSetting`
+and `get_pcbid` are not requests (they are internal; `get_pcbid` is the handler for `get_pcdid`) and are no gap to report. A replacement imager
+for this build answers 275 requests plus the two handshake methods, with a five-request guest subset; the whole table, the unverified-client
+behaviour included, is now a checklist.
 
 ## Dependencies between subsystems
 
@@ -380,4 +396,4 @@ READ: catalog at `cb1c987`. OBSERVED: none new this pass. The grouping has not b
 
 ## Still unknown
 
-Whether `scan_iscope`, `get_pcbid` and `GetSetting` are reachable requests (needs the registration table); frequency of each method in a real session; the events each stage must emit to keep the app working.
+Which clients the guest table applies to (the secure-communication switch); frequency of each method in a real session; the events each stage must emit to keep the app working.
