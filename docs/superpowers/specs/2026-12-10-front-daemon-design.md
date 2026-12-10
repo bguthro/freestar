@@ -88,7 +88,8 @@ by a filter rule, or simply accepted the same way (builder's call, see Open item
    spec R16, R30, R38), and reply
    with `key_envelope {version 1, wrap, kdf, cipher, msg_fmt "rpc1", data}`; on failure reply 207 (as the guider bridge does).
    Forward `test_connection` only; drop anything else and log it, as the stock imager does (`client_verified error`); close after 15 s
-   idle.
+   idle. (Amended at the final review: the 15 s receive-idle close applies in every state, verified or not, and any received bytes
+   renew it, per spec `session-handshake/liveness-and-ordering.md` R40, R41.)
 4. **Armed state.** Each inbound line is either an `rpc1:` record (decrypt, check sequence and tag, forward the plaintext line upstream) or a
    plaintext request whose every method is on the spec R34 list (forward as is, remember its id so the reply goes back plain). Any other
    plaintext, a bad record, a replay or a size violation closes the connection (spec R35). Batches (a JSON array) are forwarded as one line.

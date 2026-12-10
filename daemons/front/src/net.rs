@@ -21,13 +21,14 @@ const UPSTREAM_CONNECT: Duration = Duration::from_secs(2);
 const WRITE_STALL: Duration = Duration::from_secs(30);
 
 pub struct ServeOptions {
-    /// An unverified client that sends no complete line for this long is closed. Verified sessions never idle out.
-    pub unverified_idle: Duration,
+    /// A client that sends no bytes for this long is closed, verified or not (seestar-spec
+    /// `spec/control/session-handshake/liveness-and-ordering.md` R40, R41). Any received bytes renew it.
+    pub idle: Duration,
 }
 
 impl Default for ServeOptions {
     fn default() -> Self {
-        ServeOptions { unverified_idle: Duration::from_secs(15) }
+        ServeOptions { idle: Duration::from_secs(15) }
     }
 }
 
@@ -49,7 +50,7 @@ impl Drop for Slot {
 pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, opts: ServeOptions) -> io::Result<()> {
     let active = Arc::new(AtomicUsize::new(0));
     let drainers = Arc::new(AtomicUsize::new(0));
-    let idle = opts.unverified_idle;
+    let idle = opts.idle;
     for conn in listener.incoming() {
         let client = match conn {
             Ok(c) => c,
@@ -162,10 +163,6 @@ impl Shared {
         }
         Some(up)
     }
-
-    fn verified(&self) -> bool {
-        self.session.lock().unwrap_or_else(|e| e.into_inner()).0.verified()
-    }
 }
 
 fn write_line(w: &mut TcpStream, line: &str) -> io::Result<()> {
@@ -206,7 +203,7 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
         let mut r = BufReader::new(up_r);
         let mut line = Vec::new();
         loop {
-            match read_line(&mut r, &mut line, None) {
+            match read_line(&mut r, &mut line) {
                 Ok(true) => {
                     let text = String::from_utf8_lossy(&line);
                     if sh.step(|s| s.from_upstream(&text)).is_none() {
@@ -222,12 +219,15 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
         shared.close("no thread for the imager side");
     }
 
-    // the client side, on this thread
+    // the client side, on this thread. The read timeout bounds each wait for bytes, so any received bytes renew it
+    // (R40), whether or not they complete a line, and a silent client is closed in every state (R41).
+    if let Err(e) = shared.client.set_read_timeout(Some(idle)) {
+        shared.close(format!("cannot set the idle timeout: {e}"));
+    }
     let mut r = BufReader::new(client_r);
     let mut line = Vec::new();
     loop {
-        let deadline = (!shared.verified()).then(|| Instant::now() + idle);
-        match read_line(&mut r, &mut line, deadline) {
+        match read_line(&mut r, &mut line) {
             Ok(true) => {
                 let text = String::from_utf8_lossy(&line);
                 // imager writes happen outside the lock: only this thread writes there, so their order holds, and a
@@ -239,7 +239,7 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
             }
             Ok(false) => break shared.close("client closed"),
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                break shared.close("idle before verification")
+                break shared.close("idle: no bytes received")
             }
             Err(e) => break shared.close(format!("client read: {e}")),
         }
@@ -251,18 +251,11 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
 }
 
 /// Reads one line into `line` (its CRLF kept; the session strips it). Ok(false) at EOF, a partial line discarded. A
-/// line longer than `MAX_LINE` plus CRLF is an `InvalidData` error; reaching `deadline` is a `TimedOut` error.
-fn read_line(r: &mut BufReader<TcpStream>, line: &mut Vec<u8>, deadline: Option<Instant>) -> io::Result<bool> {
+/// line longer than `MAX_LINE` plus CRLF is an `InvalidData` error; the socket's read timeout running out with no
+/// bytes is a `WouldBlock` or `TimedOut` error.
+fn read_line(r: &mut BufReader<TcpStream>, line: &mut Vec<u8>) -> io::Result<bool> {
     line.clear();
     loop {
-        let timeout = match deadline {
-            None => None,
-            Some(d) => match d.checked_duration_since(Instant::now()).filter(|t| !t.is_zero()) {
-                Some(t) => Some(t),
-                None => return Err(ErrorKind::TimedOut.into()),
-            },
-        };
-        r.get_ref().set_read_timeout(timeout)?;
         let buf = match r.fill_buf() {
             Ok(b) => b,
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
