@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The front on an ephemeral port in front of a fake imager, driven by a client that signs with the throwaway test key.
+use base64::Engine;
+use freestar_front::config::Config;
+use freestar_front::net::{serve_with, ServeOptions, MAX_LINE};
+use rsa::pkcs1v15::SigningKey;
+use rsa::pkcs8::DecodePrivateKey;
+use rsa::signature::{SignatureEncoding, Signer};
+use rsa::{Oaep, RsaPrivateKey};
+use seestar_crypto::{Role, Session};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+// throwaway test keypair, not ZWO's
+const TEST_PRIVATE: &str = include_str!("../../seestar-crypto/src/testdata/signed-test-key.pem");
+const TEST_PUBLIC: &str = include_str!("../../seestar-crypto/src/testdata/signed-test-key.pub.pem");
+const WAIT: Duration = Duration::from_secs(5);
+
+/// A stand-in for the imager: answers each request line `{"jsonrpc","method","id","code":0,"result":"echo:<method>"}`
+/// (method `slow` after 2 s), keeps a write handle per connection so a test can push events, and reports each EOF.
+struct FakeUpstream {
+    addr: SocketAddr,
+    conns: Arc<Mutex<Vec<TcpStream>>>,
+    closed: Receiver<()>,
+}
+
+impl FakeUpstream {
+    fn start() -> FakeUpstream {
+        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let addr = l.local_addr().unwrap();
+        let conns = Arc::new(Mutex::new(Vec::new()));
+        let (tx, closed) = channel();
+        let c = conns.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let s = s.unwrap();
+                c.lock().unwrap().push(s.try_clone().unwrap());
+                let tx: Sender<()> = tx.clone();
+                std::thread::spawn(move || echo(s, tx));
+            }
+        });
+        FakeUpstream { addr, conns, closed }
+    }
+
+    /// The `n`th connection the front opened, once it has been accepted.
+    fn conn(&self, n: usize) -> TcpStream {
+        let t0 = Instant::now();
+        loop {
+            if let Some(s) = self.conns.lock().unwrap().get(n) {
+                return s.try_clone().unwrap();
+            }
+            assert!(t0.elapsed() < WAIT, "the front never opened upstream connection {n}");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+fn echo(s: TcpStream, closed: Sender<()>) {
+    let mut w = s.try_clone().unwrap();
+    for line in BufReader::new(s).lines() {
+        let Ok(line) = line else { break };
+        let v: Value = serde_json::from_str(&line).unwrap();
+        let method = v["method"].as_str().unwrap_or_default().to_owned();
+        if method == "slow" {
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        let reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("echo:{method}")});
+        if w.write_all(format!("{reply}\r\n").as_bytes()).is_err() {
+            break;
+        }
+    }
+    let _ = closed.send(());
+}
+
+fn front_with(upstream: SocketAddr, opts: ServeOptions) -> SocketAddr {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = l.local_addr().unwrap();
+    let cfg = Config { listen_port: addr.port(), upstream, public_key: None, max_clients: 2 };
+    let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
+    std::thread::spawn(move || serve_with(l, cfg, key, opts));
+    addr
+}
+
+fn front(upstream: SocketAddr) -> SocketAddr {
+    front_with(upstream, ServeOptions::default())
+}
+
+struct Client {
+    r: BufReader<TcpStream>,
+    w: TcpStream,
+}
+
+impl Client {
+    fn connect(addr: SocketAddr) -> Client {
+        let s = TcpStream::connect(addr).unwrap();
+        s.set_read_timeout(Some(WAIT)).unwrap();
+        Client { w: s.try_clone().unwrap(), r: BufReader::new(s) }
+    }
+
+    fn send(&mut self, line: &str) {
+        self.w.write_all(format!("{line}\r\n").as_bytes()).unwrap();
+    }
+
+    /// The next line, without its CRLF; panics on EOF or timeout.
+    fn recv(&mut self) -> String {
+        let mut line = String::new();
+        let n = self.r.read_line(&mut line).expect("no line before the timeout");
+        assert!(n > 0, "the front closed the connection");
+        line.trim_end_matches(['\r', '\n']).to_owned()
+    }
+
+    /// Waits for the front to close the connection (EOF or reset); panics if a line or the timeout comes first.
+    fn expect_closed(&mut self) {
+        let mut buf = [0u8; 4096];
+        match self.r.read(&mut buf) {
+            Ok(0) => {}
+            Err(e) if e.kind() == ErrorKind::ConnectionReset => {}
+            Ok(n) => panic!("expected close, got {n} bytes: {:?}", String::from_utf8_lossy(&buf[..n])),
+            Err(e) => panic!("expected close, got {e}"),
+        }
+    }
+
+    /// `get_verify_str` answered by the front itself: proves the connection is alive and relayed.
+    fn ping(&mut self) {
+        self.send(r#"{"id":1,"method":"get_verify_str"}"#);
+        let r: Value = serde_json::from_str(&self.recv()).unwrap();
+        assert_eq!(r["code"], 0, "{r}");
+    }
+
+    /// The signed handshake; returns the client side of the rpc1 session.
+    fn handshake(&mut self) -> Session {
+        self.send(r#"{"id":1,"method":"get_verify_str"}"#);
+        let r: Value = serde_json::from_str(&self.recv()).unwrap();
+        let challenge = r["result"]["str"].as_str().unwrap().to_owned();
+        let private = RsaPrivateKey::from_pkcs8_pem(TEST_PRIVATE).unwrap();
+        let sig = SigningKey::<sha1::Sha1>::new(private.clone()).sign(challenge.as_bytes());
+        let sign = base64::engine::general_purpose::STANDARD.encode(sig.to_bytes());
+        self.send(&json!({"id": 2, "method": "verify_client", "params": {"sign": sign, "data": challenge}}).to_string());
+        let r: Value = serde_json::from_str(&self.recv()).unwrap();
+        assert_eq!(r["code"], 0, "{r}");
+        let data = r["result"]["key_envelope"]["data"].as_str().unwrap();
+        let data = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+        let label = format!("seestar-rpc-envelope-v1:{challenge}");
+        let secret = private.decrypt(Oaep::new_with_label::<sha2::Sha256, _>(label), &data).unwrap();
+        Session::new(&secret.try_into().unwrap(), Role::Client)
+    }
+
+    /// A sealed request and its sealed reply, opened.
+    fn call(&mut self, s: &mut Session, id: u64, method: &str) -> Value {
+        self.send(&s.seal(&json!({"id": id, "method": method}).to_string()).unwrap());
+        let line = self.recv();
+        assert!(line.starts_with("rpc1:"), "reply not sealed: {line}");
+        serde_json::from_str(&s.open(&line).unwrap()).unwrap()
+    }
+}
+
+#[test]
+fn handshake_then_encrypted_round_trip() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front(up.addr));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 10, "get_device_state");
+    assert_eq!(r["id"], 10);
+    assert_eq!(r["result"], "echo:get_device_state");
+    let r = c.call(&mut s, 11, "scope_get_equ_coord");
+    assert_eq!(r["result"], "echo:scope_get_equ_coord");
+}
+
+#[test]
+fn events_from_upstream_reach_the_client_sealed() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front(up.addr));
+    let mut s = c.handshake();
+    let event = r#"{"Event":"PiStatus","Timestamp":"12.000000001","temp":31.5}"#;
+    up.conn(0).write_all(format!("{event}\r\n").as_bytes()).unwrap();
+    let line = c.recv();
+    assert!(line.starts_with("rpc1:"), "event not sealed: {line}");
+    assert_eq!(s.open(&line).unwrap(), event);
+}
+
+#[test]
+fn third_client_gets_the_alert_and_is_closed() {
+    let up = FakeUpstream::start();
+    let addr = front(up.addr);
+    let mut a = Client::connect(addr);
+    let mut b = Client::connect(addr);
+    a.ping();
+    b.ping();
+    let mut c = Client::connect(addr);
+    let alert: Value = serde_json::from_str(&c.recv()).unwrap();
+    assert_eq!(alert["Event"], "Alert");
+    assert_eq!(alert["code"], 429);
+    assert_eq!(alert["Msg"], "Exceed the maximum number of connections");
+    c.expect_closed();
+    // the first two are untouched
+    a.ping();
+    b.ping();
+    // a slot comes back once a client has gone
+    drop(a);
+    let t0 = Instant::now();
+    loop {
+        let mut d = Client::connect(addr);
+        d.send(r#"{"id":1,"method":"get_verify_str"}"#);
+        let r: Value = serde_json::from_str(&d.recv()).unwrap();
+        if r.get("Event").is_none() {
+            assert_eq!(r["code"], 0, "{r}");
+            break;
+        }
+        assert!(t0.elapsed() < WAIT, "the slot was never released");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn unverified_client_is_closed_after_idle() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { unverified_idle: Duration::from_millis(300) }));
+    // lines keep it open past the idle time
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(150));
+        c.ping();
+    }
+    let t0 = Instant::now();
+    c.expect_closed();
+    let quiet = t0.elapsed();
+    assert!(quiet >= Duration::from_millis(250), "closed after only {quiet:?} of silence");
+    assert!(quiet < Duration::from_secs(2), "closed only after {quiet:?}");
+}
+
+#[test]
+fn verified_client_is_not_closed_when_idle() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { unverified_idle: Duration::from_millis(300) }));
+    let mut s = c.handshake();
+    std::thread::sleep(Duration::from_millis(800));
+    assert_eq!(c.call(&mut s, 10, "test_connection")["result"], "echo:test_connection");
+}
+
+#[test]
+fn upstream_close_closes_the_client() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front(up.addr));
+    let mut s = c.handshake();
+    c.call(&mut s, 10, "get_device_state");
+    up.conn(0).shutdown(std::net::Shutdown::Both).unwrap();
+    c.expect_closed();
+}
+
+#[test]
+fn client_close_closes_the_upstream() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front(up.addr));
+    let mut s = c.handshake();
+    c.call(&mut s, 10, "get_device_state");
+    drop(c);
+    up.closed.recv_timeout(WAIT).expect("the upstream connection stayed open");
+}
+
+#[test]
+fn upstream_unreachable_closes_the_client() {
+    let gone = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap();
+    let mut c = Client::connect(front(gone));
+    c.expect_closed();
+}
+
+#[test]
+fn line_at_the_limit_is_accepted() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front(up.addr));
+    c.ping();
+    // not JSON, so an unverified session drops it; the connection must survive
+    c.send(&"A".repeat(MAX_LINE));
+    c.ping();
+}
+
+#[test]
+fn long_line_over_limit_closes() {
+    assert_eq!(MAX_LINE, 5 + 4 * 2_097_204_usize.div_ceil(3));
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front(up.addr));
+    c.ping();
+    // the writer may see the reset part-way through: the front stops reading at the limit
+    let _ = c.w.write_all("A".repeat(MAX_LINE + 3).as_bytes());
+    c.expect_closed();
+}
+
+#[test]
+fn slow_upstream_does_not_block_other_clients() {
+    let up = FakeUpstream::start();
+    let addr = front(up.addr);
+    let mut a = Client::connect(addr);
+    let mut b = Client::connect(addr);
+    let mut sa = a.handshake();
+    let mut sb = b.handshake();
+    let slow = std::thread::spawn(move || a.call(&mut sa, 10, "slow"));
+    std::thread::sleep(Duration::from_millis(100));
+    let t0 = Instant::now();
+    assert_eq!(b.call(&mut sb, 11, "get_device_state")["result"], "echo:get_device_state");
+    assert!(t0.elapsed() < Duration::from_secs(1), "the other client waited {:?}", t0.elapsed());
+    assert_eq!(slow.join().unwrap()["result"], "echo:slow");
+}

@@ -17,6 +17,8 @@ path = "src/main.rs"
 serde_json = { version = "1", features = ["preserve_order"] }
 # the handshake, key envelope and rpc1 records live in the shared crate
 seestar-crypto = { path = "../seestar-crypto" }
+# READY=1 once the listener is bound (Type=notify)
+freestar-sdnotify = { path = "../sdnotify" }
 # for the RsaPublicKey type the sessions share; the same crate seestar-crypto already pulls in
 rsa = { version = "0.9", default-features = false, features = ["std"] }
 # to see duplicate keys, which serde_json's Value hides (already in the lock through serde_json)
