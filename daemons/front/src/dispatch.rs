@@ -9,8 +9,11 @@
 //! - **Write-through** requests go to stock first, keyed by the id's JSON text. Stock's reply with that id and method is
 //!   taken here: a non-zero `code` goes to the client; code 0 sends the same request to `freestar-system`, whose reply
 //!   the client gets. With no reply in time the client gets the stock timeout error, and stock's late reply is dropped.
-//! - A request carrying an id a write-through is waiting on is held until it completes, so the two replies cannot be
-//!   swapped; requests held behind it with the same id keep their order.
+//!   While stock still owes a reply to an earlier request with the same id and method (a stock-bound one, or a
+//!   timed-out write-through), a would-be write-through goes to stock plainly, so that reply cannot be taken for its own.
+//! - A request carrying an id a write-through is waiting on is held until the write-through completes, that is, until
+//!   the client has its final reply (from stock, or from `freestar-system` after stock's code 0), so the replies cannot
+//!   be swapped; requests held behind it with the same id keep their order.
 //!
 //! All upstream writes happen under one lock, so the lines to each target keep their order whichever thread sends them.
 //! Lines for the client are returned as `Act`s and carried out by the caller after the lock is released. Logs method
@@ -34,6 +37,11 @@ pub(crate) enum Act {
     SystemReader(TcpStream),
     /// Start this client's write-through timer (`run_timer`).
     StartTimer,
+    /// After the line before it has reached the client: `freestar-system` has answered the write-through with this id
+    /// and method, so it is complete (`complete`).
+    Complete(String, String),
+    /// After the lines before it have reached the client: send on the held requests nothing waits on (`release`).
+    Release,
 }
 
 /// Write-throughs waiting on stock at once; one more closes the client.
@@ -44,6 +52,8 @@ const MAX_HELD: usize = 64;
 const MAX_INFLIGHT: usize = 64;
 /// Timed-out write-throughs whose late stock reply is still to be dropped; the oldest is forgotten.
 const MAX_LATE: usize = 16;
+/// Stock-bound requests of write-through methods stock has not answered yet; the oldest is forgotten.
+const MAX_OUTSTANDING: usize = 64;
 /// How long `freestar-system` may take to accept the loopback connection.
 const SYSTEM_CONNECT: Duration = Duration::from_secs(1);
 
@@ -52,6 +62,8 @@ struct WriteThrough {
     method: String,
     id: Value,
     deadline: Instant,
+    /// Stock accepted it and the request went on to `freestar-system`: no longer timed, waiting on its reply.
+    at_system: bool,
 }
 
 enum System {
@@ -71,6 +83,8 @@ struct Inner {
     inflight: VecDeque<(String, String)>,
     /// Timed-out write-throughs: id's JSON text and method.
     late: VecDeque<(String, String)>,
+    /// Stock-bound requests of write-through methods not yet answered: id's JSON text and method, one entry each.
+    outstanding: VecDeque<(String, String)>,
     timer: bool,
 }
 
@@ -81,7 +95,7 @@ pub(crate) struct Dispatch {
     timeout: Duration,
     inner: Mutex<Inner>,
     wake: Condvar,
-    /// `pending` plus `late`: stock lines need a look only while this is non-zero.
+    /// `pending`, `late` and `outstanding`: stock lines need a look only while this is non-zero.
     watching: AtomicUsize,
     closed: AtomicBool,
     /// The `freestar-system` connection, for `shutdown` without the lock.
@@ -122,6 +136,7 @@ impl Dispatch {
                 held: VecDeque::new(),
                 inflight: VecDeque::new(),
                 late: VecDeque::new(),
+                outstanding: VecDeque::new(),
                 timer: false,
             }),
             wake: Condvar::new(),
@@ -136,7 +151,7 @@ impl Dispatch {
     }
 
     fn watch(&self, g: &Inner) {
-        self.watching.store(g.pending.len() + g.late.len(), Ordering::SeqCst);
+        self.watching.store(g.pending.len() + g.late.len() + g.outstanding.len(), Ordering::SeqCst);
     }
 
     /// A request from the client, after the session's checks.
@@ -165,17 +180,23 @@ impl Dispatch {
             target = Target::Stock;
         }
         match target {
-            Target::Stock => to_stock(g, text, acts),
+            Target::Stock => self.stock_bound(g, text, acts),
             Target::System => self.to_system(g, text, acts),
             Target::WriteThrough => {
+                let v = parse(text);
+                let (id, method) = (v["id"].clone(), v["method"].as_str().unwrap_or_default().to_owned());
+                let key = (id.to_string(), method.clone());
+                // stock still owes a reply with this id and method, which would be taken for this one's
+                if g.outstanding.contains(&key) || g.late.contains(&key) {
+                    return self.stock_bound(g, text, acts);
+                }
                 if g.pending.len() == MAX_WRITE_THROUGH {
                     acts.push(Act::Close("too many write-throughs waiting on the imager".into()));
                     return;
                 }
-                let v = parse(text);
-                let (id, method) = (v["id"].clone(), v["method"].as_str().unwrap_or_default().to_owned());
                 let deadline = Instant::now() + self.timeout;
-                g.pending.insert(id.to_string(), WriteThrough { text: text.to_owned(), method, id, deadline });
+                let wt = WriteThrough { text: text.to_owned(), method, id, deadline, at_system: false };
+                g.pending.insert(key.0, wt);
                 if std::mem::replace(&mut g.timer, true) {
                     self.wake.notify_all();
                 } else {
@@ -233,13 +254,34 @@ impl Dispatch {
             }
             None => false,
         };
-        let System::Up(s) = &mut g.system else { return to_stock(g, text, acts) };
+        let System::Up(s) = &mut g.system else { return self.stock_bound(g, text, acts) };
         if let Err(e) = write_line(s, text) {
             self.lose(g, acts, &format!("write failed: {e}"));
             if !tracked {
-                to_stock(g, text, acts);
+                self.stock_bound(g, text, acts);
             }
         }
+    }
+
+    /// Writes a request to stock as a plain relay, noting each element of a write-through method so its reply is not
+    /// taken for a later write-through's.
+    fn stock_bound(&self, g: &mut Inner, text: &str, acts: &mut Vec<Act>) {
+        let v = parse(text);
+        let elems = match &v {
+            Value::Array(a) => a.iter().collect(),
+            _ => vec![&v],
+        };
+        for e in elems {
+            let Some(method) = e.get("method").and_then(Value::as_str).filter(|m| self.routes.writes_through(m)) else {
+                continue;
+            };
+            let Some(id) = e.get("id").filter(|i| !i.is_null()) else { continue };
+            if g.outstanding.len() == MAX_OUTSTANDING {
+                g.outstanding.pop_front();
+            }
+            g.outstanding.push_back((id.to_string(), method.to_owned()));
+        }
+        to_stock(g, text, acts);
     }
 
     /// Marks `freestar-system` down for this client and resends what it had not answered to stock.
@@ -253,8 +295,12 @@ impl Dispatch {
             resend.len()
         );
         for (_, text) in resend {
-            to_stock(g, &text, acts);
+            self.stock_bound(g, &text, acts);
         }
+        // write-throughs waiting on freestar-system were among those resent: stock's reply now goes to the client as usual
+        g.pending.retain(|_, w| !w.at_system);
+        self.drain(g, acts);
+        self.watch(g);
     }
 
     /// The `freestar-system` connection ended (EOF or a read error).
@@ -266,13 +312,43 @@ impl Dispatch {
         acts
     }
 
-    /// A line from `freestar-system`: answered requests are forgotten, and the line goes to the client.
+    /// A line from `freestar-system`: answered requests are forgotten, and the line goes to the client. A reply to a
+    /// write-through completes it once delivered (`Act::Complete`).
     pub(crate) fn system_line(&self, line: &str) -> Vec<Act> {
-        let ids = ids_of(&parse(line));
+        let mut acts = vec![Act::Deliver(line.to_owned())];
+        let v = parse(line);
+        let ids = ids_of(&v);
         if !ids.is_empty() {
-            self.lock().inflight.retain(|(i, _)| !ids.contains(i));
+            let mut g = self.lock();
+            g.inflight.retain(|(i, _)| !ids.contains(i));
+            if let (Some(id), Some(method)) = (ids.first().filter(|_| v.is_object()), v.get("method").and_then(Value::as_str)) {
+                if g.pending.get(id).is_some_and(|w| w.at_system && w.method == method) {
+                    acts.push(Act::Complete(id.clone(), method.to_owned()));
+                }
+            }
         }
-        vec![Act::Deliver(line.to_owned())]
+        acts
+    }
+
+    /// A write-through's `freestar-system` reply has reached the client: it is complete, and what it held goes on.
+    pub(crate) fn complete(&self, id: &str, method: &str) -> Vec<Act> {
+        let mut acts = Vec::new();
+        let mut g = self.lock();
+        if g.pending.get(id).is_some_and(|w| w.at_system && w.method == method) {
+            g.pending.remove(id);
+            self.drain(&mut g, &mut acts);
+            self.watch(&g);
+        }
+        acts
+    }
+
+    /// Sends on the held requests nothing waits on any more.
+    pub(crate) fn release(&self) -> Vec<Act> {
+        let mut acts = Vec::new();
+        let mut g = self.lock();
+        self.drain(&mut g, &mut acts);
+        self.watch(&g);
+        acts
     }
 
     /// A line from the stock imager. None: hand it to the session as usual. Some: taken here (a write-through's reply,
@@ -282,22 +358,42 @@ impl Dispatch {
             return None;
         }
         let v = parse(line);
-        let key = v.as_object()?.get("id").filter(|i| !i.is_null())?.to_string();
-        let method = v.get("method").and_then(Value::as_str);
         let mut g = self.lock();
+        let key_of = |e: &Value| {
+            let id = e.get("id").filter(|i| !i.is_null())?.to_string();
+            Some((id, e.get("method").and_then(Value::as_str)?.to_owned()))
+        };
+        if let Value::Array(a) = &v {
+            // a batch's replies only settle what stock owed; batches are never written through
+            for key in a.iter().filter_map(key_of) {
+                take(&mut g.outstanding, &key);
+            }
+            self.watch(&g);
+            return None;
+        }
+        let id = v.as_object()?.get("id").filter(|i| !i.is_null())?.to_string();
+        let key = key_of(&v);
         let mut acts = Vec::new();
-        if let Some(pos) = g.late.iter().position(|(i, m)| *i == key && Some(m.as_str()) == method) {
-            g.late.remove(pos);
+        if key.as_ref().is_some_and(|k| take(&mut g.late, k)) {
+            // a timed-out write-through's late reply: dropped
+        } else if key.as_ref().is_some_and(|k| take(&mut g.outstanding, k)) {
+            // the reply to a plain stock-bound request
+            self.watch(&g);
+            return None;
         } else {
-            let wt = g.pending.get(&key).filter(|w| method.is_none_or(|m| m == w.method))?;
-            let text = wt.text.clone();
-            g.pending.remove(&key);
-            if v.get("code").and_then(Value::as_i64) == Some(0) && matches!(g.system, System::Up(_)) {
+            let method = key.as_ref().map(|k| k.1.as_str());
+            let system_up = matches!(g.system, System::Up(_));
+            let wt = g.pending.get_mut(&id).filter(|w| !w.at_system && method.is_none_or(|m| m == w.method))?;
+            if v.get("code").and_then(Value::as_i64) == Some(0) && system_up {
+                // complete only once freestar-system's reply has reached the client (system_line, or lose)
+                wt.at_system = true;
+                let text = wt.text.clone();
                 self.to_system(&mut g, &text, &mut acts);
             } else {
+                g.pending.remove(&id);
                 acts.push(Act::Deliver(line.to_owned()));
+                self.drain(&mut g, &mut acts);
             }
-            self.drain(&mut g, &mut acts);
         }
         self.watch(&g);
         Some(acts)
@@ -329,7 +425,7 @@ impl Dispatch {
                 return;
             }
             let now = Instant::now();
-            match g.pending.values().map(|w| w.deadline).min() {
+            match g.pending.values().filter(|w| !w.at_system).map(|w| w.deadline).min() {
                 None => g = self.wake.wait(g).unwrap_or_else(|e| e.into_inner()),
                 Some(d) if d > now => g = self.wake.wait_timeout(g, d - now).unwrap_or_else(|e| e.into_inner()).0,
                 Some(_) => {
@@ -344,7 +440,8 @@ impl Dispatch {
 
     fn expire(&self, g: &mut Inner, now: Instant) -> Vec<Act> {
         let mut acts = Vec::new();
-        let due: Vec<String> = g.pending.iter().filter(|(_, w)| w.deadline <= now).map(|(k, _)| k.clone()).collect();
+        let due: Vec<String> =
+            g.pending.iter().filter(|(_, w)| !w.at_system && w.deadline <= now).map(|(k, _)| k.clone()).collect();
         for key in due {
             let Some(w) = g.pending.remove(&key) else { continue };
             eprintln!("freestar-front: {} write-through {} timed out waiting on the imager", self.peer, w.method);
@@ -354,7 +451,8 @@ impl Dispatch {
             }
             g.late.push_back((key, w.method));
         }
-        self.drain(g, &mut acts);
+        // held requests go on only after the timeout errors have reached the client
+        acts.push(Act::Release);
         self.watch(g);
         acts
     }
@@ -374,5 +472,16 @@ impl Dispatch {
 fn to_stock(g: &mut Inner, text: &str, acts: &mut Vec<Act>) {
     if let Err(e) = write_line(&mut g.stock, text) {
         acts.push(Act::Close(format!("imager write failed: {e}")));
+    }
+}
+
+/// Removes one entry equal to `key`; true if there was one.
+fn take(list: &mut VecDeque<(String, String)>, key: &(String, String)) -> bool {
+    match list.iter().position(|k| k == key) {
+        Some(pos) => {
+            list.remove(pos);
+            true
+        }
+        None => false,
     }
 }

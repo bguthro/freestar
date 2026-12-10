@@ -56,8 +56,12 @@ After decryption and all of the checks above, each request line is routed by the
 - `stock` and `front` methods, and methods the classification does not list, go to the stock imager as before.
 - A batch goes to `freestar-system` only if every element is an `answer` or `refuse` method; any other batch goes to
   stock. A batch is never written through.
-- While a write-through waits on stock, a request from the same client with the same id is held until it completes (so
-  their replies cannot be swapped), then sent on in order. More than 64 held requests closes the client.
+- While a write-through is under way, a request from the same client with the same id is held until it completes,
+  meaning the client has its final reply (stock's, or `freestar-system`'s after stock's code 0), and then sent on in
+  order, so the replies cannot be swapped. More than 64 held requests closes the client.
+- While stock still owes a reply to an earlier request with the same id and method (a stock-bound `set_setting`, or a
+  write-through that timed out), a would-be write-through goes to stock plainly, so that reply cannot be taken for its
+  own.
 
 **Fallback.** If `freestar-system` cannot be reached when a client first needs it, that client is routed to the stock
 imager from then on (one log line). If its connection is lost, requests it had not answered are sent again to the stock

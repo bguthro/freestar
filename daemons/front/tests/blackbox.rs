@@ -24,8 +24,8 @@ const IDLE: Duration = Duration::from_millis(300);
 
 /// A stand-in for the imager: answers each request line `{"jsonrpc","method","id","code":0,"result":"echo:<method>"}`
 /// (method `slow` after 2 s), keeps a write handle per connection so a test can push events, and reports each EOF.
-/// `set_setting` with `params.lang` of `"reject"` gets code 209, and `"slow"` (500 ms) or `"late"` (800 ms) is answered
-/// from another thread, so replies to later requests can overtake it. Each request's method is logged as `stock:<method>`.
+/// A request whose first string param is `"reject"` gets code 209 (`"reject_late"`: after 800 ms), and `"slow"` (500 ms)
+/// or `"late"` (800 ms) is answered from another thread, so replies to later requests can overtake it. Each request's method is logged as `stock:<method>`.
 struct FakeUpstream {
     addr: SocketAddr,
     conns: Arc<Mutex<Vec<TcpStream>>>,
@@ -80,13 +80,19 @@ fn echo(s: TcpStream, closed: Sender<()>, log: Log) {
             std::thread::sleep(Duration::from_secs(2));
         }
         let mut reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("echo:{method}")});
-        let delay = match v["params"]["lang"].as_str() {
-            Some("reject") => {
-                reply = json!({"jsonrpc": "2.0", "method": method, "error": "invalid value", "code": 209, "id": v["id"]});
+        let mode = v["params"].as_object().and_then(|p| p.values().find_map(Value::as_str)).unwrap_or_default();
+        let reject = json!({"jsonrpc": "2.0", "method": method, "error": "invalid value", "code": 209, "id": v["id"]});
+        let delay = match mode {
+            "reject" => {
+                reply = reject;
                 None
             }
-            Some("slow") => Some(Duration::from_millis(500)),
-            Some("late") => Some(Duration::from_millis(800)),
+            "reject_late" => {
+                reply = reject;
+                Some(Duration::from_millis(800))
+            }
+            "slow" => Some(Duration::from_millis(500)),
+            "late" => Some(Duration::from_millis(800)),
             _ => None,
         };
         let w = w.clone();
@@ -106,7 +112,8 @@ fn echo(s: TcpStream, closed: Sender<()>, log: Log) {
 }
 
 /// A stand-in for `freestar-system`: answers `{"jsonrpc","method","id","code":0,"result":"system:<method>"}`, logs each
-/// request as `system:<method>`, and drops the connection without a reply on `need_reboot`.
+/// request as `system:<method>`, drops the connection without a reply on `need_reboot`, and answers a request with
+/// `params.lang` of `"sysslow"` after 500 ms from another thread.
 fn fake_system(log: Log) -> SocketAddr {
     let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let addr = l.local_addr().unwrap();
@@ -115,18 +122,25 @@ fn fake_system(log: Log) -> SocketAddr {
             let s = s.unwrap();
             let log = log.clone();
             std::thread::spawn(move || {
-                let mut w = s.try_clone().unwrap();
+                let w = Arc::new(Mutex::new(s.try_clone().unwrap()));
                 for line in BufReader::new(s).lines() {
                     let Ok(line) = line else { break };
                     let v: Value = serde_json::from_str(&line).unwrap();
                     let method = v["method"].as_str().unwrap_or_default().to_owned();
                     log.lock().unwrap().push(format!("system:{method}"));
                     if method == "need_reboot" {
-                        let _ = w.shutdown(std::net::Shutdown::Both);
+                        let _ = w.lock().unwrap().shutdown(std::net::Shutdown::Both);
                         break;
                     }
                     let reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("system:{method}")});
-                    if w.write_all(format!("{reply}\r\n").as_bytes()).is_err() {
+                    let w = w.clone();
+                    let send = move || w.lock().unwrap().write_all(format!("{reply}\r\n").as_bytes()).is_ok();
+                    if v["params"]["lang"] == "sysslow" {
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(500));
+                            send()
+                        });
+                    } else if !send() {
                         break;
                     }
                 }
@@ -583,4 +597,35 @@ fn reused_id_during_write_through_is_not_swapped() {
     assert_eq!(settings, ["system:set_setting", "system:set_setting"], "{replies:?}");
     let stock: Vec<String> = up.log.lock().unwrap().iter().filter(|e| e.starts_with("stock:")).cloned().collect();
     assert_eq!(stock, ["stock:set_setting", "stock:get_device_state", "stock:set_setting"]);
+}
+
+#[test]
+fn held_request_waits_for_the_system_reply_of_a_write_through() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    // stock accepts the write-through at once, but freestar-system answers it only after 500 ms; the stock-bound request
+    // with the same id stays held until then, so the client gets the two replies in the order it sent the requests
+    c.send(&s.seal(&set_lang(7, "sysslow").to_string()).unwrap());
+    c.send(&s.seal(&json!({"id": 7, "method": "set_setting", "params": {"auto_power_off": true}}).to_string()).unwrap());
+    let first = c.recv_sealed(&mut s);
+    let second = c.recv_sealed(&mut s);
+    assert_eq!(first["result"], "system:set_setting", "{first} {second}");
+    assert_eq!(second["result"], "echo:set_setting", "{first} {second}");
+}
+
+#[test]
+fn stock_reply_to_an_earlier_request_is_not_taken_for_a_write_through() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    // a stock-bound set_setting answered (code 0) after 500 ms, then one that would be a write-through, rejected by
+    // stock after 800 ms. The first reply must not be taken for the second's: freestar-system gets nothing.
+    c.send(&s.seal(&json!({"id": 7, "method": "set_setting", "params": {"auto_power_off": "slow"}}).to_string()).unwrap());
+    c.send(&s.seal(&set_lang(7, "reject_late").to_string()).unwrap());
+    let first = c.recv_sealed(&mut s);
+    let second = c.recv_sealed(&mut s);
+    assert_eq!((first["code"].clone(), first["result"].clone()), (json!(0), json!("echo:set_setting")), "{first} {second}");
+    assert_eq!(second["code"], 209, "{first} {second}");
+    assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "stock:set_setting"]);
 }
