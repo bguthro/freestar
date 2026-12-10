@@ -13,6 +13,10 @@ REQUIRED: dict[str, list[str]] = {
         "## Question", "## Method", "## Running processes", "## Listening ports", "## Scripts and helpers",
         "## Kernel modules", "## Libraries", "## Replaced so far", "## Still ZWO", "## Evidence", "## Still unknown",
     ],
+    "docs/validation/imager-anatomy.md": [
+        "## Question", "## Build and linkage", "## Embedded components", "## Subsystems", "## Threads and queues",
+        "## Files and devices it opens", "## Ports and protocols it serves", "## Evidence", "## Still unknown",
+    ],
 }
 
 
