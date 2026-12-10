@@ -132,7 +132,7 @@
 - Produces:
   - `pub trait Handler { fn call(&self, method: &str, params: Option<&Value>, ctx: &Ctx) -> Reply; }`;
   - `pub enum Reply { Ok(Value), Err { code: i64, error: String } }`;
-  - `pub struct Ctx { pub state: Arc<Mutex<State>>, pub helper: HelperClient, pub stock: StockClient }`;
+  - `pub struct Ctx { pub state: Arc<Mutex<State>>, pub stock: StockClient, pub events: Broadcaster }` (Task 6 adds `pub helper: HelperClient`); `Broadcaster::send(event: Value)` writes one event line, in the stock event shape (`Event`, then `Timestamp`, then members), to every connected front link;
   - `pub fn register(name: &str, h: Box<dyn Handler>)` in a static table that `server.rs` dispatches on. An `answer` or `write_through` method with no registered handler replies `{code 103, error "not built"}`, the same as the guider for unbuilt methods; `refuse` gets the stock refusal from the classification;
   - `State::load(path) -> State` and `State::save(&self) -> io::Result<()>`;
   - `StockClient::call(method, params) -> Result<Value, StockError>` on loopback `127.0.0.1:4700`;
@@ -146,6 +146,7 @@
   - `State` saves atomically (a crash between the temp write and the rename leaves the old file) with mode 0600;
   - seed retries while stock refuses connections and sends READY only after seeding (Review Focus 5; test via a hook for "ready" and a fake stock that starts late);
   - a missing or wrong-version classification makes `main` exit non-zero (Review Focus 4);
+  - `Broadcaster::send` reaches every open connection;
   - the blackbox `serves_lines_on_loopback_only` test.
 - [ ] **Step 2: Run** `cargo test`. Expected: fail.
 - [ ] **Step 3: Implement**, modelled on `daemons/guider` (server loop, protocol helpers, config, `warn_once`, sdnotify READY after the bind and after the seed).
@@ -159,7 +160,7 @@
 
 **Interfaces:** Consumes `Handler`, `Reply`, `Ctx` and `register` from Task 3.
 
-- [ ] **Step 1: Write failing tests.** For every `answer` method in these groups, one test asserts that the reply's member set, member order, types and codes match the method's `reply` entry in the classification. Drive them from the file, so a new `answer` entry without a handler fails.
+- [ ] **Step 1: Write failing tests.** For every `answer` method with a non-empty `events` list in the classification, a test asserts the handler sends those events through `Broadcaster` after its reply (stock never sees the request, so stock will not send them). For every `answer` method in these groups, one test asserts that the reply's member set, member order, types and codes match the method's `reply` entry in the classification. Drive them from the file, so a new `answer` entry without a handler fails.
 - [ ] **Step 2: Run** `cargo test handlers`. Expected: fail.
 - [ ] **Step 3: Implement each handler from host facts only:**
   - `/proc`, `statvfs`, `/sys/class/power_supply`, `uname`;
@@ -191,17 +192,17 @@
 
 **Files:**
 - Create:
-  - `os/overlay/usr/lib/freestar/system-helper.sh`;
+  - `os/overlay/usr/lib/freestar/system-helper.sh`, `tools/tests/test_system_helper.py`;
   - `os/overlay/etc/systemd/system/freestar-system-helper.socket` and `freestar-system-helper@.service`;
   - `daemons/system/src/helper.rs`, `daemons/system/src/handlers/power.rs` plus tests.
 
-**Interfaces:** `HelperClient::run(verb: &str) -> Result<(), HelperError>` writes `verb\n` to `/run/freestar-system-helper.sock` and reads `ok` or `error <reason>`.
+**Interfaces:** adds `pub helper: HelperClient` to `Ctx`; `HelperClient::run(verb: &str) -> Result<(), HelperError>` writes `verb\n` to `/run/freestar-system-helper.sock` and reads `ok` or `error <reason>`.
 
 - [ ] **Step 1: Write failing tests:**
   - the helper script, run against fake `systemctl` on PATH, maps `reboot` and `poweroff` to `systemctl reboot` and `systemctl poweroff`, rejects any other line with `error unknown verb`, and never evaluates input (feed `reboot; touch /tmp/x` and assert no file appears);
   - `pi_reboot` and `pi_shutdown` reply in the stock shape before the verb runs (the reply must reach the client), then call the helper;
   - if Task 1 recorded a pre-action (for example parking the arm), the handler performs it through `StockClient` and waits for it first.
-- [ ] **Step 2: Run** `cargo test power` and `cd tools && uv run pytest -q tests/test_system_daemon_wiring.py -k helper`. Expected: fail.
+- [ ] **Step 2: Run** `cargo test power` and `cd tools && uv run pytest -q tests/test_system_helper.py`. Expected: fail.
 - [ ] **Step 3: Implement.** The unit pair uses `Accept=yes`, `StandardInput=socket`, `StandardOutput=socket` and `User=root`; the script is `#!/bin/sh` with `set -u`, `read -r verb` and a `case` statement.
 - [ ] **Step 4: Run** the tests again. Expected: pass.
 - [ ] **Step 5: Commit** `feat(system): root helper and power methods`.
