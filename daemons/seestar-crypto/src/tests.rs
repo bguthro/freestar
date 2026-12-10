@@ -127,6 +127,11 @@ fn seal_enforces_plaintext_size() {
     let line = c.seal(&max).unwrap();
     assert_eq!(Session::new(&SECRET, Role::Device).open(&line).unwrap().len(), MAX_PLAINTEXT);
     assert_eq!(c.seal(&format!("{max}x")), Err(RecordError::Size));
+    // a well-formed 52-byte record carrying an empty plaintext is refused too, and does not advance the counter
+    let empty = Session::new(&SECRET, Role::Client).seal_bytes(&[]).unwrap();
+    let mut d = Session::new(&SECRET, Role::Device);
+    assert_eq!(d.open(&empty), Err(RecordError::Size));
+    assert_eq!(d.open(V1).unwrap(), MSG);
 }
 
 #[test]
