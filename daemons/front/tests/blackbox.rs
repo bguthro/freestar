@@ -203,12 +203,16 @@ fn third_client_gets_the_alert_and_is_closed() {
     drop(a);
     let t0 = Instant::now();
     loop {
+        // a refused probe may see the Alert, EOF, a reset or a broken pipe: all mean "try again"
         let mut d = Client::connect(addr);
-        d.send(r#"{"id":1,"method":"get_verify_str"}"#);
-        let r: Value = serde_json::from_str(&d.recv()).unwrap();
-        if r.get("Event").is_none() {
-            assert_eq!(r["code"], 0, "{r}");
-            break;
+        let _ = d.w.write_all(b"{\"id\":1,\"method\":\"get_verify_str\"}\r\n");
+        let mut line = String::new();
+        if matches!(d.r.read_line(&mut line), Ok(n) if n > 0) {
+            let r: Value = serde_json::from_str(&line).unwrap();
+            if r.get("Event").is_none() {
+                assert_eq!(r["code"], 0, "{r}");
+                break;
+            }
         }
         assert!(t0.elapsed() < WAIT, "the slot was never released");
         std::thread::sleep(Duration::from_millis(20));
