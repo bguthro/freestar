@@ -13,33 +13,42 @@ be sized by methods, what each group depends on, and which methods nothing in ZW
 
 READ: `catalog/control/methods/*.yaml` and `catalog/control/events/*.yaml` at `cb1c987`. `docs/research/command-usage.md` supplies the
 sender column (a name the stock app or imager contains, or "none found"; limits listed there apply: names built at run time are missed).
-Subsystem and needs are assigned by the first matching keyword rule in the script, so a wrong group is possible and is corrected there.
+Subsystem and needs are assigned by the first matching rule in the script (a second pass names every method the keyword rules missed, by reading its name), so a wrong group is possible and is corrected there.
 
 ## By subsystem
 
 | subsystem | methods |
 |---|---:|
-| network, power and system | 53 |
-| other | 46 |
+| network, power and system | 69 |
+| camera and recording | 46 |
 | mosaic, plans and object lists | 43 |
-| camera and recording | 35 |
 | stacking and viewing | 34 |
+| plate solving and annotation | 29 |
 | focus and filter wheel | 26 |
-| plate solving and annotation | 19 |
-| mount and motion | 14 |
+| mount and motion | 18 |
 | polar alignment | 12 |
+| album and files | 5 |
 | time and location | 3 |
 
 | method | subsystem | needs | sender |
 |---|---|---|---|
+| file_rename | album and files | storage | app or imager |
+| get_albums | album and files | storage | app or imager |
+| set_is_favorite | album and files | storage | app or imager |
+| set_page | album and files | storage | app or imager |
+| stop_send | album and files | storage | app or imager |
 | close_camera | camera and recording | camera, storage | app or imager |
 | delete_image | camera and recording | camera, storage | app or imager |
+| fits_to_jpg | camera and recording | camera, storage | app or imager |
+| get_calib_param | camera and recording | camera, storage | app or imager |
 | get_camera_16bit | camera and recording | camera, storage | none found |
 | get_camera_bin | camera and recording | camera, storage | app or imager |
 | get_camera_exp_and_bin | camera and recording | camera, storage | app or imager |
 | get_camera_info | camera and recording | camera, storage | app or imager |
 | get_camera_state | camera and recording | camera, storage | app or imager |
 | get_connected_cameras | camera and recording | camera, storage | app or imager |
+| get_control_value | camera and recording | camera, storage | app or imager |
+| get_controls | camera and recording | camera, storage | app or imager |
 | get_dark_files | camera and recording | camera, storage | app or imager |
 | get_gain_segment | camera and recording | camera, storage | app or imager |
 | get_image_save_path | camera and recording | camera, storage | app or imager |
@@ -52,20 +61,27 @@ Subsystem and needs are assigned by the first matching keyword rule in the scrip
 | open_camera | camera and recording | camera, storage | app or imager |
 | remote_rebind_device_user | camera and recording | camera, storage | app or imager |
 | save_image | camera and recording | camera, storage | app or imager |
+| set_calib_param | camera and recording | camera, storage | app or imager |
 | set_camera_16bit | camera and recording | camera, storage | none found |
 | set_camera_bin | camera and recording | camera, storage | app or imager |
 | set_camera_exp_and_bin | camera and recording | camera, storage | none found |
+| set_control_value | camera and recording | camera, storage | app or imager |
 | set_image_save_path | camera and recording | camera, storage | app or imager |
 | set_img_file_info | camera and recording | camera, storage | app or imager |
 | set_img_name_field | camera and recording | camera, storage | app or imager |
+| set_isp_fps | camera and recording | camera, storage | none found |
+| set_motion_detection | camera and recording | camera, storage | app or imager |
 | set_sensor_calibration | camera and recording | camera, storage | none found |
 | start_avi_rtmp | camera and recording | camera, storage | app or imager |
 | start_create_dark | camera and recording | camera, storage | app or imager |
+| start_create_hpc | camera and recording | camera, storage | app or imager |
 | start_gsensor_calibration | camera and recording | camera, storage | app or imager |
+| start_motion_monitor | camera and recording | camera, storage | app or imager |
 | start_record_avi | camera and recording | camera, storage | app or imager |
 | stop_avi_rtmp | camera and recording | camera, storage | app or imager |
 | stop_create_dark | camera and recording | camera, storage | none found |
 | stop_gsensor_calibration | camera and recording | camera, storage | none found |
+| stop_motion_monitor | camera and recording | camera, storage | app or imager |
 | stop_record_avi | camera and recording | camera, storage | app or imager |
 | calibrate_wheel | focus and filter wheel | camera, focuser | app or imager |
 | close_focuser | focus and filter wheel | camera, focuser | app or imager |
@@ -138,6 +154,8 @@ Subsystem and needs are assigned by the first matching keyword rule in the scrip
 | stop_track_object | mosaic, plans and object lists | none | app or imager |
 | can_move | mount and motion | mount | app or imager |
 | get_compass_state | mount and motion | mount | app or imager |
+| get_go_cmd | mount and motion | mount | app or imager |
+| get_merid_delta | mount and motion | mount | app or imager |
 | is_func_occupy_mount | mount and motion | mount | app or imager |
 | mount_repower | mount and motion | mount | none found |
 | not_move | mount and motion | mount | app or imager |
@@ -148,11 +166,18 @@ Subsystem and needs are assigned by the first matching keyword rule in the scrip
 | start_compass_auto_calibration | mount and motion | mount | app or imager |
 | start_compass_calibration | mount and motion | mount | app or imager |
 | start_scope_move_round | mount and motion | mount | none found |
+| start_smart_follow | mount and motion | mount | app or imager |
 | stop_auto_goto | mount and motion | mount | app or imager |
 | stop_compass_calibration | mount and motion | mount | app or imager |
+| stop_smart_follow | mount and motion | mount | app or imager |
+| charge_only | network, power and system | none | app or imager |
+| check_internet | network, power and system | none | app or imager |
 | clear_app_state | network, power and system | none | app or imager |
+| clear_autosave_err | network, power and system | none | app or imager |
+| clear_downgrade | network, power and system | none | app or imager |
 | eject_disk | network, power and system | none | app or imager |
 | factory_test_control | network, power and system | none | app or imager |
+| format_emmc | network, power and system | none | app or imager |
 | get_app_setting | network, power and system | none | app or imager |
 | get_app_state | network, power and system | none | app or imager |
 | get_device_state | network, power and system | none | app or imager |
@@ -164,6 +189,8 @@ Subsystem and needs are assigned by the first matching keyword rule in the scrip
 | get_setting | network, power and system | none | app or imager |
 | get_test_setting | network, power and system | none | app or imager |
 | get_verify_str | network, power and system | none | app or imager |
+| is_downgraded | network, power and system | none | app or imager |
+| is_func_work | network, power and system | none | app or imager |
 | list_mass_storage | network, power and system | none | none found |
 | need_reboot | network, power and system | none | app or imager |
 | pi_encrypt | network, power and system | none | app or imager |
@@ -187,6 +214,11 @@ Subsystem and needs are assigned by the first matching keyword rule in the scrip
 | pi_station_set | network, power and system | none | app or imager |
 | pi_station_state | network, power and system | none | app or imager |
 | pi_vl805_version | network, power and system | none | none found |
+| play_sound | network, power and system | none | app or imager |
+| popen | network, power and system | none | none found |
+| remote_disconnect | network, power and system | none | none found |
+| remote_disjoin | network, power and system | none | app or imager |
+| remote_join | network, power and system | none | app or imager |
 | reset_factory_focal_pos | network, power and system | none | app or imager |
 | reset_setting | network, power and system | none | app or imager |
 | reset_setting_commit | network, power and system | none | none found |
@@ -199,59 +231,22 @@ Subsystem and needs are assigned by the first matching keyword rule in the scrip
 | set_setting | network, power and system | none | app or imager |
 | set_test_setting | network, power and system | none | app or imager |
 | set_wifi_country | network, power and system | none | app or imager |
+| start_demonstrate | network, power and system | none | app or imager |
+| start_func | network, power and system | none | app or imager |
+| stop_demonstrate | network, power and system | none | app or imager |
+| stop_func | network, power and system | none | app or imager |
 | test | network, power and system | none | app or imager |
 | test_connection | network, power and system | none | app or imager |
 | trigger_test_crash | network, power and system | none | none found |
 | verify_client | network, power and system | none | app or imager |
-| charge_only | other | unknown | app or imager |
-| check_ai_process | other | unknown | app or imager |
-| check_internet | other | unknown | app or imager |
-| clear_autosave_err | other | unknown | app or imager |
-| clear_downgrade | other | unknown | app or imager |
-| file_rename | other | unknown | app or imager |
-| fits_to_jpg | other | unknown | app or imager |
-| format_emmc | other | unknown | app or imager |
-| get_albums | other | unknown | app or imager |
-| get_calib_param | other | unknown | app or imager |
-| get_comet_position | other | unknown | app or imager |
-| get_control_value | other | unknown | app or imager |
-| get_controls | other | unknown | app or imager |
-| get_find_star_result | other | unknown | app or imager |
-| get_focal_length | other | unknown | app or imager |
-| get_fov | other | unknown | app or imager |
-| get_go_cmd | other | unknown | app or imager |
-| get_merid_delta | other | unknown | app or imager |
-| is_downgraded | other | unknown | app or imager |
-| is_func_work | other | unknown | app or imager |
-| play_sound | other | unknown | app or imager |
-| popen | other | unknown | none found |
-| remote_disconnect | other | unknown | none found |
-| remote_disjoin | other | unknown | app or imager |
-| remote_join | other | unknown | app or imager |
-| set_calib_param | other | unknown | app or imager |
-| set_control_value | other | unknown | app or imager |
-| set_focal_length | other | unknown | app or imager |
-| set_is_favorite | other | unknown | app or imager |
-| set_isp_fps | other | unknown | none found |
-| set_motion_detection | other | unknown | app or imager |
-| set_page | other | unknown | app or imager |
-| start_ai_process | other | unknown | app or imager |
-| start_create_hpc | other | unknown | app or imager |
-| start_demonstrate | other | unknown | app or imager |
-| start_find_star | other | unknown | app or imager |
-| start_func | other | unknown | app or imager |
-| start_motion_monitor | other | unknown | app or imager |
-| start_smart_follow | other | unknown | app or imager |
-| stop_demonstrate | other | unknown | app or imager |
-| stop_find_star | other | unknown | app or imager |
-| stop_func | other | unknown | app or imager |
-| stop_motion_monitor | other | unknown | app or imager |
-| stop_send | other | unknown | app or imager |
-| stop_smart_follow | other | unknown | app or imager |
-| upload_refstar_info | other | unknown | app or imager |
+| check_ai_process | plate solving and annotation | solver | app or imager |
 | check_photometry | plate solving and annotation | solver | app or imager |
 | get_annotate_result | plate solving and annotation | solver | app or imager |
+| get_comet_position | plate solving and annotation | solver | app or imager |
 | get_constellations | plate solving and annotation | solver | none found |
+| get_find_star_result | plate solving and annotation | solver | app or imager |
+| get_focal_length | plate solving and annotation | solver | app or imager |
+| get_fov | plate solving and annotation | solver | app or imager |
 | get_goto_solve_result | plate solving and annotation | solver | none found |
 | get_last_solve_result | plate solving and annotation | solver | app or imager |
 | get_photometry_plot | plate solving and annotation | solver | app or imager |
@@ -263,11 +258,16 @@ Subsystem and needs are assigned by the first matching keyword rule in the scrip
 | get_solve_obj | plate solving and annotation | solver | none found |
 | get_solve_result | plate solving and annotation | solver | app or imager |
 | is_img_file_annotated | plate solving and annotation | solver | app or imager |
+| set_focal_length | plate solving and annotation | solver | app or imager |
 | set_photometry | plate solving and annotation | solver | app or imager |
+| start_ai_process | plate solving and annotation | solver | app or imager |
 | start_annotate | plate solving and annotation | solver | app or imager |
+| start_find_star | plate solving and annotation | solver | app or imager |
 | start_solve | plate solving and annotation | solver | app or imager |
 | stop_annotate | plate solving and annotation | solver | app or imager |
+| stop_find_star | plate solving and annotation | solver | app or imager |
 | stop_solve | plate solving and annotation | solver | app or imager |
+| upload_refstar_info | plate solving and annotation | solver | app or imager |
 | check_pa_alt | polar alignment | camera, mount, solver | app or imager |
 | clear_polar_align | polar alignment | camera, mount, solver | app or imager |
 | get_3p_pa_setting | polar alignment | camera, mount, solver | app or imager |
@@ -318,7 +318,6 @@ Subsystem and needs are assigned by the first matching keyword rule in the scrip
 | pi_get_time | time and location | none | app or imager |
 | update_comet_txt | time and location | none | app or imager |
 
-
 ## Dependencies between subsystems
 
 INFERRED. Camera, stacking and focus need the sensor path (`imager-camera-path.md`, not yet written). Mount and motion go through the
@@ -347,5 +346,5 @@ READ: catalog at `cb1c987`. OBSERVED: none new this pass. The grouping has not b
 
 ## Still unknown
 
-Real subsystem for the "other" group; which methods the imager answers itself versus forwards to the guider (the 93 guider methods are in
+Which methods the imager answers itself versus forwards to the guider (the 93 guider methods are in
 a separate table, not here); frequency of each method in a real session; the events each stage must emit to keep the app working.

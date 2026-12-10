@@ -13,6 +13,12 @@ RULES = [  # (subsystem, needs, regex)
     ("stacking and viewing", "camera, storage", r"stack|view|iscope|liveview|sun|dither|lp_|wide|expo|frame"),
     ("camera and recording", "camera, storage", r"camera|gain|bin|dark|flat|bias|sensor|temp|heater|dew|img|image|photo|video|record|snap|stream|avi|cap"),
     ("network, power and system", "none", r"wifi|network|ssid|ap_|power|shutdown|reboot|battery|storage|disk|firmware|ver|update|log|setting|state|device|pi_|verify|sn$|hostname|eth|volume|beep|led|lock|client|sd_|usb|reset|test|pcdid"),
+    # second pass: names the first-cut rules missed (assigned by reading each name)
+    ("camera and recording", "camera, storage", r"^(get_controls|get_control_value|set_control_value|set_isp_fps|get_calib_param|set_calib_param|fits_to_jpg|set_motion_detection|start_motion_monitor|stop_motion_monitor|start_create_hpc)$"),
+    ("plate solving and annotation", "solver", r"^(get_find_star_result|start_find_star|stop_find_star|get_focal_length|set_focal_length|get_fov|get_comet_position|check_ai_process|start_ai_process|upload_refstar_info)$"),
+    ("mount and motion", "mount", r"^(get_merid_delta|get_go_cmd|start_smart_follow|stop_smart_follow)$"),
+    ("album and files", "storage", r"^(get_albums|file_rename|set_is_favorite|set_page|stop_send)$"),
+    ("network, power and system", "none", r"^(charge_only|check_internet|clear_autosave_err|clear_downgrade|format_emmc|is_downgraded|play_sound|popen|remote_disconnect|remote_disjoin|remote_join|is_func_work|start_func|stop_func|start_demonstrate|stop_demonstrate)$"),
 ]
 
 def main(cat, usage):

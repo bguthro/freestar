@@ -47,8 +47,7 @@ imager being the first half.
 
 The camera and ISP path (Task 4 is open; `strace` needs an owner-approved window); the camera stack hangs on runtime unload, so testing is
 boot-time only; the app's tolerance of answers from a different implementation (shape fidelity); whether nftables is in the image; the
-unverified licences; the vendor blobs (RKAIQ, MPP, RKNN) with no open replacement found; the 46 methods in the "other" group not yet
-assigned; on-sky behaviour (stacking quality, alignment) only provable at night and with the owner.
+unverified licences; the vendor blobs (RKAIQ, MPP, RKNN) with no open replacement found; the method grouping, which is by name only and unchecked against the handlers; on-sky behaviour (stacking quality, alignment) only provable at night and with the owner.
 
 ## Recommended next plan
 
