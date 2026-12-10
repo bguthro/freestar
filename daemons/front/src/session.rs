@@ -197,10 +197,15 @@ fn reply_ok(method: &str, id: &Value, result: &Value) -> Vec<Out> {
 
 /// A reply in the stock error shape.
 pub(crate) fn error_line(method: &str, id: &Value, code: i64, text: &str) -> String {
+    error_body(Some(method), id, code, text)
+}
+
+/// A reply in the stock error shape; without a method (a request that named none), the `method` member is left out.
+pub(crate) fn error_body(method: Option<&str>, id: &Value, code: i64, text: &str) -> String {
+    let method = method.map(|m| format!("\"method\":{},", json_str(m))).unwrap_or_default();
     format!(
-        "{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",\"method\":{},\"error\":{},\"code\":{},\"id\":{}}}",
+        "{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",{method}\"error\":{},\"code\":{},\"id\":{}}}",
         timestamp(),
-        json_str(method),
         json_str(text),
         code,
         id

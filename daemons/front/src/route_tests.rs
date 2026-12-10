@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
 use Target::*;
+use serde_json::json;
 
 const SMALL: &str = r#"{
   "version": 1,
+  "errors": {"103": "method not found"},
   "methods": {
     "pi_get_time": {"group": "time", "disposition": "answer"},
     "test_connection": {"group": "info", "disposition": "answer"},
-    "format_emmc": {"group": "system", "disposition": "refuse"},
+    "format_emmc": {"group": "system", "disposition": "refuse", "reply": {"result": null, "codes": [210], "errors": {"210": "not supported"}}},
     "get_device_state": {"group": "system", "disposition": "stock"},
     "get_verify_str": {"group": "system", "disposition": "front"},
     "set_setting": {"group": "settings", "disposition": "write_through", "owned_members": ["lang", "beep_volume"]}
@@ -93,12 +95,20 @@ fn a_missing_malformed_or_wrong_version_file_sends_everything_to_stock() {
     let no_version = SMALL.replace("\"version\": 1,", "");
     let bad_disposition = SMALL.replace("\"disposition\": \"answer\"", "\"disposition\": \"maybe\"");
     let bad_owned = SMALL.replace("[\"lang\", \"beep_volume\"]", "\"lang\"");
+    let refuse_without_reply = SMALL.replace(r#", "reply": {"result": null, "codes": [210], "errors": {"210": "not supported"}}"#, "");
+    let refuse_without_text = SMALL.replace(r#""errors": {"210": "not supported"}"#, r#""errors": {}"#);
+    let no_not_found = SMALL.replace(r#""errors": {"103": "method not found"},"#, "");
+    assert_ne!(refuse_without_reply, SMALL);
+    assert_ne!(refuse_without_text, SMALL);
+    assert_ne!(no_not_found, SMALL);
     for text in ["not json", "{}", "[]", r#"{"version":1}"#, r#"{"version":1,"methods":[]}"#, &wrong_version, &no_version,
-        &bad_disposition, &bad_owned]
+        &bad_disposition, &bad_owned, &refuse_without_reply, &refuse_without_text, &no_not_found]
     {
         let r = routes(text, &[]);
         assert_eq!(r.target(r#"{"id":1,"method":"pi_get_time"}"#), Stock, "{text}");
         assert_eq!(r.target(r#"{"id":1,"method":"set_setting","params":{"lang":"en"}}"#), Stock, "{text}");
+        // no refuse list: stage 0 behaviour, the request goes to stock as it is
+        assert_eq!(r.refusal(r#"{"id":1,"method":"format_emmc"}"#), None, "{text}");
     }
     let r = Routes::load(Path::new("/nonexistent/classification.json"), &[]);
     assert_eq!(r.target(r#"{"id":1,"method":"pi_get_time"}"#), Stock);
@@ -122,4 +132,67 @@ fn writes_through_names_the_write_through_methods() {
     assert!(!r.writes_through("pi_get_time"));
     assert!(!r.writes_through("get_device_state"));
     assert!(!routes(SMALL, &["set_setting"]).writes_through("set_setting"));
+}
+
+fn parsed(line: &str) -> Value {
+    serde_json::from_str(line).unwrap()
+}
+
+/// The members of a stock error reply, Timestamp aside, in order, and the values that matter.
+fn error_shape(v: &Value) -> (Vec<String>, Value, Value, Value, Value) {
+    let members = v.as_object().unwrap().keys().filter(|k| *k != "Timestamp").cloned().collect();
+    (members, v["method"].clone(), v["error"].clone(), v["code"].clone(), v["id"].clone())
+}
+
+#[test]
+fn a_refuse_request_gets_its_refusal_in_the_stock_shape() {
+    let r = routes(SMALL, &[]);
+    let line = r.refusal(r#"{"id":7,"method":"format_emmc","params":{"x":1}}"#).expect("refused");
+    let v = parsed(&line);
+    assert!(v["Timestamp"].is_string());
+    let members = ["jsonrpc", "method", "error", "code", "id"].map(String::from).to_vec();
+    assert_eq!(error_shape(&v), (members, json!("format_emmc"), json!("not supported"), json!(210), json!(7)));
+    assert_eq!(v["jsonrpc"], "2.0");
+    // anything else is not refused here
+    for text in [r#"{"id":1,"method":"pi_get_time"}"#, r#"{"id":1,"method":"get_device_state"}"#, r#"{"id":1}"#, "not json", "5", "[]",
+        r#"[{"id":1,"method":"pi_get_time"},{"id":2,"method":"get_device_state"}]"#]
+    {
+        assert_eq!(r.refusal(text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_batch_with_a_refuse_element_is_answered_whole_and_never_split() {
+    let r = routes(SMALL, &[]);
+    let line = r
+        .refusal(r#"[{"id":1,"method":"get_device_state"},{"id":2,"method":"format_emmc"},{"id":"x","method":"pi_get_time"},5,{"method":"nope"}]"#)
+        .expect("refused");
+    let v = parsed(&line);
+    let a = v.as_array().unwrap();
+    assert_eq!(a.len(), 5);
+    let shape = |i: usize| {
+        let e = &a[i];
+        (e["error"].clone(), e["code"].clone(), e["id"].clone(), e.get("method").cloned())
+    };
+    assert_eq!(shape(0), (json!("method not found"), json!(103), json!(1), Some(json!("get_device_state"))));
+    assert_eq!(shape(1), (json!("not supported"), json!(210), json!(2), Some(json!("format_emmc"))));
+    assert_eq!(shape(2), (json!("method not found"), json!(103), json!("x"), Some(json!("pi_get_time"))));
+    assert_eq!(shape(3), (json!("method not found"), json!(103), Value::Null, None));
+    assert_eq!(shape(4), (json!("method not found"), json!(103), Value::Null, Some(json!("nope"))));
+}
+
+#[test]
+fn to_stock_does_not_lift_a_refusal() {
+    // the route may switch back to stock, but a refuse method never reaches it: the front answers instead
+    let r = routes(SMALL, &["format_emmc"]);
+    assert_eq!(r.target(r#"{"id":1,"method":"format_emmc"}"#), Stock);
+    assert!(r.refusal(r#"{"id":1,"method":"format_emmc"}"#).is_some());
+}
+
+#[test]
+fn the_repository_classification_refuses_popen() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/classification.json");
+    let r = Routes::load(&p, &[]);
+    let v = parsed(&r.refusal(r#"{"id":3,"method":"popen","params":{"cmd":"x"}}"#).unwrap());
+    assert_eq!((v["code"].clone(), v["error"].clone(), v["id"].clone()), (json!(210), json!("not supported"), json!(3)));
 }

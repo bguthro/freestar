@@ -2,7 +2,10 @@
 //! Where a decrypted request goes: the stock imager, `freestar-system`, or both in turn (write-through), by the method
 //! classification (`daemons/system/classification.json`) and `front.json`'s `to_stock`. Anything not plainly Freestar's
 //! goes to stock: unknown methods, the handshake's `front` methods, mixed batches, and a write-through with any member
-//! Freestar does not own. Nothing here logs request contents.
+//! Freestar does not own. The exception is `refuse`: a request (or batch) naming a refuse method is never sent to stock
+//! on any path; whenever it would be, the front answers it itself (`refusal`). `to_stock` does not lift a refusal. With
+//! no usable classification there is no refuse list, and everything goes to stock as in stage 0. Nothing here logs
+//! request contents.
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -34,6 +37,16 @@ fn never_owned(member: &str) -> bool {
 /// The method table. Empty (everything to stock) if the classification could not be used.
 pub struct Routes {
     rules: HashMap<String, Rule>,
+    /// Each `refuse` method's stock refusal: the entry's first non-zero `reply.codes` and its `reply.errors` text.
+    refusals: HashMap<String, (i64, String)>,
+    /// The top-level `errors["103"]`: what the other elements of a refused batch get.
+    not_found: (i64, String),
+}
+
+struct Table {
+    rules: HashMap<String, Rule>,
+    refusals: HashMap<String, (i64, String)>,
+    not_found: (i64, String),
 }
 
 impl Routes {
@@ -44,10 +57,10 @@ impl Routes {
             .map_err(|e| format!("cannot read {}: {e}", path.display()))
             .and_then(|t| parse(&t, to_stock).map_err(|e| format!("{} {e}", path.display())));
         match parsed {
-            Ok(rules) => Routes { rules },
+            Ok(Table { rules, refusals, not_found }) => Routes { rules, refusals, not_found },
             Err(e) => {
                 crate::warn_once("classification", &format!("classification {e}; routing every method to the stock imager"));
-                Routes { rules: HashMap::new() }
+                Routes { rules: HashMap::new(), refusals: HashMap::new(), not_found: (103, String::new()) }
             }
         }
     }
@@ -61,6 +74,35 @@ impl Routes {
             Ok(Value::Array(a)) if !a.is_empty() && a.iter().all(|e| self.one(e) == Target::System) => Target::System,
             Ok(v @ Value::Object(_)) => self.one(&v),
             _ => Target::Stock,
+        }
+    }
+
+    /// The front's own reply to a request that names a refuse method, which must never reach stock: for an object, its
+    /// refusal; for a batch with any refuse element, the whole batch answered (refuse elements with their refusal, the
+    /// rest with the stock "method not found"), never split. None for anything else, which may go to stock.
+    pub fn refusal(&self, request_text: &str) -> Option<String> {
+        if self.refusals.is_empty() {
+            return None;
+        }
+        let refused = |e: &Value| e.get("method").and_then(Value::as_str).and_then(|m| self.refusals.get(m));
+        match serde_json::from_str::<Value>(request_text).ok()? {
+            Value::Array(a) if a.iter().any(|e| refused(e).is_some()) => {
+                let parts: Vec<String> = a
+                    .iter()
+                    .map(|e| {
+                        let (code, text) = refused(e).unwrap_or(&self.not_found);
+                        let method = e.get("method").and_then(Value::as_str);
+                        crate::session::error_body(method, e.get("id").unwrap_or(&Value::Null), *code, text)
+                    })
+                    .collect();
+                Some(format!("[{}]", parts.join(",")))
+            }
+            v @ Value::Object(_) => {
+                let (code, text) = refused(&v)?;
+                let method = v.get("method").and_then(Value::as_str);
+                Some(crate::session::error_body(method, v.get("id").unwrap_or(&Value::Null), *code, text))
+            }
+            _ => None,
         }
     }
 
@@ -87,17 +129,44 @@ impl Routes {
     }
 }
 
-fn parse(text: &str, to_stock: &[String]) -> Result<HashMap<String, Rule>, &'static str> {
+/// A refuse entry's stock refusal, read as `freestar-system` reads it: the first non-zero `reply.codes` and its text.
+fn refusal_of(e: &Value) -> Result<(i64, String), &'static str> {
+    let reply = e.get("reply");
+    let code = reply
+        .and_then(|r| r.get("codes"))
+        .and_then(Value::as_array)
+        .and_then(|c| c.iter().filter_map(Value::as_i64).find(|c| *c != 0))
+        .ok_or("has a refuse entry without a non-zero reply code")?;
+    let text = reply
+        .and_then(|r| r.get("errors"))
+        .and_then(|t| t.get(code.to_string()))
+        .and_then(Value::as_str)
+        .ok_or("has a refuse entry without the error text for its code")?;
+    Ok((code, text.to_owned()))
+}
+
+fn parse(text: &str, to_stock: &[String]) -> Result<Table, &'static str> {
     let v: Value = serde_json::from_str(text).map_err(|_| "is not valid JSON")?;
     if v.get("version").and_then(Value::as_u64) != Some(VERSION) {
         return Err("is not version 1");
     }
+    let not_found = v
+        .get("errors")
+        .and_then(|e| e.get("103"))
+        .and_then(Value::as_str)
+        .ok_or("has no top-level errors[\"103\"] text")?;
     let methods = v.get("methods").and_then(Value::as_object).ok_or("has no \"methods\" object")?;
     let mut rules = HashMap::new();
+    let mut refusals = HashMap::new();
     for (name, e) in methods {
         let group = e.get("group").and_then(Value::as_str).ok_or("has an entry without a group")?;
         let rule = match e.get("disposition").and_then(Value::as_str) {
-            Some("answer" | "refuse") => Some(Rule::System),
+            Some("answer") => Some(Rule::System),
+            Some("refuse") => {
+                // kept whatever to_stock says: a refuse method never reaches stock
+                refusals.insert(name.clone(), refusal_of(e)?);
+                Some(Rule::System)
+            }
             Some("write_through") => {
                 let owned = e
                     .get("owned_members")
@@ -114,7 +183,7 @@ fn parse(text: &str, to_stock: &[String]) -> Result<HashMap<String, Rule>, &'sta
             rules.insert(name.clone(), rule);
         }
     }
-    Ok(rules)
+    Ok(Table { rules, refusals, not_found: (103, not_found.to_owned()) })
 }
 
 #[cfg(test)]

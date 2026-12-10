@@ -115,7 +115,7 @@ outside client ──4700──▶ (redirect) ──▶ freestar-front :4705
 - **The front.**
   - A routing table, loaded from config, maps a method name to a target. A method not in the table goes to stock.
   - Routing happens after decryption and after all of stage 0's checks, so nothing about admission or the plaintext rules changes.
-  - Batches (JSON arrays) are routed per element only if all elements share one target. A mixed batch goes to stock in this stage.
+  - Batches (JSON arrays) are routed per element only if all elements share one target. A mixed batch goes to stock in this stage, unless any element is a `refuse` method: then the front answers the whole batch itself (refuse elements with their refusal, the rest with 103 "method not found") and stock sees none of it (final-review ruling, 2026-12-10; `daemons/front/README.md`, Routing).
   - Replies still pass through the session state machine, so sealing and the plain-reply rules (R39) are unchanged.
   - The write-through copy is sent on the same per-client loopback connection to the stock imager, and its reply is matched by id
     and dropped. The front makes sure that ids it injects cannot collide with the client's own ids.

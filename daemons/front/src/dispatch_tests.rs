@@ -19,6 +19,26 @@ impl Rig {
         std::io::BufReader::new(&self.stock).read_line(&mut line).unwrap();
         line.trim_end().to_owned()
     }
+
+    /// Asserts the dispatch wrote nothing to stock (within a short wait).
+    fn stock_silent(&self) {
+        use std::io::Read;
+        self.stock.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        let mut buf = [0u8; 256];
+        match (&self.stock).read(&mut buf) {
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Ok(n) => panic!("stock received {:?}", String::from_utf8_lossy(&buf[..n])),
+            Err(e) => panic!("stock read: {e}"),
+        }
+    }
+}
+
+/// A dispatch whose freestar-system address refuses connections.
+fn rig_down() -> Rig {
+    let r = rig();
+    let gone = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap();
+    let d = Dispatch::new(r.d.lock().stock.try_clone().unwrap(), r.d.routes.clone(), gone, "test".into(), Duration::from_secs(10));
+    Rig { d, ..r }
 }
 
 fn rig() -> Rig {
@@ -113,4 +133,108 @@ fn a_batch_with_duplicate_ids_gets_its_replies() {
     assert_eq!(delivered(&r.d.system_line(a)), [a]);
     assert_eq!(delivered(&r.d.system_line(b)), [b]);
     assert!(delivered(&r.d.system_line(b)).is_empty());
+}
+
+fn reply(line: &str) -> Value {
+    serde_json::from_str(line).unwrap()
+}
+
+#[test]
+fn a_refuse_request_is_answered_locally_when_freestar_system_is_down() {
+    let r = rig_down();
+    let acts = r.d.request(r#"{"id":5,"method":"popen","params":{"cmd":"id"}}"#);
+    let lines = delivered(&acts);
+    assert_eq!(lines.len(), 1);
+    let v = reply(lines[0]);
+    assert_eq!((v["method"].clone(), v["code"].clone(), v["error"].clone(), v["id"].clone()),
+        (serde_json::json!("popen"), serde_json::json!(210), serde_json::json!("not supported"), serde_json::json!(5)));
+    r.stock_silent();
+}
+
+#[test]
+fn a_mixed_batch_with_a_refuse_element_never_reaches_stock() {
+    let r = rig();
+    let acts = r.d.request(r#"[{"id":1,"method":"get_device_state"},{"id":2,"method":"popen","params":{"cmd":"id"}}]"#);
+    let lines = delivered(&acts);
+    assert_eq!(lines.len(), 1);
+    let v = reply(lines[0]);
+    let codes: Vec<_> = v.as_array().unwrap().iter().map(|e| e["code"].clone()).collect();
+    assert_eq!(codes, [serde_json::json!(103), serde_json::json!(210)]);
+    r.stock_silent();
+    // nothing was left owing: a stock line is not taken here
+    assert!(r.d.stock_line(r#"{"id":2,"method":"popen","code":0}"#).is_none());
+}
+
+#[test]
+fn a_refuse_request_goes_to_freestar_system_while_it_is_up() {
+    let r = rig();
+    let acts = r.d.request(r#"{"id":5,"method":"popen","params":{"cmd":"id"}}"#);
+    assert!(acts.iter().any(|a| matches!(a, Act::SystemReader(_))));
+    assert!(delivered(&acts).is_empty());
+    let (s, _) = r._system.accept().unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(&s), &mut line).unwrap();
+    assert_eq!(line.trim_end(), r#"{"id":5,"method":"popen","params":{"cmd":"id"}}"#);
+    r.stock_silent();
+}
+
+#[test]
+fn an_inflight_refuse_request_is_answered_locally_on_loss_not_resent() {
+    let r = rig();
+    r.d.request(r#"{"id":5,"method":"popen","params":{"cmd":"id"}}"#);
+    r.d.request(r#"{"id":6,"method":"pi_get_time"}"#);
+    let acts = r.d.system_lost("test");
+    let lines = delivered(&acts);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let v = reply(lines[0]);
+    assert_eq!((v["code"].clone(), v["id"].clone()), (serde_json::json!(210), serde_json::json!(5)));
+    // the answer method is resent to stock as before; the refuse one is not
+    assert_eq!(r.stock_line(), r#"{"id":6,"method":"pi_get_time"}"#);
+    r.stock_silent();
+}
+
+#[test]
+fn a_refuse_request_past_the_inflight_limit_is_answered_locally() {
+    let r = rig();
+    for i in 0..MAX_INFLIGHT {
+        r.d.request(&format!(r#"{{"id":{},"method":"pi_get_time"}}"#, 100 + i));
+    }
+    let acts = r.d.request(r#"{"id":5,"method":"popen","params":{"cmd":"id"}}"#);
+    let lines = delivered(&acts);
+    assert_eq!(lines.len(), 1);
+    assert_eq!(reply(lines[0])["code"], 210);
+    r.stock_silent();
+}
+
+#[test]
+fn a_held_request_is_released_only_after_stocks_rejection_is_delivered() {
+    let r = rig();
+    // a write-through (stock first), then a System-bound request with the same id, held behind it
+    r.d.request(r#"{"id":7,"method":"set_setting","params":{"lang":"en"}}"#);
+    assert_eq!(r.stock_line(), r#"{"id":7,"method":"set_setting","params":{"lang":"en"}}"#);
+    assert!(r.d.request(r#"{"id":7,"method":"pi_get_time"}"#).is_empty());
+    let reject = r#"{"jsonrpc":"2.0","method":"set_setting","error":"invalid value","code":209,"id":7}"#;
+    let acts = r.d.stock_line(reject).expect("taken");
+    // stock's error first; the held request goes on only once it has reached the client
+    assert_eq!(acts.len(), 2);
+    assert!(matches!(&acts[0], Act::Deliver(l) if l == reject));
+    assert!(matches!(acts[1], Act::Release));
+    assert_eq!(r.d.lock().held.len(), 1);
+    r.d.release();
+    assert!(r.d.lock().held.is_empty());
+}
+
+#[test]
+fn a_held_request_waits_for_the_delivery_when_stock_accepts_but_system_is_down() {
+    let r = rig();
+    r.d.request(r#"{"id":7,"method":"set_setting","params":{"lang":"en"}}"#);
+    assert!(r.d.request(r#"{"id":7,"method":"pi_get_time"}"#).is_empty());
+    r.d.system_lost("test");
+    let ok = r#"{"jsonrpc":"2.0","method":"set_setting","result":0,"code":0,"id":7}"#;
+    let acts = r.d.stock_line(ok).expect("taken");
+    assert_eq!(acts.len(), 2);
+    assert!(matches!(&acts[0], Act::Deliver(l) if l == ok));
+    assert!(matches!(acts[1], Act::Release));
+    assert_eq!(r.d.lock().held.len(), 1);
 }
