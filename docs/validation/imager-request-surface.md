@@ -323,16 +323,25 @@ Subsystem and needs are assigned by the first matching rule in the script (a sec
 READ (decompiled symbol names only, `tools/research/imager_handlers.py`; no body was read). A handler is a file-static function whose last
 parameter is the JSON request type (`JSeq<'{','}'>`). handlers 299; catalog 285; in both 272; catalog only 13; handler only 27.
 
-Reading the differences (INFERRED from the names):
-- **Near-misses, likely the same method (3):** catalog `get_pcdid` against handler `get_pcbid`; `pi_get_ap` and `pi_set_ap` against `pi_get_AP`
-  and `pi_set_AP`. The spec's spelling or case differs from the firmware's; report to `seestar-spec`. With these, 275 of 285 methods are mapped.
+Reading the differences (READ: handler names, and exact-string presence in the binary's string table; the resolution of the first and
+last items is INFERRED):
+- **Wire name differs from the function's symbol name (3), all matched, so 275 of 285 methods map to a handler:** `pi_get_ap` and `pi_set_ap`
+  exist as lowercase strings in the binary, while the handler functions are named `pi_get_AP` and `pi_set_AP`; `get_pcdid` exists as a string
+  while its handler is named `get_pcbid` (the spec already says the symbol is named for a PCB id). **No spec gap**: an earlier draft of this
+  section called these spelling errors in the catalog, which was wrong.
 - **Intercepted before the table (2):** `get_verify_str` and `verify_client` are answered by the port-level check (spec `secure-communication.md` R7).
-- **Not matched, undetermined (8):** `get_view_plan_stack_result`, `set_view_plan_target_name`, `set_view_plan_wide_setting`,
-  `restore_view_plan_wide_setting`, `set_motion_detection`, `start_motion_monitor`, `stop_motion_monitor`, `set_power_led_mode`. They may be registered
-  by a different mechanism or live under another name; they need a body-level look at the method registration.
-- **Handler-shaped functions with no catalog method (27):** most are internal status printers or helpers (`Print...State`, `FormatStorage`,
-  `parse_id`, `append_photometry_json_double`), which take the same argument type but are probably not requests. Candidates for real undocumented
-  methods: `scan_iscope`, `set_setting_guest`, `GetSetting`, `set_plan_func`, `get_pcbid`.
+- **Not in this build (8):** `get_view_plan_stack_result`, `set_view_plan_target_name`, `set_view_plan_wide_setting`,
+  `restore_view_plan_wide_setting`, `set_motion_detection`, `start_motion_monitor`, `stop_motion_monitor`, `set_power_led_mode`. None of these names
+  occurs anywhere in the v3.5.0 imager (no handler, no string, no code reference). The spec bases them on firmware 9.31 and 9.75, and
+  `set_power_led_mode` on an S50P-specific handler, so they belong to newer or other-model builds. Related internal strings exist for two:
+  motion detection (`can_motion_monitor`, `load_motion_detection_alg`, `motion_grid`) and view plans (`set_view_plan`, `clear_view_plan`), so
+  the features may exist in part under other request names. A replacement for this S50 build does not need these eight; a unit on a newer
+  firmware would.
+- **Handler-shaped functions with no catalog method (27):** mostly internal status printers or helpers (`Print...State`, `FormatStorage`,
+  `parse_id`, `append_photometry_json_double`). `set_plan_func` and `set_setting_guest` do not occur as strings, so they are internal helpers,
+  not requests. `scan_iscope`, `GetSetting` and `get_pcbid` do occur as exact strings, so they may be wire names the catalog lacks (report
+  `scan_iscope` and `get_pcbid` to `seestar-spec` as possible gaps; `GetSetting` may only be a log label). Which ones are reachable on 4700
+  needs the registration table, which grep over the function bodies did not show (the table is data).
 
 Catalog methods with no handler / handlers with no catalog method (full lists):
 
@@ -371,4 +380,4 @@ READ: catalog at `cb1c987`. OBSERVED: none new this pass. The grouping has not b
 
 ## Still unknown
 
-Which of the 27 handler-shaped extras are real requests; which of the 8 unmatched methods are registered elsewhere; frequency of each method in a real session; the events each stage must emit to keep the app working.
+Whether `scan_iscope`, `get_pcbid` and `GetSetting` are reachable requests (needs the registration table); frequency of each method in a real session; the events each stage must emit to keep the app working.
