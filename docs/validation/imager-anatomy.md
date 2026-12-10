@@ -77,10 +77,26 @@ spawn such threads, in these roles:
 | system and hardware | `GPIOController` (`StartRingBeep`, `SetBatteryLedStyle`, `Init`), `CheckPowKeyFunc`, `StartShutdown`, `StartCopyLog`, `StartCheckStation`, `StartSetEth0`, `StartWritemountBoot`, `CStorageHotPlug` (`ExportPartition`, `StartScanSdx`), `SetAlpacaEnable`, `StartVerifySound`, `LoadSetting`, `DevInit` |
 | remote access | `RemoteManager::startP2PMonitorThread` and the TUTK threads (`IOTC` session, `RDT` send and receive, `MQTT` send and receive) |
 
-Queues between threads were not traced (no body read). The visible hand-offs are: the per-server `common_netThd` loops feed the handler
-table, the handlers start function-state threads, and the function-state registry is what stops or refuses a conflicting start. For a
-replacement this is the threading model to keep: a server loop per socket, one registered, stoppable function state per long-running
-operation, mutual exclusion in one registry. An Alpaca server (`SetAlpacaEnable`) and a sensors path (`ICM42670`, `MPU6500`) also exist.
+Hand-offs between threads. READ at function level (names, call sites and the few functions that wait; bodies of the waiting functions only
+skimmed). There is **no general work queue**: only 8 non-library functions block on a condition variable or semaphore, so most threads
+poll (`CMyThread::IsRun` / `IsExpired` with sleeps) and share state under mutexes. The structured hand-offs are:
+
+| hand-off | mechanism | between |
+|---|---|---|
+| exposure to consumers | `CSignal` (condition-variable wrapper: `WaitSignal(timeout, predicate)`, `NotifySignal`, `BroadcastSignal`), carried in `ImgSignal`, used by `CamExpose` | capture thread to saving, stacking, recording and streaming |
+| request to reply | `CReqWaiter` with a map of pending requests (`S_MAP_VAL<S_REQ>`), each with a `CSignal`; `StartSocketHandler` is its reader thread | handler threads waiting for the guider's reply (the 10000 ms relay wait in the spec) |
+| live-stream buffers | `S_RTSP_BUF` (own `CSignal`), written by the capture path, read by the RTSP, RTMP (`RtmpFunc`, `RunRtmpCap`) and AVI writers | capture to stream and record threads |
+| sky replay | `enqueueSkyReplayFrame`: a mutex-guarded (`g_skyReplayLock`) frame list in a shared session object, frames passed as `shared_ptr<IMG_DATA>`, a frame counter and a finished flag; `FinishSkyReplaySession` and `FinishAndWaitSkyReplaySession` | stacking to replay writer |
+| image sending | `ImageSendRateLimiter::acquire(bytes, cancel)`: a token bucket under a mutex and condition variable on `steady_clock`, cancelled by an `atomic<bool>`; `refreshSlaveImageSendRateLimit` adjusts it | the image senders on 4800 and, on dual-camera models, the aux relay |
+| camera buffers | V4L2 `v4l2_queue_buffer` / `v4l2_dequeue_buffer` (kernel-side queue of mmap buffers) | the camera driver to the capture thread |
+| follow and tracking | `smartFollowFunc` and `CMyThread::Wait` wait on a condition variable with a timeout | tracking thread to the stop request |
+| remote access | `P2PMonitor::run` waits on a condition variable (TUTK side) | outside the control path |
+
+Image frames travel as `shared_ptr<IMG_DATA>` (so a frame outlives its producer while any consumer holds it) or as locked buffer objects, not
+through a message bus. Queue depths and drop policy were not read; the rate limiter and the replay session's finished flag are the only
+back-pressure seen. For a replacement: use one condition-variable "new frame" signal fanned out to consumers, a request-id map for guider
+replies, a token bucket for outbound images, and reference-counted frames; no queue library is needed.
+An Alpaca server (`SetAlpacaEnable`) and a sensors path (`ICM42670`, `MPU6500`) also exist.
 
 ## Files and devices it opens
 
@@ -116,7 +132,7 @@ READ: `file`, strings, and the decompiled function names and counts in `iscope_d
 
 ## Still unknown
 
-What the ONNX/RKNN models are for. The queues between threads (bodies not read). The handler-to-method mapping is done by name (`imager-request-surface.md`, "Handler mapping"): 272 exact matches, 13 differences. Whether
+What the ONNX/RKNN models are for. Queue depths and drop policy (the hand-offs are listed, depths not read). The handler-to-method mapping is done by name (`imager-request-surface.md`, "Handler mapping"): 272 exact matches, 13 differences. Whether
 `astrometry-engine` or `solve-field` ships on the unit, and its index files. The behaviour of the four ZWO libraries (specify by inputs and
 outputs). The RTSP code's origin (a ZWO class with 115 functions, probably own or a small library). Which remote-access features the app
 needs from the TUTK path, if any, for a LAN-only replacement.
