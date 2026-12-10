@@ -2,6 +2,7 @@
 //! `freestar-system`: Freestar's answers to the stock imager's system methods. `freestar-front` sends it, on
 //! loopback TCP 4706, the methods the stage 1 classification gives to Freestar (`answer`, `write_through`, `refuse`).
 pub mod classification;
+pub mod handlers;
 pub mod protocol;
 pub mod seed;
 pub mod server;

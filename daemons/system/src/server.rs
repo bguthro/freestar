@@ -21,14 +21,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
-/// A handler's answer: the `result`, or the error `code` and text.
+/// A handler's answer: the `result`, or the error `code` and text. `OkThen` is a `result` followed by events: the
+/// server writes the reply to the asker first, then sends each event to every connection through the `Broadcaster`.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Reply {
     Ok(Value),
+    OkThen(Value, Vec<Value>),
     Err { code: i64, error: String },
 }
 
-/// Answers one method. Called one request at a time per connection; may send events through `ctx.events`.
+/// Answers one method. Called one request at a time per connection. An event that must follow the reply goes in
+/// `Reply::OkThen`; one sent through `ctx.events` from inside `call` goes out before the reply.
 pub trait Handler: Send + Sync {
     fn call(&self, method: &str, params: Option<&Value>, ctx: &Ctx) -> Reply;
 }
@@ -130,21 +133,32 @@ impl Router {
         self
     }
 
-    /// The framed reply line to one request line: an object for an object, an array for a batch.
+    /// The framed reply line to one request line, without the events that follow it (see `answer_line_events`).
     pub fn answer_line(&self, line: &[u8], ctx: &Ctx) -> String {
+        self.answer_line_events(line, ctx).0
+    }
+
+    /// The framed reply line to one request line (an object for an object, an array for a batch), and the events
+    /// to send after it is written, in order.
+    pub fn answer_line_events(&self, line: &[u8], ctx: &Ctx) -> (String, Vec<Value>) {
         match protocol::parse_value(line) {
-            Err(e) => protocol::dispatcher_error(&e),
-            Ok(Value::Array(a)) if a.is_empty() => protocol::dispatcher_error(&protocol::ProtoError::InvalidId),
+            Err(e) => (protocol::dispatcher_error(&e), Vec::new()),
+            Ok(Value::Array(a)) if a.is_empty() => (protocol::dispatcher_error(&protocol::ProtoError::InvalidId), Vec::new()),
             Ok(Value::Array(a)) => {
-                let parts: Vec<String> = a.iter().map(|v| self.answer_one(v, ctx)).collect();
-                protocol::frame(format!("[{}]", parts.join(",")))
+                let mut events = Vec::new();
+                let parts: Vec<String> = a.iter().map(|v| self.answer_one(v, ctx, &mut events)).collect();
+                (protocol::frame(format!("[{}]", parts.join(","))), events)
             }
-            Ok(v) => protocol::frame(self.answer_one(&v, ctx)),
+            Ok(v) => {
+                let mut events = Vec::new();
+                let body = self.answer_one(&v, ctx, &mut events);
+                (protocol::frame(body), events)
+            }
         }
     }
 
-    /// One reply object, unframed.
-    fn answer_one(&self, v: &Value, ctx: &Ctx) -> String {
+    /// One reply object, unframed; a handler's post-reply events are appended to `events`.
+    fn answer_one(&self, v: &Value, ctx: &Ctx, events: &mut Vec<Value>) -> String {
         let req = match protocol::request_of(v) {
             Ok(r) => r,
             Err(e) => return protocol::dispatcher_body(&e),
@@ -166,6 +180,10 @@ impl Router {
                 None => protocol::err_body(m, id, 103, "not built"),
                 Some(h) => match h.call(m, req.params.as_ref(), ctx) {
                     Reply::Ok(result) => protocol::ok_body(m, id, &result.to_string()),
+                    Reply::OkThen(result, evs) => {
+                        events.extend(evs);
+                        protocol::ok_body(m, id, &result.to_string())
+                    }
                     Reply::Err { code, error } => protocol::err_body(m, id, code, &error),
                 },
             },
@@ -211,13 +229,17 @@ fn connection(stream: TcpStream, router: &Router, ctx: &Ctx) {
             Err(_) => break,
         };
         for line in reader.feed(&buf[..n]) {
-            let reply = match line {
-                Line::Oversize => protocol::dispatcher_error(&protocol::ProtoError::Parse("request too long".into())),
-                Line::Ok(bytes) => router.answer_line(&bytes, ctx),
+            let (reply, events) = match line {
+                Line::Oversize => (protocol::dispatcher_error(&protocol::ProtoError::Parse("request too long".into())), Vec::new()),
+                Line::Ok(bytes) => router.answer_line_events(&bytes, ctx),
             };
             let ok = writer.lock().map(|mut w| w.write_all(reply.as_bytes()).is_ok()).unwrap_or(false);
             if !ok {
                 break 'outer;
+            }
+            // the reply is written and its lock released: now the events, to every connection
+            for e in events {
+                ctx.events.send(e);
             }
         }
     }

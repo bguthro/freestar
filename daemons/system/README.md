@@ -7,8 +7,8 @@ classification gives to Freestar, on **loopback TCP 4706**. Everything else stay
 - Plan: `docs/superpowers/plans/2026-12-10-system-methods.md`.
 - Classification and its schema: `classification.json` and `docs/validation/system-classification.md`.
 
-Status: the core is built and host-tested (Task 3). No method handlers are registered yet, so every `answer` and
-`write_through` method replies 103 `not built`. It has not been run on the unit.
+Status: the core (Task 3) and the five `answer` handlers (Task 4) are built and host-tested. No `write_through`
+handler is registered yet, so those methods reply 103 `not built`. It has not been run on the unit.
 
 ## Wire
 
@@ -20,7 +20,26 @@ The daemon speaks the stock line protocol, as the guider writes it (`daemons/gui
 - An event has `Event`, then `Timestamp`, then its members.
 
 The daemon sends nothing on connect. Each connection has one reader that answers its requests one at a time, in order.
-Events from `Broadcaster::send` go to every connection, under the same writer lock as replies.
+Events from `Broadcaster::send` go to every connection, under the same writer lock as replies. A handler whose events
+must follow its reply returns `Reply::OkThen(result, events)`: the server writes the reply to the asker, then sends
+each event to every connection. An event sent through `ctx.events` from inside a handler goes out before the reply.
+
+## Answer methods
+
+`src/handlers` answers these itself, from host facts only; stock never sees them. Each ignores `params`.
+
+| method | reply |
+|---|---|
+| `test_connection` | the string `server connected!` |
+| `test` | the integer 0 |
+| `need_reboot` | true while `/tmp/zwo/mini_boot_updated` exists, else false |
+| `get_power_supply` | always 210 `not supported` |
+| `pi_get_time` | `year`, `mon`, `day`, `hour`, `min`, `sec` in local time (full year, month 1 to 12), then `time_zone`, the raw contents of `/etc/timezone` with any trailing newline. 207 `fail to operate` when that file cannot be read or is empty |
+
+Local time comes from the C library (`tzset`, then `localtime_r`, declared by hand: no crate is added). `tzset` runs on
+every call, so a zone change after start shows. `handlers_tests.rs` is driven from `classification.json`: an `answer`
+method with no handler, or a reply whose members, order, types, codes or error text differ from the entry's `reply`,
+fails it, and so does an entry whose `events` are not sent after the reply.
 
 ## Dispatch
 
@@ -76,7 +95,8 @@ The daemon logs method names, codes and counts. It never logs request or reply b
 `tests/blackbox.rs` runs the binary against a fake stock. It checks that the daemon:
 - serves on loopback only;
 - exits on a bad classification;
-- sends READY only after it has seeded from a stock that starts late.
+- sends READY only after it has seeded from a stock that starts late;
+- answers the `answer` methods itself, so stock sees only the seed request.
 
 ## Layout
 
@@ -88,4 +108,7 @@ The daemon logs method names, codes and counts. It never logs request or reply b
 | `src/state.rs` | `State::load` and `State::save` (atomic, 0600) |
 | `src/stock.rs` | `StockClient::call`, a plain JSON-lines client for stock |
 | `src/seed.rs` | `seed::run`, `seed::until_seeded`, and the backoff |
-| `src/main.rs` | arguments, start-up order, READY |
+| `src/handlers/mod.rs` | `Paths` (every file a handler reads), `all`, `register_all` |
+| `src/handlers/info.rs` | `test_connection`, `test`, `need_reboot`, `get_power_supply` |
+| `src/handlers/time.rs` | `pi_get_time`, `local_time` |
+| `src/main.rs` | arguments, handler registration, start-up order, READY |
