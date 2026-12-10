@@ -16,9 +16,11 @@ Each probe method is sent as the same plain request, `{"id":N,"method":M}` + CRL
             here. Needs the `cryptography` package. --freestar-plain skips the handshake (a test flag).
 
 It prints one line per method: `<method>: match`, or `<method>: diff <path>: <stock> vs <freestar>` (several diffs on
-one line, joined by "; "), or `<method>: error <side>: <what>`. Values compare by type; `code` compares by value;
-`method` and `id` by value, reported as "value differs"; `Timestamp` is ignored; member order matters. It never prints
-a body or a value from either side (codes excepted), nor anything from the key file. Exit status: 0 when every method
+one line, joined by "; "), or `<method>: error <side>: <what>`. Every member compares by type first (so 0, 0.0 and
+false all differ), then scalars by value, reported as `<path>: value differs`: `code`, `method`, `id`, `error` and
+results alike. The exceptions: `Timestamp` is ignored, and `pi_get_time`'s `hour`, `min` and `sec` compare by type only,
+since the two calls are a moment apart (`year`, `mon`, `day` and `time_zone` compare by value). Member order matters.
+It never prints a body or a value from either side (integer codes excepted), nor anything from the key file. Exit status: 0 when every method
 matches, 1 when any differs or fails, 2 when it could not start.
 
 A clean run proves parity only if the front really routed the probes to freestar-system. If freestar-system is down, or
@@ -41,7 +43,9 @@ REPO = Path(__file__).resolve().parent.parent.parent
 CLASSIFICATION = REPO / "daemons" / "system" / "classification.json"
 DEFAULT_ALP = Path.home() / "dev" / "seestar_alp" / "device"
 IGNORED = "Timestamp"
-BY_VALUE = ("method", "id")
+# Paths compared by type only, by method: the two calls are a moment apart, so the clock may have moved (by type rather
+# than within a tolerance, which would break across midnight).
+BY_TYPE_ONLY = {"pi_get_time": ("result.hour", "result.min", "result.sec")}
 
 
 # --- the pure comparison ---------------------------------------------------------------------------------------------
@@ -72,7 +76,7 @@ def _key(path, k):
     return f"{path}.{k}" if path else k
 
 
-def _walk(a, b, path, out):
+def _walk(a, b, path, out, by_type):
     ta, tb = type_name(a), type_name(b)
     if ta != tb:
         out.append(f"{path or '(top)'}: {ta} vs {tb}")
@@ -88,18 +92,12 @@ def _walk(a, b, path, out):
             p = _key(path, k)
             if k not in b:
                 out.append(f"{p}: {type_name(a[k])} vs missing")
-            elif not path and k == "code":
+            elif not path and k == "code" and _is_code(a[k]) and _is_code(b[k]):
+                # codes are the one value printed: they hold nothing private
                 if a[k] != b[k]:
-                    if _is_code(a[k]) and _is_code(b[k]):
-                        out.append(f"code: {a[k]} vs {b[k]}")
-                    else:
-                        _walk(a[k], b[k], p, out)
-                        if type_name(a[k]) == type_name(b[k]):
-                            out.append(f"code: {type_name(a[k])} vs {type_name(b[k])} (value differs)")
-            elif not path and k in BY_VALUE and type_name(a[k]) == type_name(b[k]) and a[k] != b[k]:
-                out.append(f"{p}: {type_name(a[k])} vs {type_name(b[k])} (value differs)")
+                    out.append(f"code: {a[k]} vs {b[k]}")
             else:
-                _walk(a[k], b[k], p, out)
+                _walk(a[k], b[k], p, out, by_type)
         for k in kb:
             if k not in a:
                 out.append(f"{_key(path, k)}: missing vs {type_name(b[k])}")
@@ -111,14 +109,18 @@ def _walk(a, b, path, out):
             elif i >= len(b):
                 out.append(f"{p}: {type_name(a[i])} vs missing")
             else:
-                _walk(a[i], b[i], p, out)
+                _walk(a[i], b[i], p, out, by_type)
+    elif path not in by_type and a != b:
+        # same type (so 0 vs false or 0 vs 0.0 never gets here), different value: never print it
+        out.append(f"{path or '(top)'}: value differs")
 
 
 def compare(stock_reply, freestar_reply):
-    """The shape differences between two replies, each `<path>: <stock> vs <freestar>` naming only types and codes.
-    An empty list means the shapes match."""
+    """The differences between two replies: `<path>: <stock type> vs <freestar type>`, `<path>: value differs`, or
+    `code: <stock> vs <freestar>`, never any other value. An empty list means the replies match."""
     out = []
-    _walk(stock_reply, freestar_reply, "", out)
+    method = stock_reply.get("method") if isinstance(stock_reply, dict) else None
+    _walk(stock_reply, freestar_reply, "", out, BY_TYPE_ONLY.get(method, ()))
     return out
 
 

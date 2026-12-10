@@ -28,10 +28,50 @@ def reply(method, result=None, code=0, id=1, ts="1234.5", error=None):
 
 # --- compare ---------------------------------------------------------------------------------------------------------
 
-def test_identical_shapes_match():
+def test_identical_replies_match():
     a = reply("pi_get_time", {"year": 2026, "mon": 12, "time_zone": "UTC\n"})
-    b = reply("pi_get_time", {"year": 1999, "mon": 1, "time_zone": "Europe/Paris\n"})
-    assert sp.compare(a, b) == []
+    assert sp.compare(a, dict(a)) == []
+
+
+def test_scalar_results_compare_by_value_without_printing_it():
+    a = reply("get_device_name", {"name": "ALPHA-ONE", "n": 3, "f": 1.5, "ok": True, "z": None})
+    b = reply("get_device_name", {"name": "BRAVO-TWO", "n": 4, "f": 2.5, "ok": False, "z": None})
+    assert sp.compare(a, b) == ["result.name: value differs", "result.n: value differs", "result.f: value differs",
+                                "result.ok: value differs"]
+    assert sp.compare(reply("x", 5), reply("x", 6)) == ["result: value differs"]
+
+
+def test_error_text_compares_by_value_without_printing_it():
+    a = reply("popen", error="not supported", code=210)
+    b = reply("popen", error="NOT-SUPPORTED-X", code=210)
+    out = sp.compare(a, b)
+    assert out == ["error: value differs"]
+    assert "not supported" not in " ".join(out) and "NOT-SUPPORTED-X" not in " ".join(out)
+
+
+def test_pi_get_time_date_and_zone_compare_by_value():
+    base = {"year": 2026, "mon": 12, "day": 10, "hour": 21, "min": 3, "sec": 7, "time_zone": "UTC\n"}
+    for k, v in (("year", 1999), ("mon", 1), ("day", 11), ("time_zone", "Europe/Paris\n")):
+        other = dict(base, **{k: v})
+        assert sp.compare(reply("pi_get_time", base), reply("pi_get_time", other)) == [f"result.{k}: value differs"], k
+
+
+def test_pi_get_time_clock_may_move_between_the_calls_but_keeps_its_type():
+    base = {"year": 2026, "mon": 12, "day": 10, "hour": 21, "min": 59, "sec": 59, "time_zone": "UTC\n"}
+    moved = dict(base, hour=22, min=0, sec=0)
+    assert sp.compare(reply("pi_get_time", base), reply("pi_get_time", moved)) == []
+    assert sp.compare(reply("pi_get_time", base), reply("pi_get_time", dict(base, sec="0"))) == [
+        "result.sec: integer vs string"]
+    # only pi_get_time gets the allowance
+    assert sp.compare(reply("other", base), reply("other", moved)) == [
+        "result.hour: value differs", "result.min: value differs", "result.sec: value differs"]
+
+
+def test_code_compares_type_first():
+    assert sp.compare(reply("test", 0, code=0), reply("test", 0, code=False)) == ["code: integer vs boolean"]
+    assert sp.compare(reply("test", 0, code=0), reply("test", 0, code=0.0)) == ["code: integer vs number"]
+    assert sp.compare(reply("test", 0, code=1.5), reply("test", 0, code=2.5)) == ["code: value differs"]
+    assert sp.compare(reply("test", 0, code=0), reply("test", 0, code=0)) == []
 
 
 def test_timestamp_values_that_differ_still_match():
@@ -94,11 +134,12 @@ def test_result_versus_error_reports_both_members():
 
 def test_method_and_id_compare_by_value_without_printing_it():
     out = sp.compare(reply("test", 0, id=7), reply("tset", 0, id=8))
-    assert out == ["method: string vs string (value differs)", "id: integer vs integer (value differs)"]
+    assert out == ["method: value differs", "id: value differs"]
 
 
-def test_arrays_compare_by_element_type():
-    assert sp.compare(reply("x", [1, "a"]), reply("x", [2, "b"])) == []
+def test_arrays_compare_by_element():
+    assert sp.compare(reply("x", [1, "a"]), reply("x", [1, "a"])) == []
+    assert sp.compare(reply("x", [1, "a"]), reply("x", [2, "b"])) == ["result[0]: value differs", "result[1]: value differs"]
     assert sp.compare(reply("x", [1, "a"]), reply("x", [1, 2])) == ["result[1]: string vs integer"]
     assert sp.compare(reply("x", [1]), reply("x", [1, 2])) == ["result[1]: missing vs integer"]
 
@@ -109,6 +150,16 @@ def test_compare_never_returns_a_value():
     out = " ".join(sp.compare(a, b))
     for value in ("HOMENET-ALPHA", "51.4791", "hunter2zz", "LEAKYVAL", "4242", "4343"):
         assert value not in out
+
+
+def test_value_diffs_never_return_a_value():
+    a = reply("get_x", {"ssid": "HOMENET-ALPHA", "lat": 51.4791, "n": [{"psk": "hunter2zz"}]}, id=4242, error=None)
+    b = reply("get_x", {"ssid": "HOMENET-BRAVO", "lat": 51.4792, "n": [{"psk": "hunter3zz"}]}, id=4343)
+    out = sp.compare(a, b)
+    assert len(out) == 4, out
+    text = " ".join(out)
+    for value in ("HOMENET", "51.479", "hunter", "4242", "4343"):
+        assert value not in text
 
 
 # --- the probe set ---------------------------------------------------------------------------------------------------
