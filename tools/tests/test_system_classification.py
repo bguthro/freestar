@@ -52,8 +52,19 @@ def is_network(name):
     return name in NETWORK_EXACT or name.startswith(NETWORK_PREFIXES)
 
 
-def has_effect(entry):
-    return entry["disposition"] in ("write_through", "refuse") or entry["group"] == "power"
+EFFECT_PREFIXES = ("set_", "pi_set_", "pi_output_set", "clear_", "start_", "stop_", "reset_", "format_", "remote_",
+                   "pi_station_", "update_", "eject_", "charge_", "trigger_", "factory_")
+EFFECT_EXACT = {"play_sound", "pi_reboot", "pi_shutdown", "popen", "pi_encrypt", "cali_user_location", "verify_client"}
+
+
+def has_effect(name, entry):
+    """Setters, actions, power and refusals, whatever their disposition."""
+    return (
+        entry["disposition"] in ("write_through", "refuse")
+        or entry["group"] == "power"
+        or name in EFFECT_EXACT
+        or (name.startswith(EFFECT_PREFIXES) and name not in ("pi_station_state", "pi_station_list"))
+    )
 
 
 def test_version_is_1(doc):
@@ -129,7 +140,8 @@ def test_write_through_names_a_stock_seed_getter(methods):
         if e["disposition"] == "write_through":
             getter = e.get("seed_getter")
             assert isinstance(getter, str) and getter, name
-            assert methods.get(getter, {}).get("disposition") in (None, "stock", "answer"), (name, getter)
+            assert getter in methods, (name, getter)
+            assert methods[getter]["disposition"] in ("stock", "answer"), (name, getter)
         else:
             assert "seed_getter" not in e, name
 
@@ -144,10 +156,34 @@ def test_power_entries_record_a_pre_action(methods):
 
 def test_nothing_with_an_effect_is_probed(methods):
     for name, e in methods.items():
-        if has_effect(e):
+        if has_effect(name, e):
             assert e["probe"] is False, name
 
 
 def test_guest_and_master_members_are_never_owned(methods):
     for name, e in methods.items():
         assert not NEVER_OWNED & set(e.get("owned_members", [])), name
+
+
+def test_auto_power_off_is_not_owned(methods):
+    # CheckActive reads it and starts the stock idle shutdown, so the stock imager consumes it (fix round 1 ruling)
+    assert "auto_power_off" not in methods["set_setting"]["owned_members"]
+
+
+ANSWER_SEMANTICS = {
+    "test_connection": {"result": "server connected!"},
+    "test": {"result": 0},
+    "need_reboot": {"marker": "/tmp/zwo/mini_boot_updated"},
+    "pi_get_time": {"member_order": ["year", "mon", "day", "hour", "min", "sec", "time_zone"], "timezone_file": "/etc/timezone"},
+    "get_power_supply": {"error_code": 210},
+}
+
+
+def test_answer_entries_carry_exact_semantics(methods):
+    for name, e in methods.items():
+        if e["disposition"] == "answer":
+            assert isinstance(e.get("semantics"), dict) and e["semantics"], name
+            for k, v in ANSWER_SEMANTICS.get(name, {}).items():
+                assert e["semantics"].get(k) == v, (name, k)
+        else:
+            assert "semantics" not in e, name

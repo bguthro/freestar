@@ -26,6 +26,9 @@ handler forwards from a thread-local error value. Error texts come from the code
 
 How the codes in the JSON are built:
 - **`answer` and `refuse` entries:** Freestar's exact codes.
+- **Top-level `errors`:** `{"103": "method not found"}`, the stock reply for a name in no table. `freestar-system` uses it for a
+  method missing from the classification, which the front should never send it.
+- **`semantics`:** only on `answer` entries. It gives the exact values `freestar-system` must produce (next section).
 - **`stock`, `write_through` and `front` entries:** stock's codes. These are the v3.5.0 handler's explicit codes, plus the catalog's
   codes for its thread-local paths, minus the dispatcher codes 100 and 200. They describe stock, for the harness and for later
   stages.
@@ -58,6 +61,28 @@ Five design examples did not hold once their handlers were read. Each is now `st
 - `set_merid_setting`;
 - `cali_user_location`.
 
+## Answer semantics
+
+Every `answer` entry ignores `params`, emits no event and needs no root. Each entry's `semantics` object in the JSON carries the
+same values.
+
+- **`test_connection`.** The result is the fixed string `server connected!`. READ `test_connection` @0x000610cc.
+- **`test`.** The result is always the integer 0. Stock loads a photometry file and discards it, and Freestar need not.
+  READ `test` @0x00067d1c.
+- **`need_reboot`.** The result is a boolean: true when the path `/tmp/zwo/mini_boot_updated` is accessible (exists), else false.
+  READ `need_reboot` @0x00075158.
+- **`pi_get_time`.** The result is an object. Its members come in this order, and the order matters:
+  `year`, `mon`, `day`, `hour`, `min`, `sec`, `time_zone`.
+  - The first six are integers from the system clock in local time.
+  - `year` is the full year, such as 2026.
+  - `mon` runs from 1 to 12.
+  - `time_zone` is the raw contents of `/etc/timezone`, probably including its trailing newline (to confirm on the unit). The stock
+    socket framing strips line feeds from the whole reply line.
+  - When `/etc/timezone` cannot be read or is empty, the reply is error 207 `fail to operate`, with no result.
+
+  READ `pi_get_time` @0x00078e3c. The names of the first four members were resolved from the binary's string table.
+- **`get_power_supply`.** Always the error reply: code 210 `not supported`, with no result. READ `get_power_supply` @0x00050570.
+
 ## Owned `set_setting` members
 
 `set_setting` is `write_through` with `seed_getter: "get_setting"`. Freestar takes a request only when every member is one of these:
@@ -66,9 +91,11 @@ Five design examples did not hold once their handlers were read. Each is now `st
 |---|---|---|
 | `lang` | sets the voice-prompt language; an unknown name gives 210 | read only by sound and factory code; reported by `GetSetting` |
 | `beep_volume` | sets the beeper volume in the GPIO controller; failure gives 207 | sound only; reported by `GetSetting` |
-| `auto_power_off` | sets the idle power-off flag in the test-setting block; a non-bool gives 106 | power only; reported by `GetSetting` |
 
 Not owned, so a request with any of these goes to stock whole:
+- `auto_power_off`: it sets the idle power-off flag in the test-setting block (a non-bool gives 106). `CheckActive` @0x000c52c4,
+  called from `RefreshPiTemp` @0x000d986c, reads that flag. When it is set and the unit is idle, the stock imager starts its own
+  shutdown. The stock imager consumes it, so it is not owned (fix round 1 ruling).
 - `temp_unit`: it changes the image file-name fields.
 - `dark_mode`: the view start and stop paths read it to drive the power LED.
 - `beep_sec`: no getter reports it, so there is nothing to seed from.
@@ -129,10 +156,10 @@ imager relays any unknown method to the guider on 4400. So they are `stock` with
 | `get_app_setting` | settings | `stock` | free-form keys; stock code also writes and removes keys in that group (GPIO output migration, autogoto default), so a copy can drift | READ `get_app_setting` @0x00080770; `AutoGotoFunc`, `LoadSetting`, `GPIOController::Init` |
 | `get_app_state` | info | `stock` | reports the imager's function states (view, stack, goto, plans) | READ `get_app_state` @0x0007aa28 |
 | `get_device_state` | info | `stock` | merges camera, mount, focuser, storage and settings state the stock imager owns | READ `get_device_state` @0x00098c44 |
-| `get_disk_volume` | info | `stock` | chooses the volume from the imager's storage hot-plug state (current slot, USB disk), which Freestar does not track | READ `get_disk_volume` @0x0008493c; `CStorageHotPlug::GetMountPath` |
+| `get_disk_volume` | info | `stock` | chooses the volume from the imager's storage hot-plug state (current slot, USB disk), which Freestar does not track | READ `get_disk_volume` @0x0008493c; `CStorageHotPlug::GetMountPath`, `CStorageHotPlug::isStorageMounted`, `get_app_storage_id` @0x002ba8a4, `GetDiskInfo` @0x006f6e20 |
 | `get_factory_test_state` | factory | `refuse` | refused: never rebuilt (design anti-goal): factory test state; its altitude query can start mount and LED work | READ `get_factory_test_state` @0x0005dba0 |
 | `get_merid_setting` | settings | `stock` | its value is also changed by set_merid_setting requests that carry members no getter exposes, which must stay stock | READ `get_merid_setting` @0x0005c204; `GetMeridSetting` |
-| `get_pcdid` | info | `stock` | no known sender; on a failed ADC read the stock handler sends no reply at all, which parity cannot match | READ `get_pcbid` @0x0007563c |
+| `get_pcdid` | info | `stock` | no known sender; on a failed ADC read the stock handler sends no reply at all, which parity cannot match | READ `get_pcbid` @0x0007563c (the handler symbol is `get_pcbid`; the wire name is `get_pcdid`) |
 | `get_power_supply` | info | `answer` | always the 210 error, no result | READ `get_power_supply` @0x00050570 |
 | `get_setting` | settings | `stock` | reports imaging, stacking, camera and network state Freestar does not hold | READ `get_setting` @0x00098318; `GetSetting` @0x0008dee4 |
 | `get_test_setting` | settings | `stock` | heater, cooler, 5 GHz and goto-simulation flags read by imaging and network code | READ `get_test_setting` @0x00076040 |
