@@ -21,6 +21,11 @@ REQUIRED: dict[str, list[str]] = {
         "## Question", "## Source and method", "## By subsystem", "## Dependencies between subsystems", "## Events the imager emits",
         "## Methods the imager sends to the guider", "## Unused and risky methods", "## Evidence", "## Still unknown",
     ],
+    "docs/research/imager-reuse.md": [
+        "## Question", "## Licence rules for this project", "## Plate solving", "## Stacking and calibration",
+        "## Image formats and EXIF", "## Autofocus", "## Polar alignment", "## Streaming and recording",
+        "## Scheduler and mosaic", "## Verdicts", "## Evidence", "## Still unknown",
+    ],
 }
 
 
@@ -38,3 +43,9 @@ def test_the_survey_still_zwo_table_has_its_columns():
     text = (REPO / "docs/validation/imager-survey.md").read_text()
     sec = text.split("## Still ZWO", 1)[1].split("\n## ", 1)[0]
     assert re.search(r"\|\s*item\s*\|\s*kind\s*\|\s*size\s*\|\s*needed by\s*\|\s*notes\s*\|", sec)
+
+
+def test_the_reuse_verdicts_table_has_its_columns():
+    text = (REPO / "docs/research/imager-reuse.md").read_text()
+    sec = text.split("## Verdicts", 1)[1].split("\n## ", 1)[0]
+    assert re.search(r"\|\s*subsystem\s*\|\s*candidate\s*\|\s*licence\s*\|\s*verdict\s*\|\s*notes\s*\|", sec)
