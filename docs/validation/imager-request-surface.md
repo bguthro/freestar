@@ -361,12 +361,29 @@ two tables of 8-byte entries (a pointer to the wire-name string, the handler's a
   `pi_get_ap` (handler `pi_get_AP`), `pi_set_ap` (handler `pi_set_AP`).
 - **Guest table, 5 entries** at `0xa0f280`: `get_device_state`, `get_phone_list`, `set_setting` (handler `set_setting_guest`), `test_connection`,
   `iscope_get_app_state`. INFERRED: the small set served to clients that are not verified; it resolves `set_setting_guest`, which is a
-  wire-name `set_setting` with a restricted handler. The spec's `secure-communication.md` should say which requests an unverified client may make.
+  wire-name `set_setting` with a restricted handler. Which clients get it is in the next section.
 
 Consequences. The spec catalog is complete for the S50 v3.5.0 main table: **no undocumented request exists there**, so `scan_iscope`, `GetSetting`
 and `get_pcbid` are not requests (they are internal; `get_pcbid` is the handler for `get_pcdid`) and are no gap to report. A replacement imager
 for this build answers 275 requests plus the two handshake methods, with a five-request guest subset; the whole table, the unverified-client
 behaviour included, is now a checklist.
+
+## Guest table
+
+READ (`socket_json_imager_server_event::initNetThr`, `socket_json_server::handle_cli_input_event`, `is_master_cli`, `isLocalConnect`; v3.5.0).
+The server object holds three fields set at start-up: the main table, the guest table (`methods_guest`) and, when the process type is not 2,
+a relay function (`RelayRequest`, which sends unknown methods on to the guider). On each request line the main table and relay are used
+**unless all four hold**: guest mode is switched on, a guest table exists, the client is not the master, and the connection is not local. When
+they all hold, the guest table is used and the relay is cleared, so an unknown method is refused and not forwarded.
+This matches the spec exactly (`00-overview.md` glossary, `guider/index.md` relay rule 2, `secure-communication.md` R44). The five guest
+requests are `get_device_state`, `get_phone_list`, `set_setting` (handler `set_setting_guest`), `test_connection` and `iscope_get_app_state`.
+Guest mode itself is managed by `switch_guest_mode`, `init_guest_mode`, `guest_mode_set_name` and `guest_mode_set_uuid`, and admits up to 8
+client IPs against 2 normally (spec R44). A request from the same machine (the guider, our daemons) is local and always uses the main table.
+For Freestar: a replacement front must keep this split (master and local get the main table, other guests get the five) and honour the
+guest-mode switch; with guest mode off, every client uses the main table.
+
+Observed difference to report: the spec counts the main table at 269 names (264 in the 32-bit build); the v3.5.0 table has 275. The extra
+entries are catalog methods, so the spec's counts may describe an older 32-bit build than v3.5.0.
 
 ## Dependencies between subsystems
 
@@ -396,4 +413,4 @@ READ: catalog at `cb1c987`. OBSERVED: none new this pass. The grouping has not b
 
 ## Still unknown
 
-Which clients the guest table applies to (the secure-communication switch); frequency of each method in a real session; the events each stage must emit to keep the app working.
+How guest mode is switched on and by whom (`switch_guest_mode`'s callers); the process-type split (`g_proc_type`) and the second imager process; frequency of each method in a real session; the events each stage must emit to keep the app working.
