@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `/home/pi/freestar/front.json`: the port the front listens on, the imager it relays to, the PEM public key the
+//! signed handshake checks clients against, and the client cap.
+use serde_json::Value;
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::Path;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    pub listen_port: u16,
+    pub upstream: SocketAddr,
+    /// A PEM file holding the RSA public key clients are verified against (`public_key`). Without one the front
+    /// refuses to start (fail closed).
+    pub public_key: Option<String>,
+    pub max_clients: usize,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { listen_port: 4705, upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, 4700)), public_key: None, max_clients: 2 }
+    }
+}
+
+/// The most clients the front will serve at once, whatever the file says.
+pub const MAX_CLIENTS_LIMIT: usize = 8;
+
+/// A missing file is the default. An unreadable file, bad JSON or an invalid member keeps the default for that
+/// member, with one log line per process (a typo must not stop the front).
+pub fn read(path: &Path) -> Config {
+    let mut c = Config::default();
+    let Ok(text) = std::fs::read_to_string(path) else { return c };
+    let Ok(v) = serde_json::from_str::<Value>(&text) else {
+        crate::warn_once("config", "front.json is not valid JSON; using the defaults");
+        return c;
+    };
+    match v.get("listen_port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()).filter(|&p| p != 0) {
+        Some(p) => c.listen_port = p,
+        None if v.get("listen_port").is_some() => crate::warn_once("config-port", "front.json \"listen_port\" must be a port from 1 to 65535; using 4705"),
+        None => {}
+    }
+    match v.get("upstream").and_then(|u| u.as_str()).and_then(|u| u.parse::<SocketAddr>().ok()) {
+        Some(u) => c.upstream = u,
+        None if v.get("upstream").is_some() => crate::warn_once("config-upstream", "front.json \"upstream\" must be an ip:port; using 127.0.0.1:4700"),
+        None => {}
+    }
+    match v.get("public_key") {
+        Some(Value::String(p)) if p.starts_with('/') => c.public_key = Some(p.clone()),
+        Some(_) => crate::warn_once("config-key", "front.json \"public_key\" must be an absolute path to a PEM file; no key is loaded"),
+        None => {}
+    }
+    match v.get("max_clients").and_then(|m| m.as_u64()).filter(|m| (1..=MAX_CLIENTS_LIMIT as u64).contains(m)) {
+        Some(m) => c.max_clients = m as usize,
+        None if v.get("max_clients").is_some() => crate::warn_once("config-clients", "front.json \"max_clients\" must be 1 to 8; using 2"),
+        None => {}
+    }
+    c
+}
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;
