@@ -78,8 +78,7 @@ READ: `file`, strings, and the decompiled function names and counts in `iscope_d
 
 ## Still unknown
 
-What the ONNX/RKNN models are for. Thread roles and queues. Which handler belongs to which method (the handler names would map them one to
-one; a script over the 282 names against the catalog would settle the request-surface grouping, `imager-request-surface.md`). Whether
+What the ONNX/RKNN models are for. Thread roles and queues. The handler-to-method mapping is done by name (`imager-request-surface.md`, "Handler mapping"): 272 exact matches, 13 differences. Whether
 `astrometry-engine` or `solve-field` ships on the unit, and its index files. The behaviour of the four ZWO libraries (specify by inputs and
 outputs). The RTSP code's origin (a ZWO class with 115 functions, probably own or a small library). Which remote-access features the app
 needs from the TUTK path, if any, for a LAN-only replacement.
