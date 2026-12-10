@@ -405,6 +405,17 @@ compared with the spec (`control/session-handshake/verification-and-roles.md` R3
   that relays to the stock imager, passing `set_setting` guest and master changes through unchanged so the stock imager's state and
   the front's agree (or keeping that state in one place).
 
+- **Stored master (does not survive a restart).** READ (`common_netThd` for a new external connection, `closeConnect` for a lost one; v3.5.0):
+  the master is remembered by the client's MAC address, held as strings in the running server object (a current master address and a
+  "last lost master" address). With guest mode on: the first external client (none connected) becomes master and its MAC is stored
+  (log "first client, set master"). When the last connection of the master's UUID closes, the master UUID is cleared ("all master lost") and
+  the MAC is kept as the last lost master. A later external client with **no master present** whose MAC equals the last lost master's is made
+  master again (log "auto set last lost master"); a different MAC is left a guest ("last lost master mac=..., not same"). Neither function
+  touches the settings store, so INFERRED: **this state lives only while the imager runs**. After an imager restart (or a reboot) guest mode
+  comes back from `guest_enable`, the master and last-lost addresses are empty, and the first external client becomes master. A replacement
+  should do the same (keep it in memory, restore by MAC, never write it to disk), and a front must either leave this logic to the stock imager
+  or seed it with the real client address, since a relayed client appears from 127.0.0.1 (a local connection, never a guest or master).
+
 Local connections (our daemons on 127.0.0.1) always use the main table and are never counted as guests, so Freestar's own daemons are
 unaffected by guest mode.
 
@@ -436,4 +447,4 @@ READ: catalog at `cb1c987`. OBSERVED: none new this pass. The grouping has not b
 
 ## Still unknown
 
-Whether the guest and master state survives a restart beyond the start-up setting (the stored master MAC, spec R37); frequency of each method in a real session; the events each stage must emit to keep the app working.
+How the client's MAC is found from its source address (not traced); whether anything else persists master state; frequency of each method in a real session; the events each stage must emit to keep the app working.
