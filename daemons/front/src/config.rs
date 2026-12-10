@@ -7,6 +7,7 @@ use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
+    /// Always `FRONT_PORT` when read from the file; kept so tests can serve on an ephemeral port.
     pub listen_port: u16,
     pub upstream: SocketAddr,
     /// A PEM file holding the RSA public key clients are verified against (`public_key`). Without one the front
@@ -17,9 +18,12 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { listen_port: 4705, upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, 4700)), public_key: None, max_clients: 2 }
+        Config { listen_port: FRONT_PORT, upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, 4700)), public_key: None, max_clients: 2 }
     }
 }
+
+/// The port the front listens on: the target of the 4700 redirect, which is fixed in `front-redirect.sh`.
+pub const FRONT_PORT: u16 = 4705;
 
 /// The most clients the front will serve at once, whatever the file says.
 pub const MAX_CLIENTS_LIMIT: usize = 8;
@@ -33,10 +37,9 @@ pub fn read(path: &Path) -> Config {
         crate::warn_once("config", "front.json is not valid JSON; using the defaults");
         return c;
     };
-    match v.get("listen_port").and_then(|p| p.as_u64()).and_then(|p| u16::try_from(p).ok()).filter(|&p| p != 0) {
-        Some(p) => c.listen_port = p,
-        None if v.get("listen_port").is_some() => crate::warn_once("config-port", "front.json \"listen_port\" must be a port from 1 to 65535; using 4705"),
-        None => {}
+    // the redirect (front-redirect.sh) always targets 4705, so any other port would leave outside 4700 unanswered
+    if v.get("listen_port").is_some_and(|p| p.as_u64() != Some(FRONT_PORT.into())) {
+        crate::warn_once("config-port", "front.json \"listen_port\" must be 4705, the port the redirect targets; using 4705");
     }
     match v.get("upstream").and_then(|u| u.as_str()).and_then(|u| u.parse::<SocketAddr>().ok()) {
         Some(u) => c.upstream = u,
