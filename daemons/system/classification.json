@@ -285,6 +285,12 @@
     "get_power_supply": {
       "group": "info",
       "disposition": "answer",
+      "semantics": {
+        "params": "ignored",
+        "error_code": 210,
+        "error": "not supported",
+        "result": "none: always the error reply"
+      },
       "reply": {
         "result": null,
         "codes": [
@@ -408,6 +414,11 @@
     "need_reboot": {
       "group": "info",
       "disposition": "answer",
+      "semantics": {
+        "params": "ignored",
+        "marker": "/tmp/zwo/mini_boot_updated",
+        "result": "true when the marker path is accessible (exists), else false"
+      },
       "reply": {
         "result": "boolean",
         "codes": [
@@ -511,6 +522,28 @@
     "pi_get_time": {
       "group": "time",
       "disposition": "answer",
+      "semantics": {
+        "params": "ignored",
+        "member_order": [
+          "year",
+          "mon",
+          "day",
+          "hour",
+          "min",
+          "sec",
+          "time_zone"
+        ],
+        "clock": "local wall-clock time of the system clock",
+        "year": "full year, e.g. 2026",
+        "mon": "1 to 12",
+        "day": "1 to 31",
+        "hour": "0 to 23",
+        "min": "0 to 59",
+        "sec": "0 to 60",
+        "timezone_file": "/etc/timezone",
+        "time_zone": "the raw contents of the timezone file, probably including its trailing newline (to confirm on the unit)",
+        "error": "code 207 'fail to operate' when the timezone file cannot be read or is empty"
+      },
       "reply": {
         "result": {
           "year": "integer",
@@ -1283,8 +1316,7 @@
       "disposition": "write_through",
       "owned_members": [
         "lang",
-        "beep_volume",
-        "auto_power_off"
+        "beep_volume"
       ],
       "seed_getter": "get_setting",
       "reply": {
@@ -1473,6 +1505,11 @@
     "test": {
       "group": "info",
       "disposition": "answer",
+      "semantics": {
+        "result": 0,
+        "params": "ignored",
+        "note": "always the integer 0; stock loads a file and discards it, Freestar need not"
+      },
       "reply": {
         "result": "integer",
         "codes": [
@@ -1487,6 +1524,10 @@
     "test_connection": {
       "group": "info",
       "disposition": "answer",
+      "semantics": {
+        "result": "server connected!",
+        "params": "ignored"
+      },
       "reply": {
         "result": "string",
         "codes": [
