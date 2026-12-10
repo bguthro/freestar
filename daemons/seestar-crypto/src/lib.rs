@@ -32,7 +32,7 @@ const ENVELOPE_LABEL: &str = "seestar-rpc-envelope-v1:";
 const SECRET_LEN: usize = 48;
 const HEADER_LEN: usize = 36; // session id (16) + counter (8) + nonce (12)
 const TAG_LEN: usize = 16;
-const MIN_RECORD: usize = HEADER_LEN + TAG_LEN; // 52: the smallest record (a 0-byte plaintext; seal never makes one)
+const MIN_RECORD: usize = HEADER_LEN + TAG_LEN; // 52: a 0-byte plaintext, which open still refuses after the tag check
 const MAX_RECORD: usize = HEADER_LEN + MAX_PLAINTEXT + TAG_LEN; // 2,097,204
 const AAD_NAMESPACE: &[u8] = b"seestar-field-v1";
 // namespace "json" with empty method and field names, each length-prefixed
@@ -190,13 +190,14 @@ impl Session {
 
     /// The `rpc1:` line (without CRLF) for one message of 1 to 2,097,152 bytes.
     pub fn seal(&mut self, plaintext: &str) -> Result<String, RecordError> {
-        self.seal_bytes(plaintext.as_bytes())
-    }
-
-    pub(crate) fn seal_bytes(&mut self, plaintext: &[u8]) -> Result<String, RecordError> {
         if plaintext.is_empty() || plaintext.len() > MAX_PLAINTEXT {
             return Err(RecordError::Size);
         }
+        self.seal_bytes(plaintext.as_bytes())
+    }
+
+    /// Seal without the plaintext checks (tests build malformed records with it).
+    pub(crate) fn seal_bytes(&mut self, plaintext: &[u8]) -> Result<String, RecordError> {
         let counter = self.send_counter.checked_add(1).ok_or(RecordError::Size)?;
         let mut header = Vec::with_capacity(HEADER_LEN);
         header.extend_from_slice(&self.session_id);
@@ -246,6 +247,9 @@ impl Session {
             .cipher
             .decrypt(Nonce::from_slice(&header[24..]), Payload { msg: &frame[HEADER_LEN..], aad: &aad })
             .map_err(|_| RecordError::Tag)?;
+        if plain.is_empty() {
+            return Err(RecordError::Size); // plaintext is 1 to 2,097,152 bytes in both directions
+        }
         let text = String::from_utf8(plain).map_err(|_| RecordError::Utf8)?;
         if text.contains('\0') {
             return Err(RecordError::Nul);
