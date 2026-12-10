@@ -36,6 +36,23 @@ The target is armv7 Linux with 512 MB-class memory, so pure Rust or small C libr
      altitude for a given latitude. Same method the stock three-point routine uses; read it as a check on our own implementation.
   3. **Patterns:** a lock-free triple-buffer frame slot between camera and solver, a dark-frame fast path (skip frames with peak under 20
      ADU), a solver-hang watchdog, FOV self-calibration. Ideas only; the camera side (picamera2/libcamera) does not apply to the RV1126.
+  **Narrow-field test, 2026-12-10 (passed, with a database-size caveat).** Two S50 stacks (Trifid Nebula, 290 and 300 x 10 s, 1080 x 1920,
+  2.37 arcsec/pixel, field 0.71 x 1.26 degrees) solved against their own plate-solved WCS. Database: Gaia DR3 stars brighter than G 12
+  within 10 degrees of the target (40,961 stars, about 130 per square degree), built with cedar-solve's generator for fields 0.6 to 1.4
+  degrees: 2.7 million patterns, 45 MB, 10 minutes on the Mac. Extraction (cedar-solve, sigma 3) found 127 and 106 stars; the brightest 60
+  went to the solver. Results, identical in cedar-solve (Python) and olive-solve's Rust `tetra3` crate:
+
+  | frame | matches | error vs WCS | Rust warm solve, Mac | Rust warm solve, on the S50 (armv7, 4 cores) |
+  |---|---|---|---|---|
+  | IRCUT stack | 38 | 1.9 arcsec | 3.7 ms | 23 ms |
+  | LP stack | 39 | 0.5 arcsec | 3.7 ms | 21 ms |
+
+  Loading the 45 MB database takes about 5 s on the unit (once per process). The field estimate is the **width** (0.71 degrees for the portrait
+  frame), not the long side. Caveats: these are deep stacks in a dense Milky Way field, not single 2 to 10 s live frames at high latitude;
+  and the database covers one 10-degree region. At this density a whole-sky database scales to about 6 GB, too big for the unit, so the
+  workable design is a hint-seeded solve: the mount position picks a regional database (or tile) and `attitude_hint` narrows the search, with
+  astrometry.net kept as the blind fallback. Next tests: single sub-frames, a sparse high-latitude field, and a tiled database size budget.
+  The cargo build needed `generator` pinned to 0.8.5 for Rust 1.94.1 (kiddo pulls a newer one).
   Not wanted: its Python runtime (Freestar daemons are Rust), its LX200 server (the app speaks the Seestar protocol).
 - Both projects are young (olive-solve and sycamore have no outside users yet); pin by commit and run their tests in our build.
 

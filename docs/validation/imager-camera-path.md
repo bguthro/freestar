@@ -50,14 +50,33 @@ So raw capture through `rkcif` is open end to end; anything through the ISP is v
 
 ## Trace window
 
-Not run. Needs: the owner approves a window; scope indoors and parked; at most 60 seconds of `strace -f -tt -e trace=ioctl,openat,mmap,read,write`
-attached to `zwoair_imager` around one `iscope_start_view` and `iscope_stop_view`; raw output stays in the session scratchpad; stop at any
-stalled socket or dropped frames. Questions it answers: which video nodes and pixel formats, the buffer count, whether the imager calls
-`VIDIOC_S_CTRL` on the sensor, and the frame rate it asks for.
+**Run 2026-12-10, owner-approved; did not reach the camera.** Scope indoors and parked, unit on Freestar (Debian 13, kernel 4.19.111).
+Debian trixie's armhf `strace` 6.13 (libc only) was copied to `/tmp` (tmpfs) and attached to `zwoair_imager` with
+`-f -tt -s 24 -e trace=ioctl,openat,mmap,read,write`; it ran about 48 seconds and was then stopped; all files were removed from the unit
+afterwards, and the raw trace stays in the session scratchpad.
+
+OBSERVED, in order:
+
+1. **4700 requires a verified client.** `iscope_start_view {"mode":"scenery"}` from an unverified LAN client got no reply: the imager logged
+   `client_verified error, port=4700` (`preprocessClientAuth`) and closed the connection after 15 s idle (`checkConnection ... 15010 ms`).
+   `test_connection` was still answered. So the view never started and the trace holds **no camera activity**: no video node opened, no
+   `VIDIOC_*` calls. The earlier stock-stack runs used a verified client; a second trace needs the signed handshake first (the compatibility
+   key works on 4040, spec R3 puts 4700 in the same client-auth set).
+2. **Attaching strace killed the magnetometer thread.** At the attach instant (08:11:40) the imager logged `[read_thread]epoll wait` then
+   `msensor thread exit`, and `sendSensorData` stopped. The thread does not treat `EINTR` from `epoll_wait` as retryable. The compass stays
+   dead until the imager restarts. **Any future trace must expect this and restart the imager afterwards** (the supervisor restarts it
+   within 2 s of exit).
+3. **Idle behaviour** (from the trace, 48 s): about 10 child processes a second (493 dynamic-loader starts: the imager's `popen` shell
+   commands such as `arp`, `ifconfig` and `dmesg | grep`); `ioctl` on `/dev/pwm-gpio-misc` (type `'C'`, commands 1 read and 7 write,
+   8-byte argument) 167 times each, about 3.5 per second; a 24-byte `read` loop on `/dev/iio:device1` (the IMU); network `SIOCGIF*` queries;
+   battery reads of `/sys/class/power_supply/bq25890-charger/temp` failing every second (file absent under Freestar).
+
+Questions still unanswered by a trace: the video nodes and pixel formats in use, the `VIDIOC_REQBUFS` count, sensor `VIDIOC_S_CTRL` use and
+the requested frame rate.
 
 ## Evidence
 
-OBSERVED: sysfs names above. READ: driver spec and imager strings. INFERRED: everything about topology choices and the exposure path.
+OBSERVED: sysfs names above; the trace window results (idle only). READ: driver spec and imager strings. INFERRED: everything about topology choices and the exposure path.
 
 ## Still unknown
 
