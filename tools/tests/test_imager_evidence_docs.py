@@ -17,6 +17,10 @@ REQUIRED: dict[str, list[str]] = {
         "## Question", "## Build and linkage", "## Embedded components", "## Subsystems", "## Threads and queues",
         "## Files and devices it opens", "## Ports and protocols it serves", "## Evidence", "## Still unknown",
     ],
+    "docs/validation/imager-request-surface.md": [
+        "## Question", "## Source and method", "## By subsystem", "## Dependencies between subsystems", "## Events the imager emits",
+        "## Methods the imager sends to the guider", "## Unused and risky methods", "## Evidence", "## Still unknown",
+    ],
 }
 
 
