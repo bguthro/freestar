@@ -342,3 +342,25 @@ fn unverified_record_closes() {
     let mut c = Session::new(&SECRET, Role::Client);
     assert!(is_close(&s.from_client(&c.seal(r#"{"id":1,"method":"get_device_state"}"#).unwrap())));
 }
+
+#[test]
+fn replies_to_sealed_allowlisted_requests_stay_sealed() {
+    let (mut s, mut c) = armed();
+    for (id, method) in [(30, "test_connection"), (31, "pi_get_ap")] {
+        let req = format!(r#"{{"id":{id},"method":"{method}"}}"#);
+        assert_eq!(s.from_client(&c.seal(&req).unwrap()), vec![Out::ToUpstream(req)]);
+        let reply = format!(r#"{{"jsonrpc":"2.0","method":"{method}","result":{{}},"code":0,"id":{id}}}"#);
+        let out = one_to_client(s.from_upstream(&reply));
+        assert!(out.starts_with("rpc1:"), "{reply}");
+        assert_eq!(c.open(&out).unwrap(), reply);
+    }
+}
+
+#[test]
+fn a_sealed_request_reusing_an_awaited_id_gets_a_sealed_reply() {
+    let (mut s, mut c) = armed();
+    s.from_client(r#"{"id":40,"method":"test_connection"}"#);
+    s.from_client(&c.seal(r#"{"id":40,"method":"get_device_state"}"#).unwrap());
+    let reply = r#"{"code":0,"id":40}"#;
+    assert_eq!(c.open(&one_to_client(s.from_upstream(reply))).unwrap(), reply);
+}
