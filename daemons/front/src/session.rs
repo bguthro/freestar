@@ -197,6 +197,10 @@ impl ClientSession {
                     return vec![Out::Close("handshake method in a batch")];
                 }
             }
+            // a sealed request's reply is sealed (R39), even if a plaintext request with the same id is still awaited
+            for id in elements(&v).unwrap_or_default().iter().filter_map(|e| e.get("id")).map(Value::to_string) {
+                self.awaiting.retain(|a| *a != id);
+            }
         }
         vec![Out::ToUpstream(text.into_owned())]
     }
@@ -278,8 +282,9 @@ impl ClientSession {
         true
     }
 
-    /// One line from the imager. Replies to plaintext requests and lines whose `method` is allowlisted go back plain;
-    /// everything else is sealed when armed and dropped when not (R39).
+    /// One line from the imager. Replies to plaintext requests go back plain, as does device-initiated output (no `id`)
+    /// whose `method` is allowlisted; everything else, including replies to sealed requests, is sealed when armed and
+    /// dropped when not (R39).
     pub fn from_upstream(&mut self, line: &str) -> Vec<Out> {
         let line = line.trim_end_matches(['\r', '\n']);
         if line.is_empty() {
@@ -291,7 +296,8 @@ impl ClientSession {
         }
         let State::Armed(session) = &mut self.state else { return vec![] };
         let allowlisted = parsed.as_ref().and_then(elements).is_some_and(|e| {
-            !e.is_empty() && e.iter().all(|x| method_of(x).is_some_and(|m| PLAINTEXT_METHODS.contains(&m)))
+            !e.is_empty()
+                && e.iter().all(|x| x.get("id").is_none() && method_of(x).is_some_and(|m| PLAINTEXT_METHODS.contains(&m)))
         });
         if allowlisted {
             return vec![Out::ToClient(line.to_owned())];
