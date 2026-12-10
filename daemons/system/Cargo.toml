@@ -1,0 +1,25 @@
+[package]
+name = "freestar-system"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Freestar's answers to the stock imager's system methods (loopback TCP 4706, fed by freestar-front)"
+
+[lib]
+name = "freestar_system"
+path = "src/lib.rs"
+
+[[bin]]
+name = "freestar-system"
+path = "src/main.rs"
+
+[dependencies]
+freestar-sdnotify = { path = "../sdnotify" }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use freestar_system::server::{bind, serve, Options, Router};
+use freestar_system::state::State;
+use freestar_system::stock::StockClient;
+use freestar_system::{classification, seed, Broadcaster, Ctx};
+use std::net::{SocketAddr, TcpListener};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+/// How long one stock call may take.
+const STOCK_TIMEOUT: Duration = Duration::from_secs(10);
+/// Seeding retries start here and double up to the cap.
+const SEED_FIRST: Duration = Duration::from_secs(1);
+const SEED_CAP: Duration = Duration::from_secs(10);
+
+fn main() {
+    let mut listen = "127.0.0.1:4706".to_string();
+    let mut stock = "127.0.0.1:4700".to_string();
+    let mut cls_path = PathBuf::from("/usr/share/freestar/system-classification.json");
+    let mut state_path = PathBuf::from("/home/pi/freestar/system.json");
+    let mut args = std::env::args().skip(1);
+    while let Some(a) = args.next() {
+        let v = args.next().unwrap_or_else(|| usage(&a));
+        match a.as_str() {
+            "--listen" => listen = v,
+            "--stock" => stock = v,
+            "--classification" => cls_path = PathBuf::from(v),
+            "--state" => state_path = PathBuf::from(v),
+            _ => usage(&a),
+        }
+    }
+    let listen = loopback(&listen, "--listen");
+    let stock = loopback(&stock, "--stock");
+    // A classification this daemon cannot trust stops it: the front then routes everything to stock.
+    let cls = match classification::load(&cls_path) {
+        Ok(c) => Arc::new(c),
+        Err(e) => {
+            eprintln!("freestar-system: classification unusable, not starting: {e}");
+            std::process::exit(1);
+        }
+    };
+    let state = Arc::new(Mutex::new(State::load(&state_path)));
+    let client = StockClient::new(stock, STOCK_TIMEOUT);
+    let ctx = Arc::new(Ctx { state: state.clone(), stock: client.clone(), events: Broadcaster::new() });
+    let router = Arc::new(Router::from_registry(cls.clone()));
+    // Bind first; until seeded, connections are closed unanswered so the front uses stock.
+    let listener = bind_retry(listen);
+    let ready = Arc::new(AtomicBool::new(false));
+    let rd = ready.clone();
+    std::thread::spawn(move || serve(listener, router, ctx, rd, Options::default()));
+    eprintln!("freestar-system: listening on {listen}; seeding from the imager on {stock}");
+    seed::until_seeded(&client, &cls, &state, SEED_FIRST, SEED_CAP, || {
+        ready.store(true, Ordering::SeqCst);
+        freestar_sdnotify::ready();
+    });
+    eprintln!("freestar-system: seeded; serving");
+    loop {
+        std::thread::park();
+    }
+}
+
+/// Only loopback addresses: this daemon is reached through the front and reaches stock on the same host.
+fn loopback(addr: &str, flag: &str) -> SocketAddr {
+    match addr.parse::<SocketAddr>() {
+        Ok(a) if a.ip().is_loopback() => a,
+        _ => {
+            eprintln!("freestar-system: {flag} {addr} is not a loopback ADDR:PORT; refusing to start");
+            std::process::exit(2);
+        }
+    }
+}
+
+fn bind_retry(addr: SocketAddr) -> TcpListener {
+    // A previous instance may still hold the port for a moment; the unit's TimeoutStartSec bounds the wait.
+    let addr = addr.to_string();
+    let mut result = bind(&addr);
+    for _ in 0..40 {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        result = bind(&addr);
+    }
+    match result {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("freestar-system: cannot bind {addr}: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn usage(bad: &str) -> ! {
+    eprintln!("freestar-system: bad argument {bad}\nusage: freestar-system [--listen 127.0.0.1:PORT] [--stock 127.0.0.1:PORT] [--classification FILE] [--state FILE]");
+    std::process::exit(2);
+}
