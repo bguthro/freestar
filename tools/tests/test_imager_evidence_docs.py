@@ -26,6 +26,12 @@ REQUIRED: dict[str, list[str]] = {
         "## Image formats and EXIF", "## Autofocus", "## Polar alignment", "## Streaming and recording",
         "## Scheduler and mosaic", "## Verdicts", "## Evidence", "## Still unknown",
     ],
+    "docs/validation/imager-takeover-options.md": [
+        "## Question", "## How the stock world starts and restarts the imager",
+        "## Who talks to 4700, 4701 and 4800 and how they find it",
+        "## What the stock imager does if its ports or helpers differ", "## Options", "## Recommendation",
+        "## Proof on the unit", "## Evidence", "## Still unknown",
+    ],
 }
 
 
