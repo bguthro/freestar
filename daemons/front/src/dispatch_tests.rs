@@ -6,8 +6,19 @@ use std::path::Path;
 /// A dispatch on loopback sockets: a stock peer it writes to, and a listening freestar-system.
 struct Rig {
     d: Dispatch,
-    _stock: TcpStream,
+    stock: TcpStream,
     _system: TcpListener,
+}
+
+impl Rig {
+    /// The next line the dispatch wrote to stock, without its CRLF.
+    fn stock_line(&self) -> String {
+        use std::io::BufRead;
+        self.stock.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&self.stock).read_line(&mut line).unwrap();
+        line.trim_end().to_owned()
+    }
 }
 
 fn rig() -> Rig {
@@ -17,7 +28,7 @@ fn rig() -> Rig {
     let (stock, _) = sl.accept().unwrap();
     let system = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let d = Dispatch::new(stock_w, Arc::new(routes), system.local_addr().unwrap(), "test".into(), Duration::from_secs(10));
-    Rig { d, _stock: stock, _system: system }
+    Rig { d, stock, _system: system }
 }
 
 fn delivered(acts: &[Act]) -> Vec<&str> {
@@ -68,4 +79,38 @@ fn nothing_is_delivered_once_freestar_system_is_down() {
     r.d.request(r#"{"id":10,"method":"pi_get_time"}"#);
     r.d.system_lost("test");
     assert!(delivered(&r.d.system_line(r#"{"Event":"Setting","Timestamp":"1.000000001"}"#)).is_empty());
+}
+
+#[test]
+fn two_requests_with_one_id_get_both_replies() {
+    let r = rig();
+    r.d.request(r#"{"id":10,"method":"pi_get_time"}"#);
+    r.d.request(r#"{"id":10,"method":"pi_get_time"}"#);
+    assert_eq!(delivered(&r.d.system_line(REPLY_10)), [REPLY_10]);
+    assert_eq!(delivered(&r.d.system_line(REPLY_10)), [REPLY_10]);
+    assert!(delivered(&r.d.system_line(REPLY_10)).is_empty());
+}
+
+#[test]
+fn the_unanswered_one_of_two_same_id_requests_is_resent_on_loss() {
+    let r = rig();
+    r.d.request(r#"{"id":10,"method":"pi_get_time"}"#);
+    r.d.request(r#"{"id":10,"method":"test"}"#);
+    assert_eq!(delivered(&r.d.system_line(REPLY_10)), [REPLY_10]);
+    r.d.system_lost("test");
+    assert_eq!(r.stock_line(), r#"{"id":10,"method":"test"}"#);
+}
+
+#[test]
+fn a_batch_with_duplicate_ids_gets_its_replies() {
+    let r = rig();
+    r.d.request(r#"[{"id":1,"method":"pi_get_time"},{"id":1,"method":"test"}]"#);
+    let whole = r#"[{"method":"pi_get_time","code":0,"id":1},{"method":"test","code":0,"id":1}]"#;
+    assert_eq!(delivered(&r.d.system_line(whole)), [whole]);
+    assert!(delivered(&r.d.system_line(whole)).is_empty());
+    r.d.request(r#"[{"id":2,"method":"pi_get_time"},{"id":2,"method":"test"}]"#);
+    let (a, b) = (r#"{"method":"pi_get_time","code":0,"id":2}"#, r#"{"method":"test","code":0,"id":2}"#);
+    assert_eq!(delivered(&r.d.system_line(a)), [a]);
+    assert_eq!(delivered(&r.d.system_line(b)), [b]);
+    assert!(delivered(&r.d.system_line(b)).is_empty());
 }

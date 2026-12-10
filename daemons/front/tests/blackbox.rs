@@ -686,3 +686,16 @@ fn slow_system_reply_after_the_fallback_is_not_delivered() {
     let r = c.call(&mut s, 8, "get_device_state");
     assert_eq!((r["id"].clone(), r["result"].clone()), (json!(8), json!("echo:get_device_state")));
 }
+
+#[test]
+fn two_system_requests_with_one_id_both_get_replies() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    c.send(&s.seal(&json!({"id": 10, "method": "pi_get_time"}).to_string()).unwrap());
+    c.send(&s.seal(&json!({"id": 10, "method": "pi_get_time"}).to_string()).unwrap());
+    for _ in 0..2 {
+        let r = c.recv_sealed(&mut s);
+        assert_eq!((r["id"].clone(), r["result"].clone()), (json!(10), json!("system:pi_get_time")));
+    }
+}
