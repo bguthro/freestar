@@ -1,8 +1,10 @@
 # Anatomy of the stock imager
 
 Static analysis of `zwoair_imager`, firmware v3.5.0 armhf, sha256 beginning `00134ab9fc29296b` (matches the unit's, see
-`imager-survey.md`). Method this pass: `file`, `ldd`, and `strings` counts only. No disassembly yet, so every subsystem boundary
-below is INFERRED from names and counts, not READ from a function.
+`imager-survey.md`). Method: `file`, `ldd`, `strings`, and the Ghidra decompilation at
+`~/dev/firmware/unpacked/v3.5.0/iscope_decompiled/zwoair_imager` (one file per function, named `<address>_<symbol>`; symbols are not
+stripped). This pass reads **function and class names and counts only**, no function bodies, so each claim is READ at the symbol level;
+behaviour inside a function is not described here and none of ZWO's code is copied.
 
 ## Question
 
@@ -11,51 +13,73 @@ imager replacement and tells the reuse research (`docs/research/imager-reuse.md`
 
 ## Build and linkage
 
-READ (`file`, strings): a 32-bit ARM ELF executable, C++ built with GCC 8.3 (Linaro and Raspbian toolchain strings), dynamically linked
-against the library list in `imager-survey.md` (OpenCV 3.2, cfitsio, WCSLIB, libnova, GSL, ffmpeg, libyuv, libcurl, OpenSSL 1.1, SQLite,
-ONNX Runtime 1.14.1, Rockchip MPP, RKAIQ, RKNN) and four ZWO libraries (`libstar_detection`, `libstar_match`, `libzhistogram`,
-`libsensor_tilt`). About 55,600 printable strings.
+READ: 32-bit ARM ELF executable, C++ built with GCC 8.3, **23,160 functions**. Mixed linkage: the `ldd` list in `imager-survey.md` is
+dynamic (OpenCV 3.2, cfitsio, WCSLIB, libnova, GSL, ffmpeg, libyuv, libcurl, OpenSSL 1.1, ONNX Runtime, Rockchip MPP/RKAIQ/RKNN, and
+four ZWO libraries), and a large amount of other code is built in (next section). OpenMP is used (`GOMP`, `omp_get_thread_num`), and threads
+come from `std::thread` and `pthread_create`.
 
 ## Embedded components
 
-READ for the dynamic ones (library names above). INFERRED: plate solving uses **astrometry.net**, run as a separate process: the imager
-carries a shell fragment that looks for a running `astrometry-engine` and restarts it, and about 96 strings mention solving. astrometry.net
-is BSD-licensed. Image I/O is cfitsio (FITS), libjpeg, OpenCV codecs and ffmpeg (video). Coordinates and ephemerides are libnova and WCSLIB.
-Statistics are GSL. Machine-learning inference (ONNX Runtime and the Rockchip NPU API, 126 strings) is used by something that is not yet
-named; candidates are star detection and focus. No GPL text was found in the strings (OpenCV, cfitsio, GSL and libnova are separate shared
-libraries with their own licences; GSL and libnova are GPL, which matters for ZWO, not for us). The reuse document decides what Freestar may use.
+READ (function-name prefixes and classes, with counts):
+- **TUTK / Kalay P2P stack with its own OpenSSL 3.x**: 6,863 functions prefixed `tutk_third_` plus several thousand OpenSSL-named
+  functions (`aes`, `rsa`, `dh`, `dsa`, `ec`, `kdf`, `aria`). This is the cloud/remote-access path (spec `transport/kalay-iotc-session.md`)
+  and is roughly a third of the binary.
+- OpenCV (`cv` 370 functions, `cvflann` 99), Eigen (157), nlohmann JSON (154), cpp-httplib (98), SQLite (91 `SQLite` class plus 80
+  `sqlite3_` functions), TinyXML (about 90), crashpad (261, the crash-report client), `avilib` (35, AVI writing), an RTSP server (115 `rtsp_`
+  functions), and Rockchip RGA (`RockchipRga` 20).
+- ZWO's histogram and tilt helpers appear as classes (`ZHistogram` 42); star detection and matching libraries are separate shared objects.
+- **No plate-solving code is in the imager.** The symbols hold only a `last_solve_res` variable and a `get_goto_solve_result` handler,
+  and the supervisor script kills a leftover `solve-field`; so the solver is an external astrometry.net process (INFERRED, consistent
+  with the earlier reading).
 
 ## Subsystems
 
-INFERRED from string-name counts (names, not behaviour): stacking (about 1,050 strings, the largest), comets and planets (about 420),
-RTSP/RTMP streaming (about 320), dark and flat calibration (about 310), filter wheel and EAF focuser (about 190), mosaic (about 150),
-ONNX/RKNN (about 125), plate solving (about 95), polar alignment (about 75), autofocus (about 40). The string "schedule" appears once,
-so the scheduler (plan-scheduling in the spec) may be mostly table-driven or live elsewhere. Counts are weak evidence; Task 3 (request
-surface) and a disassembly pass should confirm each.
+READ (ZWO classes, with function counts):
+- **Stacking**: `ASIStackPrivate` 81, `ASIStarryStack` 38, `ASICometStacking` 83, `ASIMosaicStack` 47, `ASIStarTrails` 22,
+  `ASIBatchPreprocess` 33, `CLiveStackBase` 39, `ecc_stabilizer` 73 (image registration by enhanced correlation), `RemoveStars` 37,
+  `TrailDetector` 20, `DetectMeteor` 19.
+- **Camera and hardware**: `img_cam_mipi` 42 (open, close, start and stop exposure, hotplug), `IMG_DATA` 26, `img_focuser_gpio` 22,
+  `GPIOController` 22, `CStorageHotPlug` 33 and `storage_space` 22, `FindSun` 39 (sun avoidance), `RockchipRga` 20.
+- **Focus**: `AutoFoucsFuctional` (sic) 54 and `_focus_` 26.
+- **Polar alignment**: about 63 functions with `PolarMirror`, `check_pa_alt` and `g_pa_type`.
+- **Mount and goto**: `Coordinates` 22, `Angle` 20, about 33 goto, auto-goto and meridian functions; a guider client (`pGuiderReqWaiter`,
+  `config_guider`, `handleGuideStarLost`).
+- **Control server**: `socket_json_server` 53, with `socket_json_imager_server_event`, `_file` and `_binary` variants (the event, file
+  and image sockets), and **282 distinct static request-handler functions** (names ending in a `JSeq<'{','}'>` argument), against 285
+  control methods in the spec catalog. That is close enough to say the imager implements essentially the whole control table itself.
+- **Streaming**: RTSP (115 `rtsp_`, `PrintRtspStatus`, `WaitRtspEstablish`), AVI (`avilib`).
+- **Settings and misc**: `SettingConfig` 39, `RemoteManager` 31 and `AirRemote` 21 (remote access and the "air remote" flow),
+  `FactorytestControl` 25, `ns_net` 25, `LoadPlanThr` (plan loading), 102 plan and schedule related names; an ONNX/RKNN group (about 77
+  functions, `rknn_init`, `rknn_run`) for neural-network inference, purpose not named by the symbols.
 
 ## Threads and queues
 
-Not examined. Needs the REA decompilation pass or an on-unit thread listing (`/proc/<pid>/task/*/comm`, read-only).
+READ at the symbol level only: `CMyThread` (21 functions) is the project's thread wrapper, plus `std::thread` and `pthread_create`
+call sites. Thread roles and the queues between them were not traced. A body-level pass on `CMyThread` users and the capture and stack
+entry points would give them.
 
 ## Files and devices it opens
 
-READ (path strings, not yet confirmed to be opened at start-up). Devices: `/dev/media%d`, `/dev/media2`, `/dev/iio:device%d` (the
-magnetometer and IMU), `/dev/i2c-0`, `/dev/eaf-misc` (focuser), `/dev/pwm-gpio-misc`, `/dev/pwrled-misc`, `/dev/input/event0`, `/dev/rga`
-(Rockchip 2D engine), `/dev/dri/card0`, random sources. Files: `/boot/Image/` (album root, with `AF/`, `DarkLibrary/`, `tmp_stitch/`,
-`solve_fail_img/`, `photometry.json`), `/boot/zwoair_license`, `/boot/ASIAIR_Config.txt`. Contents of the licence and settings files were not
-read (private).
+READ (path strings, not yet confirmed to be opened at start-up). Devices: `/dev/media%d`, `/dev/media2`, `/dev/iio:device%d` (magnetometer
+and IMU), `/dev/i2c-0`, `/dev/eaf-misc` (focuser), `/dev/pwm-gpio-misc`, `/dev/pwrled-misc`, `/dev/input/event0`, `/dev/rga`, `/dev/dri/card0`,
+random sources. Files: `/boot/Image/` (album root, `AF/`, `DarkLibrary/`, `tmp_stitch/`, `solve_fail_img/`, `photometry.json`),
+`/boot/zwoair_license`, `/boot/ASIAIR_Config.txt`. Contents of the licence and settings files were not read (private).
 
 ## Ports and protocols it serves
 
-OBSERVED on the unit: 4700 (JSON control), 4701, 4800 (events). The RTSP/RTMP strings point at the live streams on 4554 and 4555 in the spec
-(`media/video.md`), which were not listening in the observed idle state. 4801 is Freestar's image filer already.
+OBSERVED on the unit: 4700 (JSON control), 4701, 4800 (events). The RTSP code points at the live streams on 4554 and 4555 in the spec
+(`media/video.md`), not listening in the observed idle state. 4801 is Freestar's image filer already. The TUTK stack is the remote
+(cloud) access path and is not used on the LAN.
 
 ## Evidence
 
-READ: strings and `file` on the firmware v3.5.0 binary. OBSERVED: `imager-survey.md`. Unreviewed: any decompilation.
+READ: `file`, strings, and the decompiled function names and counts in `iscope_decompiled/zwoair_imager` (23,160 files). OBSERVED:
+`imager-survey.md`. No function body was read for this document.
 
 ## Still unknown
 
-Whether `astrometry-engine` ships on the unit or is a bundled binary, and its version and index files. What the ONNX/RKNN models are for.
-The thread structure and queues. Whether a function-level split into subsystems matches the string counts. Which ZWO library does which job
-inside star detection and matching (their behaviour can be specified from inputs and outputs). The RTSP code's origin (live555, ffmpeg, own).
+What the ONNX/RKNN models are for. Thread roles and queues. Which handler belongs to which method (the handler names would map them one to
+one; a script over the 282 names against the catalog would settle the request-surface grouping, `imager-request-surface.md`). Whether
+`astrometry-engine` or `solve-field` ships on the unit, and its index files. The behaviour of the four ZWO libraries (specify by inputs and
+outputs). The RTSP code's origin (a ZWO class with 115 functions, probably own or a small library). Which remote-access features the app
+needs from the TUTK path, if any, for a LAN-only replacement.
