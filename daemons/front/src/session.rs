@@ -53,6 +53,14 @@ fn is_handshake(m: &str) -> bool {
     m == "get_verify_str" || m == "verify_client"
 }
 
+/// True for an event an unverified client may receive: an object with an `Event` member and no `id`, other than the
+/// `Version` greeting, which describes the imager's view of the front's loopback connection (`is_verified` true), not
+/// the outside client's (clients must not wait for it, spec `session-handshake.md` R5).
+fn is_broadcast(v: &Value) -> bool {
+    v.as_object().is_some_and(|o| o.contains_key("Event") && !o.contains_key("id"))
+        && v.get("Event").and_then(Value::as_str) != Some("Version")
+}
+
 /// The elements of a request or reply line: the object itself, or an array's members. None for anything else.
 fn elements(v: &Value) -> Option<Vec<&Value>> {
     match v {
@@ -361,9 +369,10 @@ impl ClientSession {
         true
     }
 
-    /// One line from the imager. Replies to plaintext requests go back plain, as does device-initiated output (no `id`)
-    /// whose `method` is allowlisted; everything else, including replies to sealed requests, is sealed when armed and
-    /// dropped when not (R39).
+    /// One line from the imager. Replies to plaintext requests go back plain. Armed, device-initiated output (no `id`)
+    /// whose `method` is allowlisted goes plain and everything else, including replies to sealed requests, is sealed
+    /// (R39). Unverified, events go plain, since an admitted connection still receives broadcasts (spec
+    /// `events/envelope.md` R13) and output to an unarmed recipient is plaintext (R39); other replies are dropped.
     pub fn from_upstream(&mut self, line: &str) -> Vec<Out> {
         let line = line.trim_end_matches(['\r', '\n']);
         if line.is_empty() {
@@ -373,7 +382,9 @@ impl ClientSession {
         if parsed.as_ref().is_some_and(|v| self.take_awaited(v)) {
             return vec![Out::ToClient(line.to_owned())];
         }
-        let State::Armed(session) = &mut self.state else { return vec![] };
+        let State::Armed(session) = &mut self.state else {
+            return if parsed.as_ref().is_some_and(is_broadcast) { vec![Out::ToClient(line.to_owned())] } else { vec![] };
+        };
         let allowlisted = parsed.as_ref().and_then(elements).is_some_and(|e| {
             !e.is_empty()
                 && e.iter().all(|x| x.get("id").is_none() && method_of(x).is_some_and(|m| PLAINTEXT_METHODS.contains(&m)))
