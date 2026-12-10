@@ -398,7 +398,8 @@ compared with the spec (`control/session-handshake/verification-and-roles.md` R3
   (release with `false`) and works only with guest mode on, when there is no master or the caller is the master, and never for a local
   connection; the error codes are 210 (guest mode off), 300 (not allowed) and 200 (spec R37a; the binary's `guest_mode_set_master` returns 210 and 300 as described).
   The master is identified by the client UUID the client sets (`cli_uuid`, with `cli_name`), not by address; a non-master `set_setting` is
-  limited to those identity members, which is what `set_setting_guest` is for.
+  limited to those identity members. READ: the identity members (`master_cli`, `cli_name`, `cli_uuid`) are parsed in one shared function,
+  `SetSettingGuest`, which both the main `set_setting` and the guest handler `set_setting_guest` call; `guest_mode` is parsed only in the main `set_setting`.
 - **What a replacement must keep:** the default off; the 2 and 8 caps; the five-request guest table; master claim and release with their
   error codes; `Client` events listing names, master index and `is_master`; closing guests when guest mode goes off; and, on a front
   that relays to the stock imager, passing `set_setting` guest and master changes through unchanged so the stock imager's state and
