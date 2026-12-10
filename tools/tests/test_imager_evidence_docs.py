@@ -36,6 +36,11 @@ REQUIRED: dict[str, list[str]] = {
         "## Question", "## Inputs", "## What is left", "## Stages", "## Estimates", "## Risks and unknowns",
         "## Recommended next plan", "## Evidence",
     ],
+    "docs/validation/imager-camera-path.md": [
+        "## Question", "## Devices and nodes", "## Capture setup", "## Frame formats and sizes", "## Rates and timing",
+        "## Exposure, gain and control path", "## What the open drivers already provide", "## Trace window", "## Evidence",
+        "## Still unknown",
+    ],
 }
 
 
