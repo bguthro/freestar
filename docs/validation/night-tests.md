@@ -1,0 +1,46 @@
+# Night tests to run
+
+Tests that need the scope outside under a clear night sky. Each says why it matters, how to run it and what it should answer. Mark a
+test done by moving it to "Done" with the date and the document that holds the result.
+
+## Ground rules for every night test
+
+- The owner is present and agrees to the session; mount motion only on the owner's go-ahead, never toward or near the Sun.
+- Never use the Seestar app (it forces a firmware upgrade).
+- The owner's site stays private: no coordinates in the repo, logs or commit messages.
+- Talk to 4700 as a verified client: `get_verify_str`, `verify_client` signed with the compatibility key (`~/dev/seestar_private_key.pem`,
+  never committed), then every request encrypted as `rpc1:` lines (seestar_alp `device/rpc_crypto.py`). Unverified requests are ignored.
+- Attaching strace to `zwoair_imager` kills its magnetometer thread. After any trace, restart the imager (`kill -TERM` its pid; the
+  supervisor relaunches it) and check that `sendSensorData` lines are back in the imager log.
+- strace: Debian trixie armhf build (libc only), copied to `/tmp` on the unit and removed afterwards; at most 60 s attached; raw output
+  stays in the session scratchpad, never in the repo.
+
+## 1. Star-mode camera trace
+
+Why: the live-view trace (`docs/validation/imager-camera-path.md`, Trace window) covered scenery mode with auto-exposure. Stacking uses
+star mode with manual exposure, which is the path a replacement imager must reproduce.
+
+How: point at a star field the owner picks, start star view (`iscope_start_view {"mode":"star"}` with no target, so no goto), then a short
+stack (`iscope_start_stack`), all inside one 60 s strace window with the same filter as the live-view run
+(`-f -tt -s 32 -e trace=ioctl,openat,mmap,read,write,close`). Stop the stack and the view, detach, restart the imager.
+
+Answers: whether exposure and gain are set as manual V4L2 controls and with what values for a 10 s frame; whether raw frames are taken from
+`video0` directly (ISP bypassed) or through the ISP; the frame interval and `VBLANK` used for long exposures; which node fd 16 is (opened
+at start-up; read `/proc/<pid>/fd/16` while the view runs); the payloads of the private module ioctls (`'V'` 0xc6, 0xc8, 0xc9).
+
+## 2. Plate solver on single live frames
+
+Why: olive-solve (Rust tetra3) solved two deep stacks of a dense Milky Way field within 2 arcsec, about 20 ms per solve on the unit
+(`docs/research/imager-reuse.md`, Outside projects). Real use solves single short frames, often in sparse fields.
+
+How: save single sub-frames (2 s and 10 s) from the 4801 image socket or the album, at least one in the Milky Way and one at high
+galactic latitude. Build a regional Gaia DR3 database (G < 12, 10 degree radius, fields 0.6 to 1.4 degrees) for each field and solve with
+the field width as the estimate (0.71 degrees for the portrait frame). Compare against astrometry.net's solve (the stock imager's) of the
+same frame. Time the solve on the unit.
+
+Answers: success rate and error on single frames; the faintest catalogue limit needed in a sparse field; seeded (`attitude_hint` from the
+mount) versus blind timing; a tile size and database budget for a whole-sky set of regional databases.
+
+## Done
+
+(none yet)
