@@ -24,7 +24,7 @@ focuser, beeper, magnetometer and LED drivers already have open versions. Five d
 
 | stage | what it replaces | depends on | size | proof on the unit |
 |---|---|---|---|---|
-| 0 front | pass-through for 4700/4800 with its own admission check | nftables on the unit, takeover proof | small | relay `test_connection` and a getter; second client; rollback by deleting the rule |
+| 0 front | pass-through for 4700/4800 with its own admission check | nftables on the unit, takeover proof | small | relay `test_connection` and a getter; second client; rollback by deleting the rule. **4700: done 2026-12-10** (`freestar-front`, iptables-legacy redirect; `docs/validation/front-on-unit.md`); 4800 deferred |
 | 1 system | network, power, time, location, settings, object lists, plans (about 100 methods, no hardware) | stage 0 | medium | app-visible parity checked method by method with the stock answers |
 | 2 solving | plate solving and annotation from stored frames; star detection and matching | stage 0, astrometry.net packaged for armv7 | medium | solve stored frames; compare with stock results |
 | 3 camera | capture from the open sensor and capture drivers; exposure and gain control; frame formats | stage 0, the camera path document, ISP decision | large, uncertain | dark frames indoors compared with stock |
