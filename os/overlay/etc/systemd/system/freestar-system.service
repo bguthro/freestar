@@ -1,0 +1,30 @@
+[Unit]
+Description=Freestar: the system methods it answers on loopback TCP 4706 (fed by freestar-front; the rest stay with the stock imager)
+# It seeds its write-through values from the stock imager on 127.0.0.1:4700 before READY, so it starts after the
+# stock world. Its state is read and written under /home/pi.
+After=freestar-stock-world.service home-pi.mount local-fs.target
+
+[Service]
+# Type=notify: READY=1 comes only after 4706 is bound and every write-through value is seeded from the stock imager.
+Type=notify
+NotifyAccess=main
+# READY waits for the stock imager, which can take minutes to answer after boot (it retries with back-off), so
+# the start must never time out. Nothing waits on it: the front only Wants= it and uses stock until it answers.
+TimeoutStartSec=infinity
+# Unprivileged and with no capability: port 4706 is above 1024 and bound on loopback only.
+User=pi
+NoNewPrivileges=yes
+ProtectSystem=full
+# No PrivateTmp: need_reboot reads the stock imager's /tmp/zwo/mini_boot_updated, which lives in the real /tmp.
+# The classification is read from /usr/share/freestar/system-classification.json; Freestar-only values are written
+# to /home/pi/freestar/system.json (writable under ProtectSystem=full). Both are the daemon's defaults.
+ExecStart=/usr/lib/freestar/freestar-system
+# It must come back after a crash and never give up, but a crash loop must not flood the journal.
+Restart=always
+RestartSec=2
+StartLimitIntervalSec=0
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=40
+
+[Install]
+WantedBy=multi-user.target

@@ -54,6 +54,9 @@ export SOURCE_DATE_EPOCH=$(date -u -d "${s:0:4}-${s:4:2}-${s:6:2}T${s:9:2}:${s:1
 # The front for TCP 4700 (daemons/front): the same way.
 (cd /daemons/front && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-front)
+# The system methods daemon (daemons/system): the same way.
+(cd /daemons/system && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-system)
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
 mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
@@ -91,6 +94,11 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         "$1"/usr/lib/freestar/freestar-guider
       install -m 0755 /build/rust-front/armv7-unknown-linux-gnueabihf/release/freestar-front \
         "$1"/usr/lib/freestar/freestar-front
+      install -m 0755 /build/rust-system/armv7-unknown-linux-gnueabihf/release/freestar-system \
+        "$1"/usr/lib/freestar/freestar-system
+      # The method classification, read by freestar-system and freestar-front alike.
+      install -D -m 0644 /daemons/system/classification.json \
+        "$1"/usr/share/freestar/system-classification.json
       mkdir -p "$1"/usr/lib/freestar/python
       cp -a /os/update/freestar_update "$1"/usr/lib/freestar/python/
       find "$1"/usr/lib/freestar/python -name __pycache__ -prune -exec rm -rf {} +
@@ -100,7 +108,7 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         freestar-early-modules.service freestar-wifi.service freestar-camera.service \
         freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer \
         freestar-wpa-writeback.path freestar-updater.service freestar-fileserver.service freestar-discovery.service \
-        freestar-image-filer.service freestar-guider.service freestar-front.service' \
+        freestar-image-filer.service freestar-guider.service freestar-front.service freestar-system.service' \
   "$SUITE" "$root" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"
