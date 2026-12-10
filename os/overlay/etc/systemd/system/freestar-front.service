@@ -3,6 +3,9 @@ Description=Freestar: the front for TCP 4700 on 4705 (signed handshake and rpc1 
 # It relays to the stock imager on 127.0.0.1:4700, so it starts after the stock world. It binds 0.0.0.0, so it
 # needs no interface up. Its config and key are read under /home/pi.
 After=freestar-stock-world.service home-pi.mount local-fs.target
+# A fresh image has no front.json (and so no key): without this the front would exit and restart every 2 s
+# forever. With it the unit stays inactive and 4700 stays direct to the stock imager until the owner writes one.
+ConditionPathExists=/home/pi/freestar/front.json
 
 [Service]
 # Type=notify: READY=1 comes after 4705 is bound, so the redirect below is added only once the front can take

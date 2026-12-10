@@ -53,6 +53,8 @@ def test_unit_is_notify_unprivileged_and_restarts():
                  "ExecStart=/usr/lib/freestar/freestar-front"):
         assert re.search(rf"^{re.escape(line)}$", t, re.M), line
     assert re.search(r"^After=.*freestar-stock-world\.service", t, re.M)
+    # a fresh image has no front.json: the unit must stay inactive rather than restart forever
+    assert re.search(r"^ConditionPathExists=/home/pi/freestar/front\.json$", t, re.M)
     assert re.search(r"^WantedBy=multi-user\.target$", t, re.M)
     assert re.search(r"^LogRateLimitIntervalSec=\d+s$", t, re.M) and re.search(r"^LogRateLimitBurst=\d+$", t, re.M)
     for forbidden in ("AmbientCapabilities", "CapabilityBoundingSet", "User=root", "ExecStartPre"):

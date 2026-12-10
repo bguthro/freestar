@@ -50,6 +50,10 @@ Without a readable `public_key` the front refuses to start (fail closed): it exi
 is never added, and 4700 stays direct to the stock imager. Keys and `front.json` are never committed; the only PEM files
 in the repository are the throwaway test keys.
 
+The unit starts only if `/home/pi/freestar/front.json` exists (`ConditionPathExists`), so a fresh image leaves it
+inactive and 4700 direct. After creating `front.json` (with `public_key`), run `sudo systemctl start freestar-front`
+or reboot.
+
 ## Rollback
 
     sudo systemctl stop freestar-front
