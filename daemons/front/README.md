@@ -1,0 +1,63 @@
+# freestar-front
+
+Freestar's front for the stock imager's control port, **TCP 4700**. Newer phone apps and clients such as seestar_alp
+expect the signed handshake (`get_verify_str`, `verify_client`), a `key_envelope`, and then `rpc1:` encrypted records;
+the stock imager on a Freestar boot does not offer that. The front does: it verifies outside clients, keeps one
+encrypted session per client, and relays plain JSON to the stock imager on `127.0.0.1:4700`, one loopback connection
+per client.
+
+Design: `docs/superpowers/specs/2026-12-10-front-daemon-design.md`. The handshake, key envelope and `rpc1` records
+live in the shared crate `daemons/seestar-crypto`.
+
+Status: built and host-tested (unit tests, loopback tests, the seestar_alp interop test
+`tools/tests/test_front_interop.py`); not yet run on the unit.
+
+## How it sits in front of 4700
+
+`freestar-front` listens on **TCP 4705** on all interfaces. While it runs, an iptables-legacy rule redirects TCP 4700
+arriving on any interface other than `lo` to 4705:
+
+    iptables-legacy -t nat -A PREROUTING ! -i lo -p tcp --dport 4700 -j REDIRECT --to-ports 4705
+
+`freestar-front.service` adds the rule after the daemon reports ready (`ExecStartPost=+/usr/lib/freestar/front-redirect.sh add`)
+and removes every copy of it after any stop, crash or failed start (`ExecStopPost=+/usr/lib/freestar/front-redirect.sh del`),
+so the rule never outlives the daemon. Loopback traffic does not pass PREROUTING, so `127.0.0.1:4700` is always the stock
+imager itself (the front and Freestar's own daemons use it).
+
+Direct outside access to 4705 is left open on purpose: a client that connects to 4705 gets exactly what it gets on 4700
+through the redirect (the same handshake, the same cap), so blocking it would protect nothing (design open item 1).
+
+Per client: the handshake is answered locally; before it completes only `test_connection` is forwarded. After it, `rpc1:`
+records are decrypted and forwarded, and the plaintext methods the spec allows (R34) are forwarded as they are; any other
+plaintext, a bad record or a replay closes the connection. Replies and events from the imager go back encrypted, except
+replies to plaintext requests. At most `max_clients` clients are served at once; one more gets the stock
+`Exceed the maximum number of connections` Alert and is closed. Request and reply bodies, keys and session values are
+never logged.
+
+## Config
+
+`/home/pi/freestar/front.json` (another path with `--config <path>`). A missing file means the defaults; a bad member
+keeps its default, with one log line.
+
+| Member | Default | Meaning |
+|---|---|---|
+| `listen_port` | `4705` | the TCP port the front listens on (the redirect always targets 4705) |
+| `upstream` | `"127.0.0.1:4700"` | the stock imager it relays to (`ip:port`) |
+| `public_key` | none | absolute path of the PEM RSA public key clients' signatures are checked against (the same file the guider's `public_key` names) |
+| `max_clients` | `2` | clients served at once, 1 to 8 |
+
+Without a readable `public_key` the front refuses to start (fail closed): it exits before reporting ready, the redirect
+is never added, and 4700 stays direct to the stock imager. Keys and `front.json` are never committed; the only PEM files
+in the repository are the throwaway test keys.
+
+## Rollback
+
+    sudo systemctl stop freestar-front
+
+stops the front and removes the redirect, so outside clients reach the stock imager on 4700 directly again.
+`systemctl disable freestar-front` keeps it off across boots.
+
+## Building
+
+`os/build.sh` cross-builds it for armhf (`--locked`, from the crates `Cargo.lock` pins), installs it as
+`/usr/lib/freestar/freestar-front` and enables `freestar-front.service`. On the host: `cargo test`.
