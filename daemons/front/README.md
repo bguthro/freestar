@@ -1,10 +1,12 @@
 # freestar-front
 
-Freestar's front for the stock imager's control port, **TCP 4700**. Newer phone apps and clients such as seestar_alp
-expect the signed handshake (`get_verify_str`, `verify_client`), a `key_envelope`, and then `rpc1:` encrypted records;
-the stock imager on a Freestar boot does not offer that. The front does: it verifies outside clients, keeps one
-encrypted session per client, and relays plain JSON to the stock imager on `127.0.0.1:4700`, one loopback connection
-per client.
+Freestar's front for the stock imager's control port, **TCP 4700**. On a Freestar boot the stock imager requires outside
+clients to complete the signed handshake (`get_verify_str`, `verify_client`), take a `key_envelope` and then send
+`rpc1:` encrypted records (observed on the unit; see the design's evidence section). The front takes that seam over
+without changing what a client sees: it answers the handshake and the `rpc1` encryption itself, keeps one encrypted
+session per client, and relays plain JSON to the stock imager on `127.0.0.1:4700` (loopback connections are treated as
+verified), one loopback connection per client. Later imager stages take over method groups by answering them in the
+front instead of forwarding them.
 
 Design: `docs/superpowers/specs/2026-12-10-front-daemon-design.md`. The handshake, key envelope and `rpc1` records
 live in the shared crate `daemons/seestar-crypto`.
