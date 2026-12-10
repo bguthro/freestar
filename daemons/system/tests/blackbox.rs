@@ -195,3 +195,22 @@ fn ready_is_sent_only_after_seeding_from_a_stock_that_starts_late() {
     let err = d.stop();
     assert!(!err.contains("panicked"), "{err}");
 }
+
+#[test]
+fn the_binary_answers_the_answer_methods_itself_and_stock_never_sees_them() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stock = l.local_addr().unwrap().port();
+    let log = fake_stock(l);
+    let mut d = Daemon::spawn(stock, None);
+    let r = d.ask_when_ready("{\"method\":\"test_connection\",\"id\":1}\r\n");
+    assert!(r.contains("\"method\":\"test_connection\",\"result\":\"server connected!\",\"code\":0,\"id\":1}"), "{r}");
+    let r = d.ask_when_ready("{\"method\":\"get_power_supply\",\"id\":2}\r\n");
+    assert!(r.contains("\"error\":\"not supported\",\"code\":210,\"id\":2}"), "{r}");
+    for m in ["test", "need_reboot", "pi_get_time"] {
+        let r = d.ask_when_ready(&format!("{{\"method\":\"{m}\",\"id\":3}}\r\n"));
+        assert!(!r.contains("not built"), "{m}: {r}");
+    }
+    assert_eq!(*log.lock().unwrap(), ["get_setting"], "only the seed reached stock");
+    let err = d.stop();
+    assert!(!err.contains("panicked"), "{err}");
+}

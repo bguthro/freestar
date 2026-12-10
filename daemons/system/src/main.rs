@@ -2,7 +2,7 @@
 use freestar_system::server::{bind, serve, Options, Router};
 use freestar_system::state::State;
 use freestar_system::stock::StockClient;
-use freestar_system::{classification, seed, Broadcaster, Ctx};
+use freestar_system::{classification, handlers, seed, Broadcaster, Ctx};
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,6 +44,8 @@ fn main() {
     let state = Arc::new(Mutex::new(State::load(&state_path)));
     let client = StockClient::new(stock, STOCK_TIMEOUT);
     let ctx = Arc::new(Ctx { state: state.clone(), stock: client.clone(), events: Broadcaster::new() });
+    // The router copies the handler table once, so every handler is registered first.
+    handlers::register_all(&handlers::Paths::default());
     let router = Arc::new(Router::from_registry(cls.clone()));
     // Bind first; until seeded, connections are closed unanswered so the front uses stock.
     let listener = bind_retry(listen);
