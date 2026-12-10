@@ -416,6 +416,14 @@ compared with the spec (`control/session-handshake/verification-and-roles.md` R3
   should do the same (keep it in memory, restore by MAC, never write it to disk), and a front must either leave this logic to the stock imager
   or seed it with the real client address, since a relayed client appears from 127.0.0.1 (a local connection, never a guest or master).
 
+- **MAC lookup.** READ (`common_netThd`, new-connection path, v3.5.0). Each accepted connection's peer address is turned into a MAC by running
+  the shell command `arp -n <ip> | awk '/ether/ {print $3}'` through `run_popen` (a new process per connection). A result shorter than 3
+  characters counts as no MAC. OBSERVED on the unit: `arp` exists as a busybox applet and the kernel table is `/proc/net/arp`. The MAC is
+  matched against the MACs of connections already open (its length and bytes): a match inherits that connection's client UUID (spec R37), and
+  the log line "so%d, ip=%s, mac=%s, uuid=%s" records it. Consequences for a replacement: read `/proc/net/arp` instead of spawning a shell;
+  expect no MAC for clients behind a router or tunnel (the neighbour entry is the gateway's, so every such client shares one MAC and would
+  share a UUID and master status, or have none); a relayed 127.0.0.1 connection has no ARP entry at all.
+
 Local connections (our daemons on 127.0.0.1) always use the main table and are never counted as guests, so Freestar's own daemons are
 unaffected by guest mode.
 
@@ -447,4 +455,4 @@ READ: catalog at `cb1c987`. OBSERVED: none new this pass. The grouping has not b
 
 ## Still unknown
 
-How the client's MAC is found from its source address (not traced); whether anything else persists master state; frequency of each method in a real session; the events each stage must emit to keep the app working.
+Whether anything else persists master state; frequency of each method in a real session; the events each stage must emit to keep the app working.
