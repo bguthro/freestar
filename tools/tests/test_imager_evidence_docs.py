@@ -32,6 +32,10 @@ REQUIRED: dict[str, list[str]] = {
         "## What the stock imager does if its ports or helpers differ", "## Options", "## Recommendation",
         "## Proof on the unit", "## Evidence", "## Still unknown",
     ],
+    "docs/research/imager-roadmap.md": [
+        "## Question", "## Inputs", "## What is left", "## Stages", "## Estimates", "## Risks and unknowns",
+        "## Recommended next plan", "## Evidence",
+    ],
 }
 
 
@@ -55,3 +59,10 @@ def test_the_reuse_verdicts_table_has_its_columns():
     text = (REPO / "docs/research/imager-reuse.md").read_text()
     sec = text.split("## Verdicts", 1)[1].split("\n## ", 1)[0]
     assert re.search(r"\|\s*subsystem\s*\|\s*candidate\s*\|\s*licence\s*\|\s*verdict\s*\|\s*notes\s*\|", sec)
+
+
+def test_the_roadmap_has_a_stage_table_and_states_its_assumptions():
+    text = (REPO / "docs/research/imager-roadmap.md").read_text()
+    stages = text.split("## Stages", 1)[1].split("\n## ", 1)[0]
+    assert re.search(r"\|\s*stage\s*\|\s*what it replaces\s*\|\s*depends on\s*\|\s*size\s*\|\s*proof on the unit\s*\|", stages)
+    assert "assumes" in text.split("## Estimates", 1)[1].split("\n## ", 1)[0]
