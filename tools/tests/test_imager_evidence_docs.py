@@ -1,0 +1,32 @@
+"""The imager evidence documents (docs/superpowers/plans/2026-12-09-imager-evidence-and-survey.md): each must exist, carry its
+headings and at least one evidence label, so a deliverable cannot be left half-written."""
+import re
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+LABELS = ("OBSERVED", "READ", "INFERRED")
+
+REQUIRED: dict[str, list[str]] = {
+    "docs/validation/imager-survey.md": [
+        "## Question", "## Method", "## Running processes", "## Listening ports", "## Scripts and helpers",
+        "## Kernel modules", "## Libraries", "## Replaced so far", "## Still ZWO", "## Evidence", "## Still unknown",
+    ],
+}
+
+
+@pytest.mark.parametrize("path", sorted(REQUIRED))
+def test_each_imager_document_has_its_headings_and_a_label(path):
+    f = REPO / path
+    assert f.is_file(), f"{path} is missing"
+    text = f.read_text()
+    for h in REQUIRED[path]:
+        assert re.search(rf"^{re.escape(h)}\s*$", text, re.M), f"{path}: heading {h!r} missing"
+    assert any(l in text for l in LABELS), f"{path}: no evidence label"
+
+
+def test_the_survey_still_zwo_table_has_its_columns():
+    text = (REPO / "docs/validation/imager-survey.md").read_text()
+    sec = text.split("## Still ZWO", 1)[1].split("\n## ", 1)[0]
+    assert re.search(r"\|\s*item\s*\|\s*kind\s*\|\s*size\s*\|\s*needed by\s*\|\s*notes\s*\|", sec)
