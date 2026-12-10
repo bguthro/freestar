@@ -158,7 +158,7 @@ fn record_reason(e: RecordError) -> &'static str {
 }
 
 /// The stock `Timestamp`: seconds since boot with nine decimals, as the guider writes it.
-fn timestamp() -> String {
+pub(crate) fn timestamp() -> String {
     static BASE: OnceLock<(Instant, f64)> = OnceLock::new();
     let (t0, up) = BASE.get_or_init(|| {
         let up = std::fs::read_to_string("/proc/uptime")

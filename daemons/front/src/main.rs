@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-use freestar_front::config;
+use freestar_front::{config, net};
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 fn usage(arg: &str) -> ! {
     eprintln!("freestar-front: unexpected argument {arg}; usage: freestar-front [--config <path>]");
@@ -22,12 +25,32 @@ fn main() {
         eprintln!("freestar-front: no public_key in {}; refusing to start", cfg_path.display());
         std::process::exit(1);
     };
-    let Some(_key) = std::fs::read_to_string(path).ok().and_then(|t| seestar_crypto::parse_public_key(&t)) else {
+    let Some(key) = std::fs::read_to_string(path).ok().and_then(|t| seestar_crypto::parse_public_key(&t)) else {
         eprintln!("freestar-front: cannot read an RSA public key from {path}; refusing to start");
         std::process::exit(1);
     };
-    eprintln!(
-        "freestar-front: key loaded; port {} to {} for up to {} clients, but the network layer is not built yet",
-        cfg.listen_port, cfg.upstream, cfg.max_clients
-    );
+    // Bind-first: if something else still holds the port (a previous instance), keep trying for up to 20 s rather
+    // than exit; the unit's TimeoutStartSec bounds the wait.
+    let addr = (Ipv4Addr::UNSPECIFIED, cfg.listen_port);
+    let mut result = TcpListener::bind(addr);
+    for _ in 0..40 {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        result = TcpListener::bind(addr);
+    }
+    let listener = match result {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("freestar-front: cannot bind port {}: {e}", cfg.listen_port);
+            std::process::exit(1);
+        }
+    };
+    freestar_sdnotify::ready();
+    eprintln!("freestar-front: listening on port {} for {}, up to {} clients", cfg.listen_port, cfg.upstream, cfg.max_clients);
+    if let Err(e) = net::serve(listener, cfg, Arc::new(key)) {
+        eprintln!("freestar-front: {e}");
+        std::process::exit(1);
+    }
 }

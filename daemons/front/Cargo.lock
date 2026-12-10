@@ -155,6 +155,7 @@ name = "freestar-front"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "freestar-sdnotify",
  "rsa",
  "seestar-crypto",
  "serde",
@@ -162,6 +163,10 @@ dependencies = [
  "sha1",
  "sha2",
 ]
+
+[[package]]
+name = "freestar-sdnotify"
+version = "0.1.0"
 
 [[package]]
 name = "generic-array"
