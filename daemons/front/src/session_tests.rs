@@ -191,11 +191,11 @@ fn armed_plain_allowlisted_is_forwarded_and_its_reply_goes_back_plain() {
 }
 
 #[test]
-fn unverified_test_connection_reply_goes_back_and_other_upstream_lines_are_dropped() {
+fn unverified_test_connection_reply_goes_back_and_other_replies_are_dropped() {
     let mut s = fixed();
     s.from_client(r#"{"id":"t","method":"test_connection"}"#);
-    assert_eq!(s.from_upstream(r#"{"Event":"PiStatus","temp":30}"#), vec![]);
     assert_eq!(s.from_upstream(r#"{"id":8,"code":0}"#), vec![]);
+    assert_eq!(s.from_upstream(r#"{"Event":"PiStatus","id":8}"#), vec![], "a line with an id is a reply, not an event");
     let reply = r#"{"method":"test_connection","result":"server connected!","code":0,"id":"t"}"#;
     assert_eq!(s.from_upstream(reply), vec![Out::ToClient(reply.into())]);
     // answered once only
@@ -429,4 +429,22 @@ fn sealed_reply_is_not_sent_plain_after_a_re_handshake() {
     s.from_client(r#"{"id":7,"method":"test_connection"}"#);
     let reply = r#"{"jsonrpc":"2.0","method":"get_device_state","result":{},"code":0,"id":7}"#;
     assert_eq!(s.from_upstream(reply), vec![]);
+}
+
+#[test]
+fn unverified_client_gets_broadcast_events_plain() {
+    // spec events/envelope.md R13: an admitted, unverified connection still receives broadcasts; plaintext (R39)
+    let mut s = fixed();
+    for line in [r#"{"Event":"PiStatus","Timestamp":"1.0","temp":30}"#, r#"{"Event":"Alert","code":1}"#] {
+        assert_eq!(s.from_upstream(line), vec![Out::ToClient(line.into())], "{line}");
+    }
+}
+
+#[test]
+fn unverified_client_does_not_get_the_version_greeting_or_non_events() {
+    // the greeting describes the imager's loopback view (is_verified true), not the outside client's
+    let mut s = fixed();
+    for line in [r#"{"Event":"Version","Timestamp":"1.0","is_verified":true}"#, r#"[{"Event":"PiStatus"}]"#, "not json"] {
+        assert_eq!(s.from_upstream(line), vec![], "{line}");
+    }
 }

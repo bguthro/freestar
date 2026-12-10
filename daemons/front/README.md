@@ -27,14 +27,16 @@ imager itself (the front and Freestar's own daemons use it).
 Direct outside access to 4705 is left open on purpose: a client that connects to 4705 gets exactly what it gets on 4700
 through the redirect (the same handshake, the same cap), so blocking it would protect nothing (design open item 1).
 
-Per client: the handshake is answered locally; before it completes only `test_connection` is forwarded. After it, `rpc1:`
-records are decrypted and forwarded, and the plaintext methods the spec allows (R34) are forwarded as they are; any other
-plaintext, a bad record or a replay closes the connection. Replies and events from the imager go back encrypted, except
-replies to plaintext requests. A client that sends no bytes for 15 s is closed, verified or not (spec R40, R41: the
-front's loopback connection to the imager is internal and never idles out, so nothing else would free a vanished
-client's slot). At most `max_clients` clients are served at once; one more gets the stock
-`Exceed the maximum number of connections` Alert and is closed. Request and reply bodies, keys and session values are
-never logged.
+Per client: the handshake is answered locally; before it completes only `test_connection` is forwarded. After it,
+`rpc1:` records are decrypted and forwarded, and the plaintext methods the spec allows (R34) are forwarded as they are;
+any other plaintext, a bad record or a replay closes the connection. Once verified, replies and events from the imager
+go back encrypted, except replies to plaintext requests. Before verification a client gets the `test_connection` reply
+and the imager's events in plaintext (spec events/envelope.md R13: an admitted connection still receives broadcasts),
+but not the imager's `Version` greeting, which describes the front's own loopback connection, nor any other reply. A
+client that sends no bytes for 15 s is closed, verified or not (spec R40, R41: the front's loopback connection to the
+imager is internal and never idles out, so nothing else would free a vanished client's slot). At most `max_clients`
+clients are served at once; one more gets the stock `Exceed the maximum number of connections` Alert and is closed.
+Request and reply bodies, keys and session values are never logged.
 
 ## Config
 

@@ -95,6 +95,9 @@ by a filter rule, or simply accepted the same way (builder's call, see Open item
    plaintext, a bad record, a replay or a size violation closes the connection (spec R35). Batches (a JSON array) are forwarded as one line.
 5. **Upstream to client.** A line answering a remembered plaintext id goes back plain; every other line (replies, `PiStatus`, `Alert`,
    forwarded guider events) is encrypted as an `rpc1:` record, unless it passes the R34 method classifier (spec R39).
+   (Amended at the final review: before verification, events, meaning objects with an `Event` member and no `id`, go back plain,
+   since spec `events/envelope.md` R13 gives an admitted, unverified connection the broadcasts; the `Version` greeting is dropped,
+   as it describes the front's loopback connection. Other replies are still dropped.)
 6. The verify methods are never forwarded upstream; the loopback connection is already verified.
 
 **Code layout.** A new crate `daemons/seestar-crypto` (library) holds: signature check (moved from the guider bridge, which then uses

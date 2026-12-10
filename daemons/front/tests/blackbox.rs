@@ -185,6 +185,18 @@ fn events_from_upstream_reach_the_client_sealed() {
 }
 
 #[test]
+fn unverified_client_gets_events_plain_but_not_the_version_greeting() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(front(up.addr));
+    c.ping();
+    let mut w = up.conn(0);
+    let version = r#"{"Event":"Version","Timestamp":"11.000000001","is_verified":true}"#;
+    let event = r#"{"Event":"PiStatus","Timestamp":"12.000000001","temp":31.5}"#;
+    w.write_all(format!("{version}\r\n{event}\r\n").as_bytes()).unwrap();
+    assert_eq!(c.recv(), event);
+}
+
+#[test]
 fn third_client_gets_the_alert_and_is_closed() {
     let up = FakeUpstream::start();
     let addr = front(up.addr);
