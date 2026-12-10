@@ -84,16 +84,16 @@ solve.
 
 | subsystem | candidate | licence | verdict | notes |
 |---|---|---|---|---|
-| plate solving | astrometry.net engine | BSD-3 | reuse, package for armv7 | already what the stock imager appears to run; needs index files |
-| star detection | SEP or a Rust detector | LGPL-3 / BSD, or own | reuse or implement | replaces `libstar_detection` by behaviour |
+| plate solving | astrometry.net engine, or olive-solve (tetra3, Rust) | GPL-3.0-or-later as distributed (own code BSD-3, links GPL libraries incl. GSL); olive-solve Apache-2.0 | reuse | astrometry.net is what the stock imager runs; olive-solve needs the narrow-field test (below) |
+| star detection | SEP, or sycamore-extract (Rust) | SEP mixed per file: LGPL-3.0 (SExtractor-derived), BSD-3, MIT; sycamore Apache-2.0 | reuse | replaces `libstar_detection` by behaviour |
 | star matching | published quad/triangle matching | n/a | implement | replaces `libstar_match` by behaviour |
-| stacking | Siril / DSS algorithms | GPL-3 | implement from method, optional reuse | large; staged after capture works |
-| FITS and JPEG | cfitsio binding, `image` crates | permissive | reuse | |
-| EXIF | Rust crate | permissive | reuse | `exiv2` is GPL-2+, do not ship |
-| autofocus | KStars/PHD2 methods | GPL-2+ / BSD-3 | implement | focuser driver already open |
+| stacking | Siril / DSS algorithms | Siril GPL-3.0; DeepSkyStacker BSD-3-Clause | implement from method, optional reuse | large; staged after capture works |
+| FITS and JPEG | cfitsio binding, `image` crate | cfitsio NASA permissive licence; `image` MIT/Apache-2.0 | reuse | |
+| EXIF | `kamadak-exif` (Rust) | BSD-2-Clause | reuse | Exiv2 is GPL-2.0-or-later, so licence-compatible, but a C++ dependency we do not need |
+| autofocus | KStars/PHD2 methods | KStars mostly GPL-2.0-or-later (mixed); PHD2 BSD-3-Clause | implement | focuser driver already open |
 | polar alignment | published geometry | n/a | implement | needs solver and mount |
-| streaming | ffmpeg or live555 | LGPL | reuse as library | hardware encode is Rockchip MPP, vendor binary |
-| ISP and 3A | Rockchip RKAIQ | vendor | unknown | no open path found; needs its own survey |
+| streaming | ffmpeg or live555; Rockchip MPP for hardware encode | FFmpeg LGPL-2.1-or-later (GPL only with `--enable-gpl`); live555 LGPL-3.0 (from memory, not re-checked); MPP Apache-2.0 and MIT | reuse as library | MPP is open source, not a vendor binary; the kernel side is the BSP's `mpp_service` driver |
+| ISP and 3A | Rockchip RKAIQ (`camera_engine_rkaiq`) | Apache-2.0 framework; AE, AWB and AF ship as prebuilt libraries only | reuse the framework, manual exposure and gain | public copies exist (Rockchip toybrick, Khadas); astro capture runs manual exposure, so the prebuilt AE/AWB/AF may be avoidable; needs its own survey |
 
 ## Evidence
 
@@ -101,6 +101,6 @@ INFERRED from public licence terms known to the author, no fetch this pass. READ
 
 ## Still unknown
 
-Exact licences and versions (verify each); whether astrometry.net's engine is present on the unit and how big its index set is; armv7
+Versions to pin (licences verified 2026-12-10 from each project's own licence files; live555 not re-checked); whether astrometry.net's engine is present on the unit and how big its index set is; armv7
 build cost for Siril-grade stacking; whether the open `rkisp` replacement exists in mainline for the RV1126; the Rockchip MPP encoder's
 licence terms for redistribution.
