@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Black-box: run the real binary against a fake stock imager. A thread that panics prints "panicked" to stderr
+//! (the release profile aborts instead), so each test fails on any.
+use serde_json::Value;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{IpAddr, TcpListener, TcpStream, UdpSocket};
+use std::os::unix::net::UnixDatagram;
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+const CLASSIFICATION: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/classification.json");
+
+fn free_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+fn tmpdir() -> PathBuf {
+    static N: AtomicU64 = AtomicU64::new(0);
+    // short: a Unix socket path must fit in about 100 bytes
+    let d = PathBuf::from("/tmp").join(format!("fs-sys-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// A fake stock imager on `l`: answers `get_setting`, logs every method it is sent.
+fn fake_stock(l: TcpListener) -> Arc<Mutex<Vec<String>>> {
+    let log = Arc::new(Mutex::new(Vec::new()));
+    let lg = log.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(s) = s else { continue };
+            let lg = lg.clone();
+            std::thread::spawn(move || {
+                let mut w = s.try_clone().unwrap();
+                for line in BufReader::new(s).lines() {
+                    let Ok(line) = line else { return };
+                    let v: Value = serde_json::from_str(&line).unwrap();
+                    let m = v["method"].as_str().unwrap_or("").to_owned();
+                    lg.lock().unwrap().push(m.clone());
+                    let body = if m == "get_setting" {
+                        "\"result\":{\"lang\":\"en\",\"beep_volume\":\"close\",\"auto_power_off\":false},\"code\":0".to_owned()
+                    } else {
+                        "\"error\":\"method not found\",\"code\":103".to_owned()
+                    };
+                    let _ = w.write_all(format!("{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"1.0\",\"method\":\"{m}\",{body},\"id\":{}}}\r\n", v["id"]).as_bytes());
+                }
+            });
+        }
+    });
+    log
+}
+
+struct Daemon {
+    child: Child,
+    port: u16,
+    dir: PathBuf,
+}
+
+impl Daemon {
+    fn spawn(stock: u16, extra_env: Option<(&str, &str)>) -> Daemon {
+        let (port, dir) = (free_port(), tmpdir());
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_freestar-system"));
+        cmd.args(["--listen", &format!("127.0.0.1:{port}"), "--stock", &format!("127.0.0.1:{stock}")])
+            .args(["--classification", CLASSIFICATION, "--state", dir.join("system.json").to_str().unwrap()])
+            .env_remove("NOTIFY_SOCKET")
+            .stderr(Stdio::piped());
+        if let Some((k, v)) = extra_env {
+            cmd.env(k, v);
+        }
+        Daemon { child: cmd.spawn().unwrap(), port, dir }
+    }
+
+    /// Connect and ask until the daemon answers (it closes connections unanswered until seeded).
+    fn ask_when_ready(&self, line: &str) -> String {
+        let t0 = Instant::now();
+        loop {
+            assert!(t0.elapsed() < Duration::from_secs(15), "daemon never answered");
+            if let Ok(mut s) = TcpStream::connect(("127.0.0.1", self.port)) {
+                s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                if s.write_all(line.as_bytes()).is_ok() {
+                    let mut out = String::new();
+                    if BufReader::new(s).read_line(&mut out).unwrap_or(0) > 0 {
+                        return out;
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn stop(&mut self) -> String {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let mut err = String::new();
+        let _ = self.child.stderr.take().unwrap().read_to_string(&mut err);
+        err
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// This host's address on a non-loopback interface, if it has one.
+fn outside_ip() -> Option<IpAddr> {
+    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    Some(s.local_addr().ok()?.ip()).filter(|ip| !ip.is_loopback() && !ip.is_unspecified())
+}
+
+#[test]
+fn serves_lines_on_loopback_only() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let stock = l.local_addr().unwrap().port();
+    let log = fake_stock(l);
+    let mut d = Daemon::spawn(stock, None);
+    let r = d.ask_when_ready("{\"method\":\"popen\",\"id\":1156}\r\n");
+    assert!(r.ends_with("}\r\n"), "{r:?}");
+    assert!(r.contains("\"method\":\"popen\",\"error\":\"not supported\",\"code\":210,\"id\":1156}"), "{r}");
+    let r = d.ask_when_ready("{\"method\":\"no_such_method\",\"id\":\"s\"}\n");
+    assert!(r.contains("\"error\":\"method not found\",\"code\":103,\"id\":\"s\"}"), "{r}");
+    assert_eq!(log.lock().unwrap()[0], "get_setting", "seeded from stock before serving");
+    if let Some(ip) = outside_ip() {
+        assert!(TcpStream::connect_timeout(&(ip, d.port).into(), Duration::from_secs(1)).is_err(), "reachable on {ip}");
+    }
+    let err = d.stop();
+    assert!(!err.contains("panicked"), "{err}");
+    assert!(!err.contains("1156"), "request ids are not logged at this level: {err}");
+}
+
+#[test]
+fn a_non_loopback_listen_address_is_refused() {
+    let out = Command::new(env!("CARGO_BIN_EXE_freestar-system")).args(["--listen", "0.0.0.0:4706", "--classification", CLASSIFICATION]).output().unwrap();
+    assert!(!out.status.success());
+    let out = Command::new(env!("CARGO_BIN_EXE_freestar-system")).args(["--stock", "192.0.2.1:4700", "--classification", CLASSIFICATION]).output().unwrap();
+    assert!(!out.status.success());
+}
+
+fn exits_non_zero_with_one_line(classification: &str) {
+    let dir = tmpdir();
+    let out = Command::new(env!("CARGO_BIN_EXE_freestar-system"))
+        .args(["--listen", &format!("127.0.0.1:{}", free_port()), "--stock", &format!("127.0.0.1:{}", free_port())])
+        .args(["--classification", classification, "--state", dir.join("system.json").to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(!out.status.success(), "exit status {:?}", out.status);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(err.lines().count(), 1, "{err}");
+    assert!(err.contains("classification"), "{err}");
+}
+
+#[test]
+fn a_missing_classification_exits_non_zero() {
+    exits_non_zero_with_one_line("/nonexistent/system-classification.json");
+}
+
+#[test]
+fn a_wrong_version_or_malformed_classification_exits_non_zero() {
+    let dir = tmpdir();
+    let text = std::fs::read_to_string(CLASSIFICATION).unwrap();
+    let wrong = dir.join("v2.json");
+    std::fs::write(&wrong, text.replacen("\"version\": 1", "\"version\": 2", 1)).unwrap();
+    assert_ne!(std::fs::read_to_string(&wrong).unwrap(), text, "the version was rewritten");
+    exits_non_zero_with_one_line(wrong.to_str().unwrap());
+    let bad = dir.join("bad.json");
+    std::fs::write(&bad, &text[..text.len() / 2]).unwrap();
+    exits_non_zero_with_one_line(bad.to_str().unwrap());
+}
+
+#[test]
+fn ready_is_sent_only_after_seeding_from_a_stock_that_starts_late() {
+    let dir = tmpdir();
+    let sock_path = dir.join("notify");
+    let sock = UnixDatagram::bind(&sock_path).unwrap();
+    sock.set_read_timeout(Some(Duration::from_millis(1500))).unwrap();
+    let stock = free_port();
+    let mut d = Daemon::spawn(stock, Some(("NOTIFY_SOCKET", sock_path.to_str().unwrap())));
+    let mut buf = [0u8; 64];
+    assert!(sock.recv(&mut buf).is_err(), "READY before stock answered");
+    // still alive and waiting: stock being down is no reason to exit
+    assert!(d.child.try_wait().unwrap().is_none());
+    let log = fake_stock(TcpListener::bind(("127.0.0.1", stock)).unwrap());
+    sock.set_read_timeout(Some(Duration::from_secs(15))).unwrap();
+    let n = sock.recv(&mut buf).expect("READY after seeding");
+    assert_eq!(&buf[..n], b"READY=1");
+    assert_eq!(*log.lock().unwrap(), ["get_setting"], "stock was asked before READY");
+    let err = d.stop();
+    assert!(!err.contains("panicked"), "{err}");
+}

@@ -1,0 +1,5 @@
+# Dependencies are fetched from crates.io at build time; Cargo.lock pins the exact versions and their checksums
+# (builds run with --locked), and os/build.sh keeps a persistent cargo cache so a crate downloads once.
+
+[target.armv7-unknown-linux-gnueabihf]
+linker = "arm-linux-gnueabihf-gcc"
