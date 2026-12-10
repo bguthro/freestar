@@ -124,13 +124,17 @@ def test_the_readmes_document_the_front_and_its_rollback():
 
 
 FAKE_IPTABLES = """#!/bin/sh
-# a fake iptables-legacy: the nat rules are lines in $RULES; every call is logged to $CALLS
+# a fake iptables-legacy: the nat rules are lines in $RULES; every call is logged to $CALLS. Every call must wait for
+# the xtables lock (-w <seconds>), as the real one otherwise fails at once while another caller holds it.
 echo "$*" >> "$CALLS"
+[ "$1" = -w ] && [ "$2" -gt 0 ] 2>/dev/null || { echo "fake iptables-legacy: no -w <seconds>" >&2; exit 2; }
+shift 2
 op=$3; shift 3; rule="$*"
 case "$op" in
   -C) grep -qxF -- "$rule" "$RULES" ;;
   -A) [ -n "${FAIL_ADD:-}" ] && exit 1; echo "$rule" >> "$RULES" ;;
-  -D) grep -qxF -- "$rule" "$RULES" || exit 1
+  -D) [ -n "${FAIL_DEL:-}" ] && exit 4  # the lock was never released
+      grep -qxF -- "$rule" "$RULES" || exit 1
       awk -v r="$rule" 'd || $0 != r { print; next } { d = 1 }' "$RULES" > "$RULES.new" && mv "$RULES.new" "$RULES" ;;
 esac
 """
@@ -154,15 +158,26 @@ def test_add_puts_the_rule_in_once_however_often_it_runs(tmp_path):
         p, rules = redirect(tmp_path, "add")
         assert p.returncode == 0, p.stderr
     assert rules == [RULE]
-    assert "-t nat -C " + RULE in (tmp_path / "calls").read_text()
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert "-w 5 -t nat -C " + RULE in calls
+    assert all(c.startswith("-w 5 ") for c in calls), calls
 
 
 def test_del_removes_every_copy_and_exits_0_when_there_is_none(tmp_path):
     (tmp_path / "rules").write_text(f"{RULE}\nPREROUTING -p udp --dport 4720 -j ACCEPT\n{RULE}\n")
     p, rules = redirect(tmp_path, "del")
-    assert p.returncode == 0 and rules == ["PREROUTING -p udp --dport 4720 -j ACCEPT"]
+    assert p.returncode == 0 and rules == ["PREROUTING -p udp --dport 4720 -j ACCEPT"] and p.stderr == ""
     p, rules = redirect(tmp_path, "del")
-    assert p.returncode == 0
+    assert p.returncode == 0 and p.stderr == ""
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert calls and all(c.startswith("-w 5 ") for c in calls), calls
+
+
+def test_a_del_that_leaves_the_rule_warns_and_still_exits_0(tmp_path):
+    (tmp_path / "rules").write_text(f"{RULE}\n")
+    p, rules = redirect(tmp_path, "del", FAIL_DEL="1")
+    assert p.returncode == 0 and rules == [RULE]
+    assert "front-redirect:" in p.stderr and "still" in p.stderr
 
 
 def test_a_failed_add_or_a_bad_argument_never_fails_the_service(tmp_path):

@@ -6,14 +6,19 @@
 # Loopback is not in PREROUTING, so 127.0.0.1:4700 stays the stock imager, which the front relays to.
 # iptables-legacy: the unit's kernel has no nftables. Both always exit 0: a failure here must not fail the
 # service, and without the rule 4700 simply stays direct (the stock behaviour).
+# -w 5: wait up to 5 s for the xtables lock; without it a lock held by any other iptables caller fails the call at
+# once, and a del would stop with outside 4700 still redirected to a closed port.
 set -u
-ipt() { iptables-legacy -t nat "$1" PREROUTING ! -i lo -p tcp --dport 4700 -j REDIRECT --to-ports 4705; }
+ipt() { iptables-legacy -w 5 -t nat "$1" PREROUTING ! -i lo -p tcp --dport 4700 -j REDIRECT --to-ports 4705; }
 case "${1:-}" in
   add)
     ipt -C 2>/dev/null || ipt -A || echo "front-redirect: could not add the 4700 redirect; 4700 stays direct" >&2
     ;;
   del)
     while ipt -D 2>/dev/null; do :; done
+    if ipt -C 2>/dev/null; then
+      echo "front-redirect: the 4700 redirect is still in place; outside 4700 may reach a closed port" >&2
+    fi
     ;;
   *)
     echo "usage: front-redirect.sh add|del" >&2
