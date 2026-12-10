@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Sockets around `ClientSession`: one accept loop, a client cap, and per client one loopback connection to the imager
-//! with a reader thread for each side. Closing either side shuts both down, and the client's slot is held until both
-//! readers have finished. Logs peer addresses and close reasons, never line contents.
+//! with a reader thread for each side, plus, once a request routes there, one to `freestar-system` with its own reader
+//! (`dispatch` decides where each request goes). Closing the client or the imager side shuts everything down, and the
+//! client's slot is held until every reader has finished; losing `freestar-system` only routes the client to the
+//! imager. Logs peer addresses and close reasons, never line contents.
 use crate::config::Config;
+use crate::dispatch::{Act, Dispatch};
+use crate::route::Routes;
 use crate::session::{ClientSession, Out};
 use rsa::RsaPublicKey;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The longest line either side may send, without its CRLF: the largest `rpc1:` record (a 2,097,204-byte decoded record
@@ -18,17 +23,19 @@ pub const MAX_LINE: usize = 5 + 4 * 2_097_204_usize.div_ceil(3);
 /// How long the imager may take to accept the loopback connection.
 const UPSTREAM_CONNECT: Duration = Duration::from_secs(2);
 /// A write that makes no progress for this long (a peer that stopped reading) closes the connection.
-const WRITE_STALL: Duration = Duration::from_secs(30);
+pub(crate) const WRITE_STALL: Duration = Duration::from_secs(30);
 
 pub struct ServeOptions {
     /// A client that sends no bytes for this long is closed, verified or not (seestar-spec
     /// `spec/control/session-handshake/liveness-and-ordering.md` R40, R41). Any received bytes renew it.
     pub idle: Duration,
+    /// How long a write-through waits for the stock imager's reply before the client gets the stock timeout error.
+    pub write_through: Duration,
 }
 
 impl Default for ServeOptions {
     fn default() -> Self {
-        ServeOptions { idle: Duration::from_secs(15) }
+        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10) }
     }
 }
 
@@ -50,7 +57,8 @@ impl Drop for Slot {
 pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, opts: ServeOptions) -> io::Result<()> {
     let active = Arc::new(AtomicUsize::new(0));
     let drainers = Arc::new(AtomicUsize::new(0));
-    let idle = opts.idle;
+    let routes = Arc::new(Routes::load(&cfg.classification, &cfg.to_stock));
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through };
     for conn in listener.incoming() {
         let client = match conn {
             Ok(c) => c,
@@ -69,9 +77,9 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             continue;
         }
         let slot = Slot(active.clone());
-        let (upstream, key) = (cfg.upstream, key.clone());
+        let (ctx, key) = (ctx.clone(), key.clone());
         let spawned = std::thread::Builder::new().name("front-client".into()).spawn(move || {
-            let reason = relay(client, upstream, key, idle);
+            let reason = relay(client, &ctx, &peer, key);
             eprintln!("freestar-front: {peer} closed: {reason}");
             drop(slot);
         });
@@ -123,21 +131,103 @@ fn refuse(mut client: TcpStream, drainers: &Arc<AtomicUsize>) {
     });
 }
 
-/// What both reader threads share: the session and the client's writer, under one lock so sealed lines are written in
-/// counter order. The first close reason wins.
+/// What every client needs from the config and options.
+#[derive(Clone)]
+struct Ctx {
+    upstream: SocketAddr,
+    system: SocketAddr,
+    routes: Arc<Routes>,
+    idle: Duration,
+    write_through: Duration,
+}
+
+/// What a client's threads share: the session and the client's writer, under one lock so sealed lines are written in
+/// counter order, and the upstream side. The first close reason wins.
 struct Shared {
     session: Mutex<(ClientSession, TcpStream)>,
     reason: OnceLock<String>,
     client: TcpStream,
     upstream: TcpStream,
+    dispatch: Dispatch,
+    /// The `freestar-system` reader and the write-through timer, joined before the slot is released.
+    threads: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl Shared {
-    /// Records why and shuts both connections down, which ends both readers.
+    /// Records why and shuts every connection down, which ends every reader.
     fn close(&self, reason: impl Into<String>) {
         let _ = self.reason.set(reason.into());
         let _ = self.client.shutdown(Shutdown::Both);
         let _ = self.upstream.shutdown(Shutdown::Both);
+        self.dispatch.shutdown();
+    }
+
+    /// Carries out dispatch acts; false once the connection is closing.
+    fn run(self: &Arc<Self>, acts: Vec<Act>) -> bool {
+        for act in acts {
+            match act {
+                Act::Deliver(line) => {
+                    if self.step(|s| s.from_upstream(&line)).is_none() {
+                        return false;
+                    }
+                }
+                Act::Close(why) => {
+                    self.close(why);
+                    return false;
+                }
+                Act::SystemReader(sock) => {
+                    let sh = self.clone();
+                    match std::thread::Builder::new().name("front-system".into()).spawn(move || sh.read_system(sock)) {
+                        Ok(t) => self.threads.lock().unwrap_or_else(|e| e.into_inner()).push(t),
+                        Err(_) => {
+                            if !self.run(self.dispatch.system_lost("no thread for its reader")) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                Act::StartTimer => {
+                    let sh = self.clone();
+                    let spawned = std::thread::Builder::new().name("front-timer".into()).spawn(move || {
+                        sh.dispatch.run_timer(|acts| {
+                            sh.run(acts);
+                        })
+                    });
+                    match spawned {
+                        Ok(t) => self.threads.lock().unwrap_or_else(|e| e.into_inner()).push(t),
+                        Err(_) => {
+                            self.close("no thread for the write-through timer");
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The `freestar-system` side: its lines go to the session as stock lines do. Losing it never closes the client.
+    fn read_system(self: &Arc<Self>, sock: TcpStream) {
+        let mut r = BufReader::new(sock);
+        let mut line = Vec::new();
+        loop {
+            match read_line(&mut r, &mut line) {
+                Ok(true) => {
+                    let text = String::from_utf8_lossy(&line);
+                    if !self.run(self.dispatch.system_line(text.trim_end_matches(['\r', '\n']))) {
+                        break;
+                    }
+                }
+                Ok(false) => {
+                    self.run(self.dispatch.system_lost("closed"));
+                    break;
+                }
+                Err(e) => {
+                    self.run(self.dispatch.system_lost(&format!("read: {e}")));
+                    break;
+                }
+            }
+        }
     }
 
     /// Runs `f` on the session and writes its `ToClient` lines under the lock; returns the `ToUpstream` lines, or
@@ -173,8 +263,8 @@ fn write_line(w: &mut TcpStream, line: &str) -> io::Result<()> {
 }
 
 /// One client from accept to close; returns the close reason.
-fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: Duration) -> String {
-    let up = match TcpStream::connect_timeout(&upstream, UPSTREAM_CONNECT) {
+fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> String {
+    let up = match TcpStream::connect_timeout(&ctx.upstream, UPSTREAM_CONNECT) {
         Ok(u) => u,
         Err(e) => {
             let _ = client.shutdown(Shutdown::Both);
@@ -182,7 +272,7 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
         }
     };
     let clones = (|| Ok::<_, io::Error>((client.try_clone()?, client.try_clone()?, up.try_clone()?, up.try_clone()?)))();
-    let Ok((client_r, client_w, up_r, mut up_w)) = clones else {
+    let Ok((client_r, client_w, up_r, up_w)) = clones else {
         let _ = client.shutdown(Shutdown::Both);
         let _ = up.shutdown(Shutdown::Both);
         return "cannot clone sockets".to_owned();
@@ -196,6 +286,8 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
         reason: OnceLock::new(),
         client,
         upstream: up,
+        dispatch: Dispatch::new(up_w, ctx.routes.clone(), ctx.system, peer.to_owned(), ctx.write_through),
+        threads: Mutex::new(Vec::new()),
     });
 
     let sh = shared.clone();
@@ -206,7 +298,11 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
             match read_line(&mut r, &mut line) {
                 Ok(true) => {
                     let text = String::from_utf8_lossy(&line);
-                    if sh.step(|s| s.from_upstream(&text)).is_none() {
+                    let open = match sh.dispatch.stock_line(text.trim_end_matches(['\r', '\n'])) {
+                        Some(acts) => sh.run(acts),
+                        None => sh.step(|s| s.from_upstream(&text)).is_some(),
+                    };
+                    if !open {
                         break;
                     }
                 }
@@ -221,7 +317,7 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
 
     // the client side, on this thread. The read timeout bounds each wait for bytes, so any received bytes renew it
     // (R40), whether or not they complete a line, and a silent client is closed in every state (R41).
-    if let Err(e) = shared.client.set_read_timeout(Some(idle)) {
+    if let Err(e) = shared.client.set_read_timeout(Some(ctx.idle)) {
         shared.close(format!("cannot set the idle timeout: {e}"));
     }
     let mut r = BufReader::new(client_r);
@@ -230,11 +326,11 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
         match read_line(&mut r, &mut line) {
             Ok(true) => {
                 let text = String::from_utf8_lossy(&line);
-                // imager writes happen outside the lock: only this thread writes there, so their order holds, and a
-                // stalled imager cannot hold up lines sealed toward the client
+                // upstream writes happen outside the session lock (dispatch orders them under its own), so a stalled
+                // imager cannot hold up lines sealed toward the client
                 let Some(up) = shared.step(|s| s.from_client(&text)) else { break };
-                if let Some(e) = up.iter().find_map(|l| write_line(&mut up_w, l).err()) {
-                    break shared.close(format!("imager write failed: {e}"));
+                if !up.iter().all(|l| shared.run(shared.dispatch.request(l))) {
+                    break;
                 }
             }
             Ok(false) => break shared.close("client closed"),
@@ -245,6 +341,10 @@ fn relay(client: TcpStream, upstream: SocketAddr, key: Arc<RsaPublicKey>, idle: 
         }
     }
     if let Ok(t) = upstream_reader {
+        let _ = t.join();
+    }
+    let threads = std::mem::take(&mut *shared.threads.lock().unwrap_or_else(|e| e.into_inner()));
+    for t in threads {
         let _ = t.join();
     }
     shared.reason.get().cloned().unwrap_or_default()

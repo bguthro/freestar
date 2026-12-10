@@ -24,28 +24,36 @@ const IDLE: Duration = Duration::from_millis(300);
 
 /// A stand-in for the imager: answers each request line `{"jsonrpc","method","id","code":0,"result":"echo:<method>"}`
 /// (method `slow` after 2 s), keeps a write handle per connection so a test can push events, and reports each EOF.
+/// `set_setting` with `params.lang` of `"reject"` gets code 209, and `"slow"` (500 ms) or `"late"` (800 ms) is answered
+/// from another thread, so replies to later requests can overtake it. Each request's method is logged as `stock:<method>`.
 struct FakeUpstream {
     addr: SocketAddr,
     conns: Arc<Mutex<Vec<TcpStream>>>,
     closed: Receiver<()>,
+    log: Log,
 }
+
+/// What the fakes received, in order: `stock:<method>` or `system:<method>`.
+type Log = Arc<Mutex<Vec<String>>>;
 
 impl FakeUpstream {
     fn start() -> FakeUpstream {
         let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let addr = l.local_addr().unwrap();
         let conns = Arc::new(Mutex::new(Vec::new()));
+        let log = Log::default();
         let (tx, closed) = channel();
-        let c = conns.clone();
+        let (c, lg) = (conns.clone(), log.clone());
         std::thread::spawn(move || {
             for s in l.incoming() {
                 let s = s.unwrap();
                 c.lock().unwrap().push(s.try_clone().unwrap());
                 let tx: Sender<()> = tx.clone();
-                std::thread::spawn(move || echo(s, tx));
+                let lg = lg.clone();
+                std::thread::spawn(move || echo(s, tx, lg));
             }
         });
-        FakeUpstream { addr, conns, closed }
+        FakeUpstream { addr, conns, closed, log }
     }
 
     /// The `n`th connection the front opened, once it has been accepted.
@@ -61,27 +69,93 @@ impl FakeUpstream {
     }
 }
 
-fn echo(s: TcpStream, closed: Sender<()>) {
-    let mut w = s.try_clone().unwrap();
+fn echo(s: TcpStream, closed: Sender<()>, log: Log) {
+    let w = Arc::new(Mutex::new(s.try_clone().unwrap()));
     for line in BufReader::new(s).lines() {
         let Ok(line) = line else { break };
         let v: Value = serde_json::from_str(&line).unwrap();
         let method = v["method"].as_str().unwrap_or_default().to_owned();
+        log.lock().unwrap().push(format!("stock:{method}"));
         if method == "slow" {
             std::thread::sleep(Duration::from_secs(2));
         }
-        let reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("echo:{method}")});
-        if w.write_all(format!("{reply}\r\n").as_bytes()).is_err() {
-            break;
+        let mut reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("echo:{method}")});
+        let delay = match v["params"]["lang"].as_str() {
+            Some("reject") => {
+                reply = json!({"jsonrpc": "2.0", "method": method, "error": "invalid value", "code": 209, "id": v["id"]});
+                None
+            }
+            Some("slow") => Some(Duration::from_millis(500)),
+            Some("late") => Some(Duration::from_millis(800)),
+            _ => None,
+        };
+        let w = w.clone();
+        let send = move || w.lock().unwrap().write_all(format!("{reply}\r\n").as_bytes()).is_ok();
+        match delay {
+            Some(d) => {
+                std::thread::spawn(move || {
+                    std::thread::sleep(d);
+                    send()
+                });
+            }
+            None if !send() => break,
+            None => {}
         }
     }
     let _ = closed.send(());
 }
 
+/// A stand-in for `freestar-system`: answers `{"jsonrpc","method","id","code":0,"result":"system:<method>"}`, logs each
+/// request as `system:<method>`, and drops the connection without a reply on `need_reboot`.
+fn fake_system(log: Log) -> SocketAddr {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let s = s.unwrap();
+            let log = log.clone();
+            std::thread::spawn(move || {
+                let mut w = s.try_clone().unwrap();
+                for line in BufReader::new(s).lines() {
+                    let Ok(line) = line else { break };
+                    let v: Value = serde_json::from_str(&line).unwrap();
+                    let method = v["method"].as_str().unwrap_or_default().to_owned();
+                    log.lock().unwrap().push(format!("system:{method}"));
+                    if method == "need_reboot" {
+                        let _ = w.shutdown(std::net::Shutdown::Both);
+                        break;
+                    }
+                    let reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("system:{method}")});
+                    if w.write_all(format!("{reply}\r\n").as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
+/// The front with routing: the repository's classification, `system` as freestar-system.
+fn routed_front(upstream: SocketAddr, system: SocketAddr, opts: ServeOptions) -> SocketAddr {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = l.local_addr().unwrap();
+    let classification = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/classification.json");
+    let cfg = Config { listen_port: addr.port(), upstream, system, classification, ..Default::default() };
+    let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
+    std::thread::spawn(move || serve_with(l, cfg, key, opts));
+    addr
+}
+
+/// The log entries that mention `method`.
+fn received(log: &Log, method: &str) -> Vec<String> {
+    log.lock().unwrap().iter().filter(|e| e.ends_with(&format!(":{method}"))).cloned().collect()
+}
+
 fn front_with(upstream: SocketAddr, opts: ServeOptions) -> SocketAddr {
     let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let addr = l.local_addr().unwrap();
-    let cfg = Config { listen_port: addr.port(), upstream, public_key: None, max_clients: 2 };
+    let cfg = Config { listen_port: addr.port(), upstream, public_key: None, max_clients: 2, ..Default::default() };
     let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
     std::thread::spawn(move || serve_with(l, cfg, key, opts));
     addr
@@ -153,7 +227,16 @@ impl Client {
 
     /// A sealed request and its sealed reply, opened.
     fn call(&mut self, s: &mut Session, id: u64, method: &str) -> Value {
-        self.send(&s.seal(&json!({"id": id, "method": method}).to_string()).unwrap());
+        self.call_with(s, json!({"id": id, "method": method}))
+    }
+
+    fn call_with(&mut self, s: &mut Session, req: Value) -> Value {
+        self.send(&s.seal(&req.to_string()).unwrap());
+        self.recv_sealed(s)
+    }
+
+    /// The next line, which must be sealed, opened.
+    fn recv_sealed(&mut self, s: &mut Session) -> Value {
         let line = self.recv();
         assert!(line.starts_with("rpc1:"), "reply not sealed: {line}");
         serde_json::from_str(&s.open(&line).unwrap()).unwrap()
@@ -262,7 +345,7 @@ fn refused_client_that_spoke_first_still_reads_the_alert() {
 #[test]
 fn unverified_client_is_closed_after_idle() {
     let up = FakeUpstream::start();
-    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE }));
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE, ..Default::default() }));
     // lines keep it open past the idle time
     for _ in 0..4 {
         std::thread::sleep(Duration::from_millis(150));
@@ -278,7 +361,7 @@ fn unverified_client_is_closed_after_idle() {
 #[test]
 fn verified_client_is_closed_after_idle() {
     let up = FakeUpstream::start();
-    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE }));
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE, ..Default::default() }));
     let mut s = c.handshake();
     // a sealed request renews the timer as any received bytes do
     assert_eq!(c.call(&mut s, 10, "test_connection")["result"], "echo:test_connection");
@@ -292,7 +375,7 @@ fn verified_client_is_closed_after_idle() {
 #[test]
 fn verified_client_sending_heartbeats_stays_open() {
     let up = FakeUpstream::start();
-    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE }));
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE, ..Default::default() }));
     let mut s = c.handshake();
     for id in 10..20 {
         std::thread::sleep(Duration::from_millis(100));
@@ -303,7 +386,7 @@ fn verified_client_sending_heartbeats_stays_open() {
 #[test]
 fn any_received_bytes_renew_the_idle_timer() {
     let up = FakeUpstream::start();
-    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE }));
+    let mut c = Client::connect(front_with(up.addr, ServeOptions { idle: IDLE, ..Default::default() }));
     // one line trickled a byte at a time over more than twice the idle time: never a complete line, never silent
     let line = br#"{"id":5,"method":"test_connection"}"#;
     for b in &line[..10] {
@@ -379,4 +462,125 @@ fn slow_upstream_does_not_block_other_clients() {
     assert_eq!(b.call(&mut sb, 11, "get_device_state")["result"], "echo:get_device_state");
     assert!(t0.elapsed() < Duration::from_secs(1), "the other client waited {:?}", t0.elapsed());
     assert_eq!(slow.join().unwrap()["result"], "echo:slow");
+}
+
+fn set_lang(id: u64, lang: &str) -> Value {
+    json!({"id": id, "method": "set_setting", "params": {"lang": lang}})
+}
+
+#[test]
+fn answer_method_is_served_by_system_and_sealed() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    // before the handshake, test_connection is answered by freestar-system and comes back plain (R39)
+    c.send(r#"{"id":3,"method":"test_connection"}"#);
+    let r: Value = serde_json::from_str(&c.recv()).unwrap();
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(3), json!("system:test_connection")));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 10, "pi_get_time");
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(10), json!("system:pi_get_time")));
+    // a stock method still reaches the stock imager
+    assert_eq!(c.call(&mut s, 11, "get_device_state")["result"], "echo:get_device_state");
+    assert_eq!(received(&up.log, "pi_get_time"), ["system:pi_get_time"]);
+    assert_eq!(received(&up.log, "get_device_state"), ["stock:get_device_state"]);
+}
+
+#[test]
+fn write_through_goes_to_stock_first_then_system() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    let r = c.call_with(&mut s, set_lang(10, "en"));
+    assert_eq!((r["id"].clone(), r["code"].clone(), r["result"].clone()), (json!(10), json!(0), json!("system:set_setting")));
+    assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "system:set_setting"]);
+    // a member Freestar does not own sends the whole request to stock only
+    let r = c.call_with(&mut s, json!({"id": 11, "method": "set_setting", "params": {"lang": "en", "guest_mode": true}}));
+    assert_eq!(r["result"], "echo:set_setting");
+    assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "system:set_setting", "stock:set_setting"]);
+}
+
+#[test]
+fn write_through_rejected_by_stock_returns_stock_error_and_skips_system() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    let r = c.call_with(&mut s, set_lang(10, "reject"));
+    assert_eq!((r["id"].clone(), r["code"].clone(), r["error"].clone()), (json!(10), json!(209), json!("invalid value")));
+    // the connection is still good, and freestar-system never saw the write
+    assert_eq!(c.call(&mut s, 11, "pi_get_time")["result"], "system:pi_get_time");
+    assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting"]);
+}
+
+#[test]
+fn write_through_stock_timeout_returns_500_timeout() {
+    let up = FakeUpstream::start();
+    let opts = ServeOptions { write_through: Duration::from_millis(300), ..Default::default() };
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), opts));
+    let mut s = c.handshake();
+    let t0 = Instant::now();
+    let r = c.call_with(&mut s, set_lang(10, "late"));
+    assert!(t0.elapsed() < Duration::from_millis(750), "the timeout took {:?}", t0.elapsed());
+    let mut members: Vec<&str> = r.as_object().unwrap().keys().map(String::as_str).collect();
+    members.retain(|m| *m != "Timestamp");
+    assert_eq!(members, ["jsonrpc", "method", "error", "code", "id"]);
+    assert_eq!((r["method"].clone(), r["error"].clone(), r["code"].clone(), r["id"].clone()), (json!("set_setting"), json!("timeout"), json!(500), json!(10)));
+    // stock's late reply (at 800 ms) is dropped: the next line the client gets answers its next request
+    std::thread::sleep(Duration::from_millis(700));
+    let r = c.call(&mut s, 11, "get_device_state");
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(11), json!("echo:get_device_state")));
+    assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting"]);
+}
+
+#[test]
+fn system_down_routes_to_stock() {
+    let up = FakeUpstream::start();
+    let gone = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap();
+    let mut c = Client::connect(routed_front(up.addr, gone, ServeOptions::default()));
+    let mut s = c.handshake();
+    assert_eq!(c.call(&mut s, 10, "pi_get_time")["result"], "echo:pi_get_time");
+    assert_eq!(c.call_with(&mut s, set_lang(11, "en"))["result"], "echo:set_setting");
+    assert_eq!(c.call(&mut s, 12, "format_emmc")["result"], "echo:format_emmc");
+}
+
+#[test]
+fn system_dies_mid_request_answers_from_stock() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    assert_eq!(c.call(&mut s, 10, "pi_get_time")["result"], "system:pi_get_time");
+    // the fake drops its connection on need_reboot without answering: the front resends it to stock
+    let r = c.call(&mut s, 11, "need_reboot");
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(11), json!("echo:need_reboot")));
+    // and routes this client to stock from then on
+    assert_eq!(c.call(&mut s, 12, "pi_get_time")["result"], "echo:pi_get_time");
+    assert_eq!(received(&up.log, "need_reboot"), ["system:need_reboot", "stock:need_reboot"]);
+}
+
+#[test]
+fn reused_id_during_write_through_is_not_swapped() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    // stock answers the first write-through after 500 ms. Sent on at once, the second write-through with the same id
+    // would be answered first and taken for the first's (the client would get stock's late reply as well), and the
+    // get_device_state would not wait.
+    let t0 = Instant::now();
+    c.send(&s.seal(&set_lang(7, "slow").to_string()).unwrap());
+    c.send(&s.seal(&json!({"id": 7, "method": "get_device_state"}).to_string()).unwrap());
+    c.send(&s.seal(&set_lang(7, "en").to_string()).unwrap());
+    let mut replies = Vec::new();
+    for _ in 0..3 {
+        let r = c.recv_sealed(&mut s);
+        replies.push((r["method"].as_str().unwrap().to_owned(), r["result"].as_str().unwrap().to_owned(), t0.elapsed()));
+    }
+    // the held get_device_state goes to stock as the first write-through's follow-up goes to freestar-system, so the
+    // order of replies from the two may vary
+    let state: Vec<_> = replies.iter().filter(|r| r.0 == "get_device_state").collect();
+    assert_eq!(state.len(), 1, "{replies:?}");
+    assert_eq!(state[0].1, "echo:get_device_state");
+    assert!(state[0].2 >= Duration::from_millis(450), "get_device_state was not held: answered after {:?}", state[0].2);
+    let settings: Vec<_> = replies.iter().filter(|r| r.0 == "set_setting").map(|r| r.1.as_str()).collect();
+    assert_eq!(settings, ["system:set_setting", "system:set_setting"], "{replies:?}");
+    let stock: Vec<String> = up.log.lock().unwrap().iter().filter(|e| e.starts_with("stock:")).cloned().collect();
+    assert_eq!(stock, ["stock:set_setting", "stock:get_device_state", "stock:set_setting"]);
 }

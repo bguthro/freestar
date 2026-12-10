@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `/home/pi/freestar/front.json`: the port the front listens on, the imager it relays to, the PEM public key the
-//! signed handshake checks clients against, and the client cap.
+//! signed handshake checks clients against, the client cap, and where stage 1 methods are routed (`system`,
+//! `classification`, `to_stock`).
 use serde_json::Value;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -14,16 +15,36 @@ pub struct Config {
     /// refuses to start (fail closed).
     pub public_key: Option<String>,
     pub max_clients: usize,
+    /// `freestar-system`, which answers the methods the classification gives it.
+    pub system: SocketAddr,
+    /// The method classification (`daemons/system/classification.json`, installed).
+    pub classification: PathBuf,
+    /// Methods (`"name"`) and groups (`"group:<name>"`) sent to the stock imager whatever the classification says.
+    pub to_stock: Vec<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { listen_port: FRONT_PORT, upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, 4700)), public_key: None, max_clients: 2 }
+        Config {
+            listen_port: FRONT_PORT,
+            upstream: SocketAddr::from((Ipv4Addr::LOCALHOST, 4700)),
+            public_key: None,
+            max_clients: 2,
+            system: SocketAddr::from((Ipv4Addr::LOCALHOST, SYSTEM_PORT)),
+            classification: PathBuf::from(CLASSIFICATION),
+            to_stock: Vec::new(),
+        }
     }
 }
 
 /// The port the front listens on: the target of the 4700 redirect, which is fixed in `front-redirect.sh`.
 pub const FRONT_PORT: u16 = 4705;
+
+/// The port `freestar-system` listens on, on loopback.
+pub const SYSTEM_PORT: u16 = 4706;
+
+/// Where the build installs the classification.
+pub const CLASSIFICATION: &str = "/usr/share/freestar/system-classification.json";
 
 /// The most clients the front will serve at once, whatever the file says.
 pub const MAX_CLIENTS_LIMIT: usize = 8;
@@ -54,6 +75,23 @@ pub fn read(path: &Path) -> Config {
     match v.get("max_clients").and_then(|m| m.as_u64()).filter(|m| (1..=MAX_CLIENTS_LIMIT as u64).contains(m)) {
         Some(m) => c.max_clients = m as usize,
         None if v.get("max_clients").is_some() => crate::warn_once("config-clients", "front.json \"max_clients\" must be 1 to 8; using 2"),
+        None => {}
+    }
+    match v.get("system").and_then(|u| u.as_str()).and_then(|u| u.parse::<SocketAddr>().ok()) {
+        Some(u) => c.system = u,
+        None if v.get("system").is_some() => crate::warn_once("config-system", "front.json \"system\" must be an ip:port; using 127.0.0.1:4706"),
+        None => {}
+    }
+    match v.get("classification") {
+        Some(Value::String(p)) if p.starts_with('/') => c.classification = PathBuf::from(p),
+        Some(_) => crate::warn_once("config-classification", &format!("front.json \"classification\" must be an absolute path; using {CLASSIFICATION}")),
+        None => {}
+    }
+    match v.get("to_stock") {
+        Some(Value::Array(a)) if a.iter().all(Value::is_string) => {
+            c.to_stock = a.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+        }
+        Some(_) => crate::warn_once("config-to-stock", "front.json \"to_stock\" must be an array of method or \"group:<name>\" strings; ignored"),
         None => {}
     }
     c
