@@ -62,7 +62,7 @@ struct WriteThrough {
     method: String,
     id: Value,
     deadline: Instant,
-    /// Stock accepted it and the request went on to `freestar-system`: no longer timed, waiting on its reply.
+    /// Stock accepted it and the request went on to `freestar-system`, which has until the (new) deadline to answer.
     at_system: bool,
 }
 
@@ -385,8 +385,11 @@ impl Dispatch {
             let system_up = matches!(g.system, System::Up(_));
             let wt = g.pending.get_mut(&id).filter(|w| !w.at_system && method.is_none_or(|m| m == w.method))?;
             if v.get("code").and_then(Value::as_i64) == Some(0) && system_up {
-                // complete only once freestar-system's reply has reached the client (system_line, or lose)
+                // complete only once freestar-system's reply has reached the client (system_line, or lose); an
+                // answer not in time counts as losing freestar-system (expire)
                 wt.at_system = true;
+                wt.deadline = Instant::now() + self.timeout;
+                self.wake.notify_all();
                 let text = wt.text.clone();
                 self.to_system(&mut g, &text, &mut acts);
             } else {
@@ -425,7 +428,7 @@ impl Dispatch {
                 return;
             }
             let now = Instant::now();
-            match g.pending.values().filter(|w| !w.at_system).map(|w| w.deadline).min() {
+            match g.pending.values().map(|w| w.deadline).min() {
                 None => g = self.wake.wait(g).unwrap_or_else(|e| e.into_inner()),
                 Some(d) if d > now => g = self.wake.wait_timeout(g, d - now).unwrap_or_else(|e| e.into_inner()).0,
                 Some(_) => {
@@ -442,6 +445,7 @@ impl Dispatch {
         let mut acts = Vec::new();
         let due: Vec<String> =
             g.pending.iter().filter(|(_, w)| !w.at_system && w.deadline <= now).map(|(k, _)| k.clone()).collect();
+        let system_late = g.pending.values().any(|w| w.at_system && w.deadline <= now);
         for key in due {
             let Some(w) = g.pending.remove(&key) else { continue };
             eprintln!("freestar-front: {} write-through {} timed out waiting on the imager", self.peer, w.method);
@@ -450,6 +454,13 @@ impl Dispatch {
                 g.late.pop_front();
             }
             g.late.push_back((key, w.method));
+        }
+        if system_late {
+            // freestar-system read a write-through's follow-up but did not answer in time: lost, for this client (the
+            // follow-up goes to stock again, which already accepted it)
+            self.lose(g, &mut acts, "no reply to a write-through in time");
+            // lose drops them whenever the connection was up; never leave a past deadline behind for the timer
+            g.pending.retain(|_, w| !(w.at_system && w.deadline <= now));
         }
         // held requests go on only after the timeout errors have reached the client
         acts.push(Act::Release);
