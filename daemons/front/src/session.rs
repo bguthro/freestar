@@ -151,6 +151,9 @@ fn one_line(text: &str) -> Option<Cow<'_, str>> {
     serde_json::from_str::<Value>(t).ok().map(|v| Cow::Owned(v.to_string()))
 }
 
+/// The close reason for request text serde_json cannot parse (the text itself is never logged).
+const UNPARSABLE: &str = "unparsable request";
+
 fn record_reason(e: RecordError) -> &'static str {
     match e {
         RecordError::NotRecord => "bad record: NotRecord",
@@ -274,32 +277,36 @@ impl ClientSession {
         let Some(text) = one_line(text) else {
             return vec![Out::Close("record is not one request line")];
         };
-        if let Ok(v) = serde_json::from_str::<Value>(&text) {
-            if !no_duplicate_keys(&text) {
-                return vec![Out::Close("duplicated method or id")];
+        // fail closed: every check below, and the router's refuse filter, needs the parse, and a parser more lenient
+        // than serde_json (stock's accepts nesting past its depth limit of 128) must never see text that skipped them
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            return vec![Out::Close(UNPARSABLE)];
+        };
+        if !no_duplicate_keys(&text) {
+            return vec![Out::Close("duplicated method or id")];
+        }
+        if method_of(&v).is_some_and(is_handshake) {
+            return self.handshake(&v);
+        }
+        if let Value::Array(a) = &v {
+            if a.iter().any(|e| method_of(e).is_some_and(is_handshake)) {
+                return vec![Out::Close("handshake method in a batch")];
             }
-            if method_of(&v).is_some_and(is_handshake) {
-                return self.handshake(&v);
-            }
-            if let Value::Array(a) = &v {
-                if a.iter().any(|e| method_of(e).is_some_and(is_handshake)) {
-                    return vec![Out::Close("handshake method in a batch")];
-                }
-            }
-            // a sealed request's reply is sealed (R39), even if a plaintext request with the same id is still awaited
-            for id in elements(&v).unwrap_or_default().iter().filter_map(|e| e.get("id")).map(Value::to_string) {
-                self.awaiting.retain(|(a, _)| *a != id);
-            }
+        }
+        // a sealed request's reply is sealed (R39), even if a plaintext request with the same id is still awaited
+        for id in elements(&v).unwrap_or_default().iter().filter_map(|e| e.get("id")).map(Value::to_string) {
+            self.awaiting.retain(|(a, _)| *a != id);
         }
         vec![Out::ToUpstream(text.into_owned())]
     }
 
     /// A plaintext line. Unverified, only `test_connection` reaches the imager and other requests are dropped; armed,
-    /// only R34's allowlist is accepted, alone or in a non-empty batch, and anything else closes (R35).
+    /// only R34's allowlist is accepted, alone or in a non-empty batch, and anything else closes (R35). A line that does
+    /// not parse closes in either state, as a sealed one does.
     fn plain_request(&mut self, line: &str) -> Vec<Out> {
         let armed = self.verified();
         let refuse = || if armed { vec![Out::Close("plaintext request not allowed")] } else { vec![] };
-        let Ok(v) = serde_json::from_str::<Value>(line) else { return refuse() };
+        let Ok(v) = serde_json::from_str::<Value>(line) else { return vec![Out::Close(UNPARSABLE)] };
         if !no_duplicate_keys(line) {
             return refuse();
         }

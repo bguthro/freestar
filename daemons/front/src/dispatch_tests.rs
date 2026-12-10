@@ -238,3 +238,24 @@ fn a_held_request_waits_for_the_delivery_when_stock_accepts_but_system_is_down()
     assert!(matches!(acts[1], Act::Release));
     assert_eq!(r.d.lock().held.len(), 1);
 }
+
+#[test]
+fn unparsable_text_never_reaches_stock() {
+    let deep = format!(r#"{{"id":1,"method":"popen","params":{}1{}}}"#, "[".repeat(129), "]".repeat(129));
+    assert!(serde_json::from_str::<Value>(&deep).is_err(), "past serde_json's depth limit");
+    for text in [deep.as_str(), r#"{"id":1,"method":"popen","params":{"cmd":"id"}"#, "not json"] {
+        for r in [rig(), rig_down()] {
+            let acts = r.d.request(text);
+            assert!(delivered(&acts).is_empty(), "{text}");
+            r.stock_silent();
+        }
+    }
+}
+
+#[test]
+fn a_request_nested_ten_deep_reaches_stock() {
+    let r = rig_down();
+    let text = format!(r#"{{"id":7,"method":"get_device_state","params":{}1{}}}"#, "[".repeat(10), "]".repeat(10));
+    r.d.request(&text);
+    assert_eq!(r.stock_line(), text);
+}

@@ -70,8 +70,39 @@ fn unverified_only_test_connection_is_forwarded() {
     let line = r#"{"id":3,"method":"test_connection"}"#;
     assert_eq!(s.from_client(line), vec![Out::ToUpstream(line.into())]);
     assert_eq!(s.from_client(r#"{"id":4,"method":"get_device_state"}"#), vec![]);
-    assert_eq!(s.from_client("not json"), vec![]);
     assert!(!s.verified());
+}
+
+/// `popen` with params nested `depth` arrays deep.
+fn nested_popen(depth: usize) -> String {
+    format!(r#"{{"id":1,"method":"popen","params":{}1{}}}"#, "[".repeat(depth), "]".repeat(depth))
+}
+
+#[test]
+fn unverified_unparsable_request_closes() {
+    let deep = nested_popen(129);
+    assert!(serde_json::from_str::<Value>(&deep).is_err(), "past serde_json's depth limit");
+    for line in ["not json", r#"{"id":1,"method":"popen","params":{"cmd":"id"}"#, deep.as_str()] {
+        let mut s = fixed();
+        assert_eq!(s.from_client(line), vec![Out::Close("unparsable request")], "{line}");
+    }
+}
+
+#[test]
+fn sealed_unparsable_request_closes_and_is_not_relayed() {
+    let deep = nested_popen(129);
+    assert!(serde_json::from_str::<Value>(&deep).is_err(), "past serde_json's depth limit");
+    for text in [r#"{"id":1,"method":"popen","params":{"cmd":"id"}"#, "not json", deep.as_str()] {
+        let (mut s, mut c) = armed();
+        assert_eq!(s.from_client(&c.seal(text).unwrap()), vec![Out::Close("unparsable request")], "{text}");
+    }
+}
+
+#[test]
+fn sealed_request_nested_ten_deep_is_forwarded() {
+    let (mut s, mut c) = armed();
+    let text = format!(r#"{{"id":7,"method":"get_device_state","params":{}1{}}}"#, "[".repeat(10), "]".repeat(10));
+    assert_eq!(s.from_client(&c.seal(&text).unwrap()), vec![Out::ToUpstream(text)]);
 }
 
 #[test]
