@@ -51,7 +51,9 @@ After decryption and all of the checks above, each request line is routed by the
   `lang`, `beep_volume`) go to the stock imager first. On stock's code 0 the same request goes to `freestar-system` and
   the client gets its reply; on a non-zero code the client gets stock's reply and `freestar-system` gets nothing. If
   stock does not answer within 10 s, the client gets the stock error shape with `"error":"timeout"` and code 500, and
-  stock's late reply is dropped. A request with any member Freestar does not own (including `guest_mode`,
+  stock's late reply is dropped. If `freestar-system` then does not answer the follow-up within another 10 s, the front
+  treats it as lost for that client (see Fallback): the request goes to stock again, whose reply the client gets. A
+  request with any member Freestar does not own (including `guest_mode`,
   `master_cli` and `cli_*`), or without an id, goes to stock whole.
 - `stock` and `front` methods, and methods the classification does not list, go to the stock imager as before.
 - A batch goes to `freestar-system` only if every element is an `answer` or `refuse` method; any other batch goes to

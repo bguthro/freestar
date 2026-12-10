@@ -113,7 +113,7 @@ fn echo(s: TcpStream, closed: Sender<()>, log: Log) {
 
 /// A stand-in for `freestar-system`: answers `{"jsonrpc","method","id","code":0,"result":"system:<method>"}`, logs each
 /// request as `system:<method>`, drops the connection without a reply on `need_reboot`, and answers a request with
-/// `params.lang` of `"sysslow"` after 500 ms from another thread.
+/// `params.lang` of `"sysslow"` after 500 ms from another thread, and never answers (nor closes on) `"sysnever"`.
 fn fake_system(log: Log) -> SocketAddr {
     let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let addr = l.local_addr().unwrap();
@@ -135,6 +135,9 @@ fn fake_system(log: Log) -> SocketAddr {
                     let reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("system:{method}")});
                     let w = w.clone();
                     let send = move || w.lock().unwrap().write_all(format!("{reply}\r\n").as_bytes()).is_ok();
+                    if v["params"]["lang"] == "sysnever" {
+                        continue;
+                    }
                     if v["params"]["lang"] == "sysslow" {
                         std::thread::spawn(move || {
                             std::thread::sleep(Duration::from_millis(500));
@@ -628,4 +631,27 @@ fn stock_reply_to_an_earlier_request_is_not_taken_for_a_write_through() {
     assert_eq!((first["code"].clone(), first["result"].clone()), (json!(0), json!("echo:set_setting")), "{first} {second}");
     assert_eq!(second["code"], 209, "{first} {second}");
     assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "stock:set_setting"]);
+}
+
+#[test]
+fn write_through_unanswered_by_system_falls_back_to_stock_in_time() {
+    let up = FakeUpstream::start();
+    let opts = ServeOptions { write_through: Duration::from_millis(300), ..Default::default() };
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), opts));
+    let mut s = c.handshake();
+    // stock accepts the write-through; freestar-system reads the follow-up but never answers. Within the write-through
+    // timeout the front treats it as lost: the follow-up goes to stock again, whose reply the client gets, and the held
+    // request with the same id follows it
+    let t0 = Instant::now();
+    c.send(&s.seal(&set_lang(7, "sysnever").to_string()).unwrap());
+    c.send(&s.seal(&json!({"id": 7, "method": "set_setting", "params": {"auto_power_off": true}}).to_string()).unwrap());
+    let first = c.recv_sealed(&mut s);
+    let second = c.recv_sealed(&mut s);
+    let took = t0.elapsed();
+    assert!(took < Duration::from_millis(1500), "replies took {took:?}");
+    assert_eq!((first["id"].clone(), first["code"].clone(), first["result"].clone()), (json!(7), json!(0), json!("echo:set_setting")));
+    assert_eq!((second["id"].clone(), second["result"].clone()), (json!(7), json!("echo:set_setting")));
+    assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "system:set_setting", "stock:set_setting", "stock:set_setting"]);
+    // the client is on stock from now on
+    assert_eq!(c.call(&mut s, 8, "pi_get_time")["result"], "echo:pi_get_time");
 }
