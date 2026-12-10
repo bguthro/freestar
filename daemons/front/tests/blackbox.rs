@@ -203,19 +203,45 @@ fn third_client_gets_the_alert_and_is_closed() {
     drop(a);
     let t0 = Instant::now();
     loop {
-        // a refused probe may see the Alert, EOF, a reset or a broken pipe: all mean "try again"
+        // the probe speaks first, as the app does: refused, it must still read the Alert before it retries
         let mut d = Client::connect(addr);
-        let _ = d.w.write_all(b"{\"id\":1,\"method\":\"get_verify_str\"}\r\n");
-        let mut line = String::new();
-        if matches!(d.r.read_line(&mut line), Ok(n) if n > 0) {
-            let r: Value = serde_json::from_str(&line).unwrap();
-            if r.get("Event").is_none() {
-                assert_eq!(r["code"], 0, "{r}");
-                break;
-            }
+        d.send(r#"{"id":1,"method":"get_verify_str"}"#);
+        let r: Value = serde_json::from_str(&d.recv()).unwrap();
+        if r.get("Event").is_none() {
+            assert_eq!(r["code"], 0, "{r}");
+            break;
         }
+        assert_eq!(r["Msg"], "Exceed the maximum number of connections");
         assert!(t0.elapsed() < WAIT, "the slot was never released");
         std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn refused_client_that_spoke_first_still_reads_the_alert() {
+    let up = FakeUpstream::start();
+    let addr = front(up.addr);
+    let mut a = Client::connect(addr);
+    let mut b = Client::connect(addr);
+    a.ping();
+    b.ping();
+    for _ in 0..5 {
+        let mut c = Client::connect(addr);
+        c.send(r#"{"id":1,"method":"get_verify_str"}"#);
+        // let the front refuse and close before we read, so a reset (rather than a FIN) would win the race
+        std::thread::sleep(Duration::from_millis(200));
+        let alert: Value = serde_json::from_str(&c.recv()).unwrap();
+        assert_eq!(alert["code"], 429);
+        assert_eq!(alert["Msg"], "Exceed the maximum number of connections");
+        // the front still reads (and drops) what the client sends, so the socket ends with a FIN, not a reset: on
+        // Linux a reset can discard the Alert before the client reads it; on macOS it shows up as a failed write
+        c.w.write_all(b"{\"id\":2,\"method\":\"test_connection\"}\r\n").expect("the front reset the refused client");
+        std::thread::sleep(Duration::from_millis(50));
+        let mut buf = [0u8; 64];
+        match c.r.read(&mut buf) {
+            Ok(0) => {}
+            other => panic!("expected a clean EOF after the Alert, got {other:?}"),
+        }
     }
 }
 

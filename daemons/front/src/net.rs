@@ -35,7 +35,7 @@ pub fn serve(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>) -> io::
     serve_with(listener, cfg, key, ServeOptions::default())
 }
 
-/// A client slot, released when dropped.
+/// A counted slot (a client, or a refused client being drained), released when dropped.
 struct Slot(Arc<AtomicUsize>);
 
 impl Drop for Slot {
@@ -48,6 +48,7 @@ impl Drop for Slot {
 /// `cfg.max_clients` gets the stock connection-limit Alert and is closed.
 pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, opts: ServeOptions) -> io::Result<()> {
     let active = Arc::new(AtomicUsize::new(0));
+    let drainers = Arc::new(AtomicUsize::new(0));
     let idle = opts.unverified_idle;
     for conn in listener.incoming() {
         let client = match conn {
@@ -63,7 +64,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
         if active.fetch_add(1, Ordering::SeqCst) >= cfg.max_clients {
             active.fetch_sub(1, Ordering::SeqCst);
             eprintln!("freestar-front: {peer} refused: {} clients already connected", cfg.max_clients);
-            refuse(client);
+            refuse(client, &drainers);
             continue;
         }
         let slot = Slot(active.clone());
@@ -80,15 +81,45 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
     Ok(())
 }
 
-/// The stock connection-limit event (seestar-spec `spec/control/session-handshake.md` R4), then close.
-fn refuse(mut client: TcpStream) {
+/// How long, and how many bytes, a refused client's input is read and dropped after the Alert.
+const REFUSE_DRAIN: Duration = Duration::from_secs(1);
+const REFUSE_DRAIN_BYTES: usize = 64 * 1024;
+/// Refused clients being drained at once; past this, a refusal closes at once.
+const REFUSE_DRAINERS: usize = 4;
+
+/// The stock connection-limit event (seestar-spec `spec/control/session-handshake.md` R4), then close. The app speaks
+/// as soon as it connects; closing with its request unread would send a reset, which on Linux can discard the Alert
+/// before the app reads it. So the write side is shut (a FIN after the Alert) and the input drained briefly, off the
+/// accept thread, before the socket is dropped.
+fn refuse(mut client: TcpStream, drainers: &Arc<AtomicUsize>) {
     let alert = format!(
         "{{\"Event\":\"Alert\",\"Timestamp\":\"{}\",\"code\":429,\"Type\":\"error\",\"Msg\":\"Exceed the maximum number of connections\"}}\r\n",
         crate::session::timestamp()
     );
     let _ = client.set_write_timeout(Some(Duration::from_secs(1)));
     let _ = client.write_all(alert.as_bytes());
-    let _ = client.shutdown(Shutdown::Both);
+    let _ = client.shutdown(Shutdown::Write);
+    if drainers.fetch_add(1, Ordering::SeqCst) >= REFUSE_DRAINERS {
+        drainers.fetch_sub(1, Ordering::SeqCst);
+        return;
+    }
+    let slot = Slot(drainers.clone());
+    let _ = std::thread::Builder::new().name("front-refuse".into()).spawn(move || {
+        let _slot = slot;
+        let end = Instant::now() + REFUSE_DRAIN;
+        let (mut buf, mut total) = ([0u8; 4096], 0);
+        while let Some(left) = end.checked_duration_since(Instant::now()).filter(|t| !t.is_zero()) {
+            if client.set_read_timeout(Some(left)).is_err() {
+                break;
+            }
+            match io::Read::read(&mut client, &mut buf) {
+                Ok(0) => break,
+                Ok(n) if total + n < REFUSE_DRAIN_BYTES => total += n,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                _ => break,
+            }
+        }
+    });
 }
 
 /// What both reader threads share: the session and the client's writer, under one lock so sealed lines are written in
