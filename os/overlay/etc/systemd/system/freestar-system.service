@@ -9,7 +9,9 @@ After=freestar-stock-world.service home-pi.mount local-fs.target
 Type=notify
 NotifyAccess=main
 # READY waits for the stock imager, which can take minutes to answer after boot (it retries with back-off), so
-# the start must never time out. Nothing waits on it: the front only Wants= it and uses stock until it answers.
+# the start must never time out. No Freestar unit waits on it (the front only Wants= it and uses stock until it
+# answers); multi-user.target stays "starting" until the stock imager answers the seed (rollback confirmation does not
+# depend on it). Start it by hand with `systemctl start --no-block`, or the command blocks until the seed is done.
 TimeoutStartSec=infinity
 # Unprivileged and with no capability: port 4706 is above 1024 and bound on loopback only.
 User=pi

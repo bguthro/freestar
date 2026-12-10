@@ -18,9 +18,14 @@ in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main
 
 `freestar-system.service` starts after the stock world and sends READY only once it has seeded its write-through
 values from the stock imager. The front `Wants=` it without waiting for it, and sends every method to the stock
-imager whenever 4706 does not answer, so rollback is `systemctl stop freestar-system` (and
-`systemctl disable freestar-system` to keep it off across boots). The image installs `system/classification.json` as
-`/usr/share/freestar/system-classification.json`, which both daemons read.
+imager whenever 4706 does not answer (except `refuse` methods, which the front then answers itself with their
+refusal), so rollback is `sudo systemctl stop freestar-system`. To keep it off across boots, use
+`sudo systemctl mask freestar-system`: `disable` is not enough, because `freestar-front.service` `Wants=` it and pulls
+it in at boot anyway. To keep the daemon but send chosen methods or groups back to stock, use `to_stock` in
+`front.json` instead (`front/README.md`). To bring it back, `sudo systemctl unmask freestar-system`, then
+`sudo systemctl start --no-block freestar-system`: a plain `start` blocks until seeding finishes, which is for ever
+while the stock imager does not answer (`TimeoutStartSec=infinity`). The image installs `system/classification.json`
+as `/usr/share/freestar/system-classification.json`, which both daemons read.
 
 Guider (4030, 4040, 4400): plan 2 built and host-tested, not on the unit (`daemons/guider/README.md`); guiding (plan 3) built against a simulated star, host-tested; 4500 and the image wiring (plan 4) not started. Evidence and spec done (`docs/validation/guider-*.md`), build plans next (`docs/superpowers/plans/2026-12-08-guider-daemon-{server-and-mount,guiding,on-unit}.md`). Not started: the rest of the imager (4700, 4701, 4800). The serial bridge (4030, 4040) is parked until the guider is replaced, because the guider holds the mount line exclusively (`docs/superpowers/specs/2026-12-07-serial-bridge-parked.md`).
 
