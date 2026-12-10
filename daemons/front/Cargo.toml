@@ -31,6 +31,14 @@ sha1 = "0.10"
 sha2 = "0.10"
 base64 = "0.22"
 
+# the tests play the client and do its RSA private-key work (sign, unwrap); unoptimized, that takes long enough to look
+# like a silent client to the short idle time the blackbox tests use
+[profile.dev.package.num-bigint-dig]
+opt-level = 3
+
+[profile.dev.package.rsa]
+opt-level = 3
+
 [profile.release]
 opt-level = "s"
 lto = true
