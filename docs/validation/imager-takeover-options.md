@@ -19,7 +19,7 @@ So the supervisor, not systemd, owns the imager's life; killing the imager makes
 ## Who talks to 4700, 4701 and 4800 and how they find it
 
 OBSERVED listeners: 4700, 4701 and 4800 belong to `zwoair_imager` on 0.0.0.0. READ (spec, `transport/ports.md`): the app finds the unit by
-UDP discovery (Freestar's discovery daemon answers) and then connects to 4700 for control and 4800 for events. Freestar's own daemons also
+UDP discovery (Freestar's discovery daemon answers) and then connects to 4700 for control and events, and to 4800 for the main camera's images (4801 files). Freestar's own daemons also
 talk to the imager only through those ports. INFERRED: the app and the Android/iOS clients never use another port.
 
 ## What the stock imager does if its ports or helpers differ
@@ -38,7 +38,7 @@ appears to the imager as one loopback client, which can change per-client behavi
   pass-through, so the proof step is cheap.
 - **(b) Replace subsystems behind the stock method table.** Needs hooks inside ZWO's binary; not possible without patching it. Rejected.
 - **(c) Full replacement, no stock imager.** Needs every group, the camera path and the ISP at once. Highest risk and no early value.
-- **(d) Split by function.** Image I/O (4801, done) is already this. Events on 4800 could be relayed with Freestar additions. Complements (a).
+- **(d) Split by function.** Image I/O (4801, done) is already this. Frames on 4800 could be relayed with Freestar additions (events ride on 4700). Complements (a).
 
 ## Recommendation
 

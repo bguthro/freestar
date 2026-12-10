@@ -67,9 +67,23 @@ random sources. Files: `/boot/Image/` (album root, `AF/`, `DarkLibrary/`, `tmp_s
 
 ## Ports and protocols it serves
 
-OBSERVED on the unit: 4700 (JSON control), 4701, 4800 (events). The RTSP code points at the live streams on 4554 and 4555 in the spec
+OBSERVED on the unit: 4700 (JSON control and events), 4701 (secondary JSON, same table; the stock guider sends local requests such as `play_sound` to it), 4800 (the main camera's image socket). READ in `main`: the main process starts 4800, 4801, UDP 4720, 4701 and 4700; the aux process starts 4804 and 4702 (see Process types). The RTSP code points at the live streams on 4554 and 4555 in the spec
 (`media/video.md`), not listening in the observed idle state. 4801 is Freestar's image filer already. The TUTK stack is the remote
 (cloud) access path and is not used on the LAN.
+
+## Process types
+
+READ (`main`, `MainArgHandle`, `socket_json_imager_server_event::initNetThr`, the handlers that test `g_proc_type`). The imager has a global process
+type: **0** by default; **1** when the model is S30, S30P or S50P (dual-camera models); **2** when a process on a type-1 model is started with the
+`-a` argument, which logs "is aux cam" and runs as `aux_imager`. The process of type 2 serves only the wide camera: its image socket on **4804**
+and a JSON event server on **4702**. The main process serves 4800 (main camera images), 4801 (files), UDP 4720 (scan), 4701 and 4700, and (for a type
+other than 2) holds the relay function that forwards unknown requests to the guider. On a type-1 model the main process relays requests
+and user data to the aux process (`CheckRelayReq2Slave`, `RelayUsrData2Slave`, and a rate limit on slave image sending), and about 40
+handlers test the type: start and stop view, recording, tracking, saving images, calibration and dark frame creation, settings and resets,
+device state, camera hotplug (`img_cam_mipi`), and the guider's camera setup (`GuiderSetCam`, `InitGuiderClient`).
+OBSERVED on this unit (model string `ZWO SeeStar Board V0.1`, an S50): one `zwoair_imager` process, no `-a` argument, so INFERRED type 0: no aux
+process, 4702 and 4804 are not listening, and none of the dual-camera paths run. A replacement for the S50 can ignore the aux process; the
+device table should leave room for the S30/S30P/S50P pair (two processes, 4804 and 4702) as a later model row, not as code.
 
 ## Evidence
 
