@@ -17,6 +17,15 @@ path = "src/main.rs"
 serde_json = { version = "1", features = ["preserve_order"] }
 # the handshake, key envelope and rpc1 records live in the shared crate
 seestar-crypto = { path = "../seestar-crypto" }
+# for the RsaPublicKey type the sessions share; the same crate seestar-crypto already pulls in
+rsa = { version = "0.9", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# the session tests play the client: sign challenges and unwrap envelopes with the throwaway test key
+rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha1", "sha2"] }
+sha1 = "0.10"
+sha2 = "0.10"
+base64 = "0.22"
 
 [profile.release]
 opt-level = "s"
