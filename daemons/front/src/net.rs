@@ -186,6 +186,16 @@ impl Shared {
                         }
                     }
                 }
+                Act::Complete(id, method) => {
+                    if !self.run(self.dispatch.complete(&id, &method)) {
+                        return false;
+                    }
+                }
+                Act::Release => {
+                    if !self.run(self.dispatch.release()) {
+                        return false;
+                    }
+                }
                 Act::StartTimer => {
                     let sh = self.clone();
                     let spawned = std::thread::Builder::new().name("front-timer".into()).spawn(move || {

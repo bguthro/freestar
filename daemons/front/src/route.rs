@@ -64,6 +64,11 @@ impl Routes {
         }
     }
 
+    /// True if `method` is written through (whatever the members of a given request).
+    pub fn writes_through(&self, method: &str) -> bool {
+        matches!(self.rules.get(method), Some(Rule::WriteThrough(_)))
+    }
+
     fn one(&self, req: &Value) -> Target {
         let Some(method) = req.get("method").and_then(Value::as_str) else { return Target::Stock };
         match self.rules.get(method) {

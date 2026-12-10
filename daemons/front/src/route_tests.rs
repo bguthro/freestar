@@ -114,3 +114,12 @@ fn the_repository_classification_loads() {
     assert_eq!(r.target(r#"{"id":1,"method":"set_setting","params":{"lang":"en"}}"#), WriteThrough);
     assert_eq!(r.target(r#"{"id":1,"method":"set_setting","params":{"auto_power_off":true}}"#), Stock);
 }
+
+#[test]
+fn writes_through_names_the_write_through_methods() {
+    let r = routes(SMALL, &[]);
+    assert!(r.writes_through("set_setting"));
+    assert!(!r.writes_through("pi_get_time"));
+    assert!(!r.writes_through("get_device_state"));
+    assert!(!routes(SMALL, &["set_setting"]).writes_through("set_setting"));
+}
