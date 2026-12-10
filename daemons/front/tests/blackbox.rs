@@ -561,7 +561,49 @@ fn system_down_routes_to_stock() {
     let mut s = c.handshake();
     assert_eq!(c.call(&mut s, 10, "pi_get_time")["result"], "echo:pi_get_time");
     assert_eq!(c.call_with(&mut s, set_lang(11, "en"))["result"], "echo:set_setting");
-    assert_eq!(c.call(&mut s, 12, "format_emmc")["result"], "echo:format_emmc");
+    // a refuse method is never sent to stock: the front answers with its refusal
+    let r = c.call_with(&mut s, json!({"id": 12, "method": "popen", "params": {"cmd": "id"}}));
+    assert_eq!((r["method"].clone(), r["code"].clone(), r["error"].clone(), r["id"].clone()), (json!("popen"), json!(210), json!("not supported"), json!(12)));
+    let r = c.call(&mut s, 13, "format_emmc");
+    assert_eq!((r["code"].clone(), r["id"].clone()), (json!(210), json!(13)));
+    // the connection is still good, and stock never saw either
+    assert_eq!(c.call(&mut s, 14, "get_device_state")["result"], "echo:get_device_state");
+    assert!(received(&up.log, "popen").is_empty());
+    assert!(received(&up.log, "format_emmc").is_empty());
+}
+
+#[test]
+fn mixed_batch_with_a_refuse_element_is_answered_by_the_front_whole() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    let batch = json!([{"id": 1, "method": "get_device_state"}, {"id": 2, "method": "popen", "params": {"cmd": "id"}}]);
+    let r = c.call_with(&mut s, batch);
+    let a = r.as_array().expect("an array reply");
+    assert_eq!(a.len(), 2, "{r}");
+    assert_eq!((a[0]["id"].clone(), a[0]["code"].clone(), a[0]["error"].clone()), (json!(1), json!(103), json!("method not found")));
+    assert_eq!((a[1]["id"].clone(), a[1]["code"].clone(), a[1]["error"].clone()), (json!(2), json!(210), json!("not supported")));
+    // the connection is still good; neither stock nor freestar-system saw the batch
+    assert_eq!(c.call(&mut s, 3, "pi_get_time")["result"], "system:pi_get_time");
+    let log = up.log.lock().unwrap().clone();
+    assert_eq!(log, ["system:pi_get_time"]);
+}
+
+#[test]
+fn held_request_after_a_rejected_write_through_is_answered_second() {
+    for _ in 0..5 {
+        let up = FakeUpstream::start();
+        let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+        let mut s = c.handshake();
+        // stock rejects the write-through; the System-bound request with the same id is held until the client has
+        // stock's error, so the two replies come in the order the requests were sent
+        c.send(&s.seal(&set_lang(7, "reject").to_string()).unwrap());
+        c.send(&s.seal(&json!({"id": 7, "method": "pi_get_time"}).to_string()).unwrap());
+        let first = c.recv_sealed(&mut s);
+        let second = c.recv_sealed(&mut s);
+        assert_eq!((first["method"].clone(), first["code"].clone()), (json!("set_setting"), json!(209)), "{first} {second}");
+        assert_eq!(second["result"], "system:pi_get_time", "{first} {second}");
+    }
 }
 
 #[test]

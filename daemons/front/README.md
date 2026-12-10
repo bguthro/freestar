@@ -57,7 +57,15 @@ After decryption and all of the checks above, each request line is routed by the
   `master_cli` and `cli_*`), or without an id, goes to stock whole.
 - `stock` and `front` methods, and methods the classification does not list, go to the stock imager as before.
 - A batch goes to `freestar-system` only if every element is an `answer` or `refuse` method; any other batch goes to
-  stock. A batch is never written through.
+  stock. A batch is never written through, and never split.
+- **A `refuse` method never reaches the stock imager, on any path.** Whenever a request naming one would go to stock
+  (a mixed batch, `freestar-system` down, seeding or lost, more than 64 requests waiting on it, or the method listed
+  in `to_stock`), the front answers it itself, in the stock reply shape, sealed like any other reply: a single request
+  gets its refusal from the classification (the `refuse` entry's first non-zero `reply.codes` and its `reply.errors`
+  text, 210 `not supported` today); a batch with any refuse element is answered whole, each refuse element with its
+  refusal and every other element with the stock `method not found` (code 103, the classification's top-level
+  `errors`). Stock sees none of it. While `freestar-system` is up, a single refuse request, or a batch of only
+  `answer` and `refuse` methods, still goes to it as above.
 - While a write-through is under way, a request from the same client with the same id is held until it completes,
   meaning the client has its final reply (stock's, or `freestar-system`'s after stock's code 0), and then sent on in
   order, so the replies cannot be swapped. More than 64 held requests closes the client.
@@ -70,10 +78,12 @@ imager from then on (one log line). If its connection is lost, requests it had n
 imager and the client stays on stock until it reconnects to the front; any `freestar-system` reply still in flight is
 then dropped, so the client gets stock's reply only. A `freestar-system` reply to an id it was not sent is dropped too
 (each drop is logged at debug level with the method and id). If the classification is missing, unreadable,
-malformed or not `"version": 1`, the front logs once and routes everything to stock, as in stage 0.
+malformed or not `"version": 1` (including a `refuse` entry without its reply code and text, or no top-level
+`errors["103"]`), the front logs once and routes everything to stock, as in stage 0. There is then no refuse list, so
+refuse methods reach stock too, as they did in stage 0.
 
 **Switching back.** `to_stock` in `front.json` sends methods (`"pi_get_time"`) or whole groups (`"group:settings"`) to
-the stock imager whatever the classification says. It is read when the front starts: change it, then
+the stock imager whatever the classification says, except `refuse` methods, which the front then answers itself. It is read when the front starts: change it, then
 `sudo systemctl restart freestar-front`.
 
 ## Config
@@ -89,7 +99,7 @@ keeps its default, with one log line.
 | `max_clients` | `2` | clients served at once, 1 to 8 |
 | `system` | `"127.0.0.1:4706"` | `freestar-system` (`ip:port`) |
 | `classification` | `"/usr/share/freestar/system-classification.json"` | absolute path of the method classification |
-| `to_stock` | `[]` | methods, or `"group:<name>"` groups, always sent to the stock imager (see Routing) |
+| `to_stock` | `[]` | methods, or `"group:<name>"` groups, always sent to the stock imager, except `refuse` methods, which the front answers (see Routing) |
 
 Without a readable `public_key` the front refuses to start (fail closed): it exits before reporting ready, the redirect
 is never added, and 4700 stays direct to the stock imager. Keys and `front.json` are never committed; the only PEM files
@@ -105,6 +115,11 @@ or reboot.
 
 stops the front and removes the redirect, so outside clients reach the stock imager on 4700 directly again.
 `systemctl disable freestar-front` keeps it off across boots.
+
+To roll back only `freestar-system` (the front then sends every method to stock, refusing `refuse` methods itself), run
+`sudo systemctl stop freestar-system`, and `sudo systemctl mask freestar-system` to keep it off across boots (not
+`disable`: this unit `Wants=` it and would start it again at boot). Or send chosen methods back with `to_stock`. See
+`../README.md`.
 
 ## Building
 

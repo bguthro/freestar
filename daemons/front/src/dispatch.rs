@@ -2,7 +2,9 @@
 //! One client's upstream side: which of the stock imager and `freestar-system` gets each request, the write-throughs
 //! waiting on stock, and the fall back to stock when `freestar-system` is unreachable or lost.
 //!
-//! - **Stock** requests are written to the stock imager as in stage 0.
+//! - **Stock** requests are written to the stock imager as in stage 0, except that a request naming a `refuse` method
+//!   (alone, or as any element of a batch) never reaches stock on any path, including the fall back below: the front
+//!   answers it with its refusal (`Routes::refusal`).
 //! - **System** requests go to `freestar-system` over one lazy loopback connection per client, opened by the first
 //!   request that needs it. If it cannot be opened, or is lost, this client is routed to stock from then on, and
 //!   requests `freestar-system` had not answered are sent again to stock.
@@ -268,8 +270,14 @@ impl Dispatch {
     }
 
     /// Writes a request to stock as a plain relay, noting each element of a write-through method so its reply is not
-    /// taken for a later write-through's.
+    /// taken for a later write-through's. Every stock-bound path comes through here, so a request naming a refuse method
+    /// (alone or in a batch) stops here: the front answers it with its refusal and stock never sees it.
     fn stock_bound(&self, g: &mut Inner, text: &str, acts: &mut Vec<Act>) {
+        if let Some(reply) = self.routes.refusal(text) {
+            eprintln!("<7>freestar-front: {} a refused method was bound for the imager; answered by the front", self.peer);
+            acts.push(Act::Deliver(reply));
+            return;
+        }
         let v = parse(text);
         let elems = match &v {
             Value::Array(a) => a.iter().collect(),
@@ -294,7 +302,7 @@ impl Dispatch {
         let _ = s.shutdown(Shutdown::Both);
         let resend: Vec<_> = g.inflight.drain(..).collect();
         eprintln!(
-            "freestar-front: {} freestar-system lost ({why}); {} unanswered requests resent to the imager, which serves this client from now on",
+            "freestar-front: {} freestar-system lost ({why}); {} unanswered requests resent to the imager (refused methods answered by the front), which serves this client from now on",
             self.peer,
             resend.len()
         );
@@ -427,9 +435,11 @@ impl Dispatch {
                 let text = wt.text.clone();
                 self.to_system(&mut g, &text, &mut acts);
             } else {
+                // stock's reply, a rejection or (freestar-system down or full) its acceptance, is final; what it held goes
+                // on only once that reply has reached the client, so a held request cannot be answered first
                 g.pending.remove(&id);
                 acts.push(Act::Deliver(line.to_owned()));
-                self.drain(&mut g, &mut acts);
+                acts.push(Act::Release);
             }
         }
         self.watch(&g);
