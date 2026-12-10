@@ -318,6 +318,31 @@ Subsystem and needs are assigned by the first matching rule in the script (a sec
 | pi_get_time | time and location | none | app or imager |
 | update_comet_txt | time and location | none | app or imager |
 
+## Handler mapping
+
+READ (decompiled symbol names only, `tools/research/imager_handlers.py`; no body was read). A handler is a file-static function whose last
+parameter is the JSON request type (`JSeq<'{','}'>`). handlers 299; catalog 285; in both 272; catalog only 13; handler only 27.
+
+Reading the differences (INFERRED from the names):
+- **Near-misses, likely the same method (3):** catalog `get_pcdid` against handler `get_pcbid`; `pi_get_ap` and `pi_set_ap` against `pi_get_AP`
+  and `pi_set_AP`. The spec's spelling or case differs from the firmware's; report to `seestar-spec`. With these, 275 of 285 methods are mapped.
+- **Intercepted before the table (2):** `get_verify_str` and `verify_client` are answered by the port-level check (spec `secure-communication.md` R7).
+- **Not matched, undetermined (8):** `get_view_plan_stack_result`, `set_view_plan_target_name`, `set_view_plan_wide_setting`,
+  `restore_view_plan_wide_setting`, `set_motion_detection`, `start_motion_monitor`, `stop_motion_monitor`, `set_power_led_mode`. They may be registered
+  by a different mechanism or live under another name; they need a body-level look at the method registration.
+- **Handler-shaped functions with no catalog method (27):** most are internal status printers or helpers (`Print...State`, `FormatStorage`,
+  `parse_id`, `append_photometry_json_double`), which take the same argument type but are probably not requests. Candidates for real undocumented
+  methods: `scan_iscope`, `set_setting_guest`, `GetSetting`, `set_plan_func`, `get_pcbid`.
+
+Catalog methods with no handler / handlers with no catalog method (full lists):
+
+Catalog methods with no imager handler (relayed to the guider, or built under another name):
+`get_pcdid`, `get_verify_str`, `get_view_plan_stack_result`, `pi_get_ap`, `pi_set_ap`, `restore_view_plan_wide_setting`, `set_motion_detection`, `set_power_led_mode`, `set_view_plan_target_name`, `set_view_plan_wide_setting`, `start_motion_monitor`, `stop_motion_monitor`, `verify_client`
+
+Imager handlers with no catalog method (undocumented in the spec):
+`CheckRelayReq2Slave` @0x00053c74, `FormatFileList` @0x0035e0b4, `FormatStorage` @0x00073d34, `FormatViewPlan` @0x003de2d4, `GetSetting` @0x0008dee4, `PrintAutoGotoInfo` @0x001075f4, `PrintBatchStackState` @0x0035ead0, `PrintCenterPixel` @0x00114ec0, `PrintCheckPhotoMetry` @0x001a9698, `PrintClibLoc` @0x0007371c, `PrintMakeHPCStatus` @0x0038f9ec, `PrintPlanetStackState` @0x002d4450, `PrintRtspState` @0x000f1840, `PrintState` @0x00100928, `PrintVerInfo` @0x00081444, `append_photometry_json_double` @0x00053a38, `get_pcbid` @0x0007563c, `parse_id` @0x00050abc, `pi_get_AP` @0x0005d6e4, `pi_set_AP` @0x000986e0, `printState` @0x003ced90, `print_plan_state` @0x003e03d8, `print_target_state` @0x003dae00, `response_save_error` @0x000563e0, `scan_iscope` @0x00199778, `set_plan_func` @0x0008cfc4, `set_setting_guest` @0x00061128
+
+
 ## Dependencies between subsystems
 
 INFERRED. Camera, stacking and focus need the sensor path (`imager-camera-path.md`, not yet written). Mount and motion go through the
@@ -346,5 +371,4 @@ READ: catalog at `cb1c987`. OBSERVED: none new this pass. The grouping has not b
 
 ## Still unknown
 
-Which methods the imager answers itself versus forwards to the guider (the 93 guider methods are in
-a separate table, not here); frequency of each method in a real session; the events each stage must emit to keep the app working.
+Which of the 27 handler-shaped extras are real requests; which of the 8 unmatched methods are registered elsewhere; frequency of each method in a real session; the events each stage must emit to keep the app working.
