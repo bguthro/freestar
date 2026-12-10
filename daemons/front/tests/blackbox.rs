@@ -113,7 +113,8 @@ fn echo(s: TcpStream, closed: Sender<()>, log: Log) {
 
 /// A stand-in for `freestar-system`: answers `{"jsonrpc","method","id","code":0,"result":"system:<method>"}`, logs each
 /// request as `system:<method>`, drops the connection without a reply on `need_reboot`, and answers a request with
-/// `params.lang` of `"sysslow"` after 500 ms from another thread, and never answers (nor closes on) `"sysnever"`.
+/// `params.lang` of `"sysslow"` after 500 ms from another thread, never answers (nor closes on) `"sysnever"`, and on
+/// `"sysextra"` first sends a reply to id 999, which it was never sent.
 fn fake_system(log: Log) -> SocketAddr {
     let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let addr = l.local_addr().unwrap();
@@ -133,6 +134,10 @@ fn fake_system(log: Log) -> SocketAddr {
                         break;
                     }
                     let reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("system:{method}")});
+                    if v["params"]["lang"] == "sysextra" {
+                        let stray = json!({"jsonrpc": "2.0", "method": method, "id": 999, "code": 0, "result": "stray"});
+                        let _ = w.lock().unwrap().write_all(format!("{stray}\r\n").as_bytes());
+                    }
                     let w = w.clone();
                     let send = move || w.lock().unwrap().write_all(format!("{reply}\r\n").as_bytes()).is_ok();
                     if v["params"]["lang"] == "sysnever" {
@@ -654,4 +659,30 @@ fn write_through_unanswered_by_system_falls_back_to_stock_in_time() {
     assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "system:set_setting", "stock:set_setting", "stock:set_setting"]);
     // the client is on stock from now on
     assert_eq!(c.call(&mut s, 8, "pi_get_time")["result"], "echo:pi_get_time");
+}
+
+#[test]
+fn system_reply_to_an_id_never_sent_is_not_delivered() {
+    let up = FakeUpstream::start();
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), ServeOptions::default()));
+    let mut s = c.handshake();
+    let r = c.call_with(&mut s, set_lang(7, "sysextra"));
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(7), json!("system:set_setting")));
+    // the stray id-999 reply was dropped: the next line answers the next request
+    let r = c.call(&mut s, 8, "get_device_state");
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(8), json!("echo:get_device_state")));
+}
+
+#[test]
+fn slow_system_reply_after_the_fallback_is_not_delivered() {
+    let up = FakeUpstream::start();
+    let opts = ServeOptions { write_through: Duration::from_millis(200), ..Default::default() };
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), opts));
+    let mut s = c.handshake();
+    // freestar-system answers after 500 ms, past the 200 ms deadline: the client gets stock's reply to the resend only
+    let r = c.call_with(&mut s, set_lang(7, "sysslow"));
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(7), json!("echo:set_setting")));
+    std::thread::sleep(Duration::from_millis(500));
+    let r = c.call(&mut s, 8, "get_device_state");
+    assert_eq!((r["id"].clone(), r["result"].clone()), (json!(8), json!("echo:get_device_state")));
 }

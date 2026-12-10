@@ -67,7 +67,9 @@ After decryption and all of the checks above, each request line is routed by the
 
 **Fallback.** If `freestar-system` cannot be reached when a client first needs it, that client is routed to the stock
 imager from then on (one log line). If its connection is lost, requests it had not answered are sent again to the stock
-imager and the client stays on stock until it reconnects to the front. If the classification is missing, unreadable,
+imager and the client stays on stock until it reconnects to the front; any `freestar-system` reply still in flight is
+then dropped, so the client gets stock's reply only. A `freestar-system` reply to an id it was not sent is dropped too
+(each drop is logged at debug level with the method and id). If the classification is missing, unreadable,
 malformed or not `"version": 1`, the front logs once and routes everything to stock, as in stage 0.
 
 **Switching back.** `to_stock` in `front.json` sends methods (`"pi_get_time"`) or whole groups (`"group:settings"`) to
