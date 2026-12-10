@@ -1,0 +1,27 @@
+[package]
+name = "seestar-crypto"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Seestar wire crypto: signed handshake, RSA-OAEP key envelope, HKDF key schedule and rpc1 AES-128-GCM records"
+
+[lib]
+name = "seestar_crypto"
+path = "src/lib.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+# audited RustCrypto, pure Rust, no C
+rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha1", "sha2"] }
+sha1 = "0.10"
+sha2 = "0.10"
+hkdf = "0.12"
+aes-gcm = "0.10"
+base64 = "0.22"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
