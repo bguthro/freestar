@@ -1,0 +1,1558 @@
+{
+  "version": 1,
+  "errors": {
+    "103": "method not found"
+  },
+  "methods": {
+    "cali_user_location": {
+      "group": "location",
+      "disposition": "stock",
+      "reason": "reports calibration and 3PPA location offsets the imager holds for goto and alignment",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "charge_only": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "simulates removal of the type-C storage in the imager's hot-plug state",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          207
+        ],
+        "errors": {
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "check_internet": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          104
+        ],
+        "errors": {
+          "104": "expected int param"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "clear_app_state": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "hides an entry in the imager's function-state tree",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          105
+        ],
+        "errors": {
+          "105": "expected string param"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "clear_autosave_err": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "clears the imager's capture or plan-target error",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          106
+        ],
+        "errors": {
+          "106": "expected bool param"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "clear_downgrade": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "appends the updater's downgrade marker through a sudo shell command; belongs with the updater",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          214
+        ],
+        "errors": {
+          "214": "fail to run command"
+        }
+      },
+      "events": [],
+      "root": true,
+      "probe": false
+    },
+    "eject_disk": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "unmounts storage through the imager's hot-plug state; the save path may change",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          105,
+          207
+        ],
+        "errors": {
+          "105": "expected string param",
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "factory_test_control": {
+      "group": "factory",
+      "disposition": "refuse",
+      "reason": "refused: never rebuilt (design anti-goal): factory operations: delete user data and licence files, shipping mode",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": true,
+      "probe": false
+    },
+    "format_emmc": {
+      "group": "factory",
+      "disposition": "refuse",
+      "reason": "refused: never rebuilt (design anti-goal): destroys the internal storage",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": true,
+      "probe": false
+    },
+    "get_app_setting": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "free-form keys; stock code also writes and removes keys in that group (GPIO output migration, autogoto default), so a copy can drift",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          236
+        ],
+        "errors": {
+          "236": "xml item is not found"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_app_state": {
+      "group": "info",
+      "disposition": "stock",
+      "reason": "reports the imager's function states (view, stack, goto, plans)",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_device_state": {
+      "group": "info",
+      "disposition": "stock",
+      "reason": "merges camera, mount, focuser, storage and settings state the stock imager owns",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_disk_volume": {
+      "group": "info",
+      "disposition": "stock",
+      "reason": "chooses the volume from the imager's storage hot-plug state (current slot, USB disk), which Freestar does not track",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          204,
+          255,
+          300,
+          318
+        ],
+        "errors": {
+          "204": "out of limit",
+          "255": "file not exist",
+          "300": "internal error",
+          "318": "device not connected"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_factory_test_state": {
+      "group": "factory",
+      "disposition": "refuse",
+      "reason": "refused: never rebuilt (design anti-goal): factory test state; its altitude query can start mount and LED work",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_merid_setting": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "its value is also changed by set_merid_setting requests that carry members no getter exposes, which must stay stock",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_pcdid": {
+      "group": "info",
+      "disposition": "stock",
+      "reason": "no known sender; on a failed ADC read the stock handler sends no reply at all, which parity cannot match",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_power_supply": {
+      "group": "info",
+      "disposition": "answer",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": true
+    },
+    "get_setting": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "reports imaging, stacking, camera and network state Freestar does not hold",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_test_setting": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "heater, cooler, 5 GHz and goto-simulation flags read by imaging and network code",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_user_location": {
+      "group": "location",
+      "disposition": "stock",
+      "reason": "guider method: the stock imager relays it to the guider on 4400",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "get_verify_str": {
+      "group": "system",
+      "disposition": "front",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "is_downgraded": {
+      "group": "info",
+      "disposition": "stock",
+      "reason": "pair of clear_downgrade (root shell write); the updater's marker-file rule is not yet specified",
+      "reply": {
+        "result": "boolean",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "is_func_work": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "reads the imager's running function states",
+      "reply": {
+        "result": "boolean",
+        "codes": [
+          0,
+          207
+        ],
+        "errors": {
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "list_mass_storage": {
+      "group": "info",
+      "disposition": "stock",
+      "reason": "lsusb parsing rules (speed classes, hub subtraction) not yet specified; no known sender",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "need_reboot": {
+      "group": "info",
+      "disposition": "answer",
+      "reply": {
+        "result": "boolean",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": true
+    },
+    "pi_encrypt": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          102,
+          107,
+          210,
+          214,
+          217,
+          222
+        ],
+        "errors": {
+          "102": "invalid params",
+          "107": "expected object param",
+          "210": "not supported",
+          "214": "fail to run command",
+          "217": "string is empty",
+          "222": "fail to verify SN"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_get_ap": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          214,
+          221,
+          223,
+          570
+        ],
+        "errors": {
+          "214": "fail to run command",
+          "221": "fail to find words",
+          "223": "no result from command",
+          "570": "encrypted session required"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_get_ap_channel": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          207,
+          214,
+          223
+        ],
+        "errors": {
+          "207": "fail to operate",
+          "214": "fail to run command",
+          "223": "no result from command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_get_info": {
+      "group": "info",
+      "disposition": "stock",
+      "reason": "values come from the imager's power-status cache (charger, battery, temperature bands, type-C); string vocabulary and bands not yet specified",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_get_time": {
+      "group": "time",
+      "disposition": "answer",
+      "reply": {
+        "result": {
+          "year": "integer",
+          "mon": "integer",
+          "day": "integer",
+          "hour": "integer",
+          "min": "integer",
+          "sec": "integer",
+          "time_zone": "string"
+        },
+        "codes": [
+          0,
+          207
+        ],
+        "errors": {
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": true
+    },
+    "pi_is_verified": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "ZWO hardware licence check; not part of the front's handshake and not rebuilt",
+      "reply": {
+        "result": "boolean",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_output_get": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "reads the imager's GPIO controller cache (heater and aux outputs used by imaging)",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          109,
+          204,
+          273
+        ],
+        "errors": {
+          "109": "unexpected param",
+          "204": "out of limit",
+          "273": "GPIO operation failed"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_output_get2": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "reads the imager's GPIO controller cache (heater and aux outputs used by imaging)",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          102,
+          109,
+          204,
+          273
+        ],
+        "errors": {
+          "102": "invalid params",
+          "109": "unexpected param",
+          "204": "out of limit",
+          "273": "GPIO operation failed"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_output_set": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "drives GPIO and PWM outputs (heater, DSLR, beeper) the imaging code also drives",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          107,
+          204,
+          207,
+          209,
+          273
+        ],
+        "errors": {
+          "107": "expected object param",
+          "204": "out of limit",
+          "207": "fail to operate",
+          "209": "invalid value",
+          "273": "GPIO operation failed"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_output_set2": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "drives GPIO and PWM outputs (heater, DSLR, beeper) the imaging code also drives",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          107,
+          204,
+          207,
+          273
+        ],
+        "errors": {
+          "107": "expected object param",
+          "204": "out of limit",
+          "207": "fail to operate",
+          "273": "GPIO operation failed"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_reboot": {
+      "group": "power",
+      "disposition": "stock",
+      "reason": "stock shutdown runs a sequence Freestar does not reproduce yet: marker file, power-down sound, stop goto, close camera, camera power off, log backup, focuser to focal position, GPIO before-shutdown, kill imager/guider/alpaca, mount home by vendor tool, then reboot -f",
+      "pre_action": null,
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          212,
+          268
+        ],
+        "errors": {
+          "212": "fail to create thread",
+          "268": "operation is in progress"
+        }
+      },
+      "events": [],
+      "root": true,
+      "probe": false
+    },
+    "pi_set_5g": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          106,
+          207,
+          214
+        ],
+        "errors": {
+          "106": "expected bool param",
+          "207": "fail to operate",
+          "214": "fail to run command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_set_ap": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          102,
+          105,
+          204,
+          207,
+          214,
+          570
+        ],
+        "errors": {
+          "102": "invalid params",
+          "105": "expected string param",
+          "204": "out of limit",
+          "207": "fail to operate",
+          "214": "fail to run command",
+          "570": "encrypted session required"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_set_time": {
+      "group": "time",
+      "disposition": "stock",
+      "reason": "guider method: the stock imager relays it to the guider on 4400",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          216
+        ],
+        "errors": {
+          "216": "fail to set timezone"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_shutdown": {
+      "group": "power",
+      "disposition": "stock",
+      "reason": "stock shutdown runs a sequence Freestar does not reproduce yet: marker file, power-down sound, stop goto, close camera, camera power off, log backup, focuser to focal position, GPIO before-shutdown, kill imager/guider/alpaca, mount home by vendor tool, then shutdown -h now, or reboot charge while charging",
+      "pre_action": null,
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          212,
+          268
+        ],
+        "errors": {
+          "212": "fail to create thread",
+          "268": "operation is in progress"
+        }
+      },
+      "events": [],
+      "root": true,
+      "probe": false
+    },
+    "pi_station_auto_connect": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          207
+        ],
+        "errors": {
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_station_close": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          207,
+          214
+        ],
+        "errors": {
+          "207": "fail to operate",
+          "214": "fail to run command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_station_list": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "array",
+        "codes": [
+          0,
+          214,
+          223
+        ],
+        "errors": {
+          "214": "fail to run command",
+          "223": "no result from command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_station_open": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          207,
+          214
+        ],
+        "errors": {
+          "207": "fail to operate",
+          "214": "fail to run command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_station_remove": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          105,
+          207,
+          217
+        ],
+        "errors": {
+          "105": "expected string param",
+          "207": "fail to operate",
+          "217": "string is empty"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_station_scan": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "array",
+        "codes": [
+          0,
+          214,
+          223
+        ],
+        "errors": {
+          "214": "fail to run command",
+          "223": "no result from command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_station_select": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          105,
+          207,
+          214
+        ],
+        "errors": {
+          "105": "expected string param",
+          "207": "fail to operate",
+          "214": "fail to run command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_station_set": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          102,
+          104,
+          105,
+          106,
+          107,
+          207,
+          209,
+          212,
+          214,
+          570
+        ],
+        "errors": {
+          "102": "invalid params",
+          "104": "expected int param",
+          "105": "expected string param",
+          "106": "expected bool param",
+          "107": "expected object param",
+          "207": "fail to operate",
+          "209": "invalid value",
+          "212": "fail to create thread",
+          "214": "fail to run command",
+          "570": "encrypted session required"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_station_state": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          214
+        ],
+        "errors": {
+          "214": "fail to run command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "pi_vl805_version": {
+      "group": "info",
+      "disposition": "stock",
+      "reason": "Pi 4 USB-controller tool run with sudo; the S50 has no such controller; no known sender",
+      "reply": {
+        "result": "string",
+        "codes": [
+          0,
+          214,
+          223
+        ],
+        "errors": {
+          "214": "fail to run command",
+          "223": "no result from command"
+        }
+      },
+      "events": [],
+      "root": true,
+      "probe": false
+    },
+    "play_sound": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "the speaker and voice prompts are driven by the imager's sound player; the stock guider also sends it locally",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          255
+        ],
+        "errors": {
+          "255": "file not exist"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "popen": {
+      "group": "factory",
+      "disposition": "refuse",
+      "reason": "refused: never rebuilt (design anti-goal): runs an arbitrary shell command",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "remote_disconnect": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          207
+        ],
+        "errors": {
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "remote_disjoin": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          207
+        ],
+        "errors": {
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "remote_join": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          104,
+          207,
+          259
+        ],
+        "errors": {
+          "104": "expected int param",
+          "207": "fail to operate",
+          "259": "stack is already running"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "reset_factory_focal_pos": {
+      "group": "factory",
+      "disposition": "refuse",
+      "reason": "refused: never rebuilt (design anti-goal): overwrites the stored focus position with the factory value",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "reset_setting": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "params are an item list, and every resettable key is imaging or stacking state",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          102,
+          105,
+          107,
+          109,
+          201,
+          207,
+          210,
+          259,
+          300,
+          524,
+          536
+        ],
+        "errors": {
+          "102": "invalid params",
+          "105": "expected string param",
+          "107": "expected object param",
+          "109": "unexpected param",
+          "201": "fail to connect",
+          "207": "fail to operate",
+          "210": "not supported",
+          "259": "stack is already running",
+          "300": "internal error",
+          "524": "function conflict",
+          "536": "view plan is already running"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "reset_setting_commit": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "second-camera reset transaction; every resettable key is imaging or stacking state",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          107,
+          207,
+          209,
+          210,
+          300
+        ],
+        "errors": {
+          "107": "expected object param",
+          "207": "fail to operate",
+          "209": "invalid value",
+          "210": "not supported",
+          "300": "internal error"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "reset_setting_prepare": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "second-camera reset transaction; every resettable key is imaging or stacking state",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          102,
+          105,
+          107,
+          207,
+          210,
+          259,
+          524,
+          536
+        ],
+        "errors": {
+          "102": "invalid params",
+          "105": "expected string param",
+          "107": "expected object param",
+          "207": "fail to operate",
+          "210": "not supported",
+          "259": "stack is already running",
+          "524": "function conflict",
+          "536": "view plan is already running"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "reset_setting_rollback": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "second-camera reset transaction; every resettable key is imaging or stacking state",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          107,
+          209,
+          210
+        ],
+        "errors": {
+          "107": "expected object param",
+          "209": "invalid value",
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "set_app_setting": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "free-form keys, so no member list can be owned; autogoto reads autogoto_exp_us from the same group",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          107
+        ],
+        "errors": {
+          "107": "expected object param"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "set_local_storage_info": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "sets the imager's storage slot; refused by the S50's process type",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          209,
+          210
+        ],
+        "errors": {
+          "209": "invalid value",
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "set_merid_setting": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "merid_over_min and merid_before_min have no stock getter to seed from; meridian flip and autogoto read them",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          104,
+          106,
+          107,
+          204
+        ],
+        "errors": {
+          "104": "expected int param",
+          "106": "expected bool param",
+          "107": "expected object param",
+          "204": "out of limit"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "set_power_led_mode": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "not in the v3.5.0 tables: stock relays it to the guider or answers 103",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          103
+        ],
+        "errors": {
+          "103": "method not found"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "set_setting": {
+      "group": "settings",
+      "disposition": "write_through",
+      "owned_members": [
+        "lang",
+        "beep_volume",
+        "auto_power_off"
+      ],
+      "seed_getter": "get_setting",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          102,
+          104,
+          105,
+          106,
+          107,
+          108,
+          109,
+          203,
+          204,
+          207,
+          209,
+          210,
+          259,
+          267,
+          300,
+          318,
+          524,
+          536
+        ],
+        "errors": {
+          "102": "invalid params",
+          "104": "expected int param",
+          "105": "expected string param",
+          "106": "expected bool param",
+          "107": "expected object param",
+          "108": "expected float param",
+          "109": "unexpected param",
+          "203": "equipment is moving",
+          "204": "out of limit",
+          "207": "fail to operate",
+          "209": "invalid value",
+          "210": "not supported",
+          "259": "stack is already running",
+          "267": "no image",
+          "300": "internal error",
+          "318": "device not connected",
+          "524": "function conflict",
+          "536": "view plan is already running"
+        }
+      },
+      "events": [
+        "Setting"
+      ],
+      "root": false,
+      "probe": false
+    },
+    "set_test_setting": {
+      "group": "settings",
+      "disposition": "stock",
+      "reason": "writes heater, cooler, 5 GHz and goto-simulation flags read by imaging and network code",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          107
+        ],
+        "errors": {
+          "107": "expected object param"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "set_user_location": {
+      "group": "location",
+      "disposition": "stock",
+      "reason": "guider method: the stock imager relays it to the guider on 4400",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "set_wifi_country": {
+      "group": "network",
+      "disposition": "stock",
+      "reason": "network group stays with stock until the Wi-Fi stage",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          105,
+          214
+        ],
+        "errors": {
+          "105": "expected string param",
+          "214": "fail to run command"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "start_demonstrate": {
+      "group": "factory",
+      "disposition": "refuse",
+      "reason": "refused: never rebuilt (design anti-goal): demo mode slews the mount to random positions",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "start_func": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "starts the GoPixel centring function, which moves the mount",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          203,
+          209,
+          212,
+          268,
+          300
+        ],
+        "errors": {
+          "203": "equipment is moving",
+          "209": "invalid value",
+          "212": "fail to create thread",
+          "268": "operation is in progress",
+          "300": "internal error"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "stop_demonstrate": {
+      "group": "factory",
+      "disposition": "refuse",
+      "reason": "refused: never rebuilt (design anti-goal): pair of start_demonstrate, which is refused",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "stop_func": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "stops an imager function thread",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          105,
+          300
+        ],
+        "errors": {
+          "105": "expected string param",
+          "300": "internal error"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "test": {
+      "group": "info",
+      "disposition": "answer",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": true
+    },
+    "test_connection": {
+      "group": "info",
+      "disposition": "answer",
+      "reply": {
+        "result": "string",
+        "codes": [
+          0
+        ],
+        "errors": {}
+      },
+      "events": [],
+      "root": false,
+      "probe": true
+    },
+    "trigger_test_crash": {
+      "group": "factory",
+      "disposition": "refuse",
+      "reason": "refused: never rebuilt (design anti-goal): deliberately crashes the imager",
+      "reply": {
+        "result": null,
+        "codes": [
+          210
+        ],
+        "errors": {
+          "210": "not supported"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "update_comet_txt": {
+      "group": "system",
+      "disposition": "stock",
+      "reason": "installs comet data used by planning and annotation, through a shell move",
+      "reply": {
+        "result": "integer",
+        "codes": [
+          0,
+          105,
+          207
+        ],
+        "errors": {
+          "105": "expected string param",
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
+    "verify_client": {
+      "group": "system",
+      "disposition": "front",
+      "reply": {
+        "result": "object",
+        "codes": [
+          0,
+          105,
+          207
+        ],
+        "errors": {
+          "105": "expected string param",
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    }
+  }
+}
