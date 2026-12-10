@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! One client's session on the front, without sockets: the signed handshake answered locally, then `rpc1` records
+//! opened toward the stock imager and sealed back. Wire rules: seestar-spec `spec/control/secure-communication.md`
+//! (R9 to R16 for the handshake, R33 to R41 for the gate, the plaintext allowlist and direction coverage).
+//!
+//! The network layer feeds each line (without its CRLF) to `from_client` or `from_upstream` and carries out the
+//! returned `Out`s in order, adding `\r\n` to each line. Nothing here logs; `Close` reasons are static text that never
+//! holds request or reply bodies.
+use rsa::RsaPublicKey;
+use seestar_crypto::{new_challenge, signature_ok, wrap_envelope, Envelope, RecordError, Role, Session, PLAINTEXT_METHODS};
+use serde_json::Value;
+use std::borrow::Cow;
+use std::collections::VecDeque;
+use std::sync::{Arc, OnceLock};
+use std::time::Instant;
+
+/// What to do with a line.
+#[derive(Debug, PartialEq)]
+pub enum Out {
+    /// Send this line to the client.
+    ToClient(String),
+    /// Send this plain JSON line to the stock imager.
+    ToUpstream(String),
+    /// Close the client connection; the reason is for the log.
+    Close(&'static str),
+}
+
+/// Plaintext request ids whose replies go back plain; the oldest is forgotten past this many.
+const MAX_AWAITING: usize = 64;
+
+enum State {
+    /// No session yet; `challenge` is the one `get_verify_str` issued, good for one `verify_client` attempt.
+    Unverified { challenge: Option<String> },
+    /// Verified, with the connection's rpc1 session.
+    Armed(Box<Session>),
+}
+
+/// The handshake and record state of one client connection.
+pub struct ClientSession {
+    key: Arc<RsaPublicKey>,
+    state: State,
+    /// Serialized ids of requests forwarded in plaintext, whose replies keep that format (R39).
+    awaiting: VecDeque<String>,
+    #[cfg(test)]
+    fixed: Option<(String, [u8; 48])>,
+}
+
+fn method_of(v: &Value) -> Option<&str> {
+    v.as_object()?.get("method")?.as_str()
+}
+
+fn is_handshake(m: &str) -> bool {
+    m == "get_verify_str" || m == "verify_client"
+}
+
+/// The elements of a request or reply line: the object itself, or an array's members. None for anything else.
+fn elements(v: &Value) -> Option<Vec<&Value>> {
+    match v {
+        Value::Array(a) => Some(a.iter().collect()),
+        Value::Object(_) => Some(vec![v]),
+        _ => None,
+    }
+}
+
+/// `text` as one line toward the imager: trailing line breaks dropped, and JSON spread over several lines re-written
+/// compactly so it cannot be read as more than one request. None if it is empty or not one JSON value over lines.
+fn one_line(text: &str) -> Option<Cow<'_, str>> {
+    let t = text.trim_end_matches(['\r', '\n']);
+    if t.is_empty() {
+        return None;
+    }
+    if !t.contains(['\r', '\n']) {
+        return Some(Cow::Borrowed(t));
+    }
+    serde_json::from_str::<Value>(t).ok().map(|v| Cow::Owned(v.to_string()))
+}
+
+fn record_reason(e: RecordError) -> &'static str {
+    match e {
+        RecordError::NotRecord => "bad record: NotRecord",
+        RecordError::BadBase64 => "bad record: BadBase64",
+        RecordError::Size => "bad record: Size",
+        RecordError::WrongSession => "bad record: WrongSession",
+        RecordError::BadNonce => "bad record: BadNonce",
+        RecordError::Replay => "bad record: Replay",
+        RecordError::Tag => "bad record: Tag",
+        RecordError::Nul => "bad record: Nul",
+        RecordError::Utf8 => "bad record: Utf8",
+    }
+}
+
+/// The stock `Timestamp`: seconds since boot with nine decimals, as the guider writes it.
+fn timestamp() -> String {
+    static BASE: OnceLock<(Instant, f64)> = OnceLock::new();
+    let (t0, up) = BASE.get_or_init(|| {
+        let up = std::fs::read_to_string("/proc/uptime")
+            .ok()
+            .and_then(|s| s.split_whitespace().next().and_then(|x| x.parse::<f64>().ok()))
+            .unwrap_or(0.0);
+        (Instant::now(), up)
+    });
+    let e = t0.elapsed();
+    let whole = up.floor() as u64 + e.as_secs();
+    let nanos = (((up - up.floor()) * 1e9) as u32 + e.subsec_nanos()) as u64;
+    format!("{}.{:09}", whole + nanos / 1_000_000_000, nanos % 1_000_000_000)
+}
+
+fn json_str(s: &str) -> String {
+    Value::String(s.to_owned()).to_string()
+}
+
+fn reply_ok(method: &str, id: &Value, result: &Value) -> Vec<Out> {
+    vec![Out::ToClient(format!(
+        "{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",\"method\":{},\"result\":{},\"code\":0,\"id\":{}}}",
+        timestamp(),
+        json_str(method),
+        result,
+        id
+    ))]
+}
+
+fn reply_err(method: &str, id: &Value, code: i64, text: &str) -> Vec<Out> {
+    vec![Out::ToClient(format!(
+        "{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",\"method\":{},\"error\":{},\"code\":{},\"id\":{}}}",
+        timestamp(),
+        json_str(method),
+        json_str(text),
+        code,
+        id
+    ))]
+}
+
+impl ClientSession {
+    pub fn new(key: Arc<RsaPublicKey>) -> Self {
+        ClientSession {
+            key,
+            state: State::Unverified { challenge: None },
+            awaiting: VecDeque::new(),
+            #[cfg(test)]
+            fixed: None,
+        }
+    }
+
+    /// A session that issues `challenge` and wraps `secret` instead of drawing them at random.
+    #[cfg(test)]
+    pub(crate) fn with_fixed(key: Arc<RsaPublicKey>, challenge: &str, secret: [u8; 48]) -> Self {
+        ClientSession { fixed: Some((challenge.to_owned(), secret)), ..ClientSession::new(key) }
+    }
+
+    /// True once `verify_client` has succeeded and the rpc1 session is armed.
+    pub fn verified(&self) -> bool {
+        matches!(self.state, State::Armed(_))
+    }
+
+    fn make_challenge(&self) -> Option<String> {
+        #[cfg(test)]
+        if let Some((c, _)) = &self.fixed {
+            return Some(c.clone());
+        }
+        new_challenge()
+    }
+
+    fn make_envelope(&self, challenge: &str) -> Option<Envelope> {
+        #[cfg(test)]
+        if let Some((_, s)) = &self.fixed {
+            return seestar_crypto::wrap_envelope_with(&self.key, challenge, *s);
+        }
+        wrap_envelope(&self.key, challenge)
+    }
+
+    /// One line from the client.
+    pub fn from_client(&mut self, line: &str) -> Vec<Out> {
+        let line = line.trim_end_matches(['\r', '\n']);
+        if line.starts_with("rpc1:") {
+            let State::Armed(session) = &mut self.state else {
+                return vec![Out::Close("record before verification")];
+            };
+            return match session.open(line) {
+                Ok(text) => self.sealed_request(&text),
+                Err(e) => vec![Out::Close(record_reason(e))],
+            };
+        }
+        self.plain_request(line)
+    }
+
+    /// The text of a record the client sealed: the handshake is answered here, anything else goes to the imager.
+    fn sealed_request(&mut self, text: &str) -> Vec<Out> {
+        let Some(text) = one_line(text) else {
+            return vec![Out::Close("record is not one request line")];
+        };
+        if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            if method_of(&v).is_some_and(is_handshake) {
+                return self.handshake(&v);
+            }
+            if let Value::Array(a) = &v {
+                if a.iter().any(|e| method_of(e).is_some_and(is_handshake)) {
+                    return vec![Out::Close("handshake method in a batch")];
+                }
+            }
+        }
+        vec![Out::ToUpstream(text.into_owned())]
+    }
+
+    /// A plaintext line. Unverified, only `test_connection` reaches the imager and other requests are dropped; armed,
+    /// only R34's allowlist is accepted, alone or in a non-empty batch, and anything else closes (R35).
+    fn plain_request(&mut self, line: &str) -> Vec<Out> {
+        let armed = self.verified();
+        let refuse = || if armed { vec![Out::Close("plaintext request not allowed")] } else { vec![] };
+        let Ok(v) = serde_json::from_str::<Value>(line) else { return refuse() };
+        if method_of(&v).is_some_and(is_handshake) {
+            return self.handshake(&v);
+        }
+        let Some(elems) = elements(&v).filter(|e| !e.is_empty()) else { return refuse() };
+        let allowed = |m: &str| if armed { PLAINTEXT_METHODS.contains(&m) && !is_handshake(m) } else { m == "test_connection" };
+        if !elems.iter().all(|e| method_of(e).is_some_and(allowed)) {
+            return refuse();
+        }
+        let Some(line) = one_line(line) else { return refuse() };
+        for e in &elems {
+            match e.get("id") {
+                None | Some(Value::Null) => {}
+                Some(id) => {
+                    if self.awaiting.len() == MAX_AWAITING {
+                        self.awaiting.pop_front();
+                    }
+                    self.awaiting.push_back(id.to_string());
+                }
+            }
+        }
+        vec![Out::ToUpstream(line.into_owned())]
+    }
+
+    /// `get_verify_str` or `verify_client`, answered in plaintext (R39) whatever format it arrived in.
+    fn handshake(&mut self, req: &Value) -> Vec<Out> {
+        let method = method_of(req).unwrap_or_default();
+        let id = req.get("id").cloned().unwrap_or(Value::Null);
+        if method == "get_verify_str" {
+            // resets the socket: the session is dropped and the stored challenge replaced (R10)
+            self.state = State::Unverified { challenge: None };
+            let Some(c) = self.make_challenge() else { return reply_err(method, &id, 207, "no random source") };
+            self.state = State::Unverified { challenge: Some(c.clone()) };
+            return reply_ok(method, &id, &serde_json::json!({ "str": c }));
+        }
+        let params = req.get("params").and_then(Value::as_object);
+        let (Some(sign), Some(data)) = (
+            params.and_then(|p| p.get("sign")).and_then(Value::as_str),
+            params.and_then(|p| p.get("data")).and_then(Value::as_str),
+        ) else {
+            return reply_err(method, &id, 105, "sign and data must be strings");
+        };
+        // a well-typed attempt drops the session and the challenge before it checks anything (R10, R44)
+        let issued = match std::mem::replace(&mut self.state, State::Unverified { challenge: None }) {
+            State::Unverified { challenge } => challenge,
+            State::Armed(_) => None,
+        };
+        if issued.as_deref() != Some(data) || !signature_ok(&self.key, data, sign) {
+            return reply_err(method, &id, 207, "verify failed");
+        }
+        let Some(envelope) = self.make_envelope(data) else { return reply_err(method, &id, 207, "no random source") };
+        self.state = State::Armed(Box::new(Session::new(&envelope.secret, Role::Device)));
+        reply_ok(method, &id, &serde_json::json!({ "key_envelope": envelope.json }))
+    }
+
+    /// True if `v` is a reply to requests forwarded in plaintext (every element's id awaited); those ids are consumed.
+    fn take_awaited(&mut self, v: &Value) -> bool {
+        let Some(elems) = elements(v).filter(|e| !e.is_empty()) else { return false };
+        let Some(ids) = elems.iter().map(|e| e.get("id").map(Value::to_string)).collect::<Option<Vec<_>>>() else {
+            return false;
+        };
+        if !ids.iter().all(|i| self.awaiting.contains(i)) {
+            return false;
+        }
+        for i in &ids {
+            if let Some(pos) = self.awaiting.iter().position(|a| a == i) {
+                self.awaiting.remove(pos);
+            }
+        }
+        true
+    }
+
+    /// One line from the imager. Replies to plaintext requests and lines whose `method` is allowlisted go back plain;
+    /// everything else is sealed when armed and dropped when not (R39).
+    pub fn from_upstream(&mut self, line: &str) -> Vec<Out> {
+        let line = line.trim_end_matches(['\r', '\n']);
+        if line.is_empty() {
+            return vec![];
+        }
+        let parsed = serde_json::from_str::<Value>(line).ok();
+        if parsed.as_ref().is_some_and(|v| self.take_awaited(v)) {
+            return vec![Out::ToClient(line.to_owned())];
+        }
+        let State::Armed(session) = &mut self.state else { return vec![] };
+        let allowlisted = parsed.as_ref().and_then(elements).is_some_and(|e| {
+            !e.is_empty() && e.iter().all(|x| method_of(x).is_some_and(|m| PLAINTEXT_METHODS.contains(&m)))
+        });
+        if allowlisted {
+            return vec![Out::ToClient(line.to_owned())];
+        }
+        match session.seal(line) {
+            Ok(record) => vec![Out::ToClient(record)],
+            Err(_) => vec![Out::Close("upstream line cannot be sealed")],
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "session_tests.rs"]
+mod tests;
