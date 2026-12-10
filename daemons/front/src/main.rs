@@ -48,7 +48,10 @@ fn main() {
         }
     };
     freestar_sdnotify::ready();
-    eprintln!("freestar-front: listening on port {} for {}, up to {} clients", cfg.listen_port, cfg.upstream, cfg.max_clients);
+    eprintln!(
+        "freestar-front: listening on port {} for {} and freestar-system at {}, up to {} clients",
+        cfg.listen_port, cfg.upstream, cfg.system, cfg.max_clients
+    );
     if let Err(e) = net::serve(listener, cfg, Arc::new(key)) {
         eprintln!("freestar-front: {e}");
         std::process::exit(1);

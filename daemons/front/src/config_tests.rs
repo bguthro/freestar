@@ -63,3 +63,23 @@ fn max_clients_must_be_one_to_eight() {
     assert_eq!(with(r#"{"max_clients":"3"}"#).max_clients, 2);
     assert_eq!(with(r#"{"max_clients":1}"#).max_clients, 1);
 }
+
+#[test]
+fn routing_members_default_and_are_read() {
+    let d = Config::default();
+    assert_eq!(d.system, "127.0.0.1:4706".parse::<SocketAddr>().unwrap());
+    assert_eq!(d.classification, Path::new("/usr/share/freestar/system-classification.json"));
+    assert!(d.to_stock.is_empty());
+    let c = with(r#"{"system":"127.0.0.1:4799","classification":"/tmp/c.json","to_stock":["pi_get_time","group:info"]}"#);
+    assert_eq!(c.system, "127.0.0.1:4799".parse::<SocketAddr>().unwrap());
+    assert_eq!(c.classification, Path::new("/tmp/c.json"));
+    assert_eq!(c.to_stock, ["pi_get_time", "group:info"]);
+}
+
+#[test]
+fn bad_routing_members_keep_their_defaults() {
+    let d = Config::default();
+    let c = with(r#"{"system":"nowhere","classification":"rel.json","to_stock":"pi_get_time"}"#);
+    assert_eq!((c.system, c.classification, c.to_stock), (d.system, d.classification.clone(), d.to_stock.clone()));
+    assert!(with(r#"{"to_stock":["ok",5]}"#).to_stock.is_empty());
+}

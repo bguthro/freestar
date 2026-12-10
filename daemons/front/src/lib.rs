@@ -2,7 +2,9 @@
 //! Freestar's front for TCP 4700: the signed handshake and rpc1 encryption with clients, plain JSON to the stock
 //! imager on 127.0.0.1:4700.
 pub mod config;
+mod dispatch;
 pub mod net;
+pub mod route;
 pub mod session;
 
 use std::collections::HashSet;

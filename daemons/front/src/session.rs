@@ -195,15 +195,20 @@ fn reply_ok(method: &str, id: &Value, result: &Value) -> Vec<Out> {
     ))]
 }
 
-fn reply_err(method: &str, id: &Value, code: i64, text: &str) -> Vec<Out> {
-    vec![Out::ToClient(format!(
+/// A reply in the stock error shape.
+pub(crate) fn error_line(method: &str, id: &Value, code: i64, text: &str) -> String {
+    format!(
         "{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",\"method\":{},\"error\":{},\"code\":{},\"id\":{}}}",
         timestamp(),
         json_str(method),
         json_str(text),
         code,
         id
-    ))]
+    )
+}
+
+fn reply_err(method: &str, id: &Value, code: i64, text: &str) -> Vec<Out> {
+    vec![Out::ToClient(error_line(method, id, code, text))]
 }
 
 impl ClientSession {

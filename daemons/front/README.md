@@ -5,8 +5,8 @@ clients to complete the signed handshake (`get_verify_str`, `verify_client`), ta
 `rpc1:` encrypted records (observed on the unit; see the design's evidence section). The front takes that seam over
 without changing what a client sees: it answers the handshake and the `rpc1` encryption itself, keeps one encrypted
 session per client, and relays plain JSON to the stock imager on `127.0.0.1:4700` (loopback connections are treated as
-verified), one loopback connection per client. Later imager stages take over method groups by answering them in the
-front instead of forwarding them.
+verified), one loopback connection per client. From stage 1 it also routes the methods Freestar answers to
+`freestar-system` on `127.0.0.1:4706` (see Routing).
 
 Design: `docs/superpowers/specs/2026-12-10-front-daemon-design.md`. The handshake, key envelope and `rpc1` records
 live in the shared crate `daemons/seestar-crypto`.
@@ -40,6 +40,34 @@ imager is internal and never idles out, so nothing else would free a vanished cl
 clients are served at once; one more gets the stock `Exceed the maximum number of connections` Alert and is closed.
 Request and reply bodies, keys and session values are never logged.
 
+## Routing
+
+After decryption and all of the checks above, each request line is routed by the method classification
+(`daemons/system/classification.json`, installed as `/usr/share/freestar/system-classification.json`):
+
+- `answer` and `refuse` methods go to `freestar-system`, over one loopback connection per client, opened by the first
+  request that needs it. Its replies and events reach the client exactly as the imager's do (sealed, or plain under R39).
+- `write_through` methods (today `set_setting`, when every member of `params` is one the classification lists as owned:
+  `lang`, `beep_volume`) go to the stock imager first. On stock's code 0 the same request goes to `freestar-system` and
+  the client gets its reply; on a non-zero code the client gets stock's reply and `freestar-system` gets nothing. If
+  stock does not answer within 10 s, the client gets the stock error shape with `"error":"timeout"` and code 500, and
+  stock's late reply is dropped. A request with any member Freestar does not own (including `guest_mode`,
+  `master_cli` and `cli_*`), or without an id, goes to stock whole.
+- `stock` and `front` methods, and methods the classification does not list, go to the stock imager as before.
+- A batch goes to `freestar-system` only if every element is an `answer` or `refuse` method; any other batch goes to
+  stock. A batch is never written through.
+- While a write-through waits on stock, a request from the same client with the same id is held until it completes (so
+  their replies cannot be swapped), then sent on in order. More than 64 held requests closes the client.
+
+**Fallback.** If `freestar-system` cannot be reached when a client first needs it, that client is routed to the stock
+imager from then on (one log line). If its connection is lost, requests it had not answered are sent again to the stock
+imager and the client stays on stock until it reconnects to the front. If the classification is missing, unreadable,
+malformed or not `"version": 1`, the front logs once and routes everything to stock, as in stage 0.
+
+**Switching back.** `to_stock` in `front.json` sends methods (`"pi_get_time"`) or whole groups (`"group:settings"`) to
+the stock imager whatever the classification says. It is read when the front starts: change it, then
+`sudo systemctl restart freestar-front`.
+
 ## Config
 
 `/home/pi/freestar/front.json` (another path with `--config <path>`). A missing file means the defaults; a bad member
@@ -51,6 +79,9 @@ keeps its default, with one log line.
 | `upstream` | `"127.0.0.1:4700"` | the stock imager it relays to (`ip:port`) |
 | `public_key` | none | absolute path of the PEM RSA public key clients' signatures are checked against (the same file the guider's `public_key` names) |
 | `max_clients` | `2` | clients served at once, 1 to 8 |
+| `system` | `"127.0.0.1:4706"` | `freestar-system` (`ip:port`) |
+| `classification` | `"/usr/share/freestar/system-classification.json"` | absolute path of the method classification |
+| `to_stock` | `[]` | methods, or `"group:<name>"` groups, always sent to the stock imager (see Routing) |
 
 Without a readable `public_key` the front refuses to start (fail closed): it exits before reporting ready, the redirect
 is never added, and 4700 stays direct to the stock imager. Keys and `front.json` are never committed; the only PEM files
