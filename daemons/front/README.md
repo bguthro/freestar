@@ -45,7 +45,7 @@ keeps its default, with one log line.
 
 | Member | Default | Meaning |
 |---|---|---|
-| `listen_port` | `4705` | the TCP port the front listens on (the redirect always targets 4705) |
+| `listen_port` | `4705` | the TCP port the front listens on; always 4705, the port the redirect targets: any other value is logged once and ignored |
 | `upstream` | `"127.0.0.1:4700"` | the stock imager it relays to (`ip:port`) |
 | `public_key` | none | absolute path of the PEM RSA public key clients' signatures are checked against (the same file the guider's `public_key` names) |
 | `max_clients` | `2` | clients served at once, 1 to 8 |

@@ -55,12 +55,20 @@ def binary():
     return CRATE / "target" / "debug" / "freestar-front"
 
 
-def free_port():
+# the front always listens on 4705, the port the 4700 redirect targets (front.json cannot move it)
+FRONT_PORT = 4705
+
+
+def front_port_is_free():
     s = socket.socket()
-    s.bind(("127.0.0.1", 0))
-    port = s.getsockname()[1]
-    s.close()
-    return port
+    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # as the front's own bind does
+    try:
+        s.bind(("0.0.0.0", FRONT_PORT))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
 
 
 class FakeUpstream:
@@ -141,7 +149,9 @@ def sign_sha1(challenge):
 @pytest.fixture
 def front(binary, tmp_path):
     up = FakeUpstream()
-    port = free_port()
+    port = FRONT_PORT
+    if not front_port_is_free():
+        pytest.fail(f"port {FRONT_PORT} is in use on this machine; the front can only listen there")
     cfg = tmp_path / "front.json"
     cfg.write_text(json.dumps({"listen_port": port, "upstream": f"127.0.0.1:{up.port}",
                                "public_key": str(PUBLIC_PEM), "max_clients": 2}))

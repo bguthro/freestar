@@ -23,21 +23,21 @@ fn missing_file_and_garbage_give_the_defaults() {
 
 #[test]
 fn a_full_valid_file_is_read() {
-    let c = with(r#"{"listen_port":4710,"upstream":"127.0.0.1:4701","public_key":"/home/pi/freestar/front.pem","max_clients":8}"#);
-    assert_eq!(c.listen_port, 4710);
+    let c = with(r#"{"listen_port":4705,"upstream":"127.0.0.1:4701","public_key":"/home/pi/freestar/front.pem","max_clients":8}"#);
+    assert_eq!(c.listen_port, 4705);
     assert_eq!(c.upstream, "127.0.0.1:4701".parse::<SocketAddr>().unwrap());
     assert_eq!(c.public_key.as_deref(), Some("/home/pi/freestar/front.pem"));
     assert_eq!(c.max_clients, 8);
 }
 
 #[test]
-fn listen_port_must_be_a_nonzero_port() {
-    assert_eq!(with(r#"{"listen_port":0}"#).listen_port, 4705);
-    assert_eq!(with(r#"{"listen_port":"4710"}"#).listen_port, 4705);
-    assert_eq!(with(r#"{"listen_port":70000}"#).listen_port, 4705);
-    assert_eq!(with(r#"{"listen_port":-1}"#).listen_port, 4705);
-    assert_eq!(with(r#"{"listen_port":4710.5}"#).listen_port, 4705);
-    assert_eq!(with(r#"{"listen_port":1}"#).listen_port, 1);
+fn listen_port_is_always_4705_because_the_redirect_targets_it() {
+    // front-redirect.sh sends outside 4700 to 4705 whatever front.json says; any other value is warned about and ignored
+    for text in [r#"{"listen_port":4710}"#, r#"{"listen_port":1}"#, r#"{"listen_port":0}"#, r#"{"listen_port":"4710"}"#,
+        r#"{"listen_port":70000}"#, r#"{"listen_port":-1}"#, r#"{"listen_port":4710.5}"#, r#"{"listen_port":4705}"#]
+    {
+        assert_eq!(with(text).listen_port, 4705, "{text}");
+    }
 }
 
 #[test]
