@@ -45,7 +45,7 @@ fn main() {
     let client = StockClient::new(stock, STOCK_TIMEOUT);
     let ctx = Arc::new(Ctx { state: state.clone(), stock: client.clone(), events: Broadcaster::new() });
     // The router copies the handler table once, so every handler is registered first.
-    handlers::register_all(&handlers::Paths::default());
+    handlers::register_all(&handlers::Paths::default(), &cls);
     let router = Arc::new(Router::from_registry(cls.clone()));
     // Bind first; until seeded, connections are closed unanswered so the front uses stock.
     let listener = bind_retry(listen);
