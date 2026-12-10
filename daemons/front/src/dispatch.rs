@@ -250,6 +250,10 @@ impl Dispatch {
         let tracked = !ids.is_empty();
         if tracked {
             if g.inflight.len() == MAX_INFLIGHT {
+                let v = parse(text);
+                let first = if let Value::Array(a) = &v { a.first().unwrap_or(&Value::Null) } else { &v };
+                let method = first.get("method").and_then(Value::as_str).unwrap_or("-");
+                eprintln!("<7>freestar-front: {} {MAX_INFLIGHT} requests wait on freestar-system; {method} goes to the imager", self.peer);
                 return self.stock_bound(g, text, acts);
             }
             g.inflight.push_back((ids, text.to_owned()));
@@ -336,11 +340,18 @@ impl Dispatch {
         if ids.is_empty() {
             return vec![Act::Deliver(line.to_owned())];
         }
-        if !ids.iter().all(|i| g.inflight.iter().any(|(r, _)| r.contains(i))) {
-            return drop("not a reply to a request it was sent");
+        // each id in the reply answers one occurrence, in the oldest request still waiting on it; all or nothing
+        let mut waiting: Vec<Vec<String>> = g.inflight.iter().map(|(r, _)| r.clone()).collect();
+        for id in &ids {
+            let Some(r) = waiting.iter_mut().find(|r| r.contains(id)) else {
+                return drop("not a reply to a request it was sent");
+            };
+            if let Some(pos) = r.iter().position(|i| i == id) {
+                r.remove(pos);
+            }
         }
-        for (r, _) in g.inflight.iter_mut() {
-            r.retain(|i| !ids.contains(i));
+        for ((r, _), left) in g.inflight.iter_mut().zip(waiting) {
+            *r = left;
         }
         g.inflight.retain(|(r, _)| !r.is_empty());
         let mut acts = vec![Act::Deliver(line.to_owned())];
