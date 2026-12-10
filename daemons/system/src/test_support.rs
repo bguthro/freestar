@@ -16,6 +16,10 @@ pub fn tmpdir() -> PathBuf {
     d
 }
 
+/// Held by every test that writes the process-global handler table (`register`) and reads it back, so one test's
+/// registration cannot replace another's between its `register` and its `Router::from_registry`.
+pub static REGISTRY: Mutex<()> = Mutex::new(());
+
 /// A loopback port nothing listens on (bound, then released).
 pub fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()

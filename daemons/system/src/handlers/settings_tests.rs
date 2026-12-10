@@ -186,6 +186,7 @@ fn a_save_failure_still_answers_0_and_keeps_the_value_in_memory() {
 #[test]
 fn set_setting_is_registered_on_the_daemons_startup_path() {
     let c = cls();
+    let _g = crate::test_support::REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
     register_all(&Paths::default(), &c);
     let r = Router::from_registry(Arc::new(c));
     let path = state_file();

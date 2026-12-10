@@ -223,6 +223,7 @@ fn while_seeding_connections_are_closed_unanswered_then_served_once_ready() {
 
 #[test]
 fn register_adds_to_the_table_a_router_is_built_from() {
+    let _g = crate::test_support::REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
     register("test", Box::new(Echo(Mutex::new(Vec::new()))));
     let r = Router::from_registry(cls());
     let v = answer(&r, r#"{"method":"test","id":1,"params":[1]}"#);
