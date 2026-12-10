@@ -339,7 +339,7 @@ last items is INFERRED):
   firmware would.
 - **Handler-shaped functions with no catalog method (27):** mostly internal status printers or helpers (`Print...State`, `FormatStorage`,
   `parse_id`, `append_photometry_json_double`). `set_plan_func` and `set_setting_guest` do not occur as strings, so they are internal helpers,
-  not requests. `scan_iscope`, `GetSetting` and `get_pcbid` do occur as exact strings, so they may be wire names the catalog lacks (the registration table below shows none of them is a request).
+  not requests. `scan_iscope`, `GetSetting` and `get_pcbid` do occur as exact strings, so they looked like wire names the catalog lacks, but (the registration table below shows none of them is a request, and `set_setting_guest` is the guest handler for `set_setting`).
 
 Catalog methods with no handler / handlers with no catalog method (full lists):
 
