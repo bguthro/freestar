@@ -92,9 +92,24 @@ poll (`CMyThread::IsRun` / `IsExpired` with sleeps) and share state under mutexe
 | follow and tracking | `smartFollowFunc` and `CMyThread::Wait` wait on a condition variable with a timeout | tracking thread to the stop request |
 | remote access | `P2PMonitor::run` waits on a condition variable (TUTK side) | outside the control path |
 
+Depths and drop policy. READ (v3.5.0: `ASICAM_CreateCache`, `list_cache_create`, `list_cache_push`, `RtspBufAdd`,
+`ImageSendRateLimiter::calculateBucketCapacity`, `refreshSlaveImageSendRateLimit`, `ASICAM_StartCapture`, `ASICAM_StartCaptureYUV`,
+`enqueueSkyReplayFrame`):
+
+| queue | depth | when full |
+|---|---|---|
+| encoded stream cache (`ASICAM_PushCache`, from `RtspBufAdd`; read by `ASICAM_Pull_GetCache` / `Pull_ReleaseCache`) | 900 slot descriptors over one byte ring of max(12, width x height / 2^18) MiB per camera, so **12 MiB** at 1920x1080; a frame over 1/16 of the ring (768 KiB) is refused | the next slot is chosen by a running counter mod 900; if that slot is still held by a reader the frame is **dropped** ("Not find idle buffer"); the byte ring wraps to offset 0 and **overwrites** the oldest bytes without checking readers |
+| camera buffers (V4L2, MMAP) | a per-camera count from the camera's configuration (a struct field, not a constant in the code); not read statically | the driver's own policy; the trace window will show the `VIDIOC_REQBUFS` count |
+| outbound image sending | token bucket holding 50 ms of the configured rate, clamped to 4 KiB (rates under 80 KiB/s) up to 64 KiB (over about 1.25 MiB/s) | the sender **blocks** in `acquire` until tokens refill or the cancel flag is set; nothing is dropped. The aux process (type 2 only) re-reads its rate setting at most once a minute |
+| sky replay frames | a `std::deque` of `shared_ptr<IMG_DATA>` that grows on demand; **no cap** in the enqueue path | never full; bounded only by the session ending (`FinishSkyReplaySession`) and by memory |
+| new-frame signal (`CSignal` in `ImgSignal`) and guider replies (`CReqWaiter`) | depth 1: a signal, not a queue; consumers read the latest frame | a slow consumer **skips** frames rather than queueing them; the reply wait times out (10000 ms in the spec) |
+
+For a replacement: a fixed ring for the encoded stream with drop-newest-when-busy is the stock behaviour and is fine for live view;
+latest-frame signalling (not a frame queue) for consumers; a blocking token bucket for sending; and a cap on replay frames, which the stock
+code lacks.
+
 Image frames travel as `shared_ptr<IMG_DATA>` (so a frame outlives its producer while any consumer holds it) or as locked buffer objects, not
-through a message bus. Queue depths and drop policy were not read; the rate limiter and the replay session's finished flag are the only
-back-pressure seen. For a replacement: use one condition-variable "new frame" signal fanned out to consumers, a request-id map for guider
+through a message bus. For a replacement: use one condition-variable "new frame" signal fanned out to consumers, a request-id map for guider
 replies, a token bucket for outbound images, and reference-counted frames; no queue library is needed.
 An Alpaca server (`SetAlpacaEnable`) and a sensors path (`ICM42670`, `MPU6500`) also exist.
 
@@ -132,7 +147,7 @@ READ: `file`, strings, and the decompiled function names and counts in `iscope_d
 
 ## Still unknown
 
-What the ONNX/RKNN models are for. Queue depths and drop policy (the hand-offs are listed, depths not read). The handler-to-method mapping is done by name (`imager-request-surface.md`, "Handler mapping"): 272 exact matches, 13 differences. Whether
+What the ONNX/RKNN models are for. The V4L2 buffer count (a configuration field; the trace window will show it). The handler-to-method mapping is done by name (`imager-request-surface.md`, "Handler mapping"): 272 exact matches, 13 differences. Whether
 `astrometry-engine` or `solve-field` ships on the unit, and its index files. The behaviour of the four ZWO libraries (specify by inputs and
 outputs). The RTSP code's origin (a ZWO class with 115 functions, probably own or a small library). Which remote-access features the app
 needs from the TUTK path, if any, for a LAN-only replacement.
