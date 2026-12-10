@@ -13,6 +13,7 @@ in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main
 | [`fileserver/`](fileserver/README.md) | `zwoair_file_server` | TCP 80 (HTTP) | built, host-tested, run on the unit 2026-12-07 (bind-first, downloads, uploads) |
 | [`discovery/`](discovery/README.md) | the imager's `scan_iscope` reply | UDP 4720 | built, host-tested, run on the unit 2026-12-07 (bind-first, parity, hostile datagrams, phone app, lock) |
 | [`image-filer/`](image-filer/README.md) | the imager's album and file socket | TCP 4801 | built, host-tested, run on the unit 2026-12-07 (log upload from the app not exercised) |
+| [`front/`](front/README.md) | the imager's signed handshake and `rpc1` encryption on 4700 (relays to the stock imager) | TCP 4705 (outside 4700 redirected to it) | built, host-tested, not on the unit |
 
 Guider (4030, 4040, 4400): plan 2 built and host-tested, not on the unit (`daemons/guider/README.md`); guiding (plan 3) built against a simulated star, host-tested; 4500 and the image wiring (plan 4) not started. Evidence and spec done (`docs/validation/guider-*.md`), build plans next (`docs/superpowers/plans/2026-12-08-guider-daemon-{server-and-mount,guiding,on-unit}.md`). Not started: the rest of the imager (4700, 4701, 4800). The serial bridge (4030, 4040) is parked until the guider is replaced, because the guider holds the mount line exclusively (`docs/superpowers/specs/2026-12-07-serial-bridge-parked.md`).
 

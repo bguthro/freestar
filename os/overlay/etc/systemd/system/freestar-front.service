@@ -1,0 +1,34 @@
+[Unit]
+Description=Freestar: the front for TCP 4700 on 4705 (signed handshake and rpc1 encryption for outside clients)
+# It relays to the stock imager on 127.0.0.1:4700, so it starts after the stock world. It binds 0.0.0.0, so it
+# needs no interface up. Its config and key are read under /home/pi.
+After=freestar-stock-world.service home-pi.mount local-fs.target
+
+[Service]
+# Type=notify: READY=1 comes after 4705 is bound, so the redirect below is added only once the front can take
+# what it sends. With no usable public key the front exits before that (fail closed), the redirect is never
+# added, and 4700 stays direct to the stock imager.
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=30
+# Unprivileged and with no capability: port 4705 is above 1024. It only connects to 127.0.0.1:4700.
+User=pi
+NoNewPrivileges=yes
+ProtectSystem=full
+# Its config is read from /home/pi/freestar/front.json; nothing is written.
+ExecStart=/usr/lib/freestar/freestar-front
+# The iptables-legacy redirect of outside TCP 4700 to 4705 lives in these hooks, not in the daemon: "+" runs
+# them as root while the daemon stays pi, and ExecStopPost runs after every stop, crash or failed start, so the
+# rule exists only while the front runs (otherwise outside clients would be sent to a closed port). Loopback
+# 4700 is never redirected. Rollback: systemctl stop freestar-front.
+ExecStartPost=+/usr/lib/freestar/front-redirect.sh add
+ExecStopPost=+/usr/lib/freestar/front-redirect.sh del
+# It must come back after a crash and never give up, but a crash loop must not flood the journal.
+Restart=always
+RestartSec=2
+StartLimitIntervalSec=0
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=40
+
+[Install]
+WantedBy=multi-user.target
