@@ -10,11 +10,9 @@
 use crate::mount::Mount;
 use crate::protocol::Request;
 use crate::server::{ConnInfo, Failure, Handler, Hub, Success};
-use rsa::pkcs1::DecodeRsaPublicKey;
-use rsa::pkcs1v15::{Signature, VerifyingKey};
-use rsa::pkcs8::DecodePublicKey;
-use rsa::signature::Verifier;
 use rsa::RsaPublicKey;
+pub use seestar_crypto::parse_public_key;
+use seestar_crypto::new_challenge;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -214,19 +212,6 @@ fn first_object(params: &Value) -> Option<&serde_json::Map<String, Value>> {
     }
 }
 
-/// A public key from PEM text: `BEGIN PUBLIC KEY` (SPKI) or `BEGIN RSA PUBLIC KEY` (PKCS#1). None for anything else.
-pub fn parse_public_key(pem: &str) -> Option<RsaPublicKey> {
-    RsaPublicKey::from_public_key_pem(pem).or_else(|_| RsaPublicKey::from_pkcs1_pem(pem)).ok()
-}
-
-/// 24 random bytes as base64: 32 characters, like firmware 9.75's challenge.
-fn new_challenge() -> Option<String> {
-    use base64::Engine;
-    let mut b = [0u8; 24];
-    std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).ok()?;
-    Some(base64::engine::general_purpose::STANDARD.encode(b))
-}
-
 impl Control {
     fn get_verify_str(&self, conn: &ConnInfo) -> Result<Success, Failure> {
         if self.0.admission != Admission::Signed {
@@ -259,14 +244,11 @@ impl Control {
 
 impl Bridge {
     fn signature_ok(&self, data: &str, sign_b64: &str) -> bool {
-        use base64::Engine;
-        let Some(key) = self.key.clone() else {
+        let Some(key) = self.key.as_ref() else {
             crate::warn_once("signed-nokey", "admission is \"signed\" but guider.json has no usable \"public_key\": no client can verify");
             return false;
         };
-        let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(sign_b64.trim()) else { return false };
-        let Ok(sig) = Signature::try_from(raw.as_slice()) else { return false };
-        VerifyingKey::<sha1::Sha1>::new(key).verify(data.as_bytes(), &sig).is_ok()
+        seestar_crypto::signature_ok(key, data, sign_b64)
     }
 }
 
