@@ -48,7 +48,8 @@ pub(crate) enum Act {
 const MAX_WRITE_THROUGH: usize = 8;
 /// Requests held behind write-throughs; one more closes the client (room for heartbeats over a 10 s wait).
 const MAX_HELD: usize = 64;
-/// Requests `freestar-system` has not answered yet, kept to resend to stock if it is lost; the oldest is forgotten.
+/// Requests `freestar-system` has not answered yet, kept to resend to stock if it is lost and to recognise its replies;
+/// while this many wait, further ones go to stock.
 const MAX_INFLIGHT: usize = 64;
 /// Timed-out write-throughs whose late stock reply is still to be dropped; the oldest is forgotten.
 const MAX_LATE: usize = 16;
@@ -79,8 +80,9 @@ struct Inner {
     pending: HashMap<String, WriteThrough>,
     /// Held requests and their ids' JSON texts, oldest first.
     held: VecDeque<(Vec<String>, String)>,
-    /// Requests sent to `freestar-system` and not yet answered: the id's JSON text and the request.
-    inflight: VecDeque<(String, String)>,
+    /// Requests sent to `freestar-system` and not yet answered: the JSON texts of the ids still unanswered (one for an
+    /// object, each element's for a batch) and the request.
+    inflight: VecDeque<(Vec<String>, String)>,
     /// Timed-out write-throughs: id's JSON text and method.
     late: VecDeque<(String, String)>,
     /// Stock-bound requests of write-through methods not yet answered: id's JSON text and method, one entry each.
@@ -244,16 +246,14 @@ impl Dispatch {
     }
 
     fn to_system(&self, g: &mut Inner, text: &str, acts: &mut Vec<Act>) {
-        let tracked = match ids_of(&parse(text)).into_iter().next() {
-            Some(id) => {
-                if g.inflight.len() == MAX_INFLIGHT {
-                    g.inflight.pop_front();
-                }
-                g.inflight.push_back((id, text.to_owned()));
-                true
+        let ids = ids_of(&parse(text));
+        let tracked = !ids.is_empty();
+        if tracked {
+            if g.inflight.len() == MAX_INFLIGHT {
+                return self.stock_bound(g, text, acts);
             }
-            None => false,
-        };
+            g.inflight.push_back((ids, text.to_owned()));
+        }
         let System::Up(s) = &mut g.system else { return self.stock_bound(g, text, acts) };
         if let Err(e) = write_line(s, text) {
             self.lose(g, acts, &format!("write failed: {e}"));
@@ -312,19 +312,41 @@ impl Dispatch {
         acts
     }
 
-    /// A line from `freestar-system`: answered requests are forgotten, and the line goes to the client. A reply to a
-    /// write-through completes it once delivered (`Act::Complete`).
+    /// A line from `freestar-system`. While it is up, events (no id) go to the client, and so does a reply (an object,
+    /// or an array of element replies) whose ids are all awaited; those ids are forgotten, and a reply to a write-through
+    /// completes it once delivered (`Act::Complete`). Anything else is dropped: once `freestar-system` is lost, stock
+    /// answers the resent requests, so a reply it had already sent must not reach the client as well.
     pub(crate) fn system_line(&self, line: &str) -> Vec<Act> {
-        let mut acts = vec![Act::Deliver(line.to_owned())];
         let v = parse(line);
         let ids = ids_of(&v);
-        if !ids.is_empty() {
-            let mut g = self.lock();
-            g.inflight.retain(|(i, _)| !ids.contains(i));
-            if let (Some(id), Some(method)) = (ids.first().filter(|_| v.is_object()), v.get("method").and_then(Value::as_str)) {
-                if g.pending.get(id).is_some_and(|w| w.at_system && w.method == method) {
-                    acts.push(Act::Complete(id.clone(), method.to_owned()));
-                }
+        let mut g = self.lock();
+        let drop = |why: &str| {
+            let first = match &v {
+                Value::Array(a) => a.first().unwrap_or(&Value::Null),
+                _ => &v,
+            };
+            let method = first.get("method").and_then(Value::as_str).unwrap_or("-");
+            let id = ids.first().map_or("-", String::as_str);
+            eprintln!("<7>freestar-front: {} dropped a freestar-system line (method {method}, id {id}): {why}", self.peer);
+            Vec::new()
+        };
+        if !matches!(g.system, System::Up(_)) {
+            return drop("no longer in use for this client");
+        }
+        if ids.is_empty() {
+            return vec![Act::Deliver(line.to_owned())];
+        }
+        if !ids.iter().all(|i| g.inflight.iter().any(|(r, _)| r.contains(i))) {
+            return drop("not a reply to a request it was sent");
+        }
+        for (r, _) in g.inflight.iter_mut() {
+            r.retain(|i| !ids.contains(i));
+        }
+        g.inflight.retain(|(r, _)| !r.is_empty());
+        let mut acts = vec![Act::Deliver(line.to_owned())];
+        if let (Some(id), Some(method)) = (ids.first().filter(|_| v.is_object()), v.get("method").and_then(Value::as_str)) {
+            if g.pending.get(id).is_some_and(|w| w.at_system && w.method == method) {
+                acts.push(Act::Complete(id.clone(), method.to_owned()));
             }
         }
         acts
@@ -383,8 +405,9 @@ impl Dispatch {
         } else {
             let method = key.as_ref().map(|k| k.1.as_str());
             let system_up = matches!(g.system, System::Up(_));
+            let room = g.inflight.len() < MAX_INFLIGHT;
             let wt = g.pending.get_mut(&id).filter(|w| !w.at_system && method.is_none_or(|m| m == w.method))?;
-            if v.get("code").and_then(Value::as_i64) == Some(0) && system_up {
+            if v.get("code").and_then(Value::as_i64) == Some(0) && system_up && room {
                 // complete only once freestar-system's reply has reached the client (system_line, or lose); an
                 // answer not in time counts as losing freestar-system (expire)
                 wt.at_system = true;
@@ -496,3 +519,7 @@ fn take(list: &mut VecDeque<(String, String)>, key: &(String, String)) -> bool {
         None => false,
     }
 }
+
+#[cfg(test)]
+#[path = "dispatch_tests.rs"]
+mod tests;
