@@ -16,7 +16,13 @@ path = "src/main.rs"
 [dependencies]
 freestar-sdnotify = { path = "../sdnotify" }
 serde_json = { version = "1", features = ["preserve_order"] }
-# signed bridge admission: verify SHA1withRSA signatures (audited RustCrypto, pure Rust, no C)
+# signed bridge admission: challenge and SHA1withRSA check live in the shared crate
+seestar-crypto = { path = "../seestar-crypto" }
+# the bridge holds an RsaPublicKey (audited RustCrypto, pure Rust, no C)
+rsa = { version = "0.9", default-features = false, features = ["std", "pem"] }
+
+[dev-dependencies]
+# the bridge tests sign challenges with a test key
 rsa = { version = "0.9", default-features = false, features = ["std", "pem", "sha1"] }
 sha1 = "0.10"
 base64 = "0.22"
