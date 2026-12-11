@@ -15,7 +15,8 @@ answers a 4700 method.
 
 The owner asked to proceed from the roadmap without a design discussion. These are my calls:
 
-1. **Solver: olive-solve (Rust tetra3) with sycamore-extract for star detection**, built into a Freestar crate. Not
+1. **Solver: olive-solve (Rust tetra3), using its own built-in star extractor**, built into a Freestar crate. (sycamore-extract
+   is not needed: olive-solve's `tetra3` crate carries an extractor behind its default `extractor` feature.) Not
    astrometry.net. Reasons:
    - The stock imager does not run astrometry.net. The v3.5.0 firmware has no `astrometry-engine` and no index files;
      it ships `libstar_detection.so` and solve code inside `zwoair_imager` (READ, file and function names only). The
@@ -48,7 +49,7 @@ The owner asked to proceed from the roadmap without a design discussion. These a
 | StellarSolver | wraps astrometry.net internals with a Qt dependency |
 | zodiacal, arcsec (Rust, astrometry.net method) | young and unproven |
 | other Rust tetra3 ports | no advantage over olive-solve, which is already tested |
-| cedar-detect (star detection) | FSL-1.1, not free for commercial use; sycamore-extract instead |
+| cedar-detect (star detection) | FSL-1.1, not free for commercial use; olive-solve's own extractor instead |
 
 "A reason to look elsewhere" is defined by the proof: if G3 fails on the saved frames, or hinted solving cannot cover the
 cases the app needs, ASTAP is evaluated next (`docs/research/deferred.md`).
@@ -93,10 +94,11 @@ cases the app needs, ASTAP is evaluated next (`docs/research/deferred.md`).
     `XPIXSZ`). The site keys are never read into memory beyond skipping them.
   - `luma`: Bayer to a single luminance plane, 2 × 2 binned (960 × 540 portrait), which is enough for star centroids and
     four times less work.
-  - `extract`: sycamore-extract on that plane; brightest *N* centroids (start at 60, as in the reuse test).
+  - `extract`: olive-solve's extractor on that plane; brightest *N* centroids (start at 60, as in the reuse test).
   - `tiles`: the tiling scheme and the tile index; load the tile for a hint.
-  - `solve`: olive-solve's `tetra3` with the field width estimate from `FOCALLEN` and `XPIXSZ` (fallback 0.71 degrees)
-    and the hint; then verification.
+  - `solve`: olive-solve's `tetra3` with the field width estimate from `FOCALLEN` and `XPIXSZ` (fallback 0.71 degrees);
+    then verification. The hint chooses the tile only: tetra3's `attitude_hint` is a full attitude (including roll),
+    which a frame header cannot give, so it is not used.
   - `annotate`: OpenNGC lookup inside the solved field.
   - `freestar-solve`: the command-line tool.
 - `tools/solver/`: the tile builder (Python on the Mac: Gaia DR3 extract, then cedar-solve's database generator), and the
@@ -108,9 +110,9 @@ cases the app needs, ASTAP is evaluated next (`docs/research/deferred.md`).
 ## Constraints carried over
 
 - Clean room: names only from ZWO binaries; no ZWO code, catalogue or capture in the repo.
-- Rust stable, pinned; dependencies vendored; `cargo test --locked` and clippy clean. olive-solve and sycamore-extract are
-  pinned by commit; sycamore needs the pyo3 feature-gate patch (`imager-reuse.md`); the `generator` crate pinned to 0.8.5.
-- Licences: olive-solve and sycamore-extract Apache-2.0; Gaia DR3 CC BY-SA 3.0 IGO and OpenNGC CC BY-SA 4.0, each with
+- Rust stable, pinned; dependencies vendored; `cargo test --locked` and clippy clean. olive-solve is
+  pinned by commit; the `generator` crate pinned to 0.8.5.
+- Licences: olive-solve Apache-2.0; Gaia DR3 CC BY-SA 3.0 IGO and OpenNGC CC BY-SA 4.0, each with
   attribution in the image and the repo.
 - Releases are packaged with `out/p3i/zImage`; the owner approves each install.
 
