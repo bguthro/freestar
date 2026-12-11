@@ -28,6 +28,11 @@ GAIA_ATTRIBUTION = (
     "Gaia DR3, licensed CC BY-SA 3.0 IGO.\n"
 )
 
+class TileBuildError(Exception):
+    """A tile cannot be built (a refused or empty Gaia answer, too many rows, cedar-solve missing). `main` prints it and
+    exits 1; library callers can catch it."""
+
+
 _TILE_ID = re.compile(r"^n8-(\d{4})$")
 _HEALPIX = None
 
@@ -190,13 +195,13 @@ def query_gaia(ra0: float, dec0: float, log=print) -> list:
             try:
                 result = Gaia.launch_job_async(gaia_pixel_query(pixel)).get_results()
                 break
-            except Exception as e:  # the archive answers HTTP 500 on transient overload
+            except OSError as e:  # the archive answers HTTP 500 on transient overload; requests' errors are OSErrors
                 if attempt == 2:
                     raise
                 log(f"pixel {pixel}: {type(e).__name__}, retrying")
                 time.sleep(10)
         if len(result) == 2000:
-            raise SystemExit(f"pixel {pixel}: Gaia returned exactly 2000 rows; refusing a possibly truncated result")
+            raise TileBuildError(f"pixel {pixel}: Gaia returned exactly 2000 rows; refusing a possibly truncated result")
         kept = in_cone(result, ra0, dec0)
         log(f"pixel {pixel}: {len(result)} stars, {len(kept)} in the cone")
         rows.extend(kept)
@@ -208,7 +213,7 @@ def build_tile(out_dir: Path, tile_id: str, log=print) -> dict:
     try:
         import tetra3
     except ImportError as e:
-        raise SystemExit(
+        raise TileBuildError(
             "cedar-solve (tetra3) is not installed; it needs Python 3.11 (see tools/solver/README.md)"
         ) from e
 
@@ -220,9 +225,9 @@ def build_tile(out_dir: Path, tile_id: str, log=print) -> dict:
     rows = query_gaia(ra0, dec0, log=log)
     t_query = time.monotonic() - t0
     if not rows:
-        raise SystemExit(f"{tile_id}: Gaia returned no stars; refusing an empty tile")
+        raise TileBuildError(f"{tile_id}: Gaia returned no stars; refusing an empty tile")
     if len(rows) > 65535 * 65535 - 1:
-        raise SystemExit(f"{tile_id}: too many rows for uint16 ids")
+        raise TileBuildError(f"{tile_id}: too many rows for uint16 ids")
     log(f"{tile_id}: centre RA {ra0:.4f} Dec {dec0:.4f}, {len(rows)} Gaia stars in {t_query:.0f} s")
 
     with tempfile.TemporaryDirectory(prefix=f"freestar-{tile_id}-") as work:
@@ -260,8 +265,12 @@ def main(argv=None) -> int:
         for t in args.tile:
             tile_number(t)
         tiles = sorted(set(args.tile))
-    for t in tiles:
-        build_tile(args.out, t)
+    try:
+        for t in tiles:
+            build_tile(args.out, t)
+    except TileBuildError as e:
+        print(f"build_tiles: {e}", file=sys.stderr)
+        return 1
     return 0
 
 

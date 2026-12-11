@@ -517,3 +517,66 @@ def test_fetch_deletes_copies_it_cannot_blank(tmp_path):
     assert b"12.3456" not in (tmp_path / "frames" / "Unknown" / "good.fit").read_bytes()
     assert any("deleted 1" in x for x in lines)
     assert json.loads((tmp_path / "frames-index.json").read_text()) == [{"file": "good.fit", "ra_deg": 271.1, "dec_deg": -23.0}]
+
+
+def _fake_gaia(monkeypatch, results):
+    """An astroquery.gaia stand-in whose queries return `results` in turn (an Exception is raised instead)."""
+    import sys
+    import types
+
+    calls = []
+
+    class Job:
+        def __init__(self, r):
+            self.r = r
+
+        def get_results(self):
+            if isinstance(self.r, Exception):
+                raise self.r
+            return self.r
+
+    class Gaia:
+        ROW_LIMIT = 0
+
+        @staticmethod
+        def launch_job_async(query):
+            calls.append(query)
+            return Job(results.pop(0))
+
+    pkg = types.ModuleType("astroquery")
+    mod = types.ModuleType("astroquery.gaia")
+    mod.Gaia = Gaia
+    monkeypatch.setitem(sys.modules, "astroquery", pkg)
+    monkeypatch.setitem(sys.modules, "astroquery.gaia", mod)
+    monkeypatch.setattr(bt.time, "sleep", lambda s: None)
+    monkeypatch.setattr(bt, "cone_pixels", lambda ra, dec: [5])
+    return calls
+
+
+def test_a_possibly_truncated_gaia_answer_is_a_tile_build_error_not_a_system_exit(monkeypatch):
+    _fake_gaia(monkeypatch, [[{"ra": 0.0, "dec": 0.0}] * 2000])
+    with pytest.raises(bt.TileBuildError, match="2000 rows"):
+        bt.query_gaia(0.0, 0.0, log=lambda _: None)
+
+
+def test_the_gaia_retry_covers_network_errors_only(monkeypatch):
+    calls = _fake_gaia(monkeypatch, [OSError("HTTP 500"), OSError("HTTP 500"), []])
+    assert bt.query_gaia(0.0, 0.0, log=lambda _: None) == []
+    assert len(calls) == 3
+    _fake_gaia(monkeypatch, [KeyError("a bug, not the network")])
+    with pytest.raises(KeyError):
+        bt.query_gaia(0.0, 0.0, log=lambda _: None)
+
+
+def test_main_builds_each_named_tile_once_in_order_and_reports_a_build_error(monkeypatch, tmp_path, capsys):
+    built = []
+    monkeypatch.setattr(bt, "build_tile", lambda out, t, log=print: built.append(t))
+    assert bt.main(["--out", str(tmp_path), "--tile", "n8-0009", "n8-0003", "n8-0009"]) == 0
+    assert built == ["n8-0003", "n8-0009"]
+
+    def boom(out, t, log=print):
+        raise bt.TileBuildError(f"{t}: Gaia returned no stars")
+
+    monkeypatch.setattr(bt, "build_tile", boom)
+    assert bt.main(["--out", str(tmp_path), "--tile", "n8-0003"]) == 1
+    assert "no stars" in capsys.readouterr().err
