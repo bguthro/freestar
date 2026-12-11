@@ -14,7 +14,7 @@ pub mod time;
 /// The files the handlers read.
 #[derive(Clone, Debug)]
 pub struct Paths {
-    /// `pi_get_time`'s `time_zone`, sent raw.
+    /// `pi_get_time`'s `time_zone`, sent without its trailing line end.
     pub timezone: PathBuf,
     /// `need_reboot` is true while this exists.
     pub reboot_marker: PathBuf,

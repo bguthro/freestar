@@ -202,18 +202,25 @@ fn pi_get_time_on_the_system_clock_is_now() {
 }
 
 #[test]
-fn pi_get_time_sends_the_timezone_file_raw_with_its_newline() {
-    for tz in [&b"Asia/Shanghai\n"[..], b"America/New_York", b"\n", b"Europe/Paris\r\n"] {
+fn pi_get_time_strips_the_timezone_files_trailing_line_end_as_stock_does() {
+    // stock strips the trailing newline (seen on the unit 2026-12-10); leading and interior characters stay
+    for (tz, want) in [
+        (&b"Asia/Shanghai\n"[..], "Asia/Shanghai"),
+        (b"Europe/Paris\r\n", "Europe/Paris"),
+        (b"America/New_York", "America/New_York"),
+        (b" Etc/GMT+5 x\n", " Etc/GMT+5 x"),
+    ] {
         let v = ask(&router(&paths(Some(tz))), "pi_get_time", None);
         assert_eq!(v["code"], 0, "{tz:?}");
-        assert_eq!(v["result"]["time_zone"], json!(std::str::from_utf8(tz).unwrap()), "{tz:?}");
+        assert_eq!(v["result"]["time_zone"], json!(want), "{tz:?}");
     }
 }
 
 #[test]
 fn pi_get_time_is_207_when_the_timezone_file_is_missing_or_empty() {
     let entry = answers(&raw()).into_iter().find(|(n, _)| n == "pi_get_time").unwrap().1;
-    for p in [paths(None), paths(Some(b""))] {
+    // a file holding only a line end is empty once stripped
+    for p in [paths(None), paths(Some(b"")), paths(Some(b"\n")), paths(Some(b"\r\n"))] {
         let v = ask(&router(&p), "pi_get_time", None);
         assert_eq!((&v["error"], &v["code"]), (&json!("fail to operate"), &json!(207)));
         check_reply("pi_get_time", &entry, &v);

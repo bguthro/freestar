@@ -76,9 +76,9 @@ same values.
   - The first six are integers from the system clock in local time.
   - `year` is the full year, such as 2026.
   - `mon` runs from 1 to 12.
-  - `time_zone` is the raw contents of `/etc/timezone`, probably including its trailing newline (to confirm on the unit). The stock
-    socket framing strips line feeds from the whole reply line.
-  - When `/etc/timezone` cannot be read or is empty, the reply is error 207 `fail to operate`, with no result.
+  - `time_zone` is the contents of `/etc/timezone` with its trailing newline (and any carriage return) stripped, as stock does
+    (confirmed on the unit 2026-12-10 by the parity harness). Leading and interior characters are kept.
+  - When `/etc/timezone` cannot be read or is empty once stripped, the reply is error 207 `fail to operate`, with no result.
 
   READ `pi_get_time` @0x00078e3c. The names of the first four members were resolved from the binary's string table.
 - **`get_power_supply`.** Always the error reply: code 210 `not supported`, with no result. READ `get_power_supply` @0x00050570.
