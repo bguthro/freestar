@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Star extraction on the binned luminance plane, with olive-solve's extractor.
+
+use ndarray::Array2;
+use tetra3::{CentroidResult, ExtractOptions, Extractor};
+
+/// One star in **original** frame pixels: x right, y down, 0-based, pixel centres at integers.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Star {
+    pub x: f64,
+    pub y: f64,
+    pub flux: f64,
+}
+
+/// Centroids on the binned plane as `(y, x)`, brightest first, at most `max_stars`, exactly as the extractor gives
+/// them: the edge convention, where binned pixel `i` spans `i .. i + 1` and its centre is `i + 0.5`. This is the
+/// convention tetra3's solver expects (it takes the image centre as `width / 2`), so these go to it unchanged.
+pub fn extract_binned(plane: &Array2<f32>, max_stars: usize) -> Vec<(f64, f64)> {
+    centroids(plane, max_stars).iter().map(|c| (c.y, c.x)).collect()
+}
+
+/// Stars in original frame pixels, brightest first, at most `max_stars`.
+pub fn extract_stars(plane: &Array2<f32>, max_stars: usize) -> Vec<Star> {
+    centroids(plane, max_stars)
+        .iter()
+        .map(|c| Star { x: to_original(c.x), y: to_original(c.y), flux: c.sum })
+        .collect()
+}
+
+/// An edge-convention binned coordinate to an original pixel coordinate (centres at integers): binned centre
+/// `x_bin = x_edge - 0.5`, then `x_orig = 2 * x_bin + 0.5`, since binned pixel `i` covers original pixels `2i` and
+/// `2i + 1`.
+fn to_original(edge: f64) -> f64 {
+    2.0 * (edge - 0.5) + 0.5
+}
+
+/// The extractor's centroids, brightest first (it sorts by sum and truncates to `max_returned`).
+fn centroids(plane: &Array2<f32>, max_stars: usize) -> Vec<CentroidResult> {
+    let options = ExtractOptions {
+        sigma: 3.0,
+        max_area: Some(200),
+        min_area: Some(3),
+        max_returned: Some(max_stars),
+        ..Default::default()
+    };
+    Extractor::new().extract(plane, options).centroids
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tiny deterministic generator: a 64-bit LCG with Box-Muller for normal deviates.
+    struct Rng(u64);
+
+    impl Rng {
+        fn uniform(&mut self) -> f64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((self.0 >> 11) as f64 + 0.5) / (1u64 << 53) as f64
+        }
+
+        fn normal(&mut self) -> f64 {
+            let (u1, u2) = (self.uniform(), self.uniform());
+            (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos()
+        }
+    }
+
+    /// Binned positions `(x, y)`, centre-at-integer, and peaks; off-integer so a half-pixel slip shows.
+    const STARS: [(f64, f64, f64); 5] = [
+        (123.3, 401.7, 2000.0),
+        (700.6, 88.2, 1500.0),
+        (480.45, 270.85, 1000.0),
+        (215.8, 150.35, 800.0),
+        (860.2, 460.6, 600.0),
+    ];
+
+    /// A 540 × 960 plane: noise (mean 100, sigma 5) plus five Gaussian stars (sigma 1.5).
+    fn synthetic_plane() -> Array2<f32> {
+        let mut rng = Rng(0x5eed_f00d);
+        let mut plane = Array2::<f32>::zeros((540, 960));
+        for ((y, x), v) in plane.indexed_iter_mut() {
+            let mut value = 100.0 + 5.0 * rng.normal();
+            for &(sx, sy, peak) in &STARS {
+                let r2 = (x as f64 - sx).powi(2) + (y as f64 - sy).powi(2);
+                value += peak * (-r2 / (2.0 * 1.5 * 1.5)).exp();
+            }
+            *v = value as f32;
+        }
+        plane
+    }
+
+    #[test]
+    fn finds_synthetic_stars() {
+        let plane = synthetic_plane();
+
+        let binned = extract_binned(&plane, 10);
+        assert_eq!(binned.len(), 5, "{binned:?}");
+        for (&(y, x), &(sx, sy, _)) in binned.iter().zip(&STARS) {
+            assert!((x - (sx + 0.5)).abs() < 0.3 && (y - (sy + 0.5)).abs() < 0.3, "({y}, {x}) vs ({sy}, {sx})");
+        }
+
+        let stars = extract_stars(&plane, 10);
+        assert_eq!(stars.len(), 5, "{stars:?}");
+        for (star, &(sx, sy, _)) in stars.iter().zip(&STARS) {
+            let (ex, ey) = (2.0 * sx + 0.5, 2.0 * sy + 0.5);
+            assert!((star.x - ex).abs() < 0.6 && (star.y - ey).abs() < 0.6, "{star:?} vs ({ex}, {ey})");
+        }
+        assert!(stars.windows(2).all(|w| w[0].flux >= w[1].flux), "{stars:?}");
+    }
+
+    #[test]
+    fn caps_star_count() {
+        let plane = synthetic_plane();
+        assert_eq!(extract_stars(&plane, 3).len(), 3);
+        assert_eq!(extract_binned(&plane, 3).len(), 3);
+    }
+
+    #[test]
+    fn blank_plane_has_no_stars() {
+        let plane = Array2::<f32>::from_elem((540, 960), 100.0);
+        assert!(extract_stars(&plane, 10).is_empty());
+        assert!(extract_binned(&plane, 10).is_empty());
+    }
+}
