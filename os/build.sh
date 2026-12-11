@@ -99,6 +99,16 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         "$1"/usr/lib/freestar/freestar-front
       install -m 0755 /build/rust-system/armv7-unknown-linux-gnueabihf/release/freestar-system \
         "$1"/usr/lib/freestar/freestar-system
+      # The plate solver: a command, not a service. Its tiles live on /boot/Image, not in the image.
+      install -m 0755 /build/rust-solver/armv7-unknown-linux-gnueabihf/release/freestar-solve \
+        "$1"/usr/lib/freestar/freestar-solve
+      # olive-solve (Apache-2.0) wants its LICENSE and NOTICE with the binary; OpenNGC (CC BY-SA 4.0) its attribution.
+      install -D -m 0644 /daemons/solver/licenses/olive-solve-LICENSE.md \
+        "$1"/usr/share/doc/freestar-solver/LICENSE.md
+      install -D -m 0644 /daemons/solver/licenses/olive-solve-NOTICE \
+        "$1"/usr/share/doc/freestar-solver/NOTICE
+      install -D -m 0644 /daemons/solver/data/OPENNGC-LICENSE.md \
+        "$1"/usr/share/doc/freestar-solver/OPENNGC-LICENSE.md
       # The method classification, read by freestar-system and freestar-front alike.
       install -D -m 0644 /daemons/system/classification.json \
         "$1"/usr/share/freestar/system-classification.json

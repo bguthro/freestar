@@ -15,6 +15,7 @@ in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main
 | [`image-filer/`](image-filer/README.md) | the imager's album and file socket | TCP 4801 | built, host-tested, run on the unit 2026-12-07 (log upload from the app not exercised) |
 | [`front/`](front/README.md) | the imager's signed handshake and `rpc1` encryption on 4700 (relays to the stock imager) | TCP 4705 (outside 4700 redirected to it) | built, host-tested, not on the unit |
 | [`system/`](system/README.md) | the imager's system methods that Freestar answers or refuses (stage 1; fed by the front) | TCP 4706, loopback only | built and host-tested (getters, time, `set_setting` write-through), in the image as `freestar-system.service`, not on the unit |
+| [`solver/`](solver/README.md) | none (a command, not a daemon): `freestar-solve` plate-solves saved frames against tiles in `/boot/Image/freestar/solver/` | none | built and host-tested, in the image as `/usr/lib/freestar/freestar-solve` (no service), not on the unit |
 
 `freestar-system.service` starts after the stock world and sends READY only once it has seeded its write-through
 values from the stock imager. The front `Wants=` it without waiting for it, and sends every method to the stock
