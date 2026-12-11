@@ -303,18 +303,24 @@ def test_report_has_no_coordinates():
     assert not any(f"f{i}" in text for i in range(5))  # no file names either
 
 
-def test_solve_field_command(tmp_path):
-    cmd = cmp.solve_field_cmd(Path("/x/a.fit"), 271.1, -23.0, tmp_path)
-    assert cmd[0] == "solve-field"
-    joined = " ".join(cmd)
-    for part in (
-        "--no-plots --overwrite --scale-units degwidth --scale-low 0.6 --scale-high 0.85 --downsample 2 "
-        "--cpulimit 60 --ra 271.1 --dec -23.0 --radius 5",
-        f"--dir {tmp_path}",
-        "--new-fits none",
-    ):
-        assert part in joined
-    assert cmd[-1] == "/x/a.fit"
+def test_size_hint_from_field_width():
+    lo, hi = cmp.arcsec_per_pixel_range(1080)
+    assert lo == pytest.approx(0.6 * 3600 / 1080) and hi == pytest.approx(0.85 * 3600 / 1080)
+
+
+def test_extract_stars_finds_brightest_in_original_pixels():
+    np = pytest.importorskip("numpy")
+    pytest.importorskip("sep")
+    rng = np.random.default_rng(1)
+    img = rng.normal(1000.0, 10.0, (1920, 1080))
+    yy, xx = np.mgrid[0:1920, 0:1080]
+    spots = [(200.5, 300.5, 5000.0), (800.5, 1500.5, 20000.0), (540.5, 960.5, 10000.0)]
+    for x, y, peak in spots:
+        img += peak * np.exp(-((xx - x) ** 2 + (yy - y) ** 2) / (2 * 2.0**2))
+    stars = cmp.extract_stars(img.astype(np.uint16), limit=2)
+    assert len(stars) == 2
+    assert stars[0] == pytest.approx((800.5, 1500.5), abs=0.3)
+    assert stars[1] == pytest.approx((540.5, 960.5), abs=0.3)
 
 
 def test_fetch_copies_blanks_and_indexes(tmp_path):
@@ -363,8 +369,6 @@ def test_fetch_blanks_even_when_copy_fails(tmp_path):
 
 
 def test_reference_writes_expected(tmp_path):
-    import subprocess
-
     frames = tmp_path / "frames"
     frames.mkdir()
     (frames / "a.fit").write_bytes(_header(SITE_HEADER))
@@ -372,19 +376,19 @@ def test_reference_writes_expected(tmp_path):
     (frames / "c.fit").write_bytes(_header(SITE_HEADER[:5]))  # no RA/DEC: no hint, not run
     calls = []
 
-    def run(cmd, **kw):
-        calls.append(cmd)
-        if cmd[0] == "solve-field" and cmd[-1].endswith("a.fit"):
-            outdir = Path(cmd[cmd.index("--dir") + 1])
-            (outdir / "a.wcs").write_text("wcs")
-        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    def solve(path, ra, dec):
+        calls.append((path.name, ra, dec))
+        return (1.25, 2.5) if path.name == "a.fit" else None
 
     out = tmp_path / "expected.json"
-    cmp.reference(frames, out, runner=run, centre=lambda wcs: (1.25, 2.5))
+    lines = []
+    results = cmp.reference(frames, out, solve=solve, log=lines.append)
     assert json.loads(out.read_text()) == {"a.fit": {"ra_deg": 1.25, "dec_deg": 2.5}, "b.fit": None, "c.fit": None}
-    assert [c[-1].rsplit("/", 1)[-1] for c in calls] == ["a.fit", "b.fit"]
+    assert calls == [("a.fit", 271.1, -23.0), ("b.fit", 271.1, -23.0)]
+    assert [s for s, _ in results] == [True, False]
+    assert not any("271.1" in x or "1.25" in x or "a.fit" in x for x in lines)
 
-    cmp.reference(frames, out, runner=run, centre=lambda wcs: (1.25, 2.5), solved_only=True)
+    cmp.reference(frames, out, solve=solve, solved_only=True, log=lines.append)
     assert json.loads(out.read_text()) == {"a.fit": {"ra_deg": 1.25, "dec_deg": 2.5}}
 
 

@@ -90,15 +90,15 @@ SCRATCH holds real frames and positions: keep it outside git (the session scratc
 
 ### Setup
 
-    brew install astrometry-net
+Nothing beyond the `solver` extra. astrometry.net comes from the PyPI package
+[`astrometry`](https://github.com/neuromorphicsystems/astrometry) (4.3.0, GPL-3.0, astrometry.net's solver with
+prebuilt wheels, Python 3.11 to 3.13), and star extraction from `sep`. Homebrew's `astrometry-net` is not used: on an
+Intel Mac it builds its dependencies from source and upgrades shared packages.
 
-Then put the index files 4107 to 4110 (index quads for fields of about 22 to 85 arcmin) into Homebrew's astrometry
-data directory. That directory is the `add_path` line in `$(brew --prefix astrometry-net)/etc/astrometry.cfg`
-(`$(brew --prefix astrometry-net)/data`):
-
-    for n in 4107 4108 4109 4110; do
-        curl -fO --output-dir "$(brew --prefix astrometry-net)/data" "http://data.astrometry.net/4100/index-$n.fits"
-    done
+The index files are series 4100 scales 7 to 10 (`index-4107.fits` to `index-4110.fits`, quads of about 22 to 85
+arcmin, 334 MB). The package downloads them from data.astrometry.net into `CACHE/4100/` the first time. `--cache`
+picks the directory, and the default is `freestar-astrometry-cache` in the system temporary directory. Keep the
+cache out of the repo.
 
 ### Commands
 
@@ -109,20 +109,25 @@ data directory. That directory is the `add_path` line in `$(brew --prefix astrom
   time, so a second `fetch` copies only new frames. Finally it writes `SCRATCH/frames-index.json`: one
   `{"file", "ra_deg", "dec_deg"}` per frame that has both `RA` and `DEC` (the `--frames-index` input of
   `build_tiles.py`, which ignores `file`).
-- `reference --frames DIR [--out FILE] [--solved-only]`: runs astrometry.net on each frame in `DIR` and in its
-  folders:
+- `reference --frames DIR [--out FILE] [--solved-only] [--cache CACHE]`: solves each frame in `DIR` and in its
+  folders with astrometry.net. Stars come from `sep`, which is independent of freestar-solve's own extractor:
+  - the raw Bayer frame is binned 2×2 into superpixels;
+  - the background is subtracted, and sources are extracted at 5σ;
+  - the 100 brightest are kept, at `2c + 0.5` in original 0-based pixels.
 
-      solve-field --no-plots --overwrite --scale-units degwidth --scale-low 0.6 --scale-high 0.85 --downsample 2 \
-          --cpulimit 60 --ra R --dec D --radius 5 FRAME
+  The solver gets:
+  - `SizeHint`: 0.6 to 0.85° across the 1080-pixel width, which is 2.0 to 2.83″ per pixel;
+  - `PositionHint`: the frame's own `RA`/`DEC`, radius 5°;
+  - a 60 s limit per frame (`logodds_callback`).
 
-  `R` and `D` are the frame's own `RA`/`DEC`. A frame without them is not run and counts as unsolved. Every output
-  goes to a temporary directory (`--dir`), and `--new-fits`, `--corr`, `--rdls`, `--match`, `--index-xyls` and
-  `--solved` are `none`, so nothing is written next to the frames. solve-field's output is captured and dropped,
-  because it prints the field centre. The reference position is the sky position of the image centre, read from the
-  `.wcs` file with astropy (SIP included) at pixel `((IMAGEW - 1) / 2, (IMAGEH - 1) / 2)`. The command writes
-  `{key: {"ra_deg", "dec_deg"} | null}` to `FILE` (default: `expected.json` beside `DIR`) and prints, for each frame,
-  only its number, whether it solved and the time. `--solved-only` leaves out the unsolved frames. That is the form
-  `daemons/solver/tests/end_to_end.rs` reads from `frames/expected.json`, where a `null` entry would fail the test.
+  A frame without `RA`/`DEC` is not run and counts as unsolved. The reference position is the image centre,
+  `((W - 1) / 2, (H - 1) / 2)` in 0-based pixels. The match's WCS treats the star positions it was given as 1-based
+  FITS pixels: matched stars project back onto the 0-based positions with origin 1. So the centre is evaluated with
+  `all_pix2world(..., 1)`. On fixture frame 1, astrometry.net and freestar-solve then agree to 1.9″. The command
+  writes `{key: {"ra_deg", "dec_deg"} | null}` to `FILE` (default: `expected.json` beside `DIR`), and prints for each
+  frame only its number, whether it solved and the time. `--solved-only` leaves out the unsolved frames. That is the
+  form `daemons/solver/tests/end_to_end.rs` reads from `frames/expected.json`, where a `null` entry would fail the
+  test.
 - `run --host H --frames-dir ON_UNIT_DIR --scratch SCRATCH`: over ssh, runs `/usr/lib/freestar/freestar-solve` once
   on `ON_UNIT_DIR/*.fit` and once for each folder below it, on the original frames in place. freestar-solve only reads
   them, and its output carries no header values. The JSON lines, each tagged with its folder as `dir`, go to
