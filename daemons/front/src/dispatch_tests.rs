@@ -259,3 +259,15 @@ fn a_request_nested_ten_deep_reaches_stock() {
     r.d.request(&text);
     assert_eq!(r.stock_line(), text);
 }
+
+#[test]
+fn a_client_id_past_2_pow_32_matches_stocks_reply_which_echoes_it_modulo_2_pow_32() {
+    let r = rig();
+    // stock keeps ids in 32 bits: 4294967299 comes back as 3
+    r.d.request(r#"{"id":4294967299,"method":"set_setting","params":{"lang":"en"}}"#);
+    assert_eq!(r.stock_line(), r#"{"id":4294967299,"method":"set_setting","params":{"lang":"en"}}"#);
+    let reject = r#"{"jsonrpc":"2.0","method":"set_setting","error":"invalid value","code":209,"id":3}"#;
+    let acts = r.d.stock_line(reject).expect("stock's reply is matched to the request");
+    assert!(matches!(&acts[0], Act::Deliver(l) if l == reject), "stock's rejection reaches the client");
+    assert!(r.d.lock().pending.is_empty(), "the write-through is settled, not left to time out");
+}
