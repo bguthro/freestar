@@ -31,6 +31,12 @@ fn solves_real_frame() {
         .collect();
     frames.sort();
     assert!(!frames.is_empty(), "no frames in {}", frames_dir.display());
+    if let Some(e) = expected.as_ref().and_then(|e| e.as_object()) {
+        let names: std::collections::HashSet<String> =
+            frames.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let missing: Vec<&String> = e.iter().filter(|(k, v)| !v.is_null() && !names.contains(*k)).map(|(k, _)| k).collect();
+        assert!(missing.is_empty(), "expected.json lists solved frames that are not in frames/: {missing:?}");
+    }
 
     let opts = RunOptions { tiles_dir: tiles_dir.clone(), ..Default::default() };
     let mut solver = Solver::new(&tiles_dir).expect("tile index");
@@ -81,7 +87,11 @@ fn solves_real_frame() {
             failures.push(format!("{name}: centre off by {:.1}\" (limit {:.1}\")", sep * 3600.0, limit_deg * 3600.0));
         }
     }
-    println!("{tried} frames tried, {skipped} skipped (not in expected.json)");
+    if expected.is_some() {
+        println!("{tried} frames tried, {skipped} skipped (not in expected.json)");
+    } else {
+        println!("{tried} frames tried (no expected.json: header positions, 0.5 degrees)");
+    }
     assert!(tried > 0, "no frames to solve in {}", frames_dir.display());
     assert!(failures.is_empty(), "{failures:#?}");
 }
