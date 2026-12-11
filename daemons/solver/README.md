@@ -29,10 +29,14 @@ Several frames in one call load each tile once; `t_load_ms` carries the load, `t
 One JSON line per frame on stdout.
 
 - Solved: `ok` (`true`), `file`, `ra_deg`, `dec_deg`, `roll_deg`, `fov_deg`, `scale_arcsec_per_px`, `stars`,
-  `matches`, `prob`, `rmse_arcsec`, `tile`, `t_extract_ms`, `t_load_ms`, `t_solve_ms`, and `objects` with
+  `matches`, `prob`, `rmse_arcsec`, `hint_sep_deg`, `tile`, `t_extract_ms`, `t_load_ms`, `t_solve_ms`, and `objects` with
   `--annotate` only.
 - Not solved: `ok` (`false`), `file`, `reason`, `stars`, `tile` (`null` when no tile was chosen), `t_extract_ms`,
   `t_load_ms`, `t_solve_ms`.
+
+`hint_sep_deg` is the distance from the hint to the solved centre. It is not a verdict. On the 594 reference frames, whose hint is the
+mount position in the header, the median is 0.38 degrees and the largest 1.11 (the field's half-diagonal is about 0.73), so a caller
+that trusts its hint can treat a value past about 1.5 as a wrong hint; stock does the same with a threshold tied to the field of view.
 
 A match is reported `ok` only after verification: not mirrored, at least 10 matched stars and a mismatch probability
 at most 1e-6.

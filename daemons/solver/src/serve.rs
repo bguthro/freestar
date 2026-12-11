@@ -185,7 +185,7 @@ mod tests {
 
     /// A blank frame without RA/Dec cards: it reads, then is refused as `no_hint`.
     fn blank_frame(root: &Path, name: &str) -> PathBuf {
-        let cards = vec![card("SIMPLE", "T"), card("BITPIX", "16"), card("NAXIS", "2"), card("NAXIS1", "1080"), card("NAXIS2", "1920"),
+        let cards = [card("SIMPLE", "T"), card("BITPIX", "16"), card("NAXIS", "2"), card("NAXIS1", "1080"), card("NAXIS2", "1920"),
             card("BZERO", "32768")];
         let refs: Vec<&str> = cards.iter().map(String::as_str).collect();
         let p = root.join(name);
