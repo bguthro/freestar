@@ -54,7 +54,7 @@ def test_the_solver_is_a_command_and_a_loopback_service_and_tiles_are_not_in_the
     assert "ConditionPathExists=/boot/Image/freestar/solver/tiles.json" in unit  # no tiles, no service
     assert "User=pi" in unit and "NoNewPrivileges=yes" in unit and "ProtectSystem=strict" in unit
     assert "RestartPreventExitStatus=2" in unit  # a bad config must not loop
-    enabled = build_sh().split("systemctl enable")[1].split("'")[0]
+    enabled = " ".join(part.split("'")[0] for part in build_sh().split("systemctl enable")[1:])  # every enable block
     assert "freestar-solved.service" in enabled
     assert "release/freestar-solved" in build_sh()
     assert "/boot/Image/freestar/solver" not in build_sh()
