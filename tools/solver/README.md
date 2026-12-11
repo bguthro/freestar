@@ -1,4 +1,4 @@
-# Solver tile builder
+# Solver tools
 
 `build_tiles.py` builds the star-database tiles that `freestar-solve` (`daemons/solver`) loads. Each tile is a
 cedar-solve database (`<id>.npz`) built from Gaia DR3 stars brighter than G 12, and it is listed in `tiles.json`
@@ -73,3 +73,77 @@ stars.
 - `tiles.json`: version 1, catalog `Gaia DR3`, mag_limit 12, fov 0.6 to 1.4°, and one entry per tile
   (`id, ra_deg, dec_deg, radius_deg, file`). A rebuilt tile replaces its own entry, and other entries are kept.
 - `GAIA-ATTRIBUTION.txt`: the Gaia DR3 credit (CC BY-SA 3.0 IGO). It ships with the tiles.
+
+## Comparison harness
+
+`compare.py` checks `freestar-solve` against astrometry.net on the frames the Seestar saved. It runs on the Mac.
+
+    cd tools
+    uv run --extra solver python -m solver.compare fetch --host H --out SCRATCH
+    UV_PROJECT_ENVIRONMENT=/some/scratch/venv311 uv run --python 3.11 --extra solver \
+        python -m solver.build_tiles --out SCRATCH/tiles --frames-index SCRATCH/frames-index.json
+    uv run --extra solver python -m solver.compare reference --frames SCRATCH/frames
+    uv run --extra solver python -m solver.compare run --host H --frames-dir /boot/Image/MyWorks --scratch SCRATCH
+    uv run --extra solver python -m solver.compare report --scratch SCRATCH
+
+SCRATCH holds real frames and positions: keep it outside git (the session scratchpad, for example).
+
+### Setup
+
+    brew install astrometry-net
+
+Then put the index files 4107 to 4110 (index quads for fields of about 22 to 85 arcmin) into Homebrew's astrometry
+data directory. That directory is the `add_path` line in `$(brew --prefix astrometry-net)/etc/astrometry.cfg`
+(`$(brew --prefix astrometry-net)/data`):
+
+    for n in 4107 4108 4109 4110; do
+        curl -fO --output-dir "$(brew --prefix astrometry-net)/data" "http://data.astrometry.net/4100/index-$n.fits"
+    done
+
+### Commands
+
+- `fetch --host H --out SCRATCH`: copies `/boot/Image/MyWorks/*/*.fit` (only the `.fit` files one folder down) to
+  `SCRATCH/frames/<folder>/` with `rsync -a -e ssh`. It then blanks the `SITELAT` and `SITELONG` cards in every copy:
+  the value and comment become spaces, the keyword and `= ` stay, every card keeps its 80 bytes, so the file stays
+  valid FITS. The blanking also runs after a failed copy, on whatever arrived. It keeps each file's modification
+  time, so a second `fetch` copies only new frames. Finally it writes `SCRATCH/frames-index.json`: one
+  `{"file", "ra_deg", "dec_deg"}` per frame that has both `RA` and `DEC` (the `--frames-index` input of
+  `build_tiles.py`, which ignores `file`).
+- `reference --frames DIR [--out FILE] [--solved-only]`: runs astrometry.net on each frame in `DIR` and in its
+  folders:
+
+      solve-field --no-plots --overwrite --scale-units degwidth --scale-low 0.6 --scale-high 0.85 --downsample 2 \
+          --cpulimit 60 --ra R --dec D --radius 5 FRAME
+
+  `R` and `D` are the frame's own `RA`/`DEC`. A frame without them is not run and counts as unsolved. Every output
+  goes to a temporary directory (`--dir`), and `--new-fits`, `--corr`, `--rdls`, `--match`, `--index-xyls` and
+  `--solved` are `none`, so nothing is written next to the frames. solve-field's output is captured and dropped,
+  because it prints the field centre. The reference position is the sky position of the image centre, read from the
+  `.wcs` file with astropy (SIP included) at pixel `((IMAGEW - 1) / 2, (IMAGEH - 1) / 2)`. The command writes
+  `{key: {"ra_deg", "dec_deg"} | null}` to `FILE` (default: `expected.json` beside `DIR`) and prints, for each frame,
+  only its number, whether it solved and the time. `--solved-only` leaves out the unsolved frames. That is the form
+  `daemons/solver/tests/end_to_end.rs` reads from `frames/expected.json`, where a `null` entry would fail the test.
+- `run --host H --frames-dir ON_UNIT_DIR --scratch SCRATCH`: over ssh, runs `/usr/lib/freestar/freestar-solve` once
+  on `ON_UNIT_DIR/*.fit` and once for each folder below it, on the original frames in place. freestar-solve only reads
+  them, and its output carries no header values. The JSON lines, each tagged with its folder as `dir`, go to
+  `SCRATCH/freestar.jsonl`, and stderr goes to `SCRATCH/freestar-stderr.txt`. freestar-solve's own exit codes 1 and 2
+  are normal (some frames unsolved). Only an ssh failure stops the command.
+- `report --scratch SCRATCH [--expected FILE]`: prints counts and statistics only, with no positions and no file
+  names:
+  - frames, astrometry.net solves, Freestar solves;
+  - solves within 10″, between 10″ and 1′, and false (more than 1′ from astrometry.net);
+  - Freestar solves where astrometry.net found nothing;
+  - astrometry.net solves Freestar missed, and Freestar failures counted by `reason`;
+  - the separation from astrometry.net (median, max);
+  - `t_solve_ms` (median, 95th percentile, max) over the solves;
+  - `t_load_ms` over the results that loaded a tile;
+  - the header `RA`/`DEC` against the Freestar solve, in arcmin (median, max).
+
+#### Keys
+
+`freestar-solve` reports only a frame's basename. Results are matched by basename. If a basename appears in more than
+one folder, the key is `folder/basename` for each of those frames. `fetch` (the index), `reference` and `run` use the
+same rule.
+
+The tests (`tests/test_solver_tools.py`) build their FITS headers in code and use fake runners, so nothing touches the
+unit or the network.
