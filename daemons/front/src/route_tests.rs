@@ -90,6 +90,16 @@ fn to_stock_overrides_by_name_and_by_group() {
 }
 
 #[test]
+fn to_stock_star_switches_every_method_back_in_one_entry() {
+    let r = routes(SMALL, &["*"]);
+    for m in [r#"{"id":1,"method":"pi_get_time"}"#, r#"{"id":1,"method":"test_connection"}"#,
+              r#"{"id":1,"method":"set_setting","params":{"lang":"en"}}"#] {
+        assert_eq!(r.target(m), Stock, "{m}");
+    }
+    assert!(!r.writes_through("set_setting"));
+}
+
+#[test]
 fn a_missing_malformed_or_wrong_version_file_sends_everything_to_stock() {
     let wrong_version = SMALL.replace("\"version\": 1", "\"version\": 2");
     let no_version = SMALL.replace("\"version\": 1,", "");

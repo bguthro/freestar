@@ -178,7 +178,7 @@ fn parse(text: &str, to_stock: &[String]) -> Result<Table, &'static str> {
             Some("stock" | "front") => None,
             _ => return Err("has an entry with an unknown disposition"),
         };
-        let switched_back = to_stock.iter().any(|t| *t == *name || t.strip_prefix("group:") == Some(group));
+        let switched_back = to_stock.iter().any(|t| t == "*" || *t == *name || t.strip_prefix("group:") == Some(group));
         if let (Some(rule), false) = (rule, switched_back) {
             rules.insert(name.clone(), rule);
         }

@@ -104,7 +104,7 @@ keeps its default, with one log line.
 | `max_clients` | `2` | clients served at once, 1 to 8 |
 | `system` | `"127.0.0.1:4706"` | `freestar-system` (`ip:port`) |
 | `classification` | `"/usr/share/freestar/system-classification.json"` | absolute path of the method classification |
-| `to_stock` | `[]` | methods, or `"group:<name>"` groups, always sent to the stock imager, except `refuse` methods, which the front answers (see Routing) |
+| `to_stock` | `[]` | methods, `"group:<name>"` groups, or `"*"` (everything), always sent to the stock imager, except `refuse` methods, which the front answers (see Routing) |
 
 Without a readable `public_key` the front refuses to start (fail closed): it exits before reporting ready, the redirect
 is never added, and 4700 stays direct to the stock imager. Keys and `front.json` are never committed; the only PEM files
@@ -122,8 +122,7 @@ stops the front and removes the redirect, so outside clients reach the stock ima
 `systemctl disable freestar-front` keeps it off across boots.
 
 To roll back only `freestar-system` (the front then sends every method to stock, refusing `refuse` methods itself), run
-`sudo systemctl stop freestar-system` for this boot only. To keep it off across boots, use `to_stock` with
-`["group:info", "group:time", "group:settings"]` and restart the front. `mask` fails, because the unit file is in
+`sudo systemctl stop freestar-system` for this boot only. To keep it off across boots, put `"*"` in `to_stock` (`["*"]`: every method goes to stock) and restart the front. `mask` fails, because the unit file is in
 `/etc/systemd/system`. `disable` is not enough, because this unit `Wants=` it. See `../README.md`.
 
 ## Building
