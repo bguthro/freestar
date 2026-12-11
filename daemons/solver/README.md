@@ -32,11 +32,12 @@ One JSON line per frame on stdout.
 - Not solved: `ok` (`false`), `file`, `reason`, `stars`, `tile` (`null` when no tile was chosen), `t_extract_ms`,
   `t_load_ms`, `t_solve_ms`.
 
-A match is reported `ok` only after verification: at least 10 matched stars and a mismatch probability at most 1e-6.
+A match is reported `ok` only after verification: not mirrored, at least 10 matched stars and a mismatch probability
+at most 1e-6.
 
 | `reason` | Meaning |
 |---|---|
-| `bad_fits` | not a readable 16-bit, two-axis FITS image (truncated, other `BITPIX`, ...) |
+| `bad_fits` | not a readable 16-bit, two-axis FITS image (truncated, other `BITPIX`, ...), or smaller than 64 pixels on either axis |
 | `no_hint` | no `RA`/`DEC` in the header and no `--hint` |
 | `no_tile` | no tile covers the position |
 | `too_few_stars` | fewer than 8 stars extracted, or too few for the solver |
@@ -45,6 +46,7 @@ A match is reported `ok` only after verification: at least 10 matched stars and 
 | `timeout` | the solver gave up after 5 s |
 | `too_few_matches` | a match with fewer than 10 matched stars, rejected |
 | `improbable` | a match whose mismatch probability is above 1e-6, rejected |
+| `mirrored` | a mirror-image match, rejected: the S50's optics do not mirror the sky |
 
 Exit codes: 0 if every frame solved; 1 if any did not; 2 on a usage error, a missing or unreadable tile index, or any
 `bad_fits` frame.

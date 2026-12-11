@@ -30,6 +30,10 @@ pub const MAX_PROB: f64 = 1e-6;
 pub const FOV_MAX_ERROR_DEG: f64 = 0.2;
 /// The solver gives up after this long.
 pub const SOLVE_TIMEOUT_MS: f64 = 5000.0;
+/// The smallest frame, in pixels on each axis, handed to the extractor; a smaller one is `bad_fits`. olive-solve's
+/// extractor panics on binned planes of 8 × 8 and below (16 × 16 frames) and on a 1-row plane; 32 × 32 frames
+/// (16 × 16 binned) pass. 64 leaves twice that margin; a real frame is 1080 × 1920.
+pub const MIN_FRAME_PX: usize = 64;
 
 /// Whether a match is accepted, and if not, why.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -38,11 +42,14 @@ pub struct Verdict {
     pub reason: Option<&'static str>,
 }
 
-/// Accepts a match only with at least [`MIN_MATCHES`] matched stars and a mismatch probability at most
-/// [`MAX_PROB`]. `_stars` (the stars extracted) is kept for threshold tuning.
-pub fn verify(matches: usize, prob: f64, _stars: usize) -> Verdict {
+/// Accepts a match only if it is not mirrored, has at least [`MIN_MATCHES`] matched stars and a mismatch probability
+/// at most [`MAX_PROB`]. The S50's optics do not mirror the sky, so a mirrored match is a false one. `_stars` (the
+/// stars extracted) is kept for threshold tuning.
+pub fn verify(matches: usize, prob: f64, _stars: usize, mirrored: bool) -> Verdict {
     let reject = |reason| Verdict { accepted: false, reason: Some(reason) };
-    if matches < MIN_MATCHES {
+    if mirrored {
+        reject("mirrored")
+    } else if matches < MIN_MATCHES {
         reject("too_few_matches")
     } else if prob.is_nan() || prob > MAX_PROB {
         reject("improbable")
@@ -187,6 +194,9 @@ impl Solver {
             return failed("no_tile", 0, None, times);
         };
         let tile_id = Some(tile.id.clone());
+        if frame.width < MIN_FRAME_PX || frame.height < MIN_FRAME_PX {
+            return failed("bad_fits", 0, tile_id, times);
+        }
 
         let t0 = Instant::now();
         let plane = bin_bayer(frame);
@@ -239,7 +249,7 @@ impl Solver {
         };
         let matches = solution.matches.unwrap_or(0);
         let prob = solution.prob.unwrap_or(f64::NAN);
-        let verdict = verify(matches, prob, stars);
+        let verdict = verify(matches, prob, stars, solution.is_mirrored);
         if let Some(reason) = verdict.reason.filter(|_| !verdict.accepted) {
             return failed(reason, stars, tile_id, times);
         }
@@ -388,19 +398,25 @@ mod tests {
 
     #[test]
     fn verify_accepts_good() {
-        assert!(verify(25, 1e-9, 60).accepted);
-        assert_eq!(verify(25, 1e-9, 60).reason, None);
+        assert!(verify(25, 1e-9, 60, false).accepted);
+        assert_eq!(verify(25, 1e-9, 60, false).reason, None);
     }
 
     #[test]
     fn verify_rejects_few_matches() {
-        assert_eq!(verify(9, 1e-12, 60), Verdict { accepted: false, reason: Some("too_few_matches") });
+        assert_eq!(verify(9, 1e-12, 60, false), Verdict { accepted: false, reason: Some("too_few_matches") });
     }
 
     #[test]
     fn verify_rejects_improbable() {
-        assert_eq!(verify(30, 1e-3, 60), Verdict { accepted: false, reason: Some("improbable") });
-        assert_eq!(verify(30, f64::NAN, 60).reason, Some("improbable"));
+        assert_eq!(verify(30, 1e-3, 60, false), Verdict { accepted: false, reason: Some("improbable") });
+        assert_eq!(verify(30, f64::NAN, 60, false).reason, Some("improbable"));
+    }
+
+    #[test]
+    fn verify_rejects_mirrored() {
+        // The S50's optics do not mirror the sky, so an opposite-parity match is false however good it looks.
+        assert_eq!(verify(38, 1e-20, 60, true), Verdict { accepted: false, reason: Some("mirrored") });
     }
 
     #[test]
