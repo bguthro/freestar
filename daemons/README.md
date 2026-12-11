@@ -30,7 +30,7 @@ file itself is at `/etc/systemd/system/freestar-system.service`. `disable` does 
 for ever while the stock imager does not answer (`TimeoutStartSec=infinity`). The image installs `system/classification.json`
 as `/usr/share/freestar/system-classification.json`, which both daemons read.
 
-Guider (4030, 4040, 4400): plan 2 built and host-tested, not on the unit (`daemons/guider/README.md`); guiding (plan 3) built against a simulated star, host-tested; 4500 and the image wiring (plan 4) not started. Evidence and spec done (`docs/validation/guider-*.md`), build plans next (`docs/superpowers/plans/2026-12-08-guider-daemon-{server-and-mount,guiding,on-unit}.md`). Not started: the rest of the imager (4700, 4701, 4800). The serial bridge (4030, 4040) is parked until the guider is replaced, because the guider holds the mount line exclusively (`docs/superpowers/specs/2026-12-07-serial-bridge-parked.md`).
+Guider (4030, 4040, 4400): on the unit since release `0.3.1-94` (`docs/validation/guider-on-unit.md`, `daemons/guider/README.md`); guiding (plan 3) built against a simulated star, host-tested; 4500 and the image wiring (plan 4) not started. Evidence and spec done (`docs/validation/guider-*.md`), build plans next (`docs/superpowers/plans/2026-12-08-guider-daemon-{server-and-mount,guiding,on-unit}.md`). Not started: the rest of the imager (4700, 4701, 4800). The serial bridge (4030, 4040) is parked until the guider is replaced, because the guider holds the mount line exclusively (`docs/superpowers/specs/2026-12-07-serial-bridge-parked.md`).
 
 ## Conventions (for the next daemon)
 

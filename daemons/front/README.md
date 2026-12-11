@@ -60,7 +60,10 @@ After decryption and all of the checks above, each request line is routed by the
 - `stock` and `front` methods, and methods the classification does not list, go to the stock imager as before.
 - A batch goes to `freestar-system` only if every element is an `answer` or `refuse` method; any other batch goes to
   stock. A batch is never written through, and never split.
-- **A `refuse` method never reaches the stock imager, on any path.** Whenever a request naming one would go to stock
+- **A `refuse` method never reaches the stock imager through the front, on any path.** The front only sees clients
+  that reach 4700 over the network. Loopback clients go straight to the stock imager. That includes the stock
+  Bluetooth bridge, `air_ble`, which runs under a Freestar boot and, per `docs/CAMERA_SPEC.md`, relays a paired phone's
+  requests to `localhost:4700`. So a paired Bluetooth client is not filtered (`docs/research/deferred.md`). Whenever a request naming one would go to stock
   (a mixed batch, `freestar-system` down, seeding or lost, more than 64 requests waiting on it, or the method listed
   in `to_stock`), the front answers it itself, in the stock reply shape, sealed like any other reply: a single request
   gets its refusal from the classification (the `refuse` entry's first non-zero `reply.codes` and its `reply.errors`

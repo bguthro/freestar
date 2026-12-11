@@ -103,6 +103,12 @@ gain are plain V4L2 controls on the sensor subdev, so manual capture can drive `
 `V4L2_CID_VBLANK` directly, and a raw stacking frame can be taken from `video0` without the ISP at all. Scenery view runs RKAIQ
 auto-exposure; star modes were not traced.
 
+**Which raw node, unresolved.** This trace saw frames on `video0` (`stream_cif_mipi_id0`). The 2026-12-03 notes in
+`kernel-source.md` say the imager held `/dev/video1` (`stream_cif_mipi_id1`). `docs/CAMERA_SPEC.md` (firmware 4.27) says the
+stock app streams from `video1` with 3 buffers, against 4 here. `video0` and `video1` are separate CIF channels (OBSERVED
+2026-12-10). The CIF node opened at start-up as fd 16 may be `video1`. Settling it takes one short trace with names, in an
+owner-approved window, before stage 3 (`docs/research/deferred.md`).
+
 Questions still unanswered: star-mode capture (manual exposure, long frames, whether the ISP is bypassed); the fd 16 node's name; the
 private module ioctls' payloads.
 
