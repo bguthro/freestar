@@ -1,0 +1,59 @@
+# Plate solver on the unit (stage 2)
+
+OBSERVED 2026-12-11 on release `0.3.1-223-ge345e81` (Freestar boot), with the harness in `tools/solver/compare.py`.
+Design: `docs/superpowers/specs/2026-12-11-solver-design.md`. Plan: `docs/superpowers/plans/2026-12-11-solver.md`.
+
+## What was solved
+
+Every frame the Seestar had saved in `/boot/Image/MyWorks`: 611 single 10 s sub-frames (1080 × 1920, IRCUT), plus one file that
+appeared before the second run and is not a frame. They come from three high-galactic-latitude fields. Most of them come from one
+sparse field. None is in the Milky Way.
+
+- `freestar-solve` ran on the unit, on the original frames in place. It only reads them, and its output holds no header values.
+- The reference is astrometry.net: the PyPI `astrometry` package 4.3.0, index series 4100 scales 7 to 10, with stars from `sep`.
+  It ran on the Mac on copies whose `SITELAT`/`SITELONG` cards were blanked.
+- Tiles: Gaia DR3 G < 12, HEALPix nside 8, radius 8.5°.
+  - `n8-0009` covers 591 frames, `n8-0017` covers 10 and `n8-0276` covers 10.
+  - Two of the frames counted under `n8-0276` sit in pixel `n8-0273`. Tile selection picks `n8-0276`, whose cone holds them.
+
+## Results
+
+| | extractor sigma 3 (release 223) | extractor sigma 2 (commit 7896b9d) |
+|---|---|---|
+| astrometry.net solves | 594 | 594 |
+| Freestar solves | 418 | 600 |
+| within 10″ of astrometry.net | 416 (70 %) | **589 (99.2 %)** |
+| 10″ to 1′ | 1 | 1 |
+| false solves (> 1′) | 0 | **0** |
+| Freestar solves with no reference | 1 | 10 |
+| failures | too_few_matches 147, too_few_stars 41, bad_fits 4, no_match 1 | too_few_matches 5, too_few_stars 2, bad_fits 5 |
+| warm `t_solve_ms` median / p95 / max | 1.7 / 4.3 / 7.2 | 4.2 / 6.7 / 13.8 |
+| `t_extract_ms` median | 65 | 65 |
+| tile load (`t_load_ms`), once per tile | about 3.7 s (max 4.5 s) | about 3.7 s (max 4.5 s) |
+
+The sigma 2 column was measured on the unit with a cross-built binary run from `/home/pi`, not from an installed release. The binary was
+removed afterwards. The next release carries sigma 2.
+
+- **Gate G3** asks for at least 95 % of astrometry.net's solves within 10″ and no false solve. Sigma 3 failed it. Sigma 2 passes, with
+  the verification thresholds unchanged: at least 10 matched stars, and a mismatch probability of at most 1e-6. Most sigma 3 failures had
+  7 to 9 matches because too few stars were found. Lowering the match minimum to 8 also reached 546, but sigma 2 kept the stricter test.
+- **Gate G4** asks for a median warm solve under 1 s. It passes: star extraction plus matching is about 70 ms. Loading a tile takes
+  about 3.7 s, once per process and per tile.
+- **Solves with no reference.** The 10 frames that Freestar solved and astrometry.net did not all lie 21 to 24′ from the header
+  pointing. That is the same offset as every solved frame. They are most likely real solves that the reference missed.
+- **Header against solve.** The header `RA`/`DEC` is 22.6′ from the solved centre (median, max 67′). It is the commanded pointing, not
+  the true centre.
+- **The `bad_fits` frames** also failed astrometry.net's reader (`ValueError`). They are cut off or are not single images.
+
+## Running it
+
+- The astrometry.net reference must run each frame in its own process with a hard time limit (`timeout 120`). The first run, one
+  process for all frames, stopped making progress for about 8 hours and was killed. Run per frame, 6 at a time, all 611 frames took
+  about 25 minutes, and no frame hit the limit.
+- One tile build (`n8-0273`) ran for almost 7 hours in cedar-solve's pattern generation, against about 15 minutes for the others. It was
+  killed, and it is not needed: `n8-0276` covers its frames.
+
+## Still open
+
+Night test 2 keeps open: single frames in a dense Milky Way field, 2 s frames, and seeded versus blind timing. A whole-sky tile budget is
+deferred (`docs/research/deferred.md`).

@@ -41,6 +41,10 @@ same frame. Time the solve on the unit.
 Answers: success rate and error on single frames; the faintest catalogue limit needed in a sparse field; seeded (`attitude_hint` from the
 mount) versus blind timing; a tile size and database budget for a whole-sky set of regional databases.
 
+Partly answered 2026-12-11 from the saved frames (`docs/validation/solver-on-unit.md`): single 10 s frames in sparse, high-latitude
+fields solve at 99.2 % of astrometry.net's rate, median error about 1″, with G < 12 tiles of 8.5° radius. Still open: a dense Milky Way
+field, 2 s frames, and seeded versus blind timing.
+
 ## Done
 
 (none yet)
