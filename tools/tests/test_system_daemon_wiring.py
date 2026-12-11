@@ -121,3 +121,6 @@ def test_the_readme_lists_the_system_daemon_and_its_rollback():
     d = (REPO / "daemons" / "README.md").read_text()
     assert "system/README.md" in d and "4706" in d
     assert "freestar-system.service" in d and "systemctl stop freestar-system" in d
+    # rollback across boots is to_stock; mask cannot work (the unit file is in /etc/systemd/system, checked on the unit)
+    assert '"to_stock": ["group:info", "group:time", "group:settings"]' in d
+    assert "systemctl mask freestar-system" not in d

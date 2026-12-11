@@ -22,8 +22,8 @@ imager whenever 4706 does not answer (except `refuse` methods, which the front t
 refusal). Rollback is `to_stock` in `/home/pi/freestar/front.json`:
 `"to_stock": ["group:info", "group:time", "group:settings"]`, then `sudo systemctl restart freestar-front`. Every method
 Freestar answers then goes to stock (the `refuse` methods stay refused), across reboots and release installs, while the
-daemon runs idle. Checked on the unit 2026-12-10 (`docs/validation/system-on-unit.md`). `sudo systemctl stop
-freestar-system` also sends everything to stock, but only until the next boot. `mask` does not work, because the unit
+daemon runs idle. Checked on the unit 2026-12-10 (`docs/validation/system-on-unit.md`).
+`sudo systemctl stop freestar-system` also sends everything to stock, but only until the next boot. `mask` does not work, because the unit
 file itself is at `/etc/systemd/system/freestar-system.service`. `disable` does not work either, because
 `freestar-front.service` `Wants=` the daemon. To bring the daemon back, remove `to_stock` and restart the front; after a
 `stop`, use `sudo systemctl start --no-block freestar-system`. A plain `start` blocks until seeding finishes, which is
