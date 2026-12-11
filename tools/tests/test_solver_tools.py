@@ -424,3 +424,68 @@ def test_run_fails_on_ssh_error(tmp_path):
 
     with pytest.raises(SystemExit):
         cmp.run_remote("scope", "/boot/Image/MyWorks", tmp_path, runner=run)
+
+
+def test_reference_survives_bad_frames(tmp_path):
+    """A truncated file, a solver exception: each is recorded as not solved and the rest still lands in the file."""
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    (frames / "a.fit").write_bytes(_header(SITE_HEADER))
+    (frames / "b.fit").write_bytes(_header(SITE_HEADER)[:1000])  # truncated: no END card
+    (frames / "c.fit").write_bytes(_header(SITE_HEADER))
+    (frames / "d.fit").write_bytes(_header(SITE_HEADER))
+
+    def solve(path, ra, dec):
+        if path.name == "c.fit":
+            raise RuntimeError("sep: internal pixel buffer full in c.fit")
+        return (1.25, 2.5)
+
+    out = tmp_path / "expected.json"
+    lines = []
+    results = cmp.reference(frames, out, solve=solve, log=lines.append)
+    assert json.loads(out.read_text()) == {
+        "a.fit": {"ra_deg": 1.25, "dec_deg": 2.5},
+        "b.fit": None,
+        "c.fit": None,
+        "d.fit": {"ra_deg": 1.25, "dec_deg": 2.5},
+    }
+    assert sum(s for s, _ in results) == 2
+    text = "\n".join(lines)
+    assert "skipped 2 frames: RuntimeError 1, ValueError 1" in text
+    assert "c.fit" not in text and "buffer" not in text and "271.1" not in text
+
+
+def test_reference_writes_what_solved_before_an_interrupt(tmp_path):
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    for n in ("a.fit", "b.fit"):
+        (frames / n).write_bytes(_header(SITE_HEADER))
+
+    def solve(path, ra, dec):
+        if path.name == "b.fit":
+            raise KeyboardInterrupt
+        return (1.25, 2.5)
+
+    out = tmp_path / "expected.json"
+    with pytest.raises(KeyboardInterrupt):
+        cmp.reference(frames, out, solve=solve, solved_only=True, log=lambda _: None)
+    assert json.loads(out.read_text()) == {"a.fit": {"ra_deg": 1.25, "dec_deg": 2.5}}
+
+
+def test_fetch_deletes_copies_it_cannot_blank(tmp_path):
+    import subprocess
+
+    def run(cmd, **kw):
+        d = tmp_path / "frames" / "Unknown"
+        d.mkdir(parents=True)
+        (d / "good.fit").write_bytes(_header(SITE_HEADER) + b"\0" * 2880)
+        (d / "cut.fit").write_bytes(_header(SITE_HEADER)[:1000])  # cut off before END: cannot be blanked safely
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    lines = []
+    cmp.fetch("scope", tmp_path, runner=run, log=lines.append)
+    left = sorted(p.name for p in (tmp_path / "frames").rglob("*.fit"))
+    assert left == ["good.fit"]
+    assert b"12.3456" not in (tmp_path / "frames" / "Unknown" / "good.fit").read_bytes()
+    assert any("deleted 1" in x for x in lines)
+    assert json.loads((tmp_path / "frames-index.json").read_text()) == [{"file": "good.fit", "ra_deg": 271.1, "dec_deg": -23.0}]

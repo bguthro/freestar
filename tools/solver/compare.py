@@ -34,7 +34,7 @@ FALSE_ARCSEC = 60.0
 DIR_MARK = "#freestar-dir "
 
 
-# --- FITS headers ------------------------------------------------------------------------------------------------------
+# --- FITS headers -----------------------------------------------------------------------------------------------------
 
 
 def _cards(header_bytes: bytes):
@@ -100,7 +100,7 @@ def read_ra_dec(header_bytes: bytes):
     return ra, dec
 
 
-# --- Keys and statistics -----------------------------------------------------------------------------------------------
+# --- Keys and statistics ----------------------------------------------------------------------------------------------
 
 
 def sep_arcsec(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
@@ -173,7 +173,7 @@ def summarise(expected: dict, freestar: dict, header: dict) -> dict:
     }
 
 
-# --- fetch -------------------------------------------------------------------------------------------------------------
+# --- fetch ------------------------------------------------------------------------------------------------------------
 
 
 def _local_frames(frames_dir: Path) -> list:
@@ -182,6 +182,27 @@ def _local_frames(frames_dir: Path) -> list:
     found = [("", p.name, p) for p in frames_dir.glob("*.fit")]
     found += [(p.parent.name, p.name, p) for p in frames_dir.glob("*/*.fit")]
     return sorted(found)
+
+
+def blank_all(frames_dir: Path, log=print) -> None:
+    """Blanks the site cards of every frame in frames_dir. A copy that cannot be blanked (cut off before END,
+    unreadable) is deleted, so no copy keeps its site values; one that cannot even be deleted stops the run."""
+    blanked, deleted, stuck = 0, Counter(), 0
+    for _, _, path in _local_frames(frames_dir):
+        try:
+            blank_file(path)
+            blanked += 1
+        except Exception as e:
+            try:
+                path.unlink()
+                deleted[type(e).__name__] += 1
+            except OSError:
+                stuck += 1
+    tally = ", ".join(f"{k} {v}" for k, v in sorted(deleted.items()))
+    note = f"; deleted {sum(deleted.values())} copies that could not be blanked: {tally}" if deleted else ""
+    log(f"blanked the site cards in {blanked} frames{note}")
+    if stuck:
+        raise SystemExit(f"{stuck} copies could be neither blanked nor deleted under {frames_dir}; remove them by hand")
 
 
 def fetch(host: str, out: Path, runner=subprocess.run, source: str = MYWORKS, log=print) -> None:
@@ -198,12 +219,10 @@ def fetch(host: str, out: Path, runner=subprocess.run, source: str = MYWORKS, lo
     try:
         result = runner(cmd)
     finally:
-        local = _local_frames(frames)
-        for _, _, path in local:
-            blank_file(path)
-        log(f"blanked the site cards in {len(local)} frames")
+        blank_all(frames, log=log)
     if result.returncode != 0:
         raise SystemExit(f"rsync exited {result.returncode}")
+    local = _local_frames(frames)
     keys = frame_keys((d, n) for d, n, _ in local)
     index = []
     for d, n, path in local:
@@ -214,7 +233,7 @@ def fetch(host: str, out: Path, runner=subprocess.run, source: str = MYWORKS, lo
     log(f"{len(local)} frames, {len(index)} with RA/DEC; wrote {out / 'frames-index.json'}")
 
 
-# --- reference (astrometry.net) ----------------------------------------------------------------------------------------
+# --- reference (astrometry.net) ---------------------------------------------------------------------------------------
 
 FIELD_WIDTH_DEG = (0.6, 0.85)  # the frame's 1080-pixel width
 POSITION_RADIUS_DEG = 5.0
@@ -296,30 +315,41 @@ def reference(frames_dir: Path, out: Path, solve=None, cache_dir: Path = DEFAULT
     [(solved, seconds)] for the frames it ran. Prints only frame numbers, outcomes and times."""
     local = _local_frames(frames_dir)
     keys = frame_keys((d, n) for d, n, _ in local)
-    expected, results = {}, []
-    for i, (d, n, path) in enumerate(local, 1):
-        key = keys[(d, n)]
-        ra, dec = read_ra_dec(read_header(path))
-        if ra is None or dec is None:
+    expected, results, skipped = {}, [], Counter()
+    try:
+        for i, (d, n, path) in enumerate(local, 1):
+            key = keys[(d, n)]
             expected[key] = None
-            log(f"frame {i}/{len(local)}: no RA/DEC in the header, skipped")
-            continue
-        if solve is None:
-            solve = AstrometrySolver(cache_dir)
-        t0 = time.monotonic()
-        centre = solve(path, ra, dec)
-        dt = time.monotonic() - t0
-        expected[key] = None if centre is None else {"ra_deg": centre[0], "dec_deg": centre[1]}
-        results.append((centre is not None, dt))
-        log(f"frame {i}/{len(local)}: {'solved' if centre is not None else 'not solved'} in {dt:.1f} s")
-    if solved_only:
-        expected = {k: v for k, v in expected.items() if v is not None}
-    Path(out).write_text(json.dumps(expected, indent=1) + "\n")
-    log(f"{sum(s for s, _ in results)} of {len(local)} frames solved; wrote {out}")
+            t0 = time.monotonic()
+            try:
+                ra, dec = read_ra_dec(read_header(path))
+                if ra is None or dec is None:
+                    log(f"frame {i}/{len(local)}: no RA/DEC in the header, skipped")
+                    continue
+                if solve is None:
+                    solve = AstrometrySolver(cache_dir)
+                centre = solve(path, ra, dec)
+            except Exception as e:  # one odd frame (truncated, not 2-D, sep overflow, solver error) must not stop it
+                # Only the class: a message may name the file.
+                skipped[type(e).__name__] += 1
+                log(f"frame {i}/{len(local)}: skipped ({type(e).__name__})")
+                continue
+            dt = time.monotonic() - t0
+            if centre is not None:
+                expected[key] = {"ra_deg": centre[0], "dec_deg": centre[1]}
+            results.append((centre is not None, dt))
+            log(f"frame {i}/{len(local)}: {'solved' if centre is not None else 'not solved'} in {dt:.1f} s")
+    finally:
+        written = {k: v for k, v in expected.items() if v is not None} if solved_only else expected
+        Path(out).write_text(json.dumps(written, indent=1) + "\n")
+        if skipped:
+            tally = ", ".join(f"{k} {v}" for k, v in sorted(skipped.items()))
+            log(f"skipped {sum(skipped.values())} frames: {tally}")
+        log(f"{sum(s for s, _ in results)} of {len(local)} frames solved; wrote {out}")
     return results
 
 
-# --- run (freestar-solve on the unit) ----------------------------------------------------------------------------------
+# --- run (freestar-solve on the unit) ---------------------------------------------------------------------------------
 
 
 def remote_script(frames_dir: str) -> str:
@@ -363,7 +393,7 @@ def load_freestar(path: Path) -> dict:
     return {keys[(x.get("dir", ""), x["file"])]: x for x in items}
 
 
-# --- report ------------------------------------------------------------------------------------------------------------
+# --- report -----------------------------------------------------------------------------------------------------------
 
 
 def report(scratch: Path, expected_path: Path = None, log=print) -> dict:
