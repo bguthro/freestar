@@ -1,13 +1,13 @@
 """Compares freestar-solve with astrometry.net on the frames the Seestar saved.
 
     python -m solver.compare fetch --host H --out SCRATCH
-    python -m solver.compare reference --frames SCRATCH/frames [--out FILE] [--solved-only]
+    python -m solver.compare reference --frames SCRATCH/frames [--out FILE] [--solved-only] [--cache DIR]
     python -m solver.compare run --host H --frames-dir ON_UNIT_DIR --scratch SCRATCH
     python -m solver.compare report --scratch SCRATCH
 
 Privacy: the frames carry the site position in SITELAT and SITELONG. fetch blanks those cards in every copy; nothing
 here reads, prints or logs their values. Header RA/DEC and solved positions go only to files in SCRATCH and to
-solve-field's command line, never to the terminal: the report prints counts, statistics and separations. See README.md.
+astrometry.net's position hint, never to the terminal: the report prints counts, statistics and separations. See README.md.
 """
 import argparse
 import json
@@ -216,34 +216,84 @@ def fetch(host: str, out: Path, runner=subprocess.run, source: str = MYWORKS, lo
 
 # --- reference (astrometry.net) ----------------------------------------------------------------------------------------
 
-
-def solve_field_cmd(path: Path, ra: float, dec: float, outdir: Path) -> list:
-    return [
-        "solve-field", "--no-plots", "--overwrite",
-        "--scale-units", "degwidth", "--scale-low", "0.6", "--scale-high", "0.85",
-        "--downsample", "2", "--cpulimit", "60",
-        "--ra", repr(ra), "--dec", repr(dec), "--radius", "5",
-        "--dir", str(outdir), "--new-fits", "none", "--corr", "none", "--rdls", "none", "--match", "none",
-        "--index-xyls", "none", "--solved", "none",
-        str(path),
-    ]  # fmt: skip
+FIELD_WIDTH_DEG = (0.6, 0.85)  # the frame's 1080-pixel width
+POSITION_RADIUS_DEG = 5.0
+INDEX_SCALES = {7, 8, 9, 10}  # series 4100 index files 4107-4110: quads of about 22 to 85 arcmin
+STAR_LIMIT = 100
+DETECT_SIGMA = 5.0
+CPU_LIMIT_S = 60.0
+DEFAULT_CACHE = Path(tempfile.gettempdir()) / "freestar-astrometry-cache"
 
 
-def wcs_centre(wcs_path: Path):
-    """The sky position of the image centre, from a solve-field .wcs file (SIP kept), in degrees."""
-    from astropy.io import fits
-    from astropy.wcs import WCS
-
-    header = fits.getheader(wcs_path)
-    w = WCS(header)
-    sky = w.pixel_to_world((header["IMAGEW"] - 1) / 2, (header["IMAGEH"] - 1) / 2)
-    return float(sky.ra.deg), float(sky.dec.deg)
+def arcsec_per_pixel_range(width_px: int = 1080):
+    """(lower, upper) original-pixel scale for a field FIELD_WIDTH_DEG wide."""
+    return FIELD_WIDTH_DEG[0] * 3600 / width_px, FIELD_WIDTH_DEG[1] * 3600 / width_px
 
 
-def reference(frames_dir: Path, out: Path, runner=subprocess.run, centre=wcs_centre, solved_only=False, log=print):
-    """Solves each frame with solve-field (the frame's own RA/DEC as the hint) and writes {key: {"ra_deg", "dec_deg"}
-    | None} to OUT (with solved_only, the unsolved frames are left out). Returns [(solved, seconds)] in frame order.
-    solve-field's output is captured and dropped: it prints the field centre."""
+def extract_stars(image, limit: int = STAR_LIMIT) -> list:
+    """The brightest `limit` sources as (x, y) in original 0-based pixels, brightest first. The raw Bayer frame is
+    binned 2x2 into superpixels (one per colour quad), background-subtracted with sep and extracted at DETECT_SIGMA;
+    a superpixel centroid c maps to 2c + 0.5 in original pixels. Independent of freestar-solve's own extractor."""
+    import numpy as np
+    import sep
+
+    h, w = image.shape[0] // 2 * 2, image.shape[1] // 2 * 2
+    a = np.asarray(image[:h, :w], dtype=np.float64)
+    binned = np.ascontiguousarray(a[0::2, 0::2] + a[0::2, 1::2] + a[1::2, 0::2] + a[1::2, 1::2])
+    bkg = sep.Background(binned)
+    data = binned - bkg
+    objects = sep.extract(data, DETECT_SIGMA, err=bkg.globalrms)
+    order = np.argsort(objects["flux"])[::-1][:limit]
+    return [(2 * float(objects["x"][i]) + 0.5, 2 * float(objects["y"][i]) + 0.5) for i in order]
+
+
+class AstrometrySolver:
+    """astrometry.net through the `astrometry` package (PyPI), with series 4100 index files 4107-4110 cached in
+    cache_dir (downloaded from data.astrometry.net when missing). Call it as solve(path, ra, dec) -> (ra, dec) | None:
+    the sky position of the image centre."""
+
+    def __init__(self, cache_dir: Path = DEFAULT_CACHE):
+        import astrometry
+
+        self._astrometry = astrometry
+        files = astrometry.series_4100.index_files(cache_directory=Path(cache_dir), scales=INDEX_SCALES)
+        self._solver = astrometry.Solver(files)
+
+    def __call__(self, path: Path, ra: float, dec: float):
+        import numpy as np
+        from astropy.io import fits
+
+        am = self._astrometry
+        with fits.open(path, memmap=False) as hdul:
+            image = np.asarray(hdul[0].data)
+        stars = extract_stars(image)
+        if len(stars) < 4:
+            return None
+        height, width = image.shape
+        lo, hi = arcsec_per_pixel_range(width)
+        deadline = time.monotonic() + CPU_LIMIT_S
+        solution = self._solver.solve(
+            stars=stars,
+            size_hint=am.SizeHint(lower_arcsec_per_pixel=lo, upper_arcsec_per_pixel=hi),
+            position_hint=am.PositionHint(ra_deg=ra, dec_deg=dec, radius_deg=POSITION_RADIUS_DEG),
+            solution_parameters=am.SolutionParameters(
+                logodds_callback=lambda _: am.Action.STOP if time.monotonic() > deadline else am.Action.CONTINUE,
+            ),
+        )
+        if not solution.has_match():
+            return None
+        # The package's WCS reads the star positions it was given as FITS (1-based) pixel coordinates: matched stars
+        # project back onto our 0-based positions with origin 1 (median 0.67 px on a fixture frame, 1.47 px with
+        # origin 0). So the 0-based image centre is evaluated with origin 1.
+        wcs = solution.best_match().astropy_wcs()
+        ra_c, dec_c = wcs.all_pix2world([[(width - 1) / 2, (height - 1) / 2]], 1)[0]
+        return float(ra_c) % 360.0, float(dec_c)
+
+
+def reference(frames_dir: Path, out: Path, solve=None, cache_dir: Path = DEFAULT_CACHE, solved_only=False, log=print):
+    """Solves each frame with astrometry.net (the frame's own RA/DEC as the position hint) and writes
+    {key: {"ra_deg", "dec_deg"} | None} to OUT (with solved_only, the unsolved frames are left out). Returns
+    [(solved, seconds)] for the frames it ran. Prints only frame numbers, outcomes and times."""
     local = _local_frames(frames_dir)
     keys = frame_keys((d, n) for d, n, _ in local)
     expected, results = {}, []
@@ -254,19 +304,14 @@ def reference(frames_dir: Path, out: Path, runner=subprocess.run, centre=wcs_cen
             expected[key] = None
             log(f"frame {i}/{len(local)}: no RA/DEC in the header, skipped")
             continue
-        with tempfile.TemporaryDirectory(prefix="freestar-ref-") as tmp:
-            t0 = time.monotonic()
-            runner(solve_field_cmd(path, ra, dec, Path(tmp)), capture_output=True, text=True)
-            dt = time.monotonic() - t0
-            wcs = Path(tmp) / (path.stem + ".wcs")
-            if wcs.exists():
-                c = centre(wcs)
-                expected[key] = {"ra_deg": c[0], "dec_deg": c[1]}
-            else:
-                expected[key] = None
-        solved = expected[key] is not None
-        results.append((solved, dt))
-        log(f"frame {i}/{len(local)}: {'solved' if solved else 'not solved'} in {dt:.1f} s")
+        if solve is None:
+            solve = AstrometrySolver(cache_dir)
+        t0 = time.monotonic()
+        centre = solve(path, ra, dec)
+        dt = time.monotonic() - t0
+        expected[key] = None if centre is None else {"ra_deg": centre[0], "dec_deg": centre[1]}
+        results.append((centre is not None, dt))
+        log(f"frame {i}/{len(local)}: {'solved' if centre is not None else 'not solved'} in {dt:.1f} s")
     if solved_only:
         expected = {k: v for k, v in expected.items() if v is not None}
     Path(out).write_text(json.dumps(expected, indent=1) + "\n")
@@ -343,6 +388,7 @@ def main(argv=None) -> int:
     r.add_argument("--frames", required=True, type=Path)
     r.add_argument("--out", type=Path, help="default: FRAMES/../expected.json")
     r.add_argument("--solved-only", action="store_true", help="leave unsolved frames out (end_to_end.rs's format)")
+    r.add_argument("--cache", type=Path, default=DEFAULT_CACHE, help="index file cache (default %(default)s)")
     u = sub.add_parser("run", help="run freestar-solve on the unit over ssh")
     u.add_argument("--host", required=True)
     u.add_argument("--frames-dir", required=True, help=f"on the unit, e.g. {MYWORKS}")
@@ -354,7 +400,12 @@ def main(argv=None) -> int:
     if args.cmd == "fetch":
         fetch(args.host, args.out, source=args.source)
     elif args.cmd == "reference":
-        reference(args.frames, args.out or args.frames.resolve().parent / "expected.json", solved_only=args.solved_only)
+        reference(
+            args.frames,
+            args.out or args.frames.resolve().parent / "expected.json",
+            cache_dir=args.cache,
+            solved_only=args.solved_only,
+        )
     elif args.cmd == "run":
         run_remote(args.host, args.frames_dir, args.scratch)
     else:
