@@ -69,3 +69,96 @@ fn solves_real_frame() {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
+/// Annotation on the frames that solve: every object reported lies inside the frame (original pixels), and tetra3's
+/// sky-to-pixel projection (the one annotation relies on) puts the matched catalogue stars back on their centroids
+/// and the solved centre on the image centre. Prints object names and pixel errors only.
+#[test]
+#[ignore]
+fn annotates_real_frame() {
+    use freestar_solver::extract::extract_binned;
+    use freestar_solver::luma::bin_bayer;
+    use ndarray::Array2;
+    use tetra3::{SolveOptions, SolveStatus, Solver as Db};
+
+    let root = PathBuf::from(std::env::var("FREESTAR_SOLVER_FIXTURES").expect("set FREESTAR_SOLVER_FIXTURES"));
+    let tiles_dir = root.join("tiles");
+    let mut frames: Vec<PathBuf> = std::fs::read_dir(root.join("frames"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "fit" || e == "fits"))
+        .collect();
+    frames.sort();
+
+    let opts = RunOptions { tiles_dir: tiles_dir.clone(), annotate: true, ..Default::default() };
+    let mut solver = Solver::new(&tiles_dir).expect("tile index");
+    let mut solved = 0;
+    for path in &frames {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let SolveReport::Solved(s) = solver.solve_file(path, &opts) else {
+            println!("{name}: not solved, skipped");
+            continue;
+        };
+        solved += 1;
+        let objects = s.objects.as_ref().expect("--annotate gives an objects list");
+        let names: Vec<&str> = objects.iter().map(|o| o.name.as_str()).collect();
+        println!("{name}: {} objects {names:?} t_solve {:.0} ms", objects.len(), s.t_solve_ms);
+        // How many targets went to tetra3 (about: the solved centre stands in for the hint), and how far the nearest
+        // catalogue object is from the centre.
+        let targets = freestar_solver::annotate::near(freestar_solver::annotate::catalog(), s.ra_deg, s.dec_deg, 8.5);
+        let nearest = freestar_solver::annotate::catalog()
+            .iter()
+            .map(|o| angular_sep_deg(s.ra_deg, s.dec_deg, o.ra_deg, o.dec_deg))
+            .fold(f64::INFINITY, f64::min);
+        println!("{name}: ~{} catalogue objects within 8.5 deg; nearest is {nearest:.2} deg from the centre \
+                  (field half-diagonal ~0.73 deg)", targets.len());
+        for o in objects {
+            assert!((0.0..1080.0).contains(&o.x) && (0.0..1920.0).contains(&o.y), "{} outside the frame", o.name);
+        }
+
+        // The projection itself, on this frame's solve.
+        let frame = read_frame(path).unwrap();
+        let plane = bin_bayer(&frame);
+        let centroids = extract_binned(&plane, opts.max_stars);
+        let mut points = Array2::<f64>::zeros((centroids.len(), 2));
+        for (i, &(y, x)) in centroids.iter().enumerate() {
+            points[[i, 0]] = y;
+            points[[i, 1]] = x;
+        }
+        let (h, w) = plane.dim();
+        let tile = solver.loaded_tile().unwrap().to_string();
+        let mut db = Db::load_database(&tiles_dir.join(format!("{tile}.npz"))).unwrap();
+        let base = SolveOptions {
+            fov_estimate: Some(s.fov_deg),
+            fov_max_error: Some(0.2),
+            solve_timeout_ms: Some(5000.0),
+            return_matches: true,
+            ..Default::default()
+        };
+        let first = db.solve(&points, (h as f64, w as f64), base.clone());
+        assert_eq!(first.status, SolveStatus::MatchFound);
+        let stars = first.matched_stars.unwrap();
+        let cents = first.matched_centroids.unwrap();
+        // Targets: the solved centre, then every matched star.
+        let mut sky = Array2::<f64>::zeros((stars.len() + 1, 2));
+        sky[[0, 0]] = s.ra_deg;
+        sky[[0, 1]] = s.dec_deg;
+        for (i, st) in stars.iter().enumerate() {
+            sky[[i + 1, 0]] = st[0];
+            sky[[i + 1, 1]] = st[1];
+        }
+        let second = db.solve(&points, (h as f64, w as f64), SolveOptions { target_sky_coord: Some(sky), ..base });
+        let (ty, tx) = (second.target_y.unwrap(), second.target_x.unwrap());
+        let centre_err = (ty[0].unwrap() - h as f64 / 2.0).hypot(tx[0].unwrap() - w as f64 / 2.0);
+        let worst = cents
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (ty[i + 1].unwrap() - c[0]).hypot(tx[i + 1].unwrap() - c[1]))
+            .fold(0.0f64, f64::max);
+        println!("{name}: centre projects {centre_err:.3} binned px from the image centre; {} matched stars project \
+                  at most {worst:.2} binned px from their centroids", cents.len());
+        assert!(centre_err < 0.5, "{centre_err}");
+        assert!(worst < 2.0, "{worst}");
+    }
+    assert!(solved > 0, "no frame solved");
+}
