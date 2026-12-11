@@ -36,7 +36,7 @@ pub struct Placed {
 }
 
 /// Parses OpenNGC's `NGC.csv` (`;`-separated, with a header naming `Name`, `Type`, `RA` as `HH:MM:SS.ss` and `Dec`
-/// as `±DD:MM:SS.s`). Rows without usable coordinates are skipped; so is everything if the header lacks a column.
+/// as `±DD:MM:SS.s`). Rows without usable coordinates are skipped, and so are `Dup` rows (an object's second name); so is everything if the header lacks a column.
 pub fn load_catalog(csv: &str) -> Vec<Object> {
     let mut lines = csv.lines();
     let Some(header) = lines.next() else { return Vec::new() };
@@ -55,7 +55,7 @@ pub fn load_catalog(csv: &str) -> Vec<Object> {
                 dec_deg: parse_dec(field(dec))?,
             })
         })
-        .filter(|o| !o.name.is_empty())
+        .filter(|o| !o.name.is_empty() && o.kind != "Dup")
         .collect()
 }
 
@@ -169,6 +169,15 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_rows_are_dropped() {
+        // OpenNGC lists an object under a second name as a `Dup` row (IC0011 is NGC0281); naming both would
+        // report one object twice.
+        let csv = "Name;Type;RA;Dec\nNGC0281;Neb;00:52:59.35;+56:37:18.8\nIC0011;Dup;00:52:59.35;+56:37:18.8\n";
+        let names: Vec<String> = load_catalog(csv).into_iter().map(|o| o.name).collect();
+        assert_eq!(names, ["NGC0281"]);
+    }
+
+    #[test]
     fn columns_are_found_by_header() {
         let csv = "Dec;Name;RA;Type\n-22:58:18.8;NGC6514;18:02:42.11;Neb\n";
         let objects = load_catalog(csv);
@@ -179,9 +188,9 @@ mod tests {
 
     #[test]
     fn embedded_catalog_parses() {
-        // OpenNGC v20260501 has 13,969 rows; a handful have no coordinates.
+        // OpenNGC v20260501 has 13,969 rows, 651 of them `Dup`; a handful have no coordinates.
         let n = catalog().len();
-        assert!(n > 13_900 && n < 13_969, "{n}");
+        assert!(n > 13_250 && n < 13_318, "{n}");
     }
 
     #[test]

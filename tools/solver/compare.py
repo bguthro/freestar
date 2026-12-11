@@ -315,6 +315,9 @@ def reference(frames_dir: Path, out: Path, solve=None, cache_dir: Path = DEFAULT
     [(solved, seconds)] for the frames it ran. Prints only frame numbers, outcomes and times."""
     local = _local_frames(frames_dir)
     keys = frame_keys((d, n) for d, n, _ in local)
+    out = Path(out)
+    if out.exists():  # a failed or interrupted rerun must not cost the last good reference
+        out.replace(out.with_name(out.name + ".prev"))
     expected, results, skipped = {}, [], Counter()
     try:
         for i, (d, n, path) in enumerate(local, 1):
@@ -358,6 +361,7 @@ def remote_script(frames_dir: str) -> str:
     d = shlex.quote(frames_dir.rstrip("/"))
     solve = shlex.quote(FREESTAR_SOLVE)
     return (
+        f'[ -x {solve} ] || {{ echo "freestar-solve is not installed" >&2; exit 3; }}; '
         f'for d in {d}/ {d}/*/; do '
         f'set -- "$d"*.fit; [ -e "$1" ] || continue; '
         f'if [ "$d" = {d}/ ]; then echo "{DIR_MARK}"; else echo "{DIR_MARK}$(basename "$d")"; fi; '
