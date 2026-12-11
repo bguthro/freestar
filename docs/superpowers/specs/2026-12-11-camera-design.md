@@ -71,8 +71,13 @@ solver is.
 
 1. Stop `freestar-stock-world`; confirm the imager is gone and the nodes are free (`fuser`).
 2. Identify the raw node by trying `video0` then `video1`; one frame at 10 ms and gain 0.
-3. Darks at the stock dark library's exposure and gain settings, up to 2 s first; compare with stock darks of the same settings.
+3. The first comparison is a bias frame (the shortest exposure the sensor allows) against stock's `bias.fit` in `/home/pi/.ZWO/DarkLibrary`.
+   The library's master darks are 10, 20 and 30 s, so comparing darks needs exposures past the 3 s master-mode limit; that step waits for
+   the bring-up answer on long exposures and is not assumed. Short darks up to 2 s are compared with each other for stability.
 4. Start `freestar-stock-world`; confirm `test_connection` on 4700 and the five Freestar services.
+
+Stock frames are 1080 wide by 1920 tall and the sensor delivers 1920 by 1080, so the writer rotates 90 degrees clockwise, which turns the
+sensor's RGGB into stock's `BAYERPAT` GRBG; the proof checks that against a stock frame. Stock's `BIAS` card reads 466.
 
 Exposures past about 3 s may need slave mode; whether the driver does it from the controls alone is a bring-up question, not assumed.
 
