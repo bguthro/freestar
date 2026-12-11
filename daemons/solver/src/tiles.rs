@@ -38,7 +38,7 @@ pub struct Tile {
 pub enum TileError {
     Io(String),
     Parse(String),
-    UnsupportedVersion(u32),
+    UnsupportedVersion(u64),
 }
 
 impl std::fmt::Display for TileError {
@@ -69,15 +69,18 @@ fn parse_index(text: &str) -> Result<TileIndex, TileError> {
         .and_then(serde_json::Value::as_u64)
         .ok_or_else(|| TileError::Parse("missing or invalid `version`".into()))?;
     if version != u64::from(INDEX_VERSION) {
-        return Err(TileError::UnsupportedVersion(u32::try_from(version).unwrap_or(u32::MAX)));
+        return Err(TileError::UnsupportedVersion(version));
     }
     serde_json::from_value(value).map_err(|e| TileError::Parse(e.to_string()))
 }
 
 impl TileIndex {
     /// The tile with the nearest centre whose cone holds the whole field, or `None`.
-    /// A non-finite input matches nothing.
+    /// A non-finite input matches nothing, and neither does a negative field radius.
     pub fn choose(&self, ra_deg: f64, dec_deg: f64, field_radius_deg: f64) -> Option<&Tile> {
+        if field_radius_deg < 0.0 {
+            return None;
+        }
         self.tiles
             .iter()
             .map(|t| (angular_sep_deg(ra_deg, dec_deg, t.ra_deg, t.dec_deg), t))
@@ -214,9 +217,28 @@ mod tests {
     }
 
     #[test]
+    fn a_negative_field_radius_matches_no_tile() {
+        let idx = parse_index(GOOD).unwrap();
+        let t = &idx.tiles[0];
+        assert!(idx.choose(t.ra_deg, t.dec_deg, 0.5).is_some());
+        // a tile's radius plus a negative radius would otherwise admit a field far outside the cone
+        assert!(idx.choose(t.ra_deg, t.dec_deg + t.radius_deg + 3.0, -5.0).is_none());
+    }
+
+    #[test]
+    fn a_field_exactly_filling_the_cone_is_chosen() {
+        let idx = parse_index(GOOD).unwrap();
+        let t = &idx.tiles[0];
+        assert!(idx.choose(t.ra_deg, t.dec_deg, t.radius_deg).is_some());
+        assert!(idx.choose(t.ra_deg, t.dec_deg, t.radius_deg + 1e-9).is_none());
+    }
+
+    #[test]
     fn bad_index_is_an_error() {
         let v2 = GOOD.replace("\"version\": 1", "\"version\": 2");
         assert_eq!(parse_index(&v2), Err(TileError::UnsupportedVersion(2)));
+        let huge = GOOD.replace("\"version\": 1", "\"version\": 5000000000");
+        assert_eq!(parse_index(&huge), Err(TileError::UnsupportedVersion(5_000_000_000)));
         let no_tiles = r#"{"version": 1, "catalog": "Gaia DR3", "mag_limit": 12.0, "fov_min_deg": 0.6, "fov_max_deg": 1.4}"#;
         assert!(matches!(parse_index(no_tiles), Err(TileError::Parse(_))));
         assert!(matches!(parse_index("not json"), Err(TileError::Parse(_))));

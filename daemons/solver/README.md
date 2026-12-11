@@ -20,6 +20,7 @@ Status: `freestar-solve` runs on the unit (`docs/validation/solver-on-unit.md`);
   `RA`/`DEC` to choose the tile.
 - `--annotate`: name the OpenNGC objects in the field (below).
 - `--max-stars N`: the most extracted stars passed to the solver (default 60).
+- `-h`, `--help`: print the usage line. `--` ends the options, so a frame whose name starts with `-` can follow it.
 
 Several frames in one call load each tile once; `t_load_ms` carries the load, `t_solve_ms` the solve alone.
 
@@ -38,7 +39,7 @@ at most 1e-6.
 
 | `reason` | Meaning |
 |---|---|
-| `bad_fits` | not a readable 16-bit, two-axis FITS image (truncated, other `BITPIX`, ...), or smaller than 64 pixels on either axis |
+| `bad_fits` | not a readable, supported FITS file (truncated, `SIMPLE` not `T`, no `END` in the first 100 blocks, other `BITPIX`, ...); or, once `no_hint` and `no_tile` have passed, a frame under 64 pixels on either axis |
 | `no_hint` | no `RA`/`DEC` in the header and no `--hint` |
 | `no_tile` | no tile covers the position |
 | `too_few_stars` | fewer than 8 stars extracted, or too few for the solver |
