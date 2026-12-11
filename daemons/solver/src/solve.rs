@@ -89,6 +89,9 @@ pub struct Solved {
     pub matches: usize,
     pub prob: f64,
     pub rmse_arcsec: f64,
+    /// Great-circle distance from the hint (`--hint`, else the header's `RA`/`DEC`) to the solved centre, degrees.
+    /// Not a verdict: a caller that trusts its hint (the mount position) can treat a large value as a wrong hint.
+    pub hint_sep_deg: f64,
     pub tile: String,
     pub t_extract_ms: f64,
     pub t_load_ms: f64,
@@ -188,6 +191,7 @@ impl Solver {
         let Some((ra, dec)) = opts.hint.or(header_hint) else {
             return failed("no_hint", 0, None, times);
         };
+        let hint = (ra, dec);
         let width_deg = field_width_deg(&frame.header, frame.width);
         let radius = field_radius_deg(width_deg, frame.width, frame.height);
         let Some(tile) = self.pick_tile(ra, dec, radius) else {
@@ -270,6 +274,7 @@ impl Solver {
             prob,
             // olive-solve gives the RMS error in arcseconds already.
             rmse_arcsec: solution.rmse.unwrap_or(f64::NAN),
+            hint_sep_deg: angular_sep_deg(hint.0, hint.1, ra, dec),
             tile: tile.id.clone(),
             t_extract_ms: times.extract,
             t_load_ms: times.load,
@@ -455,6 +460,7 @@ mod tests {
             matches: 30,
             prob: 1e-12,
             rmse_arcsec: 1.5,
+            hint_sep_deg: 0.4,
             tile: "n8-0001".into(),
             t_extract_ms: 1.0,
             t_load_ms: 2.0,
@@ -463,7 +469,7 @@ mod tests {
         });
         let mut want = [
             "ok", "file", "ra_deg", "dec_deg", "roll_deg", "fov_deg", "scale_arcsec_per_px", "stars", "matches",
-            "prob", "rmse_arcsec", "tile", "t_extract_ms", "t_load_ms", "t_solve_ms",
+            "prob", "rmse_arcsec", "hint_sep_deg", "tile", "t_extract_ms", "t_load_ms", "t_solve_ms",
         ];
         want.sort();
         assert_eq!(keys(&report.to_json()), want);
@@ -482,6 +488,7 @@ mod tests {
             matches: 30,
             prob: 1e-12,
             rmse_arcsec: 1.5,
+            hint_sep_deg: 0.4,
             tile: "n8-0001".into(),
             t_extract_ms: 1.0,
             t_load_ms: 2.0,

@@ -83,6 +83,10 @@ fn solves_real_frame() {
              t_solve {:.0} ms",
             s.stars, s.matches, s.prob, s.rmse_arcsec, sep * 3600.0, s.t_extract_ms, s.t_load_ms, s.t_solve_ms
         );
+        // These frames carry the mount position as their hint; it lies within a field diagonal and a half of the centre.
+        if !(s.hint_sep_deg >= 0.0 && s.hint_sep_deg < 1.5) {
+            failures.push(format!("{name}: hint_sep_deg {} outside 0..1.5", s.hint_sep_deg));
+        }
         if sep > limit_deg {
             failures.push(format!("{name}: centre off by {:.1}\" (limit {:.1}\")", sep * 3600.0, limit_deg * 3600.0));
         }
