@@ -38,6 +38,8 @@ self-confirmed) carries sigma 2, and the same harness run on the installed `free
 `freestar-solved` (loopback 4750, JSON lines) was run on the unit the same day from `/home/pi`: the first request 3.4 s (tile load), then about
 183 ms a request round trip including the frame read; `/etc/passwd`, a `..` path, a non-string frame and a missing frame were refused.
 
+Release `0.3.1-242-g2639606` (deployed 2026-12-11, self-confirmed, adds `hint_sep_deg`) was tested on the unit: the installed `freestar-solved` service solved six frames (first request 3.4 s with the tile load, then 187 to 196 ms a round trip) and refused the same four bad requests; the harness gave the same counts as before (600 solved, 589 within 10″, 0 false, median 1.02″, warm solve median 4.1 ms). `hint_sep_deg` over the 600 solves: median 0.377°, largest 1.112°.
+
 - **Gate G3** asks for at least 95 % of astrometry.net's solves within 10″ and no false solve. Sigma 3 failed it. Sigma 2 passes, with
   the verification thresholds unchanged: at least 10 matched stars, and a mismatch probability of at most 1e-6. Most sigma 3 failures had
   7 to 9 matches because too few stars were found. Lowering the match minimum to 8 also reached 546, but sigma 2 kept the stricter test.
