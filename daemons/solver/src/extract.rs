@@ -34,10 +34,15 @@ pub fn to_original(edge: f64) -> f64 {
     2.0 * (edge - 0.5) + 0.5
 }
 
+/// The extractor's detection threshold, in noise sigmas. Chosen on 2026-12-11 against astrometry.net on the 611 saved
+/// frames: sigma 3 matched 416 of 594 reference solves within 10″, sigma 2 matched 589, with zero false solves either
+/// way. Sigma 3 found too few stars in these sparse 10 s frames.
+pub const EXTRACT_SIGMA: f64 = 2.0;
+
 /// The extractor's centroids, brightest first (it sorts by sum and truncates to `max_returned`).
 fn centroids(plane: &Array2<f32>, max_stars: usize) -> Vec<CentroidResult> {
     let options = ExtractOptions {
-        sigma: 3.0,
+        sigma: EXTRACT_SIGMA as f32,
         max_area: Some(200),
         min_area: Some(3),
         max_returned: Some(max_stars),
@@ -76,11 +81,16 @@ mod tests {
 
     /// A 540 × 960 plane: noise (mean 100, sigma 5) plus five Gaussian stars (sigma 1.5).
     fn synthetic_plane() -> Array2<f32> {
+        plane_with(&STARS)
+    }
+
+    /// A 540 × 960 plane: noise (mean 100, sigma 5) plus the given Gaussian stars (sigma 1.5).
+    fn plane_with(stars: &[(f64, f64, f64)]) -> Array2<f32> {
         let mut rng = Rng(0x5eed_f00d);
         let mut plane = Array2::<f32>::zeros((540, 960));
         for ((y, x), v) in plane.indexed_iter_mut() {
             let mut value = 100.0 + 5.0 * rng.normal();
-            for &(sx, sy, peak) in &STARS {
+            for &(sx, sy, peak) in stars {
                 let r2 = (x as f64 - sx).powi(2) + (y as f64 - sy).powi(2);
                 value += peak * (-r2 / (2.0 * 1.5 * 1.5)).exp();
             }
@@ -106,6 +116,25 @@ mod tests {
             assert!((star.x - ex).abs() < 0.6 && (star.y - ey).abs() < 0.6, "{star:?} vs ({ex}, {ey})");
         }
         assert!(stars.windows(2).all(|w| w[0].flux >= w[1].flux), "{stars:?}");
+    }
+
+    /// A faint star, binned `(x, y)` and peak: about 5 noise sigmas at its peak, which on this plane the extractor
+    /// finds at sigma 2 but misses at sigma 3 (its threshold-plus-opening needs the neighbours above threshold too).
+    /// The sparse 10 s frames are full of these.
+    const FAINT: (f64, f64, f64) = (330.4, 330.6, 26.0);
+
+    #[test]
+    fn finds_a_faint_star() {
+        // Alone, as in a sparse frame: bright stars raise the extractor's global RMS, and so its threshold.
+        let plane = plane_with(&[FAINT]);
+
+        let (sx, sy, _) = FAINT;
+        let (ex, ey) = (2.0 * sx + 0.5, 2.0 * sy + 0.5);
+        let found = extract_stars(&plane, 20);
+        assert!(
+            found.iter().any(|s| (s.x - ex).abs() < 2.0 && (s.y - ey).abs() < 2.0),
+            "faint star at ({ex}, {ey}) not found in {found:?}"
+        );
     }
 
     #[test]
