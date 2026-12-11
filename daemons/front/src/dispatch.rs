@@ -113,9 +113,23 @@ fn write_line(w: &mut TcpStream, line: &str) -> io::Result<()> {
     w.write_all(&buf)
 }
 
+/// The key an id is tracked under: its JSON text, except that an integer is reduced modulo 2^32, because stock keeps
+/// ids in 32 bits and echoes a larger one that way (4294967299 comes back as 3). Two ids that differ by a multiple of
+/// 2^32 share a key, as they do at stock.
+pub(crate) fn id_key(id: &Value) -> String {
+    match id {
+        Value::Number(n) => match (n.as_u64(), n.as_i64()) {
+            (Some(u), _) => (u % (1 << 32)).to_string(),
+            (None, Some(i)) => i.rem_euclid(1 << 32).to_string(),
+            _ => id.to_string(),
+        },
+        _ => id.to_string(),
+    }
+}
+
 /// The JSON texts of the ids in a request or reply line: the object's, or each batch element's. Null ids are skipped.
 fn ids_of(v: &Value) -> Vec<String> {
-    let one = |e: &Value| e.get("id").filter(|i| !i.is_null()).map(Value::to_string);
+    let one = |e: &Value| e.get("id").filter(|i| !i.is_null()).map(id_key);
     match v {
         Value::Array(a) => a.iter().filter_map(one).collect(),
         _ => one(v).into_iter().collect(),
@@ -189,7 +203,7 @@ impl Dispatch {
             Target::WriteThrough => {
                 let v = parse(text);
                 let (id, method) = (v["id"].clone(), v["method"].as_str().unwrap_or_default().to_owned());
-                let key = (id.to_string(), method.clone());
+                let key = (id_key(&id), method.clone());
                 // stock still owes a reply with this id and method, which would be taken for this one's
                 if g.outstanding.contains(&key) || g.late.contains(&key) {
                     return self.stock_bound(g, text, acts);
@@ -296,7 +310,7 @@ impl Dispatch {
             if g.outstanding.len() == MAX_OUTSTANDING {
                 g.outstanding.pop_front();
             }
-            g.outstanding.push_back((id.to_string(), method.to_owned()));
+            g.outstanding.push_back((id_key(id), method.to_owned()));
         }
         to_stock(g, text, acts);
     }
@@ -406,7 +420,7 @@ impl Dispatch {
         let v = parse(line);
         let mut g = self.lock();
         let key_of = |e: &Value| {
-            let id = e.get("id").filter(|i| !i.is_null())?.to_string();
+            let id = id_key(e.get("id").filter(|i| !i.is_null())?);
             Some((id, e.get("method").and_then(Value::as_str)?.to_owned()))
         };
         if let Value::Array(a) = &v {
@@ -417,7 +431,7 @@ impl Dispatch {
             self.watch(&g);
             return None;
         }
-        let id = v.as_object()?.get("id").filter(|i| !i.is_null())?.to_string();
+        let id = id_key(v.as_object()?.get("id").filter(|i| !i.is_null())?);
         let key = key_of(&v);
         let mut acts = Vec::new();
         if key.as_ref().is_some_and(|k| take(&mut g.late, k)) {
