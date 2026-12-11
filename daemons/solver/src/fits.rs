@@ -7,12 +7,24 @@
 use std::path::Path;
 
 /// One frame: `pixels[y * width + x]`, physical values (after `BZERO`).
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Frame {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<u16>,
     pub header: Header,
+}
+
+/// A frame prints its size and header, never its pixels (a log line must not carry an image).
+impl std::fmt::Debug for Frame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Frame")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("pixels", &format_args!("<{} values>", self.pixels.len()))
+            .field("header", &self.header)
+            .finish()
+    }
 }
 
 /// The header keys the solver uses. Nothing else from the header is kept.
@@ -54,6 +66,9 @@ impl std::fmt::Display for FitsError {
 impl std::error::Error for FitsError {}
 
 const BLOCK: usize = 2880;
+/// The most 2880-byte blocks scanned for `END`; a real header is one or two. A file without `END` in this much is
+/// not read on into its data.
+const MAX_HEADER_BLOCKS: usize = 100;
 const CARD: usize = 80;
 
 /// Reads a frame: `BITPIX` 16, `NAXIS` 2, `BSCALE` 1, `BZERO` 0 or 32768. With `BZERO` 0 a negative stored value
@@ -75,13 +90,13 @@ struct Layout {
 }
 
 fn parse(bytes: &[u8]) -> Result<Frame, FitsError> {
-    if !bytes.starts_with(b"SIMPLE  =") {
+    if !bytes.starts_with(b"SIMPLE  =") || value_text(bytes.get(10..CARD).unwrap_or(&[])) != "T" {
         return Err(FitsError::NotFits);
     }
     let mut header = Header::default();
     let mut layout = Layout::default();
     let mut end = None;
-    for (i, card) in bytes.chunks(CARD).enumerate() {
+    for (i, card) in bytes[..bytes.len().min(MAX_HEADER_BLOCKS * BLOCK)].chunks(CARD).enumerate() {
         if card.len() < CARD {
             break;
         }
@@ -315,6 +330,35 @@ mod tests {
     fn truncated_header_is_an_error() {
         let bytes = format!("{:<80}", "SIMPLE  =                    T").into_bytes();
         assert_eq!(read_frame(&write_tmp("trunchdr.fit", &bytes)).unwrap_err(), FitsError::Truncated);
+    }
+
+    #[test]
+    fn simple_false_is_not_fits() {
+        let mut cards = base_cards("16", 4, 2);
+        cards[0] = card("SIMPLE", "F");
+        assert_eq!(read("simple_f.fit", &cards, &[0; 8]).unwrap_err(), FitsError::NotFits);
+    }
+
+    #[test]
+    fn a_header_without_end_is_truncated_even_if_the_data_holds_an_end_card() {
+        // a header with no END, whose "data" happens to hold an END card on an 80-byte boundary
+        let cards = base_cards("16", 4, 2);
+        let mut bytes = Vec::new();
+        for c in &cards {
+            bytes.extend_from_slice(format!("{c:<80}").as_bytes());
+        }
+        bytes.resize(MAX_HEADER_BLOCKS * BLOCK, b' ');
+        bytes.extend_from_slice(format!("{:<80}", "END").as_bytes());
+        bytes.resize(bytes.len() + BLOCK, 0);
+        assert_eq!(read_frame(&write_tmp("noend.fit", &bytes)).unwrap_err(), FitsError::Truncated);
+    }
+
+    #[test]
+    fn a_frame_prints_without_its_pixels() {
+        let f = read("debug.fit", &base_cards("16", 4, 2), &[7; 8]).unwrap();
+        let text = format!("{f:?}");
+        assert!(text.contains("width: 4") && text.contains("height: 2"), "{text}");
+        assert!(!text.contains("pixels: ["), "{text}");
     }
 
     #[test]
