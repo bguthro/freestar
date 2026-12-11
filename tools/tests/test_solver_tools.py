@@ -2,6 +2,7 @@
 import json
 import math
 import random
+from pathlib import Path
 
 import pytest
 
@@ -159,3 +160,263 @@ def test_attribution_written(tmp_path):
     text = (tmp_path / "GAIA-ATTRIBUTION.txt").read_text()
     assert "Gaia DR3, licensed CC BY-SA 3.0 IGO." in text
     assert "European Space Agency (ESA) mission Gaia" in text
+
+
+# --- The comparison harness (tools/solver/compare.py). Synthetic headers only; nothing touches the unit. -------------
+
+from solver import compare as cmp  # noqa: E402
+
+
+def _card(key, value=None):
+    text = key.ljust(8) if value is None else f"{key.ljust(8)}= {value}"
+    return text.ljust(80).encode("ascii")
+
+
+def _header(cards):
+    raw = b"".join(_card(*c) for c in cards) + _card("END")
+    return raw + b" " * (-len(raw) % 2880)
+
+
+SITE_HEADER = [
+    ("SIMPLE", "T"),
+    ("BITPIX", "16"),
+    ("NAXIS", "2"),
+    ("NAXIS1", "1080"),
+    ("NAXIS2", "1920"),
+    ("SITELAT", "12.3456 / site latitude"),
+    ("SITELONG", "-98.7654"),
+    ("RA", "271.1"),
+    ("DEC", "-23.0"),
+    ("EXPTIME", "10"),
+]
+
+
+def test_blank_site_cards_keeps_length_and_drops_values():
+    raw = _header(SITE_HEADER)
+    out = cmp.blank_site_cards(raw)
+    assert len(out) == len(raw)
+    assert b"12.3456" not in out and b"98.7654" not in out
+    cards = [out[i : i + 80] for i in range(0, len(out), 80)]
+    old = [raw[i : i + 80] for i in range(0, len(raw), 80)]
+    for before, after in zip(old, cards):
+        if before[:8].strip() in (b"SITELAT", b"SITELONG"):
+            assert after[:10] == before[:10] and after[10:] == b" " * 70
+        else:
+            assert after == before
+
+
+def test_blank_site_cards_stops_at_end():
+    """Bytes after the END card (data) are never touched, even if they look like a site card."""
+    raw = _header(SITE_HEADER) + _card("SITELAT", "1.5") + b"\0" * 2800
+    out = cmp.blank_site_cards(raw)
+    assert out[-2880:] == raw[-2880:]
+
+
+def test_blank_file_rewrites_header_in_place(tmp_path):
+    path = tmp_path / "a.fit"
+    data = bytes(range(256)) * 20
+    path.write_bytes(_header(SITE_HEADER) + data)
+    cmp.blank_file(path)
+    out = path.read_bytes()
+    assert b"12.3456" not in out and out.endswith(data) and len(out) == 2880 + len(data)
+    assert cmp.read_ra_dec(cmp.read_header(path)) == (271.1, -23.0)
+
+
+def test_read_ra_dec_missing():
+    assert cmp.read_ra_dec(_header([("SIMPLE", "T")])) == (None, None)
+
+
+def test_sep_arcsec():
+    assert cmp.sep_arcsec(10.0, 20.0, 10.0, 20.0) == 0.0
+    assert cmp.sep_arcsec(10.0, 20.0, 10.0, 20.0 + 1 / 60) == pytest.approx(60.0)
+
+
+def test_frame_keys_use_folder_only_on_collision():
+    keys = cmp.frame_keys([("Unknown", "a.fit"), ("Unknown_sub", "a.fit"), ("Unknown", "b.fit"), ("", "c.fit")])
+    assert keys == {
+        ("Unknown", "a.fit"): "Unknown/a.fit",
+        ("Unknown_sub", "a.fit"): "Unknown_sub/a.fit",
+        ("Unknown", "b.fit"): "b.fit",
+        ("", "c.fit"): "c.fit",
+    }
+
+
+def _ok(ra, dec, t_solve=500.0, t_load=0.0):
+    return {"ok": True, "ra_deg": ra, "dec_deg": dec, "t_solve_ms": t_solve, "t_load_ms": t_load}
+
+
+def test_summarise_counts_false_solves():
+    expected = {"good": {"ra_deg": 100.0, "dec_deg": 10.0}, "false": {"ra_deg": 100.0, "dec_deg": 10.0}, "noref": None}
+    freestar = {
+        "good": _ok(100.0, 10.0 + 5 / 3600, t_load=900.0),
+        "false": _ok(100.0, 10.0 + 2 / 60),
+        "noref": _ok(50.0, 50.0),
+    }
+    s = cmp.summarise(expected, freestar, {})
+    assert s["frames"] == 3
+    assert s["reference_solves"] == 2
+    assert s["freestar_solves"] == 3
+    assert s["within_10_arcsec"] == 1
+    assert s["false_solves"] == 1
+    assert s["between_10_arcsec_and_1_arcmin"] == 0
+    assert s["freestar_solves_without_reference"] == 1
+
+
+def test_summarise_failures_by_reason_and_timing():
+    expected = {"a": {"ra_deg": 1.0, "dec_deg": 1.0}, "b": {"ra_deg": 2.0, "dec_deg": 2.0}, "c": None}
+    freestar = {
+        "a": _ok(1.0, 1.0, t_solve=100.0, t_load=800.0),
+        "b": {"ok": False, "reason": "no_match", "t_solve_ms": 4000.0, "t_load_ms": 0.0},
+        "c": {"ok": False, "reason": "too_few_stars", "t_solve_ms": 0.0, "t_load_ms": 0.0},
+    }
+    header = {"a": {"ra_deg": 1.0, "dec_deg": 1.0 + 0.5 / 60}}
+    s = cmp.summarise(expected, freestar, header)
+    assert s["missed_reference_solves"] == 1
+    assert s["freestar_failures"] == {"no_match": 1, "too_few_stars": 1}
+    assert s["t_solve_ms"]["median"] == 100.0 and s["t_solve_ms"]["n"] == 1
+    assert s["t_load_ms"]["median"] == 800.0
+    assert s["header_vs_solve_arcmin"]["median"] == pytest.approx(0.5, rel=1e-6)
+    assert s["header_vs_solve_arcmin"]["max"] == pytest.approx(0.5, rel=1e-6)
+
+
+def _floats(obj):
+    if isinstance(obj, float):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _floats(k)
+            yield from _floats(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _floats(v)
+
+
+def test_report_has_no_coordinates():
+    expected = {f"f{i}": {"ra_deg": 12.3456 + i, "dec_deg": -45.678 + i} for i in range(5)}
+    freestar = {f"f{i}": _ok(12.3456 + i, -45.678 + i + 1 / 3600) for i in range(5)}
+    header = {f"f{i}": {"ra_deg": 12.4 + i, "dec_deg": -45.6 + i} for i in range(5)}
+    s = cmp.summarise(expected, freestar, header)
+    coords = {v for d in (expected, header) for e in d.values() for v in e.values()}
+    coords |= {f[k] for f in freestar.values() for k in ("ra_deg", "dec_deg")}
+    assert not coords & set(_floats(s))
+    text = json.dumps(s)
+    assert not any(f"f{i}" in text for i in range(5))  # no file names either
+
+
+def test_solve_field_command(tmp_path):
+    cmd = cmp.solve_field_cmd(Path("/x/a.fit"), 271.1, -23.0, tmp_path)
+    assert cmd[0] == "solve-field"
+    joined = " ".join(cmd)
+    for part in (
+        "--no-plots --overwrite --scale-units degwidth --scale-low 0.6 --scale-high 0.85 --downsample 2 "
+        "--cpulimit 60 --ra 271.1 --dec -23.0 --radius 5",
+        f"--dir {tmp_path}",
+        "--new-fits none",
+    ):
+        assert part in joined
+    assert cmd[-1] == "/x/a.fit"
+
+
+def test_fetch_copies_blanks_and_indexes(tmp_path):
+    def fake_rsync(cmd, **kw):
+        import subprocess
+
+        frames = tmp_path / "frames"
+        for folder, name, ra in (("Unknown", "a.fit", "10.5"), ("Unknown_sub", "a.fit", "20.5"), ("Unknown", "b.fit", None)):
+            (frames / folder).mkdir(parents=True, exist_ok=True)
+            cards = SITE_HEADER[:7] + ([("RA", ra), ("DEC", "5.25")] if ra else [])
+            (frames / folder / name).write_bytes(_header(cards) + b"\0" * 2880)
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    runner_calls = []
+
+    def run(cmd, **kw):
+        runner_calls.append(cmd)
+        return fake_rsync(cmd, **kw)
+
+    cmp.fetch("scope", tmp_path, runner=run)
+    (cmd,) = runner_calls
+    assert cmd[0] == "rsync" and "-e" in cmd and "ssh" in cmd
+    assert "scope:/boot/Image/MyWorks/" in cmd and cmd[-1] == f"{tmp_path / 'frames'}/"
+    assert "--include=/*/" in cmd and "--include=/*/*.fit" in cmd and cmd[cmd.index("--include=/*/*.fit") + 1] == "--exclude=*"
+    for f in (tmp_path / "frames").rglob("*.fit"):
+        data = f.read_bytes()
+        assert b"12.3456" not in data and b"98.7654" not in data
+    index = json.loads((tmp_path / "frames-index.json").read_text())
+    assert index == [
+        {"file": "Unknown/a.fit", "ra_deg": 10.5, "dec_deg": 5.25},
+        {"file": "Unknown_sub/a.fit", "ra_deg": 20.5, "dec_deg": 5.25},
+    ]
+
+
+def test_fetch_blanks_even_when_copy_fails(tmp_path):
+    import subprocess
+
+    def run(cmd, **kw):
+        (tmp_path / "frames" / "Unknown").mkdir(parents=True)
+        (tmp_path / "frames" / "Unknown" / "a.fit").write_bytes(_header(SITE_HEADER))
+        return subprocess.CompletedProcess(cmd, 23, stdout="", stderr="")
+
+    with pytest.raises(SystemExit):
+        cmp.fetch("scope", tmp_path, runner=run)
+    assert b"12.3456" not in (tmp_path / "frames" / "Unknown" / "a.fit").read_bytes()
+
+
+def test_reference_writes_expected(tmp_path):
+    import subprocess
+
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    (frames / "a.fit").write_bytes(_header(SITE_HEADER))
+    (frames / "b.fit").write_bytes(_header(SITE_HEADER))
+    (frames / "c.fit").write_bytes(_header(SITE_HEADER[:5]))  # no RA/DEC: no hint, not run
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        if cmd[0] == "solve-field" and cmd[-1].endswith("a.fit"):
+            outdir = Path(cmd[cmd.index("--dir") + 1])
+            (outdir / "a.wcs").write_text("wcs")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    out = tmp_path / "expected.json"
+    cmp.reference(frames, out, runner=run, centre=lambda wcs: (1.25, 2.5))
+    assert json.loads(out.read_text()) == {"a.fit": {"ra_deg": 1.25, "dec_deg": 2.5}, "b.fit": None, "c.fit": None}
+    assert [c[-1].rsplit("/", 1)[-1] for c in calls] == ["a.fit", "b.fit"]
+
+    cmp.reference(frames, out, runner=run, centre=lambda wcs: (1.25, 2.5), solved_only=True)
+    assert json.loads(out.read_text()) == {"a.fit": {"ra_deg": 1.25, "dec_deg": 2.5}}
+
+
+def test_run_tags_lines_with_folder(tmp_path):
+    import subprocess
+
+    stdout = (
+        "#freestar-dir Unknown\n"
+        '{"ok": true, "file": "a.fit", "ra_deg": 1.0, "dec_deg": 2.0, "t_solve_ms": 5.0, "t_load_ms": 9.0}\n'
+        "#freestar-dir Unknown_sub\n"
+        '{"ok": false, "file": "a.fit", "reason": "no_match", "t_solve_ms": 5.0, "t_load_ms": 0.0}\n'
+    )
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr="")
+
+    cmp.run_remote("scope", "/boot/Image/MyWorks", tmp_path, runner=run)
+    (cmd,) = calls
+    assert cmd[:2] == ["ssh", "scope"]
+    assert "/usr/lib/freestar/freestar-solve" in cmd[-1] and "/boot/Image/MyWorks" in cmd[-1]
+    lines = [json.loads(x) for x in (tmp_path / "freestar.jsonl").read_text().splitlines()]
+    assert [(x["dir"], x["file"], x["ok"]) for x in lines] == [("Unknown", "a.fit", True), ("Unknown_sub", "a.fit", False)]
+    assert cmp.load_freestar(tmp_path / "freestar.jsonl").keys() == {"Unknown/a.fit", "Unknown_sub/a.fit"}
+
+
+def test_run_fails_on_ssh_error(tmp_path):
+    import subprocess
+
+    def run(cmd, **kw):
+        return subprocess.CompletedProcess(cmd, 255, stdout="", stderr="")
+
+    with pytest.raises(SystemExit):
+        cmp.run_remote("scope", "/boot/Image/MyWorks", tmp_path, runner=run)
