@@ -57,6 +57,9 @@ export SOURCE_DATE_EPOCH=$(date -u -d "${s:0:4}-${s:4:2}-${s:6:2}T${s:9:2}:${s:1
 # The system methods daemon (daemons/system): the same way.
 (cd /daemons/system && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-system)
+# The plate solver (daemons/solver, olive-solve from its pinned git revision): the same way.
+(cd /daemons/solver && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-solver)
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
 mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
