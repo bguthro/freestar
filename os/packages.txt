@@ -23,6 +23,8 @@ apt
 ca-certificates
 less
 nano
+# Copying files off the unit (stage 2 frames, NAS backups)
+rsync
 procps
 iputils-ping
 # For the initramfs (copied out by build.sh)

@@ -64,3 +64,8 @@ def test_the_readmes_list_the_solver_and_its_tile_directory():
     for needle in ("/usr/lib/freestar/freestar-solve", "/boot/Image/freestar/solver/", "tools/solver/README.md",
                    "/usr/share/doc/freestar-solver/", "SITELAT", "bad_fits", "no_tile", "Apache-2.0"):
         assert needle in r, needle
+
+
+def test_the_image_carries_rsync_for_copying_frames_off_the_unit():
+    pkgs = {l.split("#")[0].strip() for l in (REPO / "os" / "packages.txt").read_text().splitlines()} - {""}
+    assert "rsync" in pkgs
