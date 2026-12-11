@@ -10,6 +10,7 @@ use ndarray::Array2;
 use serde::Serialize;
 use tetra3::{SolveOptions, SolveStatus, Solver as Db};
 
+use crate::annotate::{catalog, near, place, Object, Placed};
 use crate::extract::extract_binned;
 use crate::fits::{read_frame, Frame};
 use crate::luma::bin_bayer;
@@ -85,6 +86,9 @@ pub struct Solved {
     pub t_extract_ms: f64,
     pub t_load_ms: f64,
     pub t_solve_ms: f64,
+    /// The catalogue objects in the field, with `--annotate` only (the key is absent without it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub objects: Option<Vec<Placed>>,
 }
 
 /// A frame that did not solve. `reason` is one of the `REASON_*` strings; `tile` is `null` when no tile was chosen.
@@ -211,11 +215,14 @@ impl Solver {
             points[[i, 1]] = x;
         }
         let (h, w) = plane.dim();
+        // With --annotate, the catalogue objects within the tile's radius of the hint, for tetra3 to project.
+        let targets = if opts.annotate { near(catalog(), ra, dec, tile.radius_deg) } else { Vec::new() };
         let options = SolveOptions {
             fov_estimate: Some(width_deg),
             fov_max_error: Some(FOV_MAX_ERROR_DEG),
             solve_timeout_ms: Some(SOLVE_TIMEOUT_MS),
             attitude_hint: None,
+            target_sky_coord: sky_coords(&targets),
             ..Default::default()
         };
         let t0 = Instant::now();
@@ -236,6 +243,10 @@ impl Solver {
         if let Some(reason) = verdict.reason.filter(|_| !verdict.accepted) {
             return failed(reason, stars, tile_id, times);
         }
+        let objects = opts.annotate.then(|| match (&solution.target_y, &solution.target_x) {
+            (Some(ty), Some(tx)) => place(&targets, ty, tx, frame.width, frame.height),
+            _ => Vec::new(),
+        });
         SolveReport::Solved(Solved {
             ok: true,
             file: String::new(),
@@ -253,6 +264,7 @@ impl Solver {
             t_extract_ms: times.extract,
             t_load_ms: times.load,
             t_solve_ms: times.solve,
+            objects,
         })
     }
 
@@ -290,6 +302,19 @@ fn failed(reason: &'static str, stars: usize, tile: Option<String>, times: Times
         t_load_ms: times.load,
         t_solve_ms: times.solve,
     })
+}
+
+/// `objects` as tetra3's `target_sky_coord`: N × 2, RA and Dec in degrees. `None` when there are none.
+fn sky_coords(objects: &[&Object]) -> Option<Array2<f64>> {
+    if objects.is_empty() {
+        return None;
+    }
+    let mut coords = Array2::<f64>::zeros((objects.len(), 2));
+    for (i, o) in objects.iter().enumerate() {
+        coords[[i, 0]] = o.ra_deg;
+        coords[[i, 1]] = o.dec_deg;
+    }
+    Some(coords)
 }
 
 /// The field's half-diagonal in degrees, from its width in degrees and its size in pixels.
@@ -418,6 +443,7 @@ mod tests {
             t_extract_ms: 1.0,
             t_load_ms: 2.0,
             t_solve_ms: 3.0,
+            objects: None,
         });
         let mut want = [
             "ok", "file", "ra_deg", "dec_deg", "roll_deg", "fov_deg", "scale_arcsec_per_px", "stars", "matches",
@@ -425,6 +451,41 @@ mod tests {
         ];
         want.sort();
         assert_eq!(keys(&report.to_json()), want);
+    }
+
+    fn solved_with(objects: Option<Vec<Placed>>) -> SolveReport {
+        SolveReport::Solved(Solved {
+            ok: true,
+            file: "a.fit".into(),
+            ra_deg: 1.0,
+            dec_deg: 2.0,
+            roll_deg: 3.0,
+            fov_deg: 0.7,
+            scale_arcsec_per_px: 2.3,
+            stars: 60,
+            matches: 30,
+            prob: 1e-12,
+            rmse_arcsec: 1.5,
+            tile: "n8-0001".into(),
+            t_extract_ms: 1.0,
+            t_load_ms: 2.0,
+            t_solve_ms: 3.0,
+            objects,
+        })
+    }
+
+    #[test]
+    fn annotate_off_has_no_objects_key() {
+        let v: serde_json::Value = serde_json::from_str(&solved_with(None).to_json()).unwrap();
+        assert!(v.get("objects").is_none());
+        // With --annotate the key is there even when no object is in the field.
+        let v: serde_json::Value = serde_json::from_str(&solved_with(Some(vec![])).to_json()).unwrap();
+        assert_eq!(v["objects"], serde_json::json!([]));
+        let one = Placed { name: "NGC6514".into(), kind: "Neb".into(), ra_deg: 270.7, dec_deg: -23.0, x: 5.0, y: 6.0 };
+        let v: serde_json::Value = serde_json::from_str(&solved_with(Some(vec![one])).to_json()).unwrap();
+        assert_eq!(v["objects"][0]["name"], "NGC6514");
+        assert_eq!(v["objects"][0]["type"], "Neb");
+        assert_eq!(v["objects"][0]["x"], 5.0);
     }
 
     #[test]

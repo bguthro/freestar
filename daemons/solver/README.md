@@ -28,3 +28,10 @@ The tests build their FITS bytes in code; no real frame is in the repository.
 `generator` is a direct dependency pinned to `=0.8.5`: olive-solve pulls it in, and 0.8.13 needs Rust 1.95 (the
 toolchain here is 1.94.1). olive-solve's build-dependencies (`pyo3-build-config`, `tonic-build`) are never built,
 since `tetra3` has no `build.rs`; no `[patch]` is needed.
+
+## Annotation
+
+With `--annotate`, the OpenNGC objects (`data/openngc.csv`, tag `v20260501`, CC BY-SA 4.0; see
+`data/OPENNGC-LICENSE.md`) within the tile's radius of the hint go to tetra3 as `target_sky_coord`. A solved frame's
+report then carries `"objects": [{"name", "type", "ra_deg", "dec_deg", "x", "y"}]` with the ones that land inside the
+frame, in original pixels; the list is empty when none does. Without `--annotate` there is no `objects` key.

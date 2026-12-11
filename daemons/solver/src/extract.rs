@@ -30,7 +30,7 @@ pub fn extract_stars(plane: &Array2<f32>, max_stars: usize) -> Vec<Star> {
 /// An edge-convention binned coordinate to an original pixel coordinate (centres at integers): binned centre
 /// `x_bin = x_edge - 0.5`, then `x_orig = 2 * x_bin + 0.5`, since binned pixel `i` covers original pixels `2i` and
 /// `2i + 1`.
-fn to_original(edge: f64) -> f64 {
+pub fn to_original(edge: f64) -> f64 {
     2.0 * (edge - 0.5) + 0.5
 }
 
