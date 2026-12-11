@@ -75,8 +75,9 @@ fn system_clock() -> i64 {
     }
 }
 
-/// `pi_get_time`: `year`, `mon`, `day`, `hour`, `min`, `sec` in local time, then `time_zone`, the raw contents of the
-/// time zone file (a trailing newline kept). 207 `fail to operate` when that file cannot be read or is empty.
+/// `pi_get_time`: `year`, `mon`, `day`, `hour`, `min`, `sec` in local time, then `time_zone`, the contents of the
+/// time zone file with its trailing line end (`\n`, `\r`) stripped, as stock does (confirmed on the unit 2026-12-10).
+/// 207 `fail to operate` when that file cannot be read or is empty once stripped.
 pub struct PiGetTime {
     timezone: PathBuf,
     now: fn() -> i64,
@@ -98,10 +99,11 @@ fn fail() -> Reply {
 
 impl Handler for PiGetTime {
     fn call(&self, _: &str, _: Option<&Value>, _: &Ctx) -> Reply {
-        let zone = match std::fs::read_to_string(&self.timezone) {
+        // stock strips the file's trailing line end; leading and interior characters stay
+        let zone = match std::fs::read_to_string(&self.timezone).map(|z| z.trim_end_matches(['\n', '\r']).to_owned()) {
             Ok(z) if !z.is_empty() => z,
             _ => {
-                crate::warn_once("pi_get_time-tz", "pi_get_time: the time zone file cannot be read or is empty; answered 207 (logged once)");
+                crate::warn_once("pi_get_time-tz", "pi_get_time: the time zone file cannot be read or is empty once its line end is stripped; answered 207 (logged once)");
                 return fail();
             }
         };

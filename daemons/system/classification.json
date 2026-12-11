@@ -541,8 +541,8 @@
         "min": "0 to 59",
         "sec": "0 to 60",
         "timezone_file": "/etc/timezone",
-        "time_zone": "the raw contents of the timezone file, probably including its trailing newline (to confirm on the unit)",
-        "error": "code 207 'fail to operate' when the timezone file cannot be read or is empty"
+        "time_zone": "the contents of the timezone file with its trailing newline (and any carriage return) stripped, as stock does (confirmed on the unit 2026-12-10)",
+        "error": "code 207 'fail to operate' when the timezone file cannot be read or is empty once stripped"
       },
       "reply": {
         "result": {

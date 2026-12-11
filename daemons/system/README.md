@@ -36,7 +36,7 @@ each event to every connection. An event sent through `ctx.events` from inside a
 | `test` | the integer 0 |
 | `need_reboot` | true while `/tmp/zwo/mini_boot_updated` exists, else false |
 | `get_power_supply` | always 210 `not supported` |
-| `pi_get_time` | `year`, `mon`, `day`, `hour`, `min`, `sec` in local time (full year, month 1 to 12), then `time_zone`, the raw contents of `/etc/timezone` with any trailing newline. 207 `fail to operate` when that file cannot be read or is empty |
+| `pi_get_time` | `year`, `mon`, `day`, `hour`, `min`, `sec` in local time (full year, month 1 to 12), then `time_zone`, the contents of `/etc/timezone` with its trailing newline stripped, as stock does. 207 `fail to operate` when that file cannot be read or is empty once stripped |
 
 Local time comes from the C library (`tzset`, then `localtime_r`, declared by hand: no crate is added). `tzset` runs on
 every call, so a zone change after start shows. `handlers_tests.rs` is driven from `classification.json`: an `answer`
