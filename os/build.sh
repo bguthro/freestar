@@ -99,9 +99,12 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         "$1"/usr/lib/freestar/freestar-front
       install -m 0755 /build/rust-system/armv7-unknown-linux-gnueabihf/release/freestar-system \
         "$1"/usr/lib/freestar/freestar-system
-      # The plate solver: a command, not a service. Its tiles live on /boot/Image, not in the image.
+      # The plate solver: a command (freestar-solve) and a loopback service (freestar-solved). Its tiles live on
+      # /boot/Image, not in the image.
       install -m 0755 /build/rust-solver/armv7-unknown-linux-gnueabihf/release/freestar-solve \
         "$1"/usr/lib/freestar/freestar-solve
+      install -m 0755 /build/rust-solver/armv7-unknown-linux-gnueabihf/release/freestar-solved \
+        "$1"/usr/lib/freestar/freestar-solved
       # olive-solve (Apache-2.0) wants its LICENSE and NOTICE with the binary; OpenNGC (CC BY-SA 4.0) its attribution.
       install -D -m 0644 /daemons/solver/licenses/olive-solve-LICENSE.md \
         "$1"/usr/share/doc/freestar-solver/LICENSE.md
@@ -121,7 +124,7 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         freestar-early-modules.service freestar-wifi.service freestar-camera.service \
         freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer \
         freestar-wpa-writeback.path freestar-updater.service freestar-fileserver.service freestar-discovery.service \
-        freestar-image-filer.service freestar-guider.service freestar-front.service freestar-system.service' \
+        freestar-image-filer.service freestar-guider.service freestar-front.service freestar-system.service freestar-solved.service' \
   "$SUITE" "$root" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"

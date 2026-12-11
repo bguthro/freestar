@@ -1,0 +1,28 @@
+[Unit]
+Description=Freestar: the plate solver on loopback TCP 4750 (JSON lines; read-only; keeps the loaded star tile between requests)
+# Needs the solver's star tiles on the boot partition. Without them there is nothing to serve, so it does not start.
+ConditionPathExists=/boot/Image/freestar/solver/tiles.json
+After=boot-Image.mount home-pi.mount local-fs.target
+RequiresMountsFor=/boot/Image
+
+[Service]
+# Type=notify: READY=1 comes after the tile index is read and 4750 is bound.
+Type=notify
+NotifyAccess=main
+TimeoutStartSec=30
+# Unprivileged, loopback only. It reads frames under /boot/Image/MyWorks and /home/pi and writes nothing.
+User=pi
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ExecStart=/usr/lib/freestar/freestar-solved
+# A crash restarts it; a configuration error (exit 2: unreadable tile index, port taken) does not loop.
+Restart=on-failure
+RestartPreventExitStatus=2
+RestartSec=2
+StartLimitIntervalSec=0
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=40
+
+[Install]
+WantedBy=multi-user.target
