@@ -13,6 +13,8 @@ path = "src/lib.rs"
 tetra3 = { git = "https://github.com/mconsidine/olive-solve", rev = "03a72e2b9d7b3e10dc40eab816640a4498b2245f" }
 # Pulled in through olive-solve; 0.8.13 needs Rust 1.95, so held at a version Rust 1.94.1 builds.
 generator = "=0.8.5"
+# Same minor as tetra3 uses, so arrays pass between them.
+ndarray = "0.17"
 
 [profile.release]
 opt-level = "s"

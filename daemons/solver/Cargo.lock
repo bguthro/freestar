@@ -319,6 +319,7 @@ name = "freestar-solver"
 version = "0.1.0"
 dependencies = [
  "generator",
+ "ndarray",
  "tetra3",
 ]
 
