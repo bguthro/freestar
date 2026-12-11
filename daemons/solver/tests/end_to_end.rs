@@ -4,9 +4,10 @@
 //!
 //! `cargo test --release --test end_to_end -- --ignored --nocapture`
 //!
-//! Each frame must solve with its centre within 10" of `frames/expected.json` (`{"<file>": {"ra_deg", "dec_deg"}}`,
-//! astrometry.net results) or, without that file, within 0.5° of the header's RA/Dec. Messages carry only
-//! separations, never positions.
+//! With `frames/expected.json` (`{"<file>": {"ra_deg", "dec_deg"}}`, astrometry.net results), exactly the frames it
+//! lists must solve with their centres within 10" of it; other frames are skipped and counted (a frame neither solver
+//! solves is not a Freestar failure). Without that file, every frame must solve within 0.5° of the header's RA/Dec.
+//! Messages carry only separations, never positions.
 
 use std::path::PathBuf;
 
@@ -34,9 +35,27 @@ fn solves_real_frame() {
     let opts = RunOptions { tiles_dir: tiles_dir.clone(), ..Default::default() };
     let mut solver = Solver::new(&tiles_dir).expect("tile index");
     let mut failures = Vec::new();
-    for (i, path) in frames.iter().enumerate() {
+    let (mut skipped, mut tried) = (0, 0);
+    let mut tile_loaded = false;
+    for path in &frames {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if expected.as_ref().is_some_and(|e| e.get(&name).is_none()) {
+            println!("{name}: not in expected.json, skipped");
+            skipped += 1;
+            continue;
+        }
+        tried += 1;
         let report = solver.solve_file(path, &opts);
+        // One tile for one field: loaded by the first frame that gets as far as a tile, never again.
+        let t_load_ms = match &report {
+            SolveReport::Solved(s) => s.t_load_ms,
+            SolveReport::Failed(f) => f.t_load_ms,
+        };
+        if tile_loaded {
+            assert_eq!(t_load_ms, 0.0, "{name}: tile reloaded");
+        } else if t_load_ms > 0.0 {
+            tile_loaded = true;
+        }
         let SolveReport::Solved(s) = &report else {
             let SolveReport::Failed(f) = &report else { unreachable!() };
             println!("{name}: FAIL {} stars {} tile {:?} t_load {:.0} ms t_solve {:.0} ms",
@@ -44,6 +63,7 @@ fn solves_real_frame() {
             failures.push(format!("{name}: {}", f.reason));
             continue;
         };
+        assert!(tile_loaded, "{name}: solved without loading a tile");
         let (want, limit_deg) = match expected.as_ref().and_then(|e| e.get(&name)) {
             Some(e) => ((e["ra_deg"].as_f64().unwrap(), e["dec_deg"].as_f64().unwrap()), 10.0 / 3600.0),
             None => {
@@ -60,13 +80,9 @@ fn solves_real_frame() {
         if sep > limit_deg {
             failures.push(format!("{name}: centre off by {:.1}\" (limit {:.1}\")", sep * 3600.0, limit_deg * 3600.0));
         }
-        // One tile for one field: loaded on the first frame only.
-        if i == 0 {
-            assert!(s.t_load_ms > 0.0, "{name}: first frame should load the tile");
-        } else {
-            assert_eq!(s.t_load_ms, 0.0, "{name}: tile reloaded");
-        }
     }
+    println!("{tried} frames tried, {skipped} skipped (not in expected.json)");
+    assert!(tried > 0, "no frames to solve in {}", frames_dir.display());
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
