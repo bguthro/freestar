@@ -73,6 +73,24 @@ def _num(value) -> str:
     return str(value)
 
 
+GAIA_EPOCH = 2016.0
+TYC_EPOCH = 1991.25  # the epoch cedar-solve reads tyc_main positions at, before it propagates proper motion forward
+
+
+def _at_tyc_epoch(row) -> tuple:
+    """(ra, dec) in degrees at TYC_EPOCH. Gaia's positions are at GAIA_EPOCH and cedar-solve propagates proper motion
+    forward from TYC_EPOCH to the present, so the position is first moved back by the difference. Gaia's `pmra`
+    already includes cos(dec). A missing proper motion leaves the position as it is."""
+    ra, dec = float(row["ra"]), float(row["dec"])
+    pmra, pmdec = float(_num(row["pmra"])), float(_num(row["pmdec"]))
+    dt = GAIA_EPOCH - TYC_EPOCH
+    cos_dec = math.cos(math.radians(dec))
+    if pmra and cos_dec > 1e-6:
+        ra = (ra - pmra / cos_dec / 3.6e6 * dt) % 360.0
+    dec = max(-90.0, min(90.0, dec - pmdec / 3.6e6 * dt))
+    return ra, dec
+
+
 def write_tyc_lines(rows, tile_number: int = 0) -> list[str]:
     """Rows (Gaia column names) as cedar-solve tyc_main.dat lines. Each row gets a unique uint16 id triple
     (tile_number + 1, row // 65535 + 1, row % 65535 + 1): base 65535, not 65536, so no value reaches 65536 and wraps
@@ -81,8 +99,9 @@ def write_tyc_lines(rows, tile_number: int = 0) -> list[str]:
     lines = []
     for i, row in enumerate(rows):
         a, b, c = tile_number + 1, i // 65535 + 1, i % 65535 + 1
+        ra, dec = _at_tyc_epoch(row)
         lines.append(
-            f" |{a} {b} {c}| | | |{_num(row['phot_g_mean_mag'])}| | |{_num(row['ra'])}|{_num(row['dec'])}| | |"
+            f" |{a} {b} {c}| | | |{_num(row['phot_g_mean_mag'])}| | |{ra}|{dec}| | |"
             f"{_num(row['pmra'])}|{_num(row['pmdec'])}"
         )
     return lines

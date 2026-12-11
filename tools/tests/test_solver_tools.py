@@ -48,16 +48,24 @@ def test_tile_radius_covers_every_pixel_corner():
 
 
 def test_tyc_line_format():
-    row = {
-        "phot_g_mean_mag": 8.07911,
-        "ra": 267.0510735915775,
-        "dec": -28.762904290296667,
-        "pmra": 2.462211139278065,
-        "pmdec": 1.8364138721434595,
-    }
-    assert bt.write_tyc_lines([row]) == [
-        " |1 1 1| | | |8.07911| | |267.0510735915775|-28.762904290296667| | |2.462211139278065|1.8364138721434595"
-    ]
+    row = {"phot_g_mean_mag": 8.07911, "ra": 267.0, "dec": -28.0, "pmra": 0.0, "pmdec": 0.0}
+    assert bt.write_tyc_lines([row]) == [" |1 1 1| | | |8.07911| | |267.0|-28.0| | |0.0|0.0"]
+
+
+def test_positions_are_moved_back_from_gaia_2016_to_the_epoch_cedar_solve_assumes():
+    """cedar-solve reads tyc_main positions as 1991.25 and propagates proper motion forward to the present; Gaia's
+    are 2016.0, so each position is moved back by 24.75 years of proper motion first (pmra includes cos(dec))."""
+    row = {"phot_g_mean_mag": 9.0, "ra": 100.0, "dec": 60.0, "pmra": 1000.0, "pmdec": -500.0}
+    fields = bt.write_tyc_lines([row])[0].split("|")
+    dt = 2016.0 - 1991.25
+    assert float(fields[8]) == pytest.approx(100.0 - 1000.0 / 0.5 / 3.6e6 * dt, abs=1e-9)
+    assert float(fields[9]) == pytest.approx(60.0 + 500.0 / 3.6e6 * dt, abs=1e-9)
+    assert fields[12] == "1000.0" and fields[13] == "-500.0"  # the proper motions themselves are kept
+
+
+def test_the_moved_right_ascension_stays_in_0_to_360():
+    row = {"phot_g_mean_mag": 9.0, "ra": 0.00001, "dec": 0.0, "pmra": 5000.0, "pmdec": 0.0}
+    assert 0.0 <= float(bt.write_tyc_lines([row])[0].split("|")[8]) < 360.0
 
 
 def test_tyc_line_float32_magnitude_keeps_its_short_form():

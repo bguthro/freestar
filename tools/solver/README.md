@@ -63,9 +63,10 @@ site-packages.
 ### Epoch
 
 cedar-solve treats `tyc_main` positions as epoch 1991.25 and propagates proper motion to the current date. Gaia DR3
-positions are epoch 2016.0, so each star is moved by about 25 years too much proper motion. For most stars brighter than
-G 12 this is under an arcsecond, which is well below the S50's 3.7″ pixel. It is larger for a few high-proper-motion
-stars.
+positions are epoch 2016.0, so the builder moves each position back by 24.75 years of its proper motion before writing
+it (`_at_tyc_epoch`; Gaia's `pmra` already includes cos(dec)), and cedar-solve's forward propagation then lands on the
+present. Tiles built before 2026-12-11 (`n8-0009`, `n8-0017`, `n8-0276`) were written without this and carry the
+25-year excess: under an arcsecond for most stars brighter than G 12, about 4′ for Barnard's star.
 
 ## Outputs in `--out`
 
