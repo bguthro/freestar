@@ -458,6 +458,21 @@ An open driver that wants to be compatible with `zwoair_imager` reproduces the
 truncated 29 µs factor. Using the exact line time would lengthen every long
 exposure by about 2 % relative to stock.
 
+**Against `docs/CAMERA_SPEC.md`** (contributed 2026-12-10; found by reading the
+sensor over I²C and tracing the stock app on firmware 4.27, with the same driver,
+00.01.09):
+- Its exposure examples follow `lines = floor(exposure_us / 30)` (10,000 µs →
+  333 lines). That independently supports the imager's 30 µs per line above.
+- It puts the stock shortfall (about 1.2 % short exposures, about 3.3 % long
+  ones) down to the 29.0 µs PWM period in the device tree. The driver does not
+  use that period (READ, above). Short exposures are short because of the
+  imager's 30 µs conversion against the true 29.63 µs line. Long ones add the
+  driver's truncation to 29 µs. The percentages agree; the cause differs.
+- Its advice to use 29.63 µs in a from-scratch driver gives the true exposure
+  time but not stock-compatible ones; see the note just above.
+- It leaves the master/slave switch point open (3 to 4.5 s). The driver puts it
+  at *L3* = 101,252 lines, about 3.04 s at the imager's 30 µs per line.
+
 So long exposures (3 s to about 33 minutes) are timed by the SoC's hrtimer,
 not by the sensor's frame counter. A replacement must keep this, or it loses
 the long-exposure capability. `zwoair_imager` reports "Camera set long
@@ -617,6 +632,7 @@ stock module (READ, sha256 index).
   effect is **unresolved**.
 - Whether `zwoair_imager` really converts ms to lines at 30 µs per line
   (INFERRED from the OBSERVED 4833 ms; the imager was not re-read).
+  `docs/CAMERA_SPEC.md`'s traced examples fit it too (firmware 4.27).
   **unresolved** until confirmed from the imager binary.
 - Whether `zwoair_imager` re-applies `cam_s_off` (and the flips) after a
   long-exposure restart, which reloads the table black level and, in linear
