@@ -119,9 +119,9 @@ stops the front and removes the redirect, so outside clients reach the stock ima
 `systemctl disable freestar-front` keeps it off across boots.
 
 To roll back only `freestar-system` (the front then sends every method to stock, refusing `refuse` methods itself), run
-`sudo systemctl stop freestar-system`, and `sudo systemctl mask freestar-system` to keep it off across boots (not
-`disable`: this unit `Wants=` it and would start it again at boot). Or send chosen methods back with `to_stock`. See
-`../README.md`.
+`sudo systemctl stop freestar-system` for this boot only. To keep it off across boots, use `to_stock` with
+`["group:info", "group:time", "group:settings"]` and restart the front. `mask` fails, because the unit file is in
+`/etc/systemd/system`. `disable` is not enough, because this unit `Wants=` it. See `../README.md`.
 
 ## Building
 
