@@ -200,12 +200,11 @@ fn int(v: String) -> Option<i64> {
     v.parse().ok()
 }
 
+/// Test helpers: synthetic FITS bytes.
 #[cfg(test)]
-mod tests {
-    use super::*;
-
+pub(crate) mod test_util {
     /// A FITS file: the cards padded to 2880-byte blocks, then big-endian i16 data, padded.
-    fn fits_bytes(cards: &[&str], data: &[i16]) -> Vec<u8> {
+    pub(crate) fn fits_bytes(cards: &[&str], data: &[i16]) -> Vec<u8> {
         let mut out = Vec::new();
         for card in cards.iter().chain(std::iter::once(&"END")) {
             assert!(card.len() <= 80);
@@ -223,9 +222,15 @@ mod tests {
         out
     }
 
-    fn card(key: &str, value: &str) -> String {
+    pub(crate) fn card(key: &str, value: &str) -> String {
         format!("{key:<8}= {value:>20}")
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::test_util::{card, fits_bytes};
+    use super::*;
 
     fn base_cards(bitpix: &str, w: usize, h: usize) -> Vec<String> {
         vec![

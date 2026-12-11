@@ -4,4 +4,5 @@
 pub mod extract;
 pub mod fits;
 pub mod luma;
+pub mod solve;
 pub mod tiles;
