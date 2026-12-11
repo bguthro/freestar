@@ -26,7 +26,8 @@ fn tmpdir() -> PathBuf {
     d
 }
 
-/// A fake stock imager on `l`: answers `get_setting`, logs every method it is sent.
+/// A fake stock imager on `l`: answers `get_setting`, logs every method it is sent. Like the real 32-bit imager
+/// (observed on the unit 2026-12-10), it echoes the request id modulo 2^32.
 fn fake_stock(l: TcpListener) -> Arc<Mutex<Vec<String>>> {
     let log = Arc::new(Mutex::new(Vec::new()));
     let lg = log.clone();
@@ -46,7 +47,7 @@ fn fake_stock(l: TcpListener) -> Arc<Mutex<Vec<String>>> {
                     } else {
                         "\"error\":\"method not found\",\"code\":103".to_owned()
                     };
-                    let _ = w.write_all(format!("{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"1.0\",\"method\":\"{m}\",{body},\"id\":{}}}\r\n", v["id"]).as_bytes());
+                    let _ = w.write_all(format!("{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"1.0\",\"method\":\"{m}\",{body},\"id\":{}}}\r\n", v["id"].as_u64().map(|n| (n % (1u64 << 32)) as u32).unwrap_or(0)).as_bytes());
                 }
             });
         }
