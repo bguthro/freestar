@@ -105,7 +105,7 @@ cache out of the repo.
 - `fetch --host H --out SCRATCH`: copies `/boot/Image/MyWorks/*/*.fit` (only the `.fit` files one folder down) to
   `SCRATCH/frames/<folder>/` with `rsync -a -e ssh`. It then blanks the `SITELAT` and `SITELONG` cards in every copy:
   the value and comment become spaces, the keyword and `= ` stay, every card keeps its 80 bytes, so the file stays
-  valid FITS. The blanking also runs after a failed copy, on whatever arrived. It keeps each file's modification
+  valid FITS. The blanking also runs after a failed copy, on whatever arrived. A copy it cannot blank (cut off before `END`, unreadable) is deleted and counted by error class; one that can be neither blanked nor deleted stops the command. It keeps each file's modification
   time, so a second `fetch` copies only new frames. Finally it writes `SCRATCH/frames-index.json`: one
   `{"file", "ra_deg", "dec_deg"}` per frame that has both `RA` and `DEC` (the `--frames-index` input of
   `build_tiles.py`, which ignores `file`).
@@ -120,7 +120,7 @@ cache out of the repo.
   - `PositionHint`: the frame's own `RA`/`DEC`, radius 5°;
   - a 60 s limit per frame (`logodds_callback`).
 
-  A frame without `RA`/`DEC` is not run and counts as unsolved. The reference position is the image centre,
+  A frame without `RA`/`DEC` is not run and counts as unsolved. A frame that fails (truncated, not a 2-D image, a `sep` overflow, a solver error) is recorded as not solved, logged with its number and the exception class only, and tallied at the end. `FILE` is written even when the run stops early, with the frames done so far. The reference position is the image centre,
   `((W - 1) / 2, (H - 1) / 2)` in 0-based pixels. The match's WCS treats the star positions it was given as 1-based
   FITS pixels: matched stars project back onto the 0-based positions with origin 1. So the centre is evaluated with
   `all_pix2world(..., 1)`. On fixture frame 1, astrometry.net and freestar-solve then agree to 1.9″. The command
