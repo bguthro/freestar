@@ -13,7 +13,12 @@ path = "src/lib.rs"
 name = "freestar-solve"
 path = "src/main.rs"
 
+[[bin]]
+name = "freestar-solved"
+path = "src/bin_solved.rs"
+
 [dependencies]
+freestar-sdnotify = { path = "../sdnotify" }
 tetra3 = { git = "https://github.com/mconsidine/olive-solve", rev = "03a72e2b9d7b3e10dc40eab816640a4498b2245f" }
 # Pulled in through olive-solve; 0.8.13 needs Rust 1.95, so held at a version Rust 1.94.1 builds.
 generator = "=0.8.5"

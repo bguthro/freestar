@@ -315,9 +315,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "freestar-sdnotify"
+version = "0.1.0"
+
+[[package]]
 name = "freestar-solver"
 version = "0.1.0"
 dependencies = [
+ "freestar-sdnotify",
  "generator",
  "ndarray",
  "serde",

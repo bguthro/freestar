@@ -5,5 +5,6 @@ pub mod annotate;
 pub mod extract;
 pub mod fits;
 pub mod luma;
+pub mod serve;
 pub mod solve;
 pub mod tiles;

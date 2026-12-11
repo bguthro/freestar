@@ -2,13 +2,14 @@
 
 Freestar's plate solver, `freestar-solve`: it reads frames the Seestar saved and solves them with
 [olive-solve](https://github.com/mconsidine/olive-solve) (the `tetra3` crate, Apache-2.0), pinned to revision
-`03a72e2b9d7b3e10dc40eab816640a4498b2245f`. It is a command, not a daemon: there is no unit and no service. It only
-reads frames and never writes to `/boot/Image/MyWorks`.
+`03a72e2b9d7b3e10dc40eab816640a4498b2245f`. It comes as a command and as a service (`freestar-solved`, below). Both only
+read frames and never write to `/boot/Image/MyWorks`.
 
 - Design: `docs/superpowers/specs/2026-12-11-solver-design.md`.
 - Plan: `docs/superpowers/plans/2026-12-11-solver.md`.
 
-Status: built and host-tested; the image installs it as `/usr/lib/freestar/freestar-solve`. Not yet run on the unit.
+Status: `freestar-solve` runs on the unit (`docs/validation/solver-on-unit.md`); the image installs it as
+`/usr/lib/freestar/freestar-solve`. `freestar-solved` is host-tested; not yet run on the unit.
 
 ## Command line
 
@@ -50,6 +51,21 @@ at most 1e-6.
 
 Exit codes: 0 if every frame solved; 1 if any did not; 2 on a usage error, a missing or unreadable tile index, or any
 `bad_fits` frame.
+
+## Service: `freestar-solved`
+
+    freestar-solved [--listen ADDR:PORT] [--tiles DIR] [--root DIR]...
+
+The same solver, resident: the loaded tile stays in memory, so only the first frame on a field pays the tile load
+(about 3.7 s on the unit). Listens on `127.0.0.1:4750` (loopback only), one JSON request per line, one JSON reply per
+line, at most 4 connections and 4096 bytes a line. Unit: `freestar-solved.service`, started only when
+`/boot/Image/freestar/solver/tiles.json` exists. Requests are served one at a time.
+
+Request: `{"id": any, "frame": "/abs/path.fit", "hint": [ra, dec], "annotate": true, "max_stars": 60}`; only `frame` is
+required. Reply: the line `freestar-solve` prints for that frame, plus the request's `id`. A request that cannot be
+served gets `{"ok": false, "reason": R}` with R one of `bad_request`, `forbidden_path` (relative, `..`, outside the
+roots, or a link leading out) or `no_such_frame`. The roots default to `/boot/Image/MyWorks` and `/home/pi`
+(`--root`, repeatable, replaces them).
 
 ## Tiles
 
