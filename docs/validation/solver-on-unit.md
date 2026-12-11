@@ -31,8 +31,12 @@ sparse field. None is in the Milky Way.
 | `t_extract_ms` median | 65 | 65 |
 | tile load (`t_load_ms`), once per tile | about 3.7 s (max 4.5 s) | about 3.7 s (max 4.5 s) |
 
-The sigma 2 column was measured on the unit with a cross-built binary run from `/home/pi`, not from an installed release. The binary was
-removed afterwards. The next release carries sigma 2.
+The sigma 2 column was first measured with a cross-built binary run from `/home/pi`. Release `0.3.1-236-ge616ff6` (installed 2026-12-11,
+self-confirmed) carries sigma 2, and the same harness run on the installed `freestar-solve` gave the same counts: 600 solved, 589 within 10″,
+1 between 10″ and 1′, 0 false, 10 without a reference, median 1.02″ against the reference, warm solve median 4 ms, tile load about 3.8 s.
+
+`freestar-solved` (loopback 4750, JSON lines) was run on the unit the same day from `/home/pi`: the first request 3.4 s (tile load), then about
+183 ms a request round trip including the frame read; `/etc/passwd`, a `..` path, a non-string frame and a missing frame were refused.
 
 - **Gate G3** asks for at least 95 % of astrometry.net's solves within 10″ and no false solve. Sigma 3 failed it. Sigma 2 passes, with
   the verification thresholds unchanged: at least 10 matched stars, and a mismatch probability of at most 1e-6. Most sigma 3 failures had

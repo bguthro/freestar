@@ -9,7 +9,7 @@ read frames and never write to `/boot/Image/MyWorks`.
 - Plan: `docs/superpowers/plans/2026-12-11-solver.md`.
 
 Status: `freestar-solve` runs on the unit (`docs/validation/solver-on-unit.md`); the image installs it as
-`/usr/lib/freestar/freestar-solve`. `freestar-solved` is host-tested; not yet run on the unit.
+`/usr/lib/freestar/freestar-solve`. `freestar-solved` is installed and running on the unit (release 0.3.1-236).
 
 ## Command line
 
