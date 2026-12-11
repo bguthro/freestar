@@ -8,6 +8,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+/// The first request id. The stock imager is a 32-bit program and truncates ids: on the unit (2026-12-10) it echoed
+/// 4706000123 as 411032827, so no reply matched, seeding timed out for ever and READY was never sent. Ids under 2^31
+/// round-trip, so every id stays in `1..=i32::MAX`, starting here: well clear of the small numbers clients use, so a
+/// log line is easy to tell apart.
+const FIRST_ID: u64 = 470_600_000;
+/// The largest id issued; the next one wraps back to `FIRST_ID`.
+const LAST_ID: u64 = i32::MAX as u64;
+
 /// A stock line longer than this ends the call.
 const MAX_STOCK_LINE: u64 = 1024 * 1024;
 
@@ -49,13 +57,27 @@ pub struct StockClient {
 impl StockClient {
     /// `timeout` bounds the connect and the whole wait for the reply.
     pub fn new(addr: SocketAddr, timeout: Duration) -> StockClient {
-        // ids far from the small numbers clients use, so a log line is easy to tell apart
-        StockClient { addr, timeout, next: Arc::new(AtomicU64::new(4_706_000_000)) }
+        StockClient { addr, timeout, next: Arc::new(AtomicU64::new(FIRST_ID)) }
+    }
+
+    /// Test seam: the next id this client issues (must be in `1..=LAST_ID`).
+    #[cfg(test)]
+    pub(crate) fn set_next_id(&self, n: u64) {
+        assert!((1..=LAST_ID).contains(&n));
+        self.next.store(n, Ordering::Relaxed);
+    }
+
+    /// The id for the next call, always in `1..=LAST_ID`. A compare-and-swap wraps the counter, so concurrent
+    /// callers never see it past `LAST_ID`.
+    pub(crate) fn issue_id(&self) -> u64 {
+        let wrap = |n: u64| Some(if n >= LAST_ID { FIRST_ID } else { n + 1 });
+        // the closure always returns Some, so this never fails
+        self.next.fetch_update(Ordering::Relaxed, Ordering::Relaxed, wrap).unwrap_or(FIRST_ID)
     }
 
     /// Calls `method` and returns its `result` (null when absent), or the error.
     pub fn call(&self, method: &str, params: Option<&Value>) -> Result<Value, StockError> {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let id = self.issue_id();
         let deadline = Instant::now() + self.timeout;
         let s = TcpStream::connect_timeout(&self.addr, self.timeout).map_err(StockError::Connect)?;
         let _ = s.set_nodelay(true);
