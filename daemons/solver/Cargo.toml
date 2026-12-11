@@ -15,6 +15,8 @@ tetra3 = { git = "https://github.com/mconsidine/olive-solve", rev = "03a72e2b9d7
 generator = "=0.8.5"
 # Same minor as tetra3 uses, so arrays pass between them.
 ndarray = "0.17"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 [profile.release]
 opt-level = "s"
