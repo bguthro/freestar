@@ -9,6 +9,10 @@ description = "Freestar's plate solver: solves saved Seestar frames with olive-s
 name = "freestar_solver"
 path = "src/lib.rs"
 
+[[bin]]
+name = "freestar-solve"
+path = "src/main.rs"
+
 [dependencies]
 tetra3 = { git = "https://github.com/mconsidine/olive-solve", rev = "03a72e2b9d7b3e10dc40eab816640a4498b2245f" }
 # Pulled in through olive-solve; 0.8.13 needs Rust 1.95, so held at a version Rust 1.94.1 builds.
