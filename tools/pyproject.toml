@@ -10,7 +10,7 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest", "cryptography", "jsonschema>=4.18", "pyyaml"]
-solver = ["cedar-solve==0.5.1; python_version < '3.12'", "numpy<2; python_version < '3.12'", "astropy", "astroquery", "astropy-healpix", "astrometry==4.3.0; python_version < '3.14'", "sep; python_version < '3.14'"]
+solver = ["cedar-solve==0.5.1; python_version < '3.12'", "numpy<2; python_version < '3.12'", "astropy", "astroquery", "astropy-healpix", "astrometry==4.3.0; python_version < '3.14'", "sep==1.4.1; python_version < '3.14'"]
 
 [project.scripts]
 freestar-backup = "freestar_recovery.cli:backup_main"

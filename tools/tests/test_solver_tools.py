@@ -472,6 +472,26 @@ def test_reference_writes_what_solved_before_an_interrupt(tmp_path):
     assert json.loads(out.read_text()) == {"a.fit": {"ra_deg": 1.25, "dec_deg": 2.5}}
 
 
+def test_reference_keeps_the_previous_expected_file(tmp_path):
+    frames = tmp_path / "frames"
+    frames.mkdir()
+    (frames / "a.fit").write_bytes(_header(SITE_HEADER))
+    out = tmp_path / "expected.json"
+    out.write_text('{"good": {"ra_deg": 1.0, "dec_deg": 2.0}}\n')
+
+    cmp.reference(frames, out, solve=lambda p, ra, dec: (3.0, 4.0), log=lambda _: None)
+
+    assert json.loads(out.read_text()) == {"a.fit": {"ra_deg": 3.0, "dec_deg": 4.0}}
+    assert json.loads((tmp_path / "expected.json.prev").read_text()) == {"good": {"ra_deg": 1.0, "dec_deg": 2.0}}
+
+
+def test_the_remote_script_fails_when_the_solver_is_missing_rather_than_exiting_0():
+    script = cmp.remote_script("/boot/Image/MyWorks")
+    assert f"[ -x {cmp.FREESTAR_SOLVE} ]" in script
+    assert script.index("[ -x") < script.index("for d in")
+    assert "exit 3" in script  # a nonzero ssh exit is what run_remote turns into an error
+
+
 def test_fetch_deletes_copies_it_cannot_blank(tmp_path):
     import subprocess
 
