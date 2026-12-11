@@ -51,12 +51,20 @@ The target is armv7 Linux with 512 MB-class memory, so pure Rust or small C libr
   frame), not the long side. Caveats: these are deep stacks in a dense Milky Way field, not single 2 to 10 s live frames at high latitude;
   and the database covers one 10-degree region. At this density a whole-sky database scales to about 6 GB, too big for the unit, so the
   workable design is a hint-seeded solve: the mount position picks a regional database (or tile) and `attitude_hint` narrows the search, with
-  astrometry.net kept as the blind fallback. Next tests: single sub-frames, a sparse high-latitude field, and a tiled database size budget.
+  astrometry.net kept as the blind fallback (a whole-sky tetra3 database was tried and ruled out 2026-12-11: see `deferred.md`). Next tests: single sub-frames, a sparse high-latitude field, and a tiled database size budget.
   The cargo build needed `generator` pinned to 0.8.5 for Rust 1.94.1 (kiddo pulls a newer one).
   Not wanted: its Python runtime (Freestar daemons are Rust), its LX200 server (the app speaks the Seestar protocol).
 - Both projects are young (olive-solve and sycamore have no outside users yet); pin by commit and run their tests in our build.
 
 ## Plate solving
+
+From strings in the stock imager binary (names and command-line text only, 2026-12-11): it runs `/usr/bin/solve-field` as a separate
+command with `--use-sextractor --objs 100 --uniformize 0` and no tweak outputs, a position hint of `-3 ra -4 dec -5 180` (a 180 degree
+radius, so effectively blind in position) and a pixel-scale band `-H -L` computed from focal length, pixel size and binning. After a
+solve it compares the result with the mount target against a threshold tied to the field of view, and when they disagree too much it
+clears the stack and takes the mount position as the target. Failed solves are kept in `/boot/Image/solve_fail_img/`. Its index files
+are on the stock root file system, not in the unpacked package, so their size is unmeasured; the series 4100 scales 7-10 that suit the
+S50 field total about 335 MB.
 
 The stock imager appears to run **astrometry.net** (BSD-3-Clause) as a separate `astrometry-engine` process. Reusing the same engine,
 packaged for the Freestar image with index files, is the cheapest path and keeps solves compatible. Alternatives: ASTAP (also an
