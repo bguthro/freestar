@@ -9,7 +9,7 @@ use crate::capture::capture;
 use crate::device::Device;
 use crate::error::CaptureError;
 use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
-use crate::sensor::sensor_gain_for_stock;
+use crate::sensor::{sensor_gain_for_stock, BLACK_OK_MAX_GAIN};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -94,7 +94,8 @@ pub fn handle<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, line
             }
             Reply {
                 header: json!({"ok": true, "width": SENSOR_WIDTH, "height": SENSOR_HEIGHT, "count": frames.len(),
-                               "exposure_us": exposure_us, "gain": gain, "bytes": payload.len()}),
+                               "exposure_us": exposure_us, "gain": gain, "bytes": payload.len(),
+                               "black_ok": gain <= BLACK_OK_MAX_GAIN}),
                 payload,
             }
         }
@@ -186,6 +187,7 @@ mod tests {
         let mut open = || Ok(Fake { value: 0x0102 });
         let r = handle(&mut open, r#"{"cmd":"capture","exposure_us":10000,"gain":0,"count":2}"#);
         assert_eq!(r.header["ok"], true);
+        assert_eq!(r.header["black_ok"], true);
         assert_eq!(r.header["bytes"], 2 * 1920 * 1080 * 2);
         assert_eq!(r.payload.len(), 2 * 1920 * 1080 * 2);
         assert_eq!(&r.payload[..2], &[0x02, 0x01]);

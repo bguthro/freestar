@@ -6,6 +6,8 @@ use crate::frame::RawFrame;
 pub trait Device {
     /// Sets the sensor controls for `lines` of exposure and `gain`; the vertical blanking that makes room for the exposure goes with it.
     fn set_controls(&mut self, lines: u32, gain: u32) -> Result<(), CaptureError>;
+    /// Sets the sensor's black level (`cam_s_off`) so the pedestal holds at this gain. Called before `set_controls`; the default does nothing.
+    fn set_black_offset(&mut self, _offset: u32) {}
     /// Queues the buffers and starts streaming.
     fn start(&mut self) -> Result<(), CaptureError>;
     /// Waits for the next frame, at most the exposure plus a margin.

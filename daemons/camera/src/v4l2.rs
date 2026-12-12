@@ -181,6 +181,9 @@ pub struct Camera {
     /// The driver's compact memory mode: 12-bit pixels packed two in three bytes (the default on this chip), not 16-bit words.
     compact: bool,
     wait_ms: c_int,
+    /// The black-level sysfs file (`cam_s_off`) when found, and whether we changed it from the default.
+    black: Option<std::path::PathBuf>,
+    black_changed: bool,
 }
 
 fn open_node(path: &Path) -> Result<c_int, CaptureError> {
@@ -204,7 +207,7 @@ impl Camera {
                 return Err(e);
             }
         };
-        let mut cam = Camera { video, subdev: sub, maps: Vec::new(), streaming: false, stride: 0, compact: false, wait_ms: 10_000 };
+        let mut cam = Camera { video, subdev: sub, maps: Vec::new(), streaming: false, stride: 0, compact: false, wait_ms: 10_000, black: find_black_level(), black_changed: false };
         cam.set_format()?;
         Ok(cam)
     }
@@ -268,7 +271,28 @@ impl Camera {
     }
 }
 
+/// The sensor driver's `cam_s_off` attribute under the I2C bus, if there is one.
+fn find_black_level() -> Option<std::path::PathBuf> {
+    for entry in std::fs::read_dir("/sys/bus/i2c/devices").ok()?.flatten() {
+        let p = entry.path().join("cam_s_off");
+        if p.exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
 impl Device for Camera {
+    fn set_black_offset(&mut self, offset: u32) {
+        if let Some(p) = &self.black {
+            let ok = std::fs::write(p, offset.to_string()).is_ok();
+            self.black_changed |= ok && offset != crate::sensor::BLACK_DEFAULT;
+            if !ok && std::env::var_os("FREESTAR_CAPTURE_DEBUG").is_some() {
+                eprintln!("cam_s_off = {offset} refused");
+            }
+        }
+    }
+
     fn set_controls(&mut self, lines: u32, gain: u32) -> Result<(), CaptureError> {
         // The exposure cannot exceed the frame, so the blanking that makes room for it is set first.
         self.set_control(CID_VBLANK, vblank_for(lines).min(i32::MAX as u32) as i32)?;
@@ -370,6 +394,10 @@ impl Device for Camera {
 impl Drop for Camera {
     fn drop(&mut self) {
         self.stop();
+        if let (true, Some(p)) = (self.black_changed, &self.black) {
+            // Leave the sensor driver as found.
+            let _ = std::fs::write(p, crate::sensor::BLACK_DEFAULT.to_string());
+        }
         unsafe {
             libc::close(self.video);
             libc::close(self.subdev);

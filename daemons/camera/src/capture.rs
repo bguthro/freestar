@@ -3,7 +3,7 @@
 use crate::device::Device;
 use crate::error::CaptureError;
 use crate::frame::{RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
-use crate::sensor::{check_gain, exposure_lines};
+use crate::sensor::{black_offset_for_gain, check_gain, exposure_lines};
 
 /// The most frames one call takes.
 pub const MAX_COUNT: u32 = 64;
@@ -26,6 +26,7 @@ pub fn capture(
 }
 
 fn stream(dev: &mut dyn Device, lines: u32, gain: u32, count: u32) -> Result<Vec<RawFrame>, CaptureError> {
+    dev.set_black_offset(black_offset_for_gain(gain));
     dev.set_controls(lines, gain)?;
     dev.start()?;
     // The first buffer may hold the exposure from before the controls took effect.
@@ -51,6 +52,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         controls: Vec<(u32, u32)>,
+        blacks: Vec<u32>,
         starts: u32,
         stops: u32,
         served: u32,
@@ -59,6 +61,9 @@ mod tests {
     }
 
     impl Device for Fake {
+        fn set_black_offset(&mut self, offset: u32) {
+            self.blacks.push(offset);
+        }
         fn set_controls(&mut self, lines: u32, gain: u32) -> Result<(), CaptureError> {
             self.controls.push((lines, gain));
             Ok(())
@@ -96,6 +101,13 @@ mod tests {
         let mut dev = Fake::default();
         capture(&mut dev, 10_000, 80, 1).unwrap();
         assert_eq!(dev.controls, vec![(337, 80)]);
+    }
+
+    #[test]
+    fn the_black_offset_for_the_gain_is_set_once_before_the_controls() {
+        let mut dev = Fake::default();
+        capture(&mut dev, 10_000, 100, 2).unwrap();
+        assert_eq!(dev.blacks, vec![46]);
     }
 
     #[test]

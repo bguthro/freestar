@@ -92,6 +92,32 @@ mod tests {
     }
 }
 
+/// The sensor's default black level (`cam_s_off`): a pedestal of 30 x 16 = 480 in the 16-bit frame (median 464 measured).
+pub const BLACK_DEFAULT: u32 = 30;
+/// The highest gain with a measured black-level correction; above it the black level is not held (the median falls
+/// toward zero and the sensor goes into a different regime near 170).
+pub const BLACK_OK_MAX_GAIN: u32 = 150;
+/// Measured on the unit (2026-12-12, wheel closed, 10 ms, `cam_s_off` 200): how many black-level units (16 counts each)
+/// the median falls below its gain-0 value at each gain. The fall does not depend on the black level set.
+const BLACK_DROP: &[(u32, u32)] =
+    &[(0, 0), (30, 0), (35, 1), (50, 2), (60, 3), (70, 5), (80, 7), (90, 11), (100, 16), (110, 23), (120, 33), (130, 47), (140, 67), (150, 95)];
+
+/// The `cam_s_off` value that keeps the black pedestal at its gain-0 level at `gain`: the default plus the measured
+/// fall, interpolated and rounded up. Above `BLACK_OK_MAX_GAIN` it stays at the value for that gain.
+pub fn black_offset_for_gain(gain: u32) -> u32 {
+    let g = gain.min(BLACK_OK_MAX_GAIN);
+    let i = BLACK_DROP.iter().rposition(|(x, _)| *x <= g).unwrap_or(0);
+    let (g0, d0) = BLACK_DROP[i];
+    let drop = match BLACK_DROP.get(i + 1) {
+        Some(&(g1, d1)) if g1 > g0 => {
+            // Ceiling of the linear interpolation, in integers.
+            d0 + ((d1 - d0) * (g - g0)).div_ceil(g1 - g0)
+        }
+        _ => d0,
+    };
+    BLACK_DEFAULT + drop
+}
+
 /// Stock `Gain` values with a measured sensor gain: (stock, sensor). Only 80 is measured so far: closed-wheel dark noise and
 /// matched-star flux put it at sensor gain 2 to 10 and 1 to 2, so 2 (the low end of the dark estimate and the flux estimate's
 /// neighbour). Other values are refused until measured (`docs/research/deferred.md`).
@@ -100,6 +126,33 @@ pub const STOCK_GAIN_TABLE: &[(u32, u32)] = &[(80, 2)];
 /// The sensor `ANALOGUE_GAIN` for a stock `Gain`, or `unmapped_gain`.
 pub fn sensor_gain_for_stock(stock: u32) -> Result<u32, CaptureError> {
     STOCK_GAIN_TABLE.iter().find(|(s, _)| *s == stock).map(|(_, g)| *g).ok_or(CaptureError::UnmappedGain)
+}
+
+#[cfg(test)]
+mod black_tests {
+    use super::*;
+
+    #[test]
+    fn the_black_offset_is_the_default_until_the_fall_starts_then_rises() {
+        assert_eq!(black_offset_for_gain(0), 30);
+        assert_eq!(black_offset_for_gain(30), 30);
+        assert_eq!(black_offset_for_gain(40), 32, "1.33 units between 35 (1) and 50 (2), rounded up");
+        assert_eq!(black_offset_for_gain(80), 37);
+        assert_eq!(black_offset_for_gain(100), 46);
+        assert_eq!(black_offset_for_gain(150), 125);
+    }
+
+    #[test]
+    fn it_never_falls_as_gain_rises_and_stays_put_above_the_measured_range() {
+        let mut last = 0;
+        for g in 0..=MAX_GAIN {
+            let o = black_offset_for_gain(g);
+            assert!(o >= last, "gain {g}");
+            assert!(o <= 511, "cam_s_off takes below 512");
+            last = o;
+        }
+        assert_eq!(black_offset_for_gain(240), black_offset_for_gain(BLACK_OK_MAX_GAIN));
+    }
 }
 
 #[cfg(test)]
