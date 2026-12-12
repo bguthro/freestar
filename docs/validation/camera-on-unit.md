@@ -41,6 +41,12 @@ The 10 s dark does not agree in level (89 counts lower), and its noise is that o
 master from 2019, its sensor temperature and the offset applied when it was made are unknown, so this is not a fault found; it needs
 stock darks taken on this unit, or a stack of ours, before it says anything.
 
+## Installed
+
+Release `0.3.1-253-g753692a` (deployed 2026-12-11, self-confirmed) carries `/usr/lib/freestar/freestar-capture`. With the stock world stopped, the installed
+binary took two bias frames (mean 470.3 and 470.4, the same as the test build); the stock world was started again and `test_connection`
+is answered on 4700 with all six Freestar and stock units active. The solver was not changed in this release and was not re-run.
+
 ## Not done
 
 Exposures past 10 s; gain above 80; a stack of many darks against a stock master; a lit (star) frame, to check the Bayer order by eye;
