@@ -64,6 +64,15 @@ Answers: what `03e8` and `0001` follow (exposure, gain, filter, view mode), and 
 brightness measure, or a sequence number. Then Freestar can fill them properly, and the app run at the switch-over has one fewer unknown.
 Safe to run first on the night: it only reads.
 
+## Night-run helper
+
+`tools/validation/night_run.py` (standard library only; `scp` it to the unit and run it there) holds the two repeatable pieces:
+`headers LABEL [N]` reads N image headers from stock's 4800 for test 3 (read-only), and `stack EXPOSURE_MS FRAMES [RA,DEC|identity]` drives
+`freestar-stackd` until FRAMES are stacked, then stops it. `stack` was dry-run indoors on the unit on 2026-12-12 (5 frames at 2 s,
+identity registration, stock restored). `headers` has not yet run against live frames: it needs a star view, so its first run is on the sky.
+Run order for a night: test 3 with stock up, then a stock 10 s stack as the reference, then stop stock and use `stack` with the mount
+RA/Dec as the hint (and once more blind) with `--metrics` and `--otlp` on the daemons; restore stock after each phase.
+
 ## Done
 
 - Test 2, dense Milky Way field and a sparser one: 61 single 10 s frames solved 61 of 61, median RMS under 1 arcsec, 15 ms per solve, 2026-12-11. Details in `docs/validation/sky-night-2026-12-11.md`. Still open from test 2: 2 s frames from the stock path, and seeded versus blind timing.

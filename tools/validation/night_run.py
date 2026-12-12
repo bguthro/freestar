@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Night-run helper. Copy to the unit and run there with python3 (standard library only).
+
+  night_run.py headers LABEL [N]        read N image headers (default 10) from stock's 4800 on loopback; print bytes 24-29 and pixel stats
+  night_run.py stack EXPOSURE_MS FRAMES [RA,DEC|identity]   drive freestar-stackd's control socket until FRAMES are stacked, then stop
+
+`headers` is read-only: it sends begin_streaming and drops the payloads. `stack` needs freestar-camerad and freestar-stackd running
+(stock stopped). The mount RA,DEC hint is public sky coordinates, never the observing site. Nothing here writes a site position.
+"""
+import array
+import json
+import socket
+import struct
+import sys
+import time
+
+W, H = 1920, 1080
+
+
+def read_exact(s, n):
+    b = bytearray()
+    while len(b) < n:
+        c = s.recv(min(65536, n - len(b)))
+        if not c:
+            raise EOFError("socket closed")
+        b += c
+    return bytes(b)
+
+
+def headers(label, n):
+    s = socket.create_connection(("127.0.0.1", 4800), timeout=30)
+    s.sendall(b'{"id":1,"method":"begin_streaming"}\r\n')
+    seen = 0
+    while seen < n:
+        h = read_exact(s, 80)
+        size = struct.unpack(">I", h[6:10])[0]
+        body = read_exact(s, size)
+        if h[14] != 2:
+            continue
+        px = array.array("H")
+        px.frombytes(body[: (len(body) // 2) * 2])
+        sub = sorted(px[::997])
+        print(json.dumps({"label": label, "w24_29": h[24:30].hex(), "median": sub[len(sub) // 2], "max": sub[-1]}), flush=True)
+        seen += 1
+    s.sendall(b'{"id":2,"method":"stop_streaming"}\r\n')
+    s.close()
+
+
+def call(method, params=None):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect("/run/freestar/stack.sock")
+    s.sendall((json.dumps({"id": 1, "method": method, "params": params or {}}) + "\n").encode())
+    d = b""
+    while not d.endswith(b"\n"):
+        d += s.recv(65536)
+    return json.loads(d)
+
+
+def stack(exposure_ms, frames, hint):
+    params = {"restart": True, "target_name": "NightRun", "exposure_ms": exposure_ms}
+    if hint == "identity":
+        params["register"] = "identity"
+    elif hint:
+        ra, dec = (float(x) for x in hint.split(","))
+        params["ra_dec"] = [ra, dec]
+    print("start", call("iscope_start_stack", params).get("code"), flush=True)
+    t0 = time.time()
+    limit = frames * (exposure_ms / 1000 + 3) + 60
+    while time.time() - t0 < limit:
+        time.sleep(max(2, exposure_ms / 1000))
+        st = call("get_stack_state")["result"]
+        print(json.dumps({k: st.get(k) for k in ("stacked_frame", "dropped_frame", "frame_errcode", "state")}), flush=True)
+        if (st.get("stacked_frame") or 0) >= frames:
+            break
+    print("stop", call("iscope_stop_stack").get("code"))
+    print(json.dumps(call("get_stack_state")["result"]))
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[:1] == ["headers"] and len(a) >= 2:
+        headers(a[1], int(a[2]) if len(a) > 2 else 10)
+    elif a[:1] == ["stack"] and len(a) >= 3:
+        stack(int(a[1]), int(a[2]), a[3] if len(a) > 3 else None)
+    else:
+        sys.exit(__doc__)
