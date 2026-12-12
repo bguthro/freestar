@@ -17,6 +17,15 @@ pub fn exposure_lines(exposure_us: u64) -> Result<u32, CaptureError> {
     Ok((exposure_us as f64 / LINE_TIME_US).floor() as u32)
 }
 
+/// The sensor's frame height in lines, and the shortest vertical total (VMAX 1125, so 45 lines of blanking).
+const ACTIVE_LINES: u32 = 1080;
+const MIN_VMAX: u32 = 1125;
+
+/// The `VBLANK` control value that lets `lines` of exposure fit: VMAX = max(1125, lines + 2), minus the 1080 active lines.
+pub fn vblank_for(lines: u32) -> u32 {
+    MIN_VMAX.max(lines.saturating_add(2)) - ACTIVE_LINES
+}
+
 /// `gain` when it is one the sensor control takes.
 pub fn check_gain(gain: u32) -> Result<u32, CaptureError> {
     if gain > MAX_GAIN {
@@ -42,6 +51,16 @@ mod tests {
         assert_eq!(exposure_lines(u64::MAX), Err(CaptureError::BadExposure));
         assert_eq!(exposure_lines(600_000_001), Err(CaptureError::BadExposure));
         assert!(exposure_lines(600_000_000).is_ok());
+    }
+
+    #[test]
+    fn vblank_makes_room_for_the_exposure() {
+        // 337 lines fit in the shortest frame (45 lines of blanking); a 2 s exposure needs VMAX = lines + 2.
+        assert_eq!(vblank_for(337), 45);
+        assert_eq!(vblank_for(1123), 45);
+        assert_eq!(vblank_for(1124), 46);
+        assert_eq!(vblank_for(67_499), 67_499 + 2 - 1080);
+        assert_eq!(vblank_for(u32::MAX), u32::MAX - 1080);
     }
 
     #[test]
