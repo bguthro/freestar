@@ -40,7 +40,7 @@ def write_rgb(path: Path, planes) -> Path:
 def scene(seed=1, shift=(0.0, 0.0), noise=5.0, stars=None):
     rng = np.random.default_rng(seed)
     yy, xx = np.mgrid[0:H, 0:W]
-    stars = stars if stars is not None else [(20 + 13 * i % 100, 15 + 29 * i % 140, 3000 + 150 * i) for i in range(20)]
+    stars = stars if stars is not None else [(20 + 13 * i % 100, 15 + 29 * i % 140, 150 + 8 * i) for i in range(20)]
     luma = np.zeros((H, W))
     for x, y, a in stars:
         luma += a * np.exp(-((xx - x - shift[0]) ** 2 + (yy - y - shift[1]) ** 2) / (2 * 1.6**2))
@@ -123,7 +123,7 @@ def test_a_rotated_stack_is_reported_with_its_rotation(tmp_path):
     rng = np.random.default_rng(5)
     theta = np.radians(9.0)
     cx, cy = (W - 1) / 2, (H - 1) / 2
-    pts = [(rng.uniform(25, W - 25), rng.uniform(25, H - 25), 3000 + 200 * i) for i in range(25)]
+    pts = [(rng.uniform(25, W - 25), rng.uniform(25, H - 25), 150 + 8 * i) for i in range(25)]
     rotated = []
     for x, y, a in pts:
         u, v = x - cx, y - cy

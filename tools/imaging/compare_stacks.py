@@ -19,6 +19,16 @@ MATCH_PX = 3.0
 BRIGHTEST = 50
 APERTURE_PX = 4.0
 DETECT_SIGMAS = 5.0
+# The signal-to-noise ratio is taken on mid-brightness stars: stock's flux in this band (the aperture sum, background removed)
+# and a peak below the second number. Brighter stars are left out because stock's stacks are not linear there (on the
+# same sub-frames, stock's bright stars come out several times brighter than a linear debayer and mean gives; the faint
+# ones agree within about 15%), and saturated cores are split into pieces by the detector.
+FLUX_BAND = (300.0, 5000.0)
+UNSATURATED_PEAK = 40000.0
+
+
+def _usable(fb_i, pb_i, pa_j) -> bool:
+    return FLUX_BAND[0] <= fb_i <= FLUX_BAND[1] and pb_i < UNSATURATED_PEAK and pa_j < UNSATURATED_PEAK
 
 
 class FitsError(ValueError):
@@ -65,7 +75,7 @@ def _plane_stats(p: np.ndarray) -> dict:
 
 
 def _stars(img: np.ndarray):
-    """Star centres and signal-to-noise on a luma image: (x, y, flux, snr) arrays, brightest first."""
+    """Star centres and signal-to-noise on a luma image: (x, y, flux, snr, peak) arrays, brightest first."""
     import sep
 
     img = np.ascontiguousarray(img, dtype=np.float32)
@@ -77,7 +87,7 @@ def _stars(img: np.ndarray):
     flux, _, _ = sep.sum_circle(sub, x, y, APERTURE_PX)
     snr = flux / (rms * np.sqrt(np.pi * APERTURE_PX**2))
     order = np.argsort(-flux)
-    return x[order], y[order], flux[order], snr[order]
+    return x[order], y[order], flux[order], snr[order], found["peak"][order]
 
 
 def align(xa, ya, xb, yb, tol=2.0, top=40, near=200):
@@ -160,8 +170,8 @@ def compare(ours: Path, stock: Path) -> dict:
             out[name]["r_over_g"] = planes[0]["median"] / planes[1]["median"]
             out[name]["b_over_g"] = planes[2]["median"] / planes[1]["median"]
     luma_a, luma_b = a.mean(axis=0), b.mean(axis=0)
-    xa, ya, fa, sa = _stars(luma_a)
-    xb, yb, fb, sb = _stars(luma_b)
+    xa, ya, fa, sa, pa = _stars(luma_a)
+    xb, yb, fb, sb, pb = _stars(luma_b)
     out["stars"] = {"ours": int(xa.size), "stock": int(xb.size)}
     pairs = []
     if xa.size and xb.size:
@@ -175,16 +185,25 @@ def compare(ours: Path, stock: Path) -> dict:
         dx = np.array([xa[j] - xb[i] for i, j in pairs])
         dy = np.array([ya[j] - yb[i] for i, j in pairs])
         out["offset_px"] = {"dx": float(np.median(dx)), "dy": float(np.median(dy)), "median_abs": float(np.median(np.hypot(dx, dy)))}
-        top = pairs[:BRIGHTEST]
-        out["snr_ratio"] = float(np.median([sa[j] / sb[i] for i, j in top if sb[i] > 0]))
+        top = [(i, j) for i, j in pairs if _usable(fb[i], pb[i], pa[j])][:BRIGHTEST]
+        out["snr_ratio"] = float(np.median([sa[j] / sb[i] for i, j in top if sb[i] > 0])) if top else None
+        out["flux_ratio"] = float(np.median([fa[j] / fb[i] for i, j in top if fb[i] > 0])) if top else None
     # Where the two stacks are framed differently (another reference frame, the sky turned between them) the plain match
     # finds few stars; the aligned match finds the rotation and shift and compares on the stars that line up.
     fit = align(xa, ya, xb, yb)
     if fit is None:
         out["aligned"] = None
     else:
-        pairs_al = fit.pop("pairs")
-        fit["snr_ratio"] = float(np.median([sa[j] / sb[i] for i, j in pairs_al[:BRIGHTEST] if sb[i] > 0])) if pairs_al else None
+        fit.pop("pairs")
+        th = np.radians(fit["rotation_deg"])
+        R = np.array([[np.cos(th), -np.sin(th)], [np.sin(th), np.cos(th)]])
+        moved = np.stack([xb, yb], axis=1) @ R.T + np.array(fit["shift_px"])
+        d = np.hypot(moved[:, None, 0] - xa[None, :], moved[:, None, 1] - ya[None, :])
+        nearest = d.argmin(axis=1)
+        pairs_al = [(int(i), int(nearest[i])) for i in range(xb.size) if d[i, nearest[i]] <= 2.0]
+        good = [(i, j) for i, j in pairs_al if _usable(fb[i], pb[i], pa[j])][:BRIGHTEST]
+        fit["snr_ratio"] = float(np.median([sa[j] / sb[i] for i, j in good if sb[i] > 0])) if good else None
+        fit["flux_ratio"] = float(np.median([fa[j] / fb[i] for i, j in good if fb[i] > 0])) if good else None
         out["aligned"] = fit
     return out
 

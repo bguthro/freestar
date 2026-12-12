@@ -91,3 +91,22 @@ The background noise now equals stock's (the 583-frame set before had 2 to 3 tim
 about half of stock's, with or without the gradient step (the gradient made no difference on this field, which has little gradient), so it is not the
 background: it is the star flux (blurring from the bilinear resampling and debayer, or the aperture), still to be found. `--crop` wrote a 3 MB
 file (smaller shape, as designed) that the comparison does not compare.
+
+
+## The star signal-to-noise gap, traced (2026-12-12)
+
+The 0.51 above was a measuring artefact, not a stacking fault. Findings on the Double Cluster set (stock's 36-frame stack as the reference, the stars
+matched after the rigid fit):
+
+- **Stock is not linear on bright stars.** On the *same sub-frames*, stock's flux for a star against ours (aperture sum, radius 4): 0.88 for stars of
+  flux 300 to 1000, 0.86 for 1000 to 3000, 0.78 for 3000 to 10000, 0.57 for 10000 to 30000, 0.26 above 30000. The curve is the same for one
+  un-warped frame, for 12 frames and for 40, so it is not the warp, the averaging or the clip (raising kappa to 20 changed nothing). Stock's bright
+  stars come out several times brighter than a linear debayer and mean gives (log-log slope 0.78); the cause (a tone curve, sharpening or a
+  deconvolution in stock's stack step) is not known. The old comparison took the 50 brightest stars, so it measured that.
+- **On mid-brightness stars the stacks agree.** `compare_stacks` now takes the signal-to-noise on stock-flux 300 to 5000 stars with unsaturated
+  peaks. 40 of our frames against stock's 36: **0.92**, with the flux of those stars at 0.81 of stock's and our background noise lower (luma rms
+  4.5 against 5.1). Per frame, the same.
+- **Debayer.** A Malvar-He-Cutler debayer (`--debayer mhc`) sharpens the cores (half-light radius 1.53 px against 1.82 for bilinear, flux inside
+  2 px up from 0.59 to 0.71) but raises the noise, and the signal-to-noise on mid stars falls from 0.54 to 0.35 (12 frames). Bilinear stays the default.
+- **Left:** our stars are about 20% fainter in aperture flux than stock's (blur from the bilinear debayer and warp). Not worth a bicubic warp
+  until a stack is shown to lack depth; recorded in the deferred list.

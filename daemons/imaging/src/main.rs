@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] FRAME...`
+//! `freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] [--debayer bilinear|mhc] FRAME...`
 //!
 //! Stacks saved Seestar sub-frames into stock's file shape and prints one JSON line. Exit 0 on a written stack, 1 when
 //! nothing could be stacked or the run was refused, 2 on a usage error or an unreadable tile index.
@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 
 use freestar_imaging::calibrate::Mosaic;
+use freestar_imaging::debayer::Method;
 use freestar_imaging::error::StackError;
 use freestar_imaging::fits;
 use freestar_imaging::background::{subtract_gradient, trim_uncovered};
@@ -17,7 +18,7 @@ use freestar_imaging::register::Pose;
 use freestar_solver::fits::read_frame;
 use freestar_solver::solve::{RunOptions, SolveReport, Solver};
 
-const USAGE: &str = "usage: freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] FRAME...";
+const USAGE: &str = "usage: freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] [--debayer bilinear|mhc] FRAME...";
 const DEFAULT_KAPPA: f32 = 3.5;
 /// With `--crop`: a pixel must be in at least half the frames, and an edge row or column at least 98% such pixels.
 const CROP_COVER: f32 = 0.5;
@@ -31,6 +32,7 @@ struct Args {
     kappa: f32,
     gradient: bool,
     crop: bool,
+    method: Method,
     frames: Vec<PathBuf>,
 }
 
@@ -43,7 +45,7 @@ enum Command {
 fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String> {
     let mut opts = RunOptions::default();
     let (mut out, mut dark, mut kappa, mut frames) = (None, None, DEFAULT_KAPPA, Vec::new());
-    let (mut gradient, mut crop) = (true, false);
+    let (mut gradient, mut crop, mut method) = (true, false, Method::Bilinear);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
@@ -55,6 +57,13 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
             "--hint" => opts.hint = Some(parse_hint(&value("--hint")?)?),
             "--no-gradient" => gradient = false,
             "--crop" => crop = true,
+            "--debayer" => {
+                method = match value("--debayer")?.as_str() {
+                    "bilinear" => Method::Bilinear,
+                    "mhc" => Method::Mhc,
+                    _ => return Err("--debayer needs bilinear or mhc".into()),
+                }
+            }
             "--kappa" => {
                 kappa = value("--kappa")?.parse().ok().filter(|k: &f32| *k >= 1.0 && *k <= 20.0).ok_or("--kappa needs a number from 1 to 20")?;
             }
@@ -70,7 +79,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
     if frames.is_empty() {
         return Err("no frames given".into());
     }
-    Ok(Command::Run(Args { out, dark, opts, kappa, gradient, crop, frames }))
+    Ok(Command::Run(Args { out, dark, opts, kappa, gradient, crop, method, frames }))
 }
 
 fn parse_hint(s: &str) -> Result<(f64, f64), String> {
@@ -128,6 +137,7 @@ fn main() -> ExitCode {
         },
         args.kappa,
         if args.crop { CROP_COVER } else { 0.0 },
+        args.method,
     );
     let mut stacked = match result {
         Ok(s) => s,

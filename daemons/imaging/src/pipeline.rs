@@ -1,7 +1,7 @@
 //! The stack run: calibrate, solve, debayer, register and stack, one frame in flight at a time.
 
 use crate::calibrate::{self, Mosaic};
-use crate::debayer::{bilinear_grbg, Rgb};
+use crate::debayer::{debayer, Method, Rgb};
 use crate::error::StackError;
 use crate::fits::Meta;
 use crate::register::{self, Pose};
@@ -34,7 +34,7 @@ pub fn stack_with(
     solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
     kappa: f32,
 ) -> Result<Stacked, StackError> {
-    stack_with_cover(inputs, dark, solve, kappa, 0.0)
+    stack_with_cover(inputs, dark, solve, kappa, 0.0, Method::Bilinear)
 }
 
 /// As `stack_with`; a pixel seen in fewer than `min_cover` of the stacked frames is left missing (NaN).
@@ -44,6 +44,7 @@ pub fn stack_with_cover(
     mut solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
     kappa: f32,
     min_cover: f32,
+    method: Method,
 ) -> Result<Stacked, StackError> {
     let mut skipped = Vec::new();
     let mut first: Option<(usize, usize, Option<u32>, Option<f64>)> = None;
@@ -85,7 +86,7 @@ pub fn stack_with_cover(
         if let Some(d) = dark {
             calibrate::subtract(&mut mosaic, d)?;
         }
-        let mut rgb = bilinear_grbg(&mosaic.data, w, h);
+        let mut rgb = debayer(method, &mosaic.data, w, h);
         drop(mosaic);
         match reference {
             None => reference = Some(pose),
