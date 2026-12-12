@@ -1,0 +1,60 @@
+# Project status
+
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after stage 4e/4g-first-part). This file is kept
+current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map.
+
+## What Freestar is
+
+An open OS for the ZWO Seestar S50 (Rockchip RV1126). It boots beside the stock system, can be switched back at any time, and replaces
+ZWO's closed userland piece by piece, behind a front that keeps the phone app working. Only one scope (the owner's) has run it.
+Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/specs/2026-11-13-freestar-design.md).
+
+## Where each part stands
+
+| Part | State | Where to read more |
+|---|---|---|
+| Backup, restore, USB recovery | done, rehearsed | [`guides/backup.md`](guides/backup.md), [`validation/backup-recovery-validation.md`](validation/backup-recovery-validation.md) |
+| Boot, root image, signed updates, rollback | done, on the unit | [`validation/updates.md`](validation/updates.md), [`../os/README.md`](../os/README.md) |
+| Open kernel drivers (sensor, capture, focuser, beeper, LEDs, compass) | built and run on the unit; camera stack must not be unloaded at runtime | [`validation/open-drivers.md`](validation/open-drivers.md) |
+| Stage 0: front (4700 pass-through) | done | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
+| Stage 1: system methods (network, time, settings, lists, plans) | done, narrower than planned | [`validation/front-on-unit.md`](validation/front-on-unit.md) |
+| Stage 2: plate solving and annotation | done, matched against stock on saved frames | [`validation/solver-on-unit.md`](validation/solver-on-unit.md) |
+| Stage 3: camera capture | done, dark frames match stock after the black-level fix | [`validation/camera-on-unit.md`](validation/camera-on-unit.md) |
+| Album and thumbnails (4801) | done | [`validation/image-filer-reference.md`](validation/image-filer-reference.md) |
+| **Stage 4: imaging** | in progress, below | [`superpowers/plans/2026-12-11-imaging-stage4.md`](superpowers/plans/2026-12-11-imaging-stage4.md) |
+| Stage 5: focus, filter wheel, polar alignment, mosaic, scheduler | not started (the 4g to 4i items overlap) | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
+| Stage 6: Bluetooth, ISP/GPU/Wi-Fi vendor modules | not started; separate, very large | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
+
+### Stage 4 phases
+
+| Phase | State |
+|---|---|
+| 4a stacking library and `freestar-stack` | done; stacks stock's saved frames to within about 0.9 of stock's star signal-to-noise ([`validation/stack-on-unit.md`](validation/stack-on-unit.md)) |
+| 4b camera owner (`freestar-camerad`) | done, proven on the unit |
+| 4c live view (`freestar-viewd`, the 4800 frame protocol) | built, proven on the unit with a test client; the app run and some header words are open |
+| 4d live stack (`freestar-stackd`) | built, proven indoors on a dark scene; not yet on sky |
+| 4e dark library, single exposures | built, proven on the unit; bias, flats and calibration-frame methods deferred |
+| 4f recording and streams (AVI, RTSP) | documented cut; the switch-over must refuse those methods by name |
+| 4g auto-focus | focus measure, fit and sweep built and host-tested; the focuser driver and the on-sky proof are open |
+| 4h polar alignment, 4i goto centring and runs | not started; need clear nights |
+| 4z switch-over | not started; needs 4a to 4i proven and an evening of normal use through the app |
+
+Nothing in 4b to 4i reaches a user until 4z: those daemons are commands, not services, and run only with the stock world stopped.
+
+## What is installed on the unit
+
+Release 0.3.1-270. It lacks several later changes (the black-level fix, `freestar-viewd`, the DMA-copy speedup, `freestar-stackd`,
+the dark library). The next release will carry them. Installing and testing on the scope is standing practice, one release at a time.
+
+## What is blocked on what
+
+- **A clear night and the owner present:** on-sky proof of stacking, auto-focus, polar alignment, goto centring (4g to 4i), and
+  [`validation/night-tests.md`](validation/night-tests.md) (including the strace star-mode trace and the 4800 header words).
+- **The Seestar app:** the 4c app run and the 4z acceptance test. The app forces firmware upgrades on stock; it is never run against a stock boot.
+- **Unknowns:** where stock reads the sensor temperature; stock's non-linear bright-star stacking; the stock gain table beyond 80. See
+  [`research/deferred.md`](research/deferred.md), which lists every deferral.
+
+## Standing rules
+
+Clean room (no ZWO code, binaries or captures in the repo); the observing site is private and never recorded; no slews indoors or toward the
+Sun; Freestar daemons run only under a Freestar boot. Hardware tests on the scope are done by the maintainer's agent under standing permission.
