@@ -1,6 +1,6 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after installing release 0.3.1-288). This file is kept
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after the telemetry plan). This file is kept
 current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map.
 
 ## What Freestar is
@@ -22,6 +22,7 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | Stage 3: camera capture | done, dark frames match stock after the black-level fix | [`validation/camera-on-unit.md`](validation/camera-on-unit.md) |
 | Album and thumbnails (4801) | done | [`validation/image-filer-reference.md`](validation/image-filer-reference.md) |
 | **Stage 4: imaging** | in progress, below | [`superpowers/plans/2026-12-11-imaging-stage4.md`](superpowers/plans/2026-12-11-imaging-stage4.md) |
+| Telemetry (metrics for the owner's Grafana) | planned; plan written 2026-12-12, not started | [`superpowers/plans/2026-12-12-telemetry.md`](superpowers/plans/2026-12-12-telemetry.md) |
 | Stage 5: focus, filter wheel, polar alignment, mosaic, scheduler | not started (the 4g to 4i items overlap) | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
 | Stage 6: Bluetooth, ISP/GPU/Wi-Fi vendor modules | not started; separate, very large | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
 
