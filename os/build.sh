@@ -63,6 +63,9 @@ export SOURCE_DATE_EPOCH=$(date -u -d "${s:0:4}-${s:4:2}-${s:6:2}T${s:9:2}:${s:1
 # The camera capture command (daemons/camera): the same way.
 (cd /daemons/camera && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-camera)
+# The stacking command (daemons/imaging, solver crate by path): the same way.
+(cd /daemons/imaging && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-imaging)
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
 mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
@@ -111,6 +114,9 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       # The camera capture command: run by hand with the stock world stopped; no unit, nothing enabled.
       install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-capture \
         "$1"/usr/lib/freestar/freestar-capture
+      # The stacking command: reads saved frames, writes to a directory the caller names; no unit, nothing enabled.
+      install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-stack \
+        "$1"/usr/lib/freestar/freestar-stack
       # olive-solve (Apache-2.0) wants its LICENSE and NOTICE with the binary; OpenNGC (CC BY-SA 4.0) its attribution.
       install -D -m 0644 /daemons/solver/licenses/olive-solve-LICENSE.md \
         "$1"/usr/share/doc/freestar-solver/LICENSE.md
