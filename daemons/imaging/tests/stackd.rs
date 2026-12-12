@@ -116,3 +116,61 @@ fn bad_targets_exposures_and_an_unsolved_frame_are_handled() {
     assert_eq!(svc.call("nope", &json!({}), 4)["code"], 103);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+fn wait_event(svc: &StackService, name: &str, state: &str) -> serde_json::Value {
+    let t = Instant::now();
+    let mut seen = vec![];
+    loop {
+        for e in svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone() {
+            if e["Event"] == name && e["state"] == state {
+                return e;
+            }
+            seen.push(e);
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "no {name} {state}; saw {seen:?}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+#[test]
+fn a_dark_run_writes_a_master_in_the_library_and_a_stack_uses_it() {
+    let dir = album("dark");
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_temperature(|| Some(12.34));
+    assert_eq!(svc.call("get_dark_files", &json!({}), 1)["result"]["list"][0]["files"], json!([]));
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 0}), 2)["code"], 207);
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 3}), 3)["code"], 0);
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "X"}), 4)["code"], 203, "the camera is busy");
+    let done = wait_event(&svc, "DarkLibrary", "complete");
+    let file = done["file_name"].as_str().unwrap();
+    assert!(file.starts_with("darklibrary/10ms/MasterDark_3_0.01s_12.3C_"), "{file}");
+    let files = svc.call("get_dark_files", &json!({}), 5)["result"].clone();
+    assert_eq!(files["path"], "darklibrary");
+    assert_eq!(files["list"][0]["files"][0]["count"], 1);
+    assert_eq!(files["list"][0]["files"][0]["name"], "10ms");
+    // A stack at the same exposure picks the dark up; one at another exposure does not.
+    svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10}), 6);
+    let name = svc.call("get_stack_state", &json!({}), 7)["result"]["dark"].clone();
+    assert!(name.as_str().unwrap().starts_with("MasterDark_3_"), "{name}");
+    svc.call("iscope_stop_stack", &json!({}), 8);
+    svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10, "use_dark": false}), 9);
+    assert!(svc.call("get_stack_state", &json!({}), 10)["result"]["dark"].is_null());
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_single_exposure_is_saved_and_a_dark_run_can_be_stopped() {
+    let dir = album("single");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    assert_eq!(svc.call("start_single_expose", &json!({"exposure_ms": 10}), 1)["code"], 0);
+    let done = wait_event(&svc, "Exposure", "complete");
+    let file = done["file_name"].as_str().unwrap();
+    assert!(file.starts_with("MyWorks/SingleExposure/Light_0.0s_IRCUT_") && dir.join(file).exists(), "{file}");
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 50}), 2)["code"], 0);
+    std::thread::sleep(Duration::from_millis(100));
+    svc.call("stop_create_dark", &json!({}), 3);
+    wait_event(&svc, "DarkLibrary", "cancel");
+    assert!(!dir.join("darklibrary").exists(), "a stopped run writes no master");
+    assert_eq!(svc.call("start_single_expose", &json!({"exposure_ms": 0}), 4)["code"], 207);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

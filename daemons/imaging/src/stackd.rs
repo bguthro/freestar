@@ -4,6 +4,8 @@
 //! `get_stack_info`, `get_stack_state` (the `Stack` object of the view state), `save_stack`, `clear_stack`, and `poll_events`
 //! (the events since the last poll). The front maps stock's names onto these at the switch-over.
 
+use crate::calibrate::{master, Mosaic};
+use crate::darks;
 use crate::debayer::Method;
 use crate::error::StackError;
 use crate::fits::{to_bytes, write_new, Meta};
@@ -40,6 +42,10 @@ struct Shared {
     /// The stamp of the first frame of this stack, for the stack file's name.
     first_stamp: String,
     events: Vec<Value>,
+    /// What the worker is doing: `stack`, `dark` or `exposure`.
+    job: &'static str,
+    /// The master dark in use by the stack: its name relative to the album.
+    dark_name: Option<String>,
 }
 
 pub struct StackService {
@@ -48,6 +54,7 @@ pub struct StackService {
     solve: Arc<Mutex<Solve>>,
     shared: Arc<Mutex<Shared>>,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
+    temperature: Box<dyn Fn() -> Option<f64> + Send + Sync>,
 }
 
 /// `YYYYMMDD-HHMMSS` in UTC.
@@ -90,7 +97,19 @@ fn solver_frame(raw: &RawFrame, exposure_s: f64, gain: u32, hint: Option<(f64, f
     }
 }
 
+/// The sensor temperature, in C. The unit has no reading of the sensor itself; the SoC's thermal zone stands in for it (see deferred).
+fn sensor_temperature() -> Option<f64> {
+    let t = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").ok()?;
+    Some(t.trim().parse::<f64>().ok()? / 1000.0)
+}
+
 impl StackService {
+    /// Replaces where the temperature comes from (the tests').
+    pub fn with_temperature(mut self, f: impl Fn() -> Option<f64> + Send + Sync + 'static) -> StackService {
+        self.temperature = Box::new(f);
+        self
+    }
+
     pub fn new(album: PathBuf, open: Opener, solve: Solve) -> StackService {
         let shared = Shared {
             live: LiveStack::new(KAPPA, Method::Bilinear, None),
@@ -99,20 +118,27 @@ impl StackService {
             target: "Unknown".into(),
             first_stamp: String::new(),
             events: vec![],
+            job: "stack",
+            dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None) }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Box::new(sensor_temperature) }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
         json!({"state": if s.working { "working" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
-               "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0})
+               "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
+               "dark": s.dark_name})
     }
 
     pub fn call(&self, method: &str, params: &Value, id: u64) -> Value {
         let result: Result<(Value, Vec<Value>), i64> = match method {
             "iscope_start_stack" => self.start(params).map(|e| (json!(0), e)),
             "iscope_stop_stack" => Ok((json!(0), self.stop())),
+            "start_create_dark" => self.start_dark(params).map(|e| (json!(0), e)),
+            "stop_create_dark" | "stop_exposure" => Ok((json!(0), self.stop_job())),
+            "start_single_expose" | "start_exposure" => self.start_single(params).map(|e| (json!(0), e)),
+            "get_dark_files" => Ok((self.dark_files(), vec![])),
             "get_stack_info" => {
                 let s = self.shared.lock().unwrap();
                 Ok(match s.live.size() {
@@ -177,6 +203,16 @@ impl StackService {
                 s.live.clear();
                 s.first_stamp.clear();
             }
+            if restart || s.live.stacked() == 0 {
+                let dark = if params.get("use_dark").and_then(Value::as_bool).unwrap_or(true) {
+                    darks::pick(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)()).and_then(|e| darks::read(&e.path).map(|m| (e, m)))
+                } else {
+                    None
+                };
+                s.dark_name = dark.as_ref().map(|(e, _)| e.path.file_name().unwrap_or_default().to_string_lossy().to_string());
+                s.live.set_dark(dark.map(|(_, m)| m));
+            }
+            s.job = "stack";
             s.target = target.clone();
             s.working = true;
             s.started = Some(Instant::now());
@@ -232,6 +268,9 @@ impl StackService {
     }
 
     fn stop(&self) -> Vec<Value> {
+        if self.shared.lock().unwrap().job != "stack" {
+            return vec![];
+        }
         let worker = self.worker.lock().unwrap().take();
         if let Some((flag, handle)) = worker {
             flag.store(true, Ordering::SeqCst);
@@ -278,6 +317,7 @@ impl StackService {
 
     pub fn shutdown(&self) {
         self.stop();
+        self.stop_job();
     }
 }
 
@@ -305,5 +345,145 @@ pub fn serve_control(listener: &std::os::unix::net::UnixListener, svc: &StackSer
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(50)),
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
         }
+    }
+}
+
+/// Calibration and single exposures: jobs that share the worker slot with the stack (one camera user at a time).
+impl StackService {
+    fn begin_job(&self, job: &'static str) -> Result<(), i64> {
+        let mut s = self.shared.lock().unwrap();
+        if s.working {
+            return Err(203);
+        }
+        s.working = true;
+        s.job = job;
+        s.started = Some(Instant::now());
+        Ok(())
+    }
+
+    fn spawn_job(&self, work: impl FnOnce(&AtomicBool) + Send + 'static) {
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let shared = self.shared.clone();
+        let handle = std::thread::spawn(move || {
+            work(&flag);
+            shared.lock().unwrap().working = false;
+        });
+        *self.worker.lock().unwrap() = Some((stop, handle));
+    }
+
+    fn event(shared: &Mutex<Shared>, name: &str, state: &str, extra: Value) {
+        let mut s = shared.lock().unwrap();
+        let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
+        let mut ev = json!({"Event": name, "state": state, "lapse_ms": lapse});
+        if let (Some(o), Some(x)) = (ev.as_object_mut(), extra.as_object()) {
+            o.extend(x.clone());
+        }
+        s.events.push(ev);
+    }
+
+    /// `start_create_dark {exposure_ms (10000), count (5)}`: the camera must be dark (the wheel closed) when this runs.
+    fn start_dark(&self, params: &Value) -> Result<Vec<Value>, i64> {
+        let exposure_ms = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(DEFAULT_EXPOSURE_MS);
+        let count = params.get("count").and_then(Value::as_u64).unwrap_or(5);
+        if exposure_ms == 0 || exposure_ms > 600_000 || count == 0 || count > 50 {
+            return Err(207);
+        }
+        self.begin_job("dark")?;
+        let mut source = match (self.open)(exposure_ms * 1000, STOCK_GAIN) {
+            Ok(s) => s,
+            Err(_) => {
+                self.shared.lock().unwrap().working = false;
+                return Err(207);
+            }
+        };
+        let (shared, album, temp) = (self.shared.clone(), self.album.clone(), (self.temperature)());
+        let gain = freestar_camera::sensor::sensor_gain_for_stock(STOCK_GAIN).map_err(|_| 207i64)?;
+        Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": 0}));
+        self.spawn_job(move |stop| {
+            let mut frames: Vec<Mosaic> = Vec::new();
+            while frames.len() < count as usize && !stop.load(Ordering::SeqCst) {
+                let Ok(raw) = source() else { break };
+                let t = rotate_cw(&raw);
+                frames.push(Mosaic { width: t.width as usize, height: t.height as usize, data: t.data });
+                Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": frames.len()}));
+            }
+            if frames.len() < count as usize {
+                Self::event(&shared, "DarkLibrary", "cancel", json!({"frames": frames.len()}));
+                return;
+            }
+            let done = master(&frames).map_err(|e| e.reason()).and_then(|m| {
+                darks::write_master(&album, &m, count as u32, exposure_ms as f64 / 1000.0, gain, temp.unwrap_or(0.0), &stamp(SystemTime::now()))
+                    .map_err(|e| e.reason())
+            });
+            match done {
+                Ok(name) => Self::event(&shared, "DarkLibrary", "complete", json!({"file_name": name})),
+                Err(reason) => Self::event(&shared, "DarkLibrary", "fail", json!({"error": reason})),
+            }
+        });
+        Ok(vec![json!({"Event": "DarkLibrary", "state": "working"})])
+    }
+
+    /// `start_single_expose {exposure_ms (10000)}`: one frame into `MyWorks/SingleExposure`.
+    fn start_single(&self, params: &Value) -> Result<Vec<Value>, i64> {
+        let exposure_ms = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(DEFAULT_EXPOSURE_MS);
+        if exposure_ms == 0 || exposure_ms > 600_000 {
+            return Err(207);
+        }
+        self.begin_job("exposure")?;
+        let mut source = match (self.open)(exposure_ms * 1000, STOCK_GAIN) {
+            Ok(s) => s,
+            Err(_) => {
+                self.shared.lock().unwrap().working = false;
+                return Err(207);
+            }
+        };
+        let gain = freestar_camera::sensor::sensor_gain_for_stock(STOCK_GAIN).map_err(|_| 207i64)?;
+        let (shared, dir) = (self.shared.clone(), self.album.join("MyWorks").join("SingleExposure"));
+        let exposure_s = exposure_ms as f64 / 1000.0;
+        Self::event(&shared, "Exposure", "working", json!({}));
+        self.spawn_job(move |stop| {
+            let saved = source().ok().filter(|_| !stop.load(Ordering::SeqCst)).and_then(|raw| {
+                let bytes = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into() }).ok()?;
+                std::fs::create_dir_all(&dir).ok()?;
+                let name = format!("Light_{exposure_s:.1}s_{FILTER}_{}.fit", stamp(SystemTime::now()));
+                freestar_camera::fits::write_new(&dir.join(&name), &bytes).ok()?;
+                Some(format!("MyWorks/SingleExposure/{name}"))
+            });
+            match saved {
+                Some(name) => Self::event(&shared, "Exposure", "complete", json!({"file_name": name})),
+                None => Self::event(&shared, "Exposure", "cancel", json!({})),
+            }
+        });
+        Ok(vec![json!({"Event": "Exposure", "state": "working"})])
+    }
+
+    /// Stops a dark run or a single exposure; the worker reports its own `cancel`.
+    fn stop_job(&self) -> Vec<Value> {
+        let worker = self.worker.lock().unwrap().take();
+        if let Some((flag, handle)) = worker {
+            if self.shared.lock().unwrap().job != "stack" {
+                flag.store(true, Ordering::SeqCst);
+                let _ = handle.join();
+            } else {
+                *self.worker.lock().unwrap() = Some((flag, handle));
+            }
+        }
+        vec![]
+    }
+
+    /// Stock's `get_dark_files`: one entry per exposure folder, with the master count.
+    fn dark_files(&self) -> Value {
+        let all = darks::list(&self.album);
+        let mut folders: Vec<Value> = Vec::new();
+        let mut seen: Vec<f64> = Vec::new();
+        for e in &all {
+            if !seen.contains(&e.exposure_s) {
+                seen.push(e.exposure_s);
+                let n = all.iter().filter(|x| x.exposure_s == e.exposure_s).count();
+                folders.push(json!({"name": darks::folder_for(e.exposure_s), "thn": "", "count": n, "type": 0, "exposure_sec": e.exposure_s}));
+            }
+        }
+        json!({"path": darks::DIR, "list_type": "folder", "list": [{"group_name": "", "files": folders}]})
     }
 }

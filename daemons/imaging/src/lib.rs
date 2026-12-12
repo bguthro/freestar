@@ -2,6 +2,7 @@
 
 pub mod background;
 pub mod calibrate;
+pub mod darks;
 pub mod debayer;
 pub mod error;
 pub mod fits;

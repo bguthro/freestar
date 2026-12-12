@@ -1,0 +1,180 @@
+//! The dark library, in stock's layout: `<album>/darklibrary/<N>s/MasterDark_<count>_<exposure>s_<temp>C_<stamp>.fit`.
+
+use crate::calibrate::Mosaic;
+use crate::error::StackError;
+use std::path::{Path, PathBuf};
+
+/// One master dark in the library.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    pub path: PathBuf,
+    pub count: u32,
+    pub exposure_s: f64,
+    pub temp_c: f64,
+}
+
+pub const DIR: &str = "darklibrary";
+
+/// `MasterDark_5_10.0s_17.4C_20261211-212221.fit` into its parts.
+pub fn parse_name(name: &str) -> Option<(u32, f64, f64)> {
+    let stem = name.strip_suffix(".fit")?.strip_prefix("MasterDark_")?;
+    let mut p = stem.split('_');
+    let count = p.next()?.parse().ok()?;
+    let exposure = p.next()?.strip_suffix('s')?.parse().ok()?;
+    let temp = p.next()?.strip_suffix('C')?.parse().ok()?;
+    p.next()?;
+    Some((count, exposure, temp))
+}
+
+pub fn master_name(count: u32, exposure_s: f64, temp_c: f64, stamp: &str) -> String {
+    // Stock writes one decimal (`10.0`); a short exposure keeps up to three so 10 ms is not `0.0`.
+    let mut e = format!("{exposure_s:.3}");
+    while e.ends_with('0') && !e.ends_with(".0") {
+        e.pop();
+    }
+    format!("MasterDark_{count}_{e}s_{temp_c:.1}C_{stamp}.fit")
+}
+
+/// The folder an exposure's darks live in: `10s` for 10 s, `500ms` below a second.
+pub fn folder_for(exposure_s: f64) -> String {
+    if exposure_s >= 1.0 && exposure_s.fract() == 0.0 {
+        format!("{}s", exposure_s as u64)
+    } else {
+        format!("{}ms", (exposure_s * 1000.0).round() as u64)
+    }
+}
+
+/// Every master dark under `<album>/darklibrary`, sorted by exposure, then temperature.
+pub fn list(album: &Path) -> Vec<Entry> {
+    let mut out = Vec::new();
+    let Ok(dirs) = std::fs::read_dir(album.join(DIR)) else { return out };
+    for d in dirs.flatten() {
+        let Ok(files) = std::fs::read_dir(d.path()) else { continue };
+        for f in files.flatten() {
+            let name = f.file_name().to_string_lossy().to_string();
+            if let Some((count, exposure_s, temp_c)) = parse_name(&name) {
+                out.push(Entry { path: f.path(), count, exposure_s, temp_c });
+            }
+        }
+    }
+    out.sort_by(|a, b| a.exposure_s.total_cmp(&b.exposure_s).then(a.temp_c.total_cmp(&b.temp_c)));
+    out
+}
+
+/// The master dark for `exposure_s` nearest `temp_c` (any, when the temperature is unknown: the newest by name).
+pub fn pick(album: &Path, exposure_s: f64, temp_c: Option<f64>) -> Option<Entry> {
+    let mut same: Vec<Entry> = list(album).into_iter().filter(|e| (e.exposure_s - exposure_s).abs() < 0.0005).collect();
+    match temp_c {
+        Some(t) => same.into_iter().min_by(|a, b| (a.temp_c - t).abs().total_cmp(&(b.temp_c - t).abs())),
+        None => {
+            same.sort_by(|a, b| a.path.file_name().cmp(&b.path.file_name()));
+            same.pop()
+        }
+    }
+}
+
+/// The FITS bytes of a master dark mosaic, stock orientation: `FILTER` `dark`, the count, exposure, gain and sensor temperature.
+pub fn to_bytes(m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: f64) -> Vec<u8> {
+    let card = |s: String| format!("{s:<80}");
+    let int = |k: &str, v: i64, c: &str| card(format!("{k:<8}= {v:>20} / {c}"));
+    let flt = |k: &str, v: f64, c: &str| {
+        let mut t = format!("{v}");
+        if !t.contains('.') && !t.contains('e') {
+            t.push('.');
+        }
+        card(format!("{k:<8}= {t:>20} / {c}"))
+    };
+    let st = |k: &str, v: &str, c: &str| card(format!("{k:<8}= {:<20} / {c}", format!("'{v:<8}'")));
+    let cards = [
+        card(format!("{:<8}= {:>20} / {}", "SIMPLE", "T", "file does conform to FITS standard")),
+        int("BITPIX", 16, "number of bits per data pixel"),
+        int("NAXIS", 2, "number of data axes"),
+        int("NAXIS1", m.width as i64, "length of data axis 1"),
+        int("NAXIS2", m.height as i64, "length of data axis 2"),
+        int("BZERO", 32768, "offset data range to that of unsigned short"),
+        int("BSCALE", 1, "default scaling factor"),
+        st("CREATOR", "Freestar darks", "Capture software"),
+        int("XBINNING", 1, "Camera X Bin"),
+        int("YBINNING", 1, "Camera Y Bin"),
+        int("STACKCNT", count as i64, "Stack frames"),
+        flt("EXPOSURE", exposure_s, "Exposure time in seconds"),
+        flt("EXPTIME", exposure_s, "Exposure time in seconds"),
+        flt("CCD-TEMP", temp_c, "sensor temperature in C"),
+        st("FILTER", "dark", "Filter used when taking image"),
+        st("BAYERPAT", "GRBG", "Bayer pattern"),
+        int("GAIN", gain as i64, "Gain Value"),
+    ];
+    let mut out = Vec::new();
+    for c in &cards {
+        out.extend_from_slice(c.as_bytes());
+    }
+    out.extend_from_slice(format!("{:<80}", "END").as_bytes());
+    out.resize(out.len().div_ceil(2880) * 2880, b' ');
+    for &v in &m.data {
+        out.extend_from_slice(&((v as i32 - 32768) as i16).to_be_bytes());
+    }
+    out.resize(out.len().div_ceil(2880) * 2880, 0);
+    out
+}
+
+/// Writes the master as a new file in its exposure's folder; the name relative to the album.
+pub fn write_master(album: &Path, m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: f64, stamp: &str) -> Result<String, StackError> {
+    let dir = album.join(DIR).join(folder_for(exposure_s));
+    std::fs::create_dir_all(&dir).map_err(|_| StackError::WriteFailed)?;
+    let name = master_name(count, exposure_s, temp_c, stamp);
+    crate::fits::write_new(&dir.join(&name), &to_bytes(m, count, exposure_s, gain, temp_c))?;
+    Ok(format!("{DIR}/{}/{name}", folder_for(exposure_s)))
+}
+
+/// Reads a master back as a mosaic.
+pub fn read(path: &Path) -> Option<Mosaic> {
+    let f = freestar_solver::fits::read_frame(path).ok()?;
+    Some(Mosaic { width: f.width, height: f.height, data: f.pixels })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn album(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("freestar-darks-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn names_round_trip_and_stock_names_parse() {
+        assert_eq!(parse_name("MasterDark_5_10.0s_17.4C_20261211-212221.fit"), Some((5, 10.0, 17.4)));
+        assert_eq!(parse_name("MasterDark_5_10.0s_-2.4C_20261211-212221.fit"), Some((5, 10.0, -2.4)));
+        assert_eq!(parse_name("MasterDark_5_10.0s_17.4C_20261211-212221.jpg"), None);
+        assert_eq!(parse_name("Stacked_5_10.0s_17.4C_x.fit"), None);
+        assert_eq!(master_name(5, 10.0, 17.44, "20261212-010101"), "MasterDark_5_10.0s_17.4C_20261212-010101.fit");
+        assert_eq!(master_name(5, 0.01, 1.0, "s"), "MasterDark_5_0.01s_1.0C_s.fit");
+        assert_eq!((folder_for(10.0), folder_for(0.5), folder_for(2.5)), ("10s".into(), "500ms".into(), "2500ms".into()));
+    }
+
+    #[test]
+    fn a_written_master_is_listed_picked_by_temperature_and_read_back() {
+        let a = album("lib");
+        let m = Mosaic { width: 4, height: 2, data: vec![100, 200, 300, 400, 500, 600, 700, 65535] };
+        for (t, s) in [(5.0, "20261212-000001"), (20.0, "20261212-000002")] {
+            write_master(&a, &m, 5, 10.0, 2, t, s).unwrap();
+        }
+        write_master(&a, &m, 5, 2.0, 2, 10.0, "20261212-000003").unwrap();
+        let all = list(&a);
+        assert_eq!(all.iter().map(|e| (e.exposure_s, e.temp_c)).collect::<Vec<_>>(), vec![(2.0, 10.0), (10.0, 5.0), (10.0, 20.0)]);
+        assert_eq!(pick(&a, 10.0, Some(17.0)).unwrap().temp_c, 20.0);
+        assert_eq!(pick(&a, 10.0, Some(8.0)).unwrap().temp_c, 5.0);
+        assert!(pick(&a, 10.0, None).is_some());
+        assert!(pick(&a, 3.0, Some(10.0)).is_none(), "no dark of that exposure");
+        let back = read(&pick(&a, 2.0, None).unwrap().path).unwrap();
+        assert_eq!((back.width, back.height, back.data), (4, 2, m.data.clone()));
+        assert_eq!(write_master(&a, &m, 5, 10.0, 2, 5.0, "20261212-000001"), Err(StackError::Exists));
+        std::fs::remove_dir_all(&a).unwrap();
+    }
+
+    #[test]
+    fn a_missing_library_lists_nothing() {
+        assert!(list(Path::new("/nonexistent-freestar-album")).is_empty());
+    }
+}

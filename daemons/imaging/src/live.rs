@@ -34,6 +34,11 @@ impl LiveStack {
         LiveStack { kappa, method, dark, shape: None, reference: None, stacker: None, stacked: 0, dropped: 0 }
     }
 
+    /// Sets the dark subtracted from every frame stacked from now on.
+    pub fn set_dark(&mut self, dark: Option<Mosaic>) {
+        self.dark = dark;
+    }
+
     pub fn stacked(&self) -> u32 {
         self.stacked
     }
