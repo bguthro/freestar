@@ -122,9 +122,30 @@ Needs the owner for the Prometheus and Grafana changes (both are the owner's sys
 - [ ] **Step 4:** After a scrape, `query_prometheus` for `freestar_stack_frames_total` and `rate(freestar_frame_seconds_count[1m])`. Expected: series present.
 - [ ] **Step 5:** Record the run in `docs/validation/telemetry-on-unit.md`, update `docs/STATUS.md`, commit.
 
+### Task 6: The trace exporter and `freestar-stackd` spans
+
+The owner added Tempo on the NAS (OTLP HTTP on 4318); this lifts the "no traces" cut. One trace per frame, not per stack session: Tempo drops
+spans past 5 MB a trace, and a night's stack would pass that.
+
+**Files:**
+- Create: `daemons/telemetry/src/trace.rs`, `daemons/telemetry/tests/trace.rs`
+- Modify: `daemons/telemetry/src/lib.rs`, `daemons/telemetry/Cargo.toml` (adds `serde_json`), `daemons/imaging/src/stackd.rs`, `daemons/imaging/src/bin/stackd.rs`, `daemons/imaging/tests/stackd.rs`, `docs/telemetry/README.md`, the spec
+
+**Interfaces:**
+- Produces: `Tracer::from_endpoint(endpoint: Option<&str>, service: &'static str, who: &str) -> Option<Arc<Tracer>>` (only `http://host:port`; anything else warns on stderr and gives `None`); `Tracer::root(self: &Arc<Self>, name: &'static str) -> Span`; `Tracer::flush(&self)` (waits up to 3 s); `Tracer::dropped(&self) -> u64`; `Span::child(&self, name: &'static str) -> Span`; `Span::attr_int(&mut self, key: &'static str, v: i64)`; `Span::attr_str(&mut self, key: &'static str, v: &'static str)` (values are `'static`, so they come from fixed sets by construction); `Span::error(&mut self, message: &'static str)`; a span ends when dropped. `StackService::with_tracer(self, Arc<Tracer>) -> Self`; the flag `--otlp URL` on `freestar-stackd`.
+- Export: OTLP/HTTP JSON to `{endpoint}/v1/traces`, batches of up to 64 spans or 2 s, on a thread of its own, 2 s connect, read and write timeouts, a queue of 2048 spans; a full queue or a failed export drops spans and counts them. Recording a span never blocks.
+- Spans per frame: `frame` (attributes `exposure_ms`, `result` = `stacked` or `dropped`, `reason`, `frames`) with children `capture` and `stack`, and `solve` under `stack`. A camera failure puts an error status on `capture`. A dark run is a trace `dark_run` (`count`, `exposure_ms`, `result`) with a `capture` child per frame. No target name, file name, coordinate or pose in any span.
+
+- [ ] **Step 1: Write the failing tests** in `daemons/telemetry/tests/trace.rs` (a test collector that accepts connections, reads the request by `Content-Length`, answers 200, and records method, path, content type and body): `a_span_is_exported_as_otlp_json` (path `/v1/traces`, `Content-Type: application/json`, `service.name`, a 32-hex trace id, 16-hex span ids, the child's `parentSpanId` equal to the parent's `spanId`, 64-bit times as strings with end >= start, an int attribute as `intValue` string, an error status code 2 with its message); `an_unreachable_or_stuck_collector_never_blocks_recording` (a closed port, and a listener that accepts and never answers: creating 5000 spans takes under 500 ms and `dropped()` is above 0 after `flush`); `only_a_plain_http_endpoint_makes_a_tracer` (`None` for `None`, `https://x:1`, `x:1` and the empty string; `Some` for `http://127.0.0.1:1`).
+  In `daemons/imaging/tests/stackd.rs`: `a_stack_exports_a_trace_per_frame` (a collector, `with_tracer`, three frames, `flush`: spans `frame`, `capture`, `stack`, `solve` arrive with `capture` and `stack` children of `frame` and `solve` a child of `stack`; every span of one frame shares a trace id and two frames have different ones; the body never contains the target name) and `a_failed_camera_marks_the_capture_span` (error status on `capture`).
+- [ ] **Step 2: Run** `cargo test` in both crates. Expected: FAIL (types undefined).
+- [ ] **Step 3: Implement** `trace.rs` and the stackd wiring as in Interfaces. Ids come from `RandomState` hashing a counter and the clock (no new dependency). Timestamps are `SystemTime` at start plus the monotonic elapsed time.
+- [ ] **Step 4: Run** `cargo test && cargo clippy --all-targets -- -D warnings` in `daemons/telemetry`, `daemons/imaging` and `daemons/camera`; cross-build imaging for armv7. Expected: pass, clean.
+- [ ] **Step 5: Commit** `feat(telemetry): an OTLP trace exporter, and a trace per frame in freestar-stackd`.
+
 ### Deferred (already in `docs/research/deferred.md`, row "Telemetry beyond metrics")
 
-- **Traces:** no Tempo datasource; per-stage histograms answer the timing question. Revisit if the owner adds one.
+- **Traces for camerad, the guider and the front:** only `freestar-stackd` has spans (Task 6).
 - **Logs:** journald to the owner's working VictoriaLogs needs a forwarder on the unit or a host that reads the journal; a separate decision. The other VictoriaLogs datasource points at `localhost:9428` and is refused, which the owner may want to fix.
 - **IMU sensor temperature as a metric:** waits on whoever owns the IMU buffer (`deferred.md`, dark library row).
 - **Guider, front and updater metrics; TLS and authentication on the port;** a `freestar-telemetry.service` config file for the daemons that run as services.

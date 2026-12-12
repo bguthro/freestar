@@ -10,7 +10,7 @@ use crate::debayer::Method;
 use crate::error::StackError;
 use crate::fits::{to_bytes, write_new, Meta};
 use crate::live::{LiveStack, Outcome};
-use crate::metrics::StackMetrics;
+use crate::metrics::{reason_label, StackMetrics};
 use crate::register::Pose;
 use freestar_camera::error::CaptureError;
 use freestar_camera::fits::{to_bytes as sub_bytes, Meta as SubMeta};
@@ -59,6 +59,7 @@ pub struct StackService {
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
     metrics: Arc<StackMetrics>,
+    tracer: Option<Arc<freestar_telemetry::Tracer>>,
 }
 
 /// `YYYYMMDD-HHMMSS` in UTC.
@@ -114,6 +115,12 @@ impl StackService {
         self
     }
 
+    /// Exports a trace per frame (and per dark run) through `tracer`.
+    pub fn with_tracer(mut self, tracer: Arc<freestar_telemetry::Tracer>) -> StackService {
+        self.tracer = Some(tracer);
+        self
+    }
+
     /// Records this service's metrics in `registry` (otherwise they go to a private registry nobody reads).
     pub fn with_metrics(mut self, registry: Arc<freestar_telemetry::Registry>) -> StackService {
         self.metrics = Arc::new(StackMetrics::new(&registry));
@@ -132,7 +139,7 @@ impl StackService {
             failed: false,
             dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())) }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -234,7 +241,7 @@ impl StackService {
         }
         let sub_dir = self.album.join("MyWorks").join(format!("{target}_sub"));
         let (shared, solve) = (self.shared.clone(), self.solve.clone());
-        let (metrics, temperature) = (self.metrics.clone(), self.temperature.clone());
+        let (metrics, temperature, tracer) = (self.metrics.clone(), self.temperature.clone(), self.tracer.clone());
         let mut soc_read: Option<Instant> = None;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -242,8 +249,13 @@ impl StackService {
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 let waited = Instant::now();
+                let mut frame_span = tracer.as_ref().map(|t| t.root("frame"));
+                let mut capture_span = frame_span.as_ref().map(|f| f.child("capture"));
                 let Ok(raw) = source() else {
                     if !flag.load(Ordering::SeqCst) {
+                        if let Some(c) = capture_span.as_mut() {
+                            c.error("camera failed");
+                        }
                         metrics.failed();
                         let mut s = shared.lock().unwrap();
                         s.working = false;
@@ -256,6 +268,7 @@ impl StackService {
                     break;
                 };
                 metrics.capture(waited.elapsed());
+                drop(capture_span);
                 if soc_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
                     soc_read = Some(Instant::now());
                     if let Some(c) = temperature() {
@@ -278,6 +291,7 @@ impl StackService {
                 }
                 let frame = solver_frame(&raw, exposure_s, gain, hint);
                 let mut solve_time = Duration::ZERO;
+                let stack_span = frame_span.as_ref().map(|f| f.child("stack"));
                 let (outcome, add_time) = {
                     let mut solve = solve.lock().unwrap();
                     let mut s = shared.lock().unwrap();
@@ -290,18 +304,29 @@ impl StackService {
                             return Ok(Pose { ra_deg: 0.0, dec_deg: 0.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 });
                         }
                         let t = Instant::now();
+                        let span = stack_span.as_ref().map(|s| s.child("solve"));
                         let r = solve(f, hint);
+                        drop(span);
                         solve_time = t.elapsed();
                         r
                     });
                     (outcome, began.elapsed())
                 };
+                drop(stack_span);
                 let mut s = shared.lock().unwrap();
                 let (state, dropped_reason) = match outcome {
                     Ok(Outcome::Stacked) => ("working", None),
                     Ok(Outcome::Dropped(r)) => ("working", Some(r)),
                     Err(_) => ("working", Some("size_mismatch")),
                 };
+                if let Some(f) = frame_span.as_mut() {
+                    f.attr_int("exposure_ms", exposure_ms as i64);
+                    f.attr_str("result", if dropped_reason.is_none() { "stacked" } else { "dropped" });
+                    if let Some(r) = dropped_reason {
+                        f.attr_str("reason", reason_label(r));
+                    }
+                    f.attr_int("frames", i64::from(s.live.stacked()));
+                }
                 match dropped_reason {
                     None => metrics.stacked(solve_time, add_time.saturating_sub(solve_time), u64::from(s.live.stacked())),
                     Some(r) => metrics.dropped(r, solve_time),
@@ -447,19 +472,35 @@ impl StackService {
             }
         };
         let (shared, album, temp) = (self.shared.clone(), self.album.clone(), (self.temperature)());
-        let metrics = self.metrics.clone();
+        let (metrics, tracer) = (self.metrics.clone(), self.tracer.clone());
         let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
         Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": 0}));
         self.spawn_job(move |stop| {
             let mut frames: Vec<Mosaic> = Vec::new();
+            let mut run = tracer.as_ref().map(|t| t.root("dark_run"));
+            if let Some(r) = run.as_mut() {
+                r.attr_int("count", count as i64);
+                r.attr_int("exposure_ms", exposure_ms as i64);
+            }
             while frames.len() < count as usize && !stop.load(Ordering::SeqCst) {
-                let Ok(raw) = source() else { break };
+                let mut capture = run.as_ref().map(|r| r.child("capture"));
+                let Ok(raw) = source() else {
+                    if let Some(c) = capture.as_mut() {
+                        c.error("camera failed");
+                    }
+                    break;
+                };
+                drop(capture);
                 let t = rotate_cw(&raw);
                 frames.push(Mosaic { width: t.width as usize, height: t.height as usize, data: t.data });
                 Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": frames.len()}));
             }
             if frames.len() < count as usize {
-                metrics.dark_run(if stop.load(Ordering::SeqCst) { "stopped" } else { "failed" });
+                let result = if stop.load(Ordering::SeqCst) { "stopped" } else { "failed" };
+                if let Some(r) = run.as_mut() {
+                    r.attr_str("result", result);
+                }
+                metrics.dark_run(result);
                 Self::event(&shared, "DarkLibrary", "cancel", json!({"frames": frames.len()}));
                 return;
             }
@@ -469,10 +510,16 @@ impl StackService {
             });
             match done {
                 Ok(name) => {
+                    if let Some(r) = run.as_mut() {
+                        r.attr_str("result", "ok");
+                    }
                     metrics.dark_run("ok");
                     Self::event(&shared, "DarkLibrary", "complete", json!({"file_name": name}))
                 }
                 Err(reason) => {
+                    if let Some(r) = run.as_mut() {
+                        r.attr_str("result", "failed");
+                    }
                     metrics.dark_run("failed");
                     Self::event(&shared, "DarkLibrary", "fail", json!({"error": reason}))
                 }

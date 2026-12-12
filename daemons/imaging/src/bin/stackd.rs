@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-const USAGE: &str = "usage: freestar-stackd [--album DIR] [--tiles DIR] [--camera SOCKET] [--control SOCKET] [--metrics ADDR]";
+const USAGE: &str = "usage: freestar-stackd [--album DIR] [--tiles DIR] [--camera SOCKET] [--control SOCKET] [--metrics ADDR] [--otlp URL]";
 
 static STOP: AtomicBool = AtomicBool::new(false);
 extern "C" fn on_signal(_: i32) {
@@ -27,6 +27,7 @@ fn main() -> ExitCode {
     let mut camera = PathBuf::from("/run/freestar/camera.sock");
     let mut control = PathBuf::from("/run/freestar/stack.sock");
     let mut metrics: Option<String> = None;
+    let mut otlp: Option<String> = None;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -36,6 +37,7 @@ fn main() -> ExitCode {
             ("--camera", Some(v)) => camera = PathBuf::from(v),
             ("--control", Some(v)) => control = PathBuf::from(v),
             ("--metrics", Some(v)) => metrics = Some(v.clone()),
+            ("--otlp", Some(v)) => otlp = Some(v.clone()),
             ("-h" | "--help", _) => {
                 eprintln!("{USAGE}");
                 return ExitCode::SUCCESS;
@@ -93,7 +95,11 @@ fn main() -> ExitCode {
     }
     let registry = freestar_telemetry::Registry::new();
     freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-stackd");
-    let svc = Arc::new(StackService::new(album, open, solve).with_metrics(registry));
+    let mut service = StackService::new(album, open, solve).with_metrics(registry);
+    if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {
+        service = service.with_tracer(tracer);
+    }
+    let svc = Arc::new(service);
     let stop = AtomicBool::new(false);
     std::thread::scope(|sc| {
         sc.spawn(|| serve_control(&listener, &svc, &stop));

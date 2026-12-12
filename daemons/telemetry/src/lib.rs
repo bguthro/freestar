@@ -1,8 +1,10 @@
 //! Metrics for Freestar's daemons: counters, gauges and histograms, rendered as Prometheus text and served on request.
 mod render;
 mod serve;
+mod trace;
 
 pub use serve::{serve, serve_or_warn};
+pub use trace::{Span, Tracer};
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};

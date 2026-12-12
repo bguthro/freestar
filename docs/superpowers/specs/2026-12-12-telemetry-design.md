@@ -25,8 +25,9 @@ nights without Claude watching a terminal, and seeing performance change between
 
 ## Non-goals and anti-goals
 
-- No OpenTelemetry SDK. Heavy for an armv7 unit that is also imaging; the owner has no trace backend.
-- No traces now. Per-stage histograms carry the same timing answer. Revisit if a Tempo datasource appears.
+- No OpenTelemetry SDK. Heavy for an armv7 unit that is also imaging.
+- Traces only for `freestar-stackd` (added 2026-12-12 once the owner ran Tempo): one trace per frame, not per stack session, because Tempo
+  drops spans past 5 MB a trace. A small exporter in the shared crate sends OTLP/HTTP JSON; no OpenTelemetry crates.
 - No log shipping now (see deferred). Logs stay in journald.
 - **Anti-goals:** the observing site, request or reply bodies, and target names never appear in a metric or a label. Labels are from fixed
   sets. A metrics port that blocks or slows a frame, or whose failure to bind stops a daemon, is a failure even if it "works".

@@ -3,7 +3,10 @@ name = "freestar-telemetry"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-description = "Counters, gauges and histograms with a Prometheus text endpoint, shared by Freestar's daemons"
+description = "Counters, gauges and histograms with a Prometheus text endpoint, and an OTLP trace exporter, shared by Freestar's daemons"
+
+[dependencies]
+serde_json = "1"
 
 [lib]
 name = "freestar_telemetry"

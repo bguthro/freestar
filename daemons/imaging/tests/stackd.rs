@@ -6,6 +6,7 @@ use freestar_imaging::stackd::{Opener, Solve, Source, StackService};
 use freestar_telemetry::Registry;
 use serde_json::json;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 fn album(name: &str) -> PathBuf {
@@ -317,6 +318,109 @@ fn scraping_while_stacking_changes_nothing() {
     let n = svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_f64().unwrap();
     assert_eq!(line(&reg.render(), "freestar_stack_frames_total{result=\"stacked\",reason=\"\"}"), n, "every stacked frame counted once");
     assert_eq!(names(&dir.join("MyWorks/Scrape")).len(), 1, "one stack file");
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A collector that answers 200 to every request and keeps the bodies it was sent.
+fn collector() -> (std::net::SocketAddr, std::sync::Arc<Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let bodies: std::sync::Arc<Mutex<Vec<String>>> = Default::default();
+    let out = bodies.clone();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 8192];
+            loop {
+                let n = s.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                let head = String::from_utf8_lossy(&buf[..i]).to_ascii_lowercase();
+                let length: usize = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                if buf.len() >= i + 4 + length {
+                    out.lock().unwrap().push(String::from_utf8_lossy(&buf[i + 4..i + 4 + length]).to_string());
+                    break;
+                }
+            }
+            let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+        }
+    });
+    (addr, bodies)
+}
+
+fn exported(bodies: &Mutex<Vec<String>>) -> Vec<serde_json::Value> {
+    let mut spans = Vec::new();
+    for b in bodies.lock().unwrap().iter() {
+        let v: serde_json::Value = serde_json::from_str(b).unwrap();
+        for rs in v["resourceSpans"].as_array().unwrap() {
+            for ss in rs["scopeSpans"].as_array().unwrap() {
+                spans.extend(ss["spans"].as_array().unwrap().iter().cloned());
+            }
+        }
+    }
+    spans
+}
+
+#[test]
+fn a_stack_exports_a_trace_per_frame() {
+    let dir = album("t-grow");
+    let (addr, bodies) = collector();
+    let tracer = freestar_telemetry::Tracer::from_endpoint(Some(&format!("http://{addr}")), "freestar-stackd", "test").unwrap();
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_tracer(tracer.clone());
+    svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "SecretTarget", "exposure_ms": 10}), 1);
+    wait_for(&svc, 3);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    tracer.flush();
+    let spans = exported(&bodies);
+    let by = |name: &str| spans.iter().filter(|s| s["name"] == name).cloned().collect::<Vec<_>>();
+    let (frames, captures, stacks, solves) = (by("frame"), by("capture"), by("stack"), by("solve"));
+    assert!(frames.len() >= 3 && captures.len() >= 3 && stacks.len() >= 3 && solves.len() >= 3, "{} {} {} {}", frames.len(), captures.len(), stacks.len(), solves.len());
+    let frame = &frames[0];
+    let trace = frame["traceId"].clone();
+    let capture = captures.iter().find(|s| s["traceId"] == trace).unwrap();
+    let stack = stacks.iter().find(|s| s["traceId"] == trace).unwrap();
+    let solve = solves.iter().find(|s| s["traceId"] == trace).unwrap();
+    assert_eq!(capture["parentSpanId"], frame["spanId"]);
+    assert_eq!(stack["parentSpanId"], frame["spanId"]);
+    assert_eq!(solve["parentSpanId"], stack["spanId"]);
+    assert_ne!(frames[0]["traceId"], frames[1]["traceId"], "one trace per frame");
+    let attrs = frame["attributes"].to_string();
+    assert!(attrs.contains("\"result\"") && attrs.contains("stacked") && attrs.contains("exposure_ms"), "{attrs}");
+    let all: String = bodies.lock().unwrap().concat();
+    assert!(!all.contains("SecretTarget") && !all.contains("TestField"), "no target name in a span");
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_failed_camera_marks_the_capture_span() {
+    let dir = album("t-die");
+    let (addr, bodies) = collector();
+    let tracer = freestar_telemetry::Tracer::from_endpoint(Some(&format!("http://{addr}")), "freestar-stackd", "test").unwrap();
+    let open: Opener = Box::new(|_, _| {
+        let mut left = 1;
+        let source: Source = Box::new(move || {
+            if left == 0 {
+                return Err(freestar_camera::error::CaptureError::NoNode);
+            }
+            left -= 1;
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        });
+        Ok(source)
+    });
+    let svc = StackService::new(dir.clone(), open, solved()).with_tracer(tracer.clone());
+    svc.call("iscope_start_stack", &json!({"target_name": "Die", "exposure_ms": 10}), 1);
+    wait_event(&svc, "Stack", "fail");
+    tracer.flush();
+    let spans = exported(&bodies);
+    let failed: Vec<_> = spans.iter().filter(|s| s["name"] == "capture" && s["status"]["code"] == 2).collect();
+    assert_eq!(failed.len(), 1, "{spans:?}");
+    assert_eq!(failed[0]["status"]["message"], "camera failed");
     svc.shutdown();
     std::fs::remove_dir_all(&dir).unwrap();
 }
