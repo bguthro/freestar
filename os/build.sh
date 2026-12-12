@@ -117,6 +117,9 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       # The camera service: serves raw frames on a Unix socket; a command too, run with the stock world stopped.
       install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-camerad \
         "$1"/usr/lib/freestar/freestar-camerad
+      # The live view: the 4800 frame socket and the view methods, from the camera service's frames; a command until the switch-over.
+      install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-viewd \
+        "$1"/usr/lib/freestar/freestar-viewd
       # The stacking command: reads saved frames, writes to a directory the caller names; no unit, nothing enabled.
       install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-stack \
         "$1"/usr/lib/freestar/freestar-stack

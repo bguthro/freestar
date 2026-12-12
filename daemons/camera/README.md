@@ -42,3 +42,18 @@ Output is one JSON line per frame on stdout:
 Build and test: `cargo test` in this directory; the V4L2 layer is Linux-only, and its armv7 struct sizes and ioctl numbers are checked by
 a unit test that runs on the unit's architecture (under qemu in the build image). The real camera is exercised only on the unit
 (`docs/validation/camera-on-unit.md`).
+
+
+## freestar-camerad and freestar-viewd (stage 4b, 4c)
+
+`freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH]` serves requests on a Unix socket (default `/run/freestar/camera.sock`, mode 0660),
+one client at a time: `{"cmd":"ping"}`, `{"cmd":"capture","exposure_us","gain"|"stock_gain","count"}` (1 to 8 frames; a reply line, then the
+frames as 16-bit little-endian words) and `{"cmd":"stream","exposure_us","gain"}` (a header line with `frame_bytes`, then frames back to back
+until the client leaves). Before each capture or stream it sets the sensor's black level for the gain (`sensor::black_offset_for_gain`, measured
+to gain 150) and puts it back at the end. Run it with the stock world stopped.
+
+`freestar-viewd [--listen ADDR:PORT] [--camera SOCKET] [--control SOCKET]` is the live view: stock's 4800 frame protocol on the TCP address (default
+`127.0.0.1:4810`; stock keeps 4800 until the switch-over) and `iscope_start_view`, `iscope_stop_view` and `get_view_state` on a Unix control socket
+(default `/run/freestar/view.sock`: one JSON line `{"id","method","params"}` in, one reply line out, with the events the call caused under
+`events`). It streams 0.5 s star-view frames (stock gain 80, our sensor gain 2), turned to stock's 1080 x 1920 orientation. The framing is in
+`docs/validation/image-socket-4800.md`. Neither daemon is a unit.

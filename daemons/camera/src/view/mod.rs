@@ -1,0 +1,10 @@
+//! The live view (stage 4c): the stock app's 4800 frame socket and the view's state, fed from the camera service.
+//!
+//! `wire` is the byte framing, `state` the view's state and its JSON, `hub` the fan-out of frames to the streaming clients,
+//! `server` the 4800 socket, and `control` the three view methods behind a Unix socket the front will call at the switch-over.
+
+pub mod control;
+pub mod hub;
+pub mod server;
+pub mod state;
+pub mod wire;

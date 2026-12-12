@@ -1,0 +1,145 @@
+//! The view's state and its JSON, in the shape stock's `get_view_state` and `View` events have (observed on the unit).
+
+use serde_json::{json, Value};
+
+/// The only mode so far.
+pub const MODE_STAR: &str = "star";
+/// Stock's default gain value in a star view (our sensor gain for it is `sensor_gain_for_stock(80)`).
+pub const STOCK_GAIN: u32 = 80;
+
+#[derive(Debug, Clone, PartialEq)]
+enum Phase {
+    Idle,
+    Working { frames: u64, first_frame_ms: Option<u64> },
+    Cancelled { lapse_ms: u64, ce_lapse_ms: u64, fps: f64 },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct View {
+    phase: Phase,
+    /// Time (ms, from the caller's clock) the view started.
+    started_ms: u64,
+}
+
+impl Default for View {
+    fn default() -> Self {
+        View { phase: Phase::Idle, started_ms: 0 }
+    }
+}
+
+impl View {
+    pub fn is_working(&self) -> bool {
+        matches!(self.phase, Phase::Working { .. })
+    }
+
+    /// Starts a star view at `now_ms`; the events stock sends. `None` when one is already working.
+    pub fn start(&mut self, now_ms: u64) -> Option<Vec<Value>> {
+        if self.is_working() {
+            return None;
+        }
+        self.phase = Phase::Working { frames: 0, first_frame_ms: None };
+        self.started_ms = now_ms;
+        Some(vec![
+            json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": MODE_STAR, "cam_id": 0, "lp_filter": false, "gain": 0, "route": []}),
+            json!({"Event": "ContinuousExposure", "state": "working", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}),
+        ])
+    }
+
+    /// A frame was sent to the hub at `now_ms`.
+    pub fn frame(&mut self, now_ms: u64) {
+        if let Phase::Working { frames, first_frame_ms } = &mut self.phase {
+            *frames += 1;
+            first_frame_ms.get_or_insert(now_ms);
+        }
+    }
+
+    fn fps(frames: u64, first: Option<u64>, now_ms: u64) -> f64 {
+        match first {
+            Some(f) if frames > 1 && now_ms > f => (frames - 1) as f64 * 1000.0 / (now_ms - f) as f64,
+            _ => 0.0,
+        }
+    }
+
+    /// Stops the view at `now_ms`; the events stock sends, or empty when none was working.
+    pub fn stop(&mut self, now_ms: u64) -> Vec<Value> {
+        let Phase::Working { frames, first_frame_ms } = self.phase.clone() else { return vec![] };
+        let lapse = now_ms.saturating_sub(self.started_ms);
+        let fps = Self::fps(frames, first_frame_ms, now_ms);
+        self.phase = Phase::Cancelled { lapse_ms: lapse, ce_lapse_ms: lapse, fps };
+        vec![
+            json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": lapse, "fps": fps, "route": ["View"]}),
+            json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": MODE_STAR, "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
+            json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": "none", "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
+        ]
+    }
+
+    /// The result of `get_view_state` at `now_ms`: `{}` when no view has run.
+    pub fn json(&self, now_ms: u64) -> Value {
+        match &self.phase {
+            Phase::Idle => json!({}),
+            Phase::Working { frames, first_frame_ms } => {
+                let lapse = now_ms.saturating_sub(self.started_ms);
+                json!({"View": {"state": "working", "lapse_ms": lapse, "mode": MODE_STAR, "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN,
+                    "ContinuousExposure": {"state": "working", "lapse_ms": lapse, "fps": Self::fps(*frames, *first_frame_ms, now_ms)},
+                    "stage": "ContinuousExposure"}})
+            }
+            Phase::Cancelled { lapse_ms, ce_lapse_ms, fps } => json!({"View": {"state": "cancel", "lapse_ms": lapse_ms, "mode": "none", "cam_id": 0,
+                "lp_filter": false, "gain": STOCK_GAIN,
+                "ContinuousExposure": {"state": "cancel", "lapse_ms": ce_lapse_ms, "fps": fps}, "stage": "ContinuousExposure"}}),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_view_is_empty_json_like_stock() {
+        assert_eq!(View::default().json(5), json!({}));
+    }
+
+    #[test]
+    fn start_emits_the_two_working_events_and_a_second_start_is_refused() {
+        let mut v = View::default();
+        let ev = v.start(1000).unwrap();
+        assert_eq!(ev[0]["Event"], "View");
+        assert_eq!(ev[0]["state"], "working");
+        assert_eq!(ev[1]["route"], json!(["View"]));
+        assert!(v.start(1100).is_none());
+        assert!(v.is_working());
+    }
+
+    #[test]
+    fn working_json_has_stocks_shape_and_a_measured_fps() {
+        let mut v = View::default();
+        v.start(0);
+        for t in [500, 1000, 1500, 2000, 2500] {
+            v.frame(t);
+        }
+        let j = v.json(2600);
+        assert_eq!(j["View"]["state"], "working");
+        assert_eq!(j["View"]["mode"], "star");
+        assert_eq!(j["View"]["lapse_ms"], 2600);
+        assert_eq!(j["View"]["stage"], "ContinuousExposure");
+        let fps = j["View"]["ContinuousExposure"]["fps"].as_f64().unwrap();
+        assert!((fps - 2.0).abs() < 0.2, "{fps}");
+    }
+
+    #[test]
+    fn stop_cancels_and_keeps_the_last_numbers() {
+        let mut v = View::default();
+        assert!(v.stop(10).is_empty(), "nothing to stop");
+        v.start(0);
+        v.frame(500);
+        v.frame(1000);
+        let ev = v.stop(1200);
+        assert_eq!(ev.len(), 3);
+        assert_eq!(ev[2]["mode"], "none");
+        let j = v.json(9999);
+        assert_eq!(j["View"]["state"], "cancel");
+        assert_eq!(j["View"]["lapse_ms"], 1200);
+        assert!(!v.is_working());
+        assert!(v.start(2000).is_some(), "a view can start again");
+    }
+}

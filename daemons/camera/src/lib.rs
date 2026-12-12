@@ -7,6 +7,7 @@ pub mod error;
 pub mod fits;
 pub mod frame;
 pub mod sensor;
+pub mod view;
 pub mod service;
 #[cfg(target_os = "linux")]
 pub mod v4l2;

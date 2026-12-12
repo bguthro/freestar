@@ -39,3 +39,9 @@ def test_camerad_is_installed_as_a_command_with_no_unit():
     assert re.search(r"install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-camerad\s*\\?\s*"
                      r"\"\$1\"/usr/lib/freestar/freestar-camerad\s", build_sh())
     assert not list((OS / "overlay" / "etc" / "systemd" / "system").glob("freestar-camerad*"))
+
+
+def test_viewd_is_installed_as_a_command_with_no_unit():
+    assert re.search(r"install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-viewd\s*\\?\s*"
+                     r"\"\$1\"/usr/lib/freestar/freestar-viewd\s", build_sh())
+    assert not list((OS / "overlay" / "etc" / "systemd" / "system").glob("freestar-viewd*"))
