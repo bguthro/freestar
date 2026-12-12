@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. Only phase 4a is task-ready; each later phase needs its own spec and plan first.
 
-**Goal:** replace the stock imager's viewing, stacking and calibration with Freestar code, one phase at a time, each phase proven on the unit before the next.
+**Goal:** replace everything in the stock imager that uses the camera (viewing, stacking, calibration, exposures, recording, auto-focus, polar alignment, goto centring, and the mosaic and plan runs that drive them), proven phase by phase on the unit, then switch over in one step so no feature is ever left half on stock and half on Freestar.
 
-**Architecture:** the stock imager stays for everything not yet replaced, behind `freestar-front`, which answers the replaced methods itself and relays the rest. Imaging is built bottom-up: first a library and command that stack saved frames (no camera, no front, provable on the owner's saved sub-frames and stock's own stacks), then a camera lease, then the methods and the 4800 image socket on top.
+**Architecture:** until the switch-over the stock imager runs exactly as today and owns the camera; Freestar's parts are built and proven beside it (offline on saved frames, or on the unit with the stock world stopped, as stage 3 was). At the switch-over `freestar-front` starts answering the whole camera-dependent method set itself and the stock imager no longer opens the camera. Built bottom-up: first a library and command that stack saved frames (no camera, provable on the owner's saved sub-frames and stock's own stacks), then the camera owner, then the methods and the 4800 image socket on top, then focus, polar alignment, goto centring and the mosaic and plan runs.
 
 **Tech Stack:** Rust 1.94.1 (armv7), the solver crate for registration, the camera crate for frames; Python (pytest, numpy, sep) for comparisons.
 
@@ -19,8 +19,16 @@
 
 ## Design decisions (mine; the owner can overrule)
 
-1. **Replace by interception, not by fork.** `freestar-front` already answers some methods and relays the rest. Stage 4 adds the viewing, exposure and stacking methods to the ones it answers (the list in each phase's spec) and keeps relaying everything else, so the stock imager never sees them and never opens the camera for them. Rollback is the front's existing `"*"` off switch.
-2. **One owner of the sensor at a time.** The Freestar camera owner (phase 4b) takes a lease; methods that still go to the stock imager and need the camera (auto-focus, polar alignment, goto-solve) are refused by the front with a named error while the lease is held, instead of fighting over the nodes. The cost is that those features pause during a Freestar view or stack.
+1. **One switch-over, no mixed state (owner's choice 2026-12-11).** Stock is one process that shares the camera between view, stack,
+   focus, polar alignment and goto-solve; two processes cannot share one sensor, so splitting those between stock and Freestar would
+   leave features that fight over it. So the camera-dependent set moves together. Until the switch-over nobody notices anything: the front
+   relays as today, the stock imager owns the camera, and Freestar's pieces are tested beside it on the saved frames or with the stock
+   world stopped. The switch is the front's existing method table plus its `"*"` off switch, so the way back is one setting.
+2. **What "camera-dependent" means here** (from `imager-request-surface.md`, 118 methods flagged camera): camera and recording 46,
+   stacking and viewing 34, focus and filter wheel 26, polar alignment 12. Of the focus and wheel methods only auto-focus needs frames;
+   the rest move the focuser or the wheel (stage 5 hardware, already open drivers) and may move over in the same switch or earlier.
+   **Mosaic and plan runs also drive the camera inside the stock imager** (they start views, stacks and gotos themselves), so they
+   belong to the same cut-over; storing plans and object lists stays where stage 1 put it.
 3. **Raw in, RGB out.** Stacking works on raw Bayer sub-frames, debayers once per frame, registers with the solver, and averages in float with sigma-clipped rejection. The output is stock's file shape (three planes, 16-bit, `STACKCNT` and `TOTALEXP`). No vendor ISP.
 4. **Exact equality with stock is not the target.** The target is the same field, scale, orientation, colour balance within a stated tolerance, and noise no worse than stock's for the same sub-frames; the comparison script states the numbers.
 5. **Later, not now:** comet, mosaic, star-trail and meteor stacking, star removal, RTSP and AVI recording. Each goes in `docs/research/deferred.md` when phase 4a lands.
@@ -29,14 +37,18 @@
 
 | phase | delivers | proof | size |
 |---|---|---|---|
-| **4a stack library and command** | `freestar-stack`: calibrate, debayer, register, stack saved sub-frames into stock's file shape | re-stack the 7 and 9 and 588 sub-frames; compare with stock's three stacks; time and memory on the unit | medium, read-only on the unit |
-| 4b camera lease daemon | one owner of the sensor serving frames on loopback, with arbitration and release on exit | frames to two local clients in turn; refusal while held; the stock imager still starts afterwards | medium |
-| 4c live view | `iscope_start_view`, `iscope_stop_view`, `get_view_state`, and the 4800 frame socket with the stock app's framing | the app's live view from Freestar frames (needs the spec for 4800 and an app run) | large |
+| **4a stack library and command** | `freestar-stack`: calibrate, debayer, register, stack saved sub-frames into stock's file shape | re-stack the 7, 9 and 588 sub-frames; compare with stock's three stacks; time and memory on the unit | medium, read-only on the unit |
+| 4b camera owner | one process that owns the sensor and serves frames on loopback, releases it on exit | frames to two local clients in turn, with the stock world stopped; stock starts normally afterwards | medium |
+| 4c live view | `iscope_start_view`, `iscope_stop_view`, `get_view_state`, and the 4800 frame socket with the stock app's framing | the app's live view from Freestar frames (needs the 4800 spec and an app run) | large |
 | 4d live stack | `iscope_start_stack`, `stop_stack`, `get_stack_info`, `save_stack`, `clear_stack`, events, files in the album through `freestar-image-filer` | an indoor stack of a dark scene, then on sky | large, needs a night |
-| 4e calibration | `start_create_dark`, dark library use, `get_dark_files`, bias and flats | a Freestar master dark against the stock library on this unit | medium |
-| 4f the rest | batch stack, exposures (`start_exposure`, `start_single_expose`), save and export | per method | medium |
+| 4e calibration and exposures | `start_create_dark`, dark library use, `start_exposure`, `start_single_expose`, bias, flats, save and export | a Freestar master dark against the stock library on this unit | medium |
+| 4f recording and streams | `start_record_avi`, RTSP (or a documented cut) | one stream played by the app | medium |
+| 4g auto-focus | `start_auto_focuse`, `stop_auto_focuse`: a sharpness measure on frames and the focuser driven through the open `eaf` driver | on sky | medium, needs a night |
+| 4h polar alignment | the 12 polar-alignment methods: frames, the solver and the mount (through `freestar-guider`) | on sky | medium to large, needs a night |
+| 4i goto centring and runs | solve-after-goto correction, then the mosaic and plan runs that start views, stacks and gotos | on sky, then a short plan | large |
+| 4z switch-over | the front answers the whole camera-dependent set; the stock imager stops opening the camera; the off switch returns to stock | an evening of normal use through the app, then the rollback checked | small once 4a to 4i are proven |
 
-The outline is a draft: 4b to 4f each get a spec and a plan when 4a is proven, and the order may change with what the 4a numbers show.
+The outline is a draft: 4b onwards each get a spec and a plan when the phase before is proven, and the order may change with what the numbers show. **Nothing in 4b to 4i reaches a user until 4z**, so the first visible result is the switch-over; 4a is useful on its own (a command that stacks saved frames) and is the early proof that the approach works. 4g to 4i need clear nights.
 
 ## Phase 4a plan
 
@@ -103,6 +115,6 @@ New crate `daemons/imaging` (library `freestar_imaging`, binary `freestar-stack`
 
 ## Open questions for the owner
 
-1. **Interception order.** Is it acceptable that, from phase 4c on, auto-focus, polar alignment and goto-solve (still stock) pause while a Freestar view or stack holds the sensor?
-2. **Tolerance.** What counts as a good enough stack: same stars within 0.5 px, colour ratios within 5%, noise no worse than stock's? I will use those unless told otherwise.
-3. **Feature cut.** Are comet, mosaic, trails, star removal and recording out for now (decision 5)?
+1. **Tolerance.** What counts as a good enough stack: same stars within 0.5 px, colour ratios within 5%, noise no worse than stock's? I will use those unless told otherwise.
+2. **Feature cut.** Are comet, mosaic stacking, star trails, meteor detection, star removal and AVI/RTSP recording out for now (decision 5)? Mosaic runs and plan runs stay in 4i, since they drive the camera; only the special stacking modes are cut. If recording is cut, the switch-over must still answer `start_record_avi` and the stream methods with a named refusal.
+3. **Order after 4a.** 4b to 4f can be done without a night sky; 4g to 4i need clear nights. Do you want 4a to 4f first, so the sky-dependent work starts with a working imager?
