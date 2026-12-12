@@ -1,0 +1,164 @@
+//! Writing a stacked RGB frame as stock's file shape: 16-bit, three planes, `BZERO` 32768, no position or site cards.
+
+use crate::debayer::Rgb;
+use crate::error::StackError;
+use std::path::Path;
+
+/// What goes in the header besides the geometry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Meta {
+    pub exposure_s: f64,
+    pub gain: u32,
+    pub stack_count: u32,
+}
+
+/// The FITS bytes of `rgb`.
+pub fn to_bytes(rgb: &Rgb, meta: &Meta) -> Vec<u8> {
+    let cards = [
+        card_bool("SIMPLE", true, "file does conform to FITS standard"),
+        card_int("BITPIX", 16, "number of bits per data pixel"),
+        card_int("NAXIS", 3, "number of data axes"),
+        card_int("NAXIS1", rgb.width as i64, "length of data axis 1"),
+        card_int("NAXIS2", rgb.height as i64, "length of data axis 2"),
+        card_int("NAXIS3", 3, "length of data axis 3"),
+        card_int("BZERO", 32768, "offset data range to that of unsigned short"),
+        card_int("BSCALE", 1, "default scaling factor"),
+        card_str("CREATOR", "Freestar stack", "Capture software"),
+        card_str("IMAGETYP", "Light", "Type of image"),
+        card_int("STACKCNT", meta.stack_count as i64, "Stack frames"),
+        card_float("EXPTIME", meta.exposure_s, "Exposure time in seconds"),
+        card_float("TOTALEXP", meta.exposure_s * meta.stack_count as f64, "Total Exposure Time in seconds"),
+        card_int("GAIN", meta.gain as i64, "Gain Value"),
+    ];
+    let mut out = Vec::new();
+    for c in &cards {
+        out.extend_from_slice(format!("{c:<80}").as_bytes());
+    }
+    out.extend_from_slice(format!("{:<80}", "END").as_bytes());
+    out.resize(out.len().div_ceil(2880) * 2880, b' ');
+    for plane in &rgb.planes {
+        for &v in plane {
+            // A missing pixel (NaN) is 0; the rest are rounded and clamped to the unsigned range.
+            let u = if v.is_nan() { 0 } else { v.round().clamp(0.0, 65535.0) as i32 };
+            out.extend_from_slice(&((u - 32768) as i16).to_be_bytes());
+        }
+    }
+    out.resize(out.len().div_ceil(2880) * 2880, 0);
+    out
+}
+
+fn card_bool(key: &str, v: bool, comment: &str) -> String {
+    format!("{key:<8}= {:>20} / {comment}", if v { "T" } else { "F" })
+}
+
+fn card_int(key: &str, v: i64, comment: &str) -> String {
+    format!("{key:<8}= {v:>20} / {comment}")
+}
+
+fn card_float(key: &str, v: f64, comment: &str) -> String {
+    let mut text = format!("{v}");
+    if !text.contains('.') && !text.contains('e') {
+        text.push('.');
+    }
+    format!("{key:<8}= {text:>20} / {comment}")
+}
+
+fn card_str(key: &str, v: &str, comment: &str) -> String {
+    format!("{key:<8}= {:<20} / {comment}", format!("'{v:<8}'"))
+}
+
+/// Writes `bytes` to a new file; an existing path is `exists` and stays untouched.
+pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), StackError> {
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            StackError::Exists
+        } else {
+            StackError::WriteFailed
+        }
+    })?;
+    f.write_all(bytes).map_err(|_| StackError::WriteFailed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rgb() -> Rgb {
+        let mut r = Rgb { width: 4, height: 3, planes: [vec![0.0; 12], vec![0.0; 12], vec![0.0; 12]] };
+        r.planes[0][0] = 40000.0;
+        r.planes[1][5] = 1234.4;
+        r.planes[2][11] = 70000.0; // above the range
+        r.planes[2][0] = f32::NAN; // a missing pixel
+        r
+    }
+
+    fn meta() -> Meta {
+        Meta { exposure_s: 10.0, gain: 80, stack_count: 7 }
+    }
+
+    fn header(bytes: &[u8]) -> Vec<String> {
+        bytes.chunks(80).map(|c| String::from_utf8_lossy(c).trim_end().to_string()).take_while(|c| c != "END").collect()
+    }
+
+    fn card<'a>(cards: &'a [String], key: &str) -> Option<&'a str> {
+        cards.iter().find(|c| c.starts_with(&format!("{key:<8}="))).map(|c| c[10..].split('/').next().unwrap().trim())
+    }
+
+    fn data_start(bytes: &[u8]) -> usize {
+        let end = bytes.chunks(80).position(|c| c.starts_with(b"END")).unwrap();
+        ((end + 1) * 80).div_ceil(2880) * 2880
+    }
+
+    #[test]
+    fn header_is_stocks_stack_shape() {
+        let h = header(&to_bytes(&rgb(), &meta()));
+        assert_eq!(card(&h, "NAXIS"), Some("3"));
+        assert_eq!(card(&h, "NAXIS1"), Some("4"));
+        assert_eq!(card(&h, "NAXIS2"), Some("3"));
+        assert_eq!(card(&h, "NAXIS3"), Some("3"));
+        assert_eq!(card(&h, "BITPIX"), Some("16"));
+        assert_eq!(card(&h, "BZERO"), Some("32768"));
+        assert_eq!(card(&h, "STACKCNT"), Some("7"));
+        assert_eq!(card(&h, "GAIN"), Some("80"));
+        assert_eq!(card(&h, "TOTALEXP").map(|v| v.parse::<f64>().unwrap()), Some(70.0));
+        assert_eq!(card(&h, "EXPTIME").map(|v| v.parse::<f64>().unwrap()), Some(10.0));
+        assert_eq!(card(&h, "IMAGETYP"), Some("'Light   '"));
+        assert!(card(&h, "BAYERPAT").is_none(), "a stacked RGB frame has no Bayer pattern");
+    }
+
+    #[test]
+    fn no_position_or_site_cards() {
+        let h = header(&to_bytes(&rgb(), &meta()));
+        for key in ["SITELAT", "SITELONG", "RA", "DEC", "DATE-OBS", "TELESCOP"] {
+            assert!(card(&h, key).is_none(), "{key} present");
+        }
+    }
+
+    #[test]
+    fn pixels_are_planes_in_order_rounded_clamped_and_missing_is_zero() {
+        let bytes = to_bytes(&rgb(), &meta());
+        assert_eq!(bytes.len() % 2880, 0);
+        let s = data_start(&bytes);
+        let at = |plane: usize, i: usize| {
+            let o = s + (plane * 12 + i) * 2;
+            i16::from_be_bytes([bytes[o], bytes[o + 1]]) as i32 + 32768
+        };
+        assert_eq!(at(0, 0), 40000);
+        assert_eq!(at(1, 5), 1234);
+        assert_eq!(at(2, 11), 65535, "clamped");
+        assert_eq!(at(2, 0), 0, "missing");
+        assert_eq!(at(1, 0), 0);
+    }
+
+    #[test]
+    fn write_new_never_overwrites() {
+        let dir = std::env::temp_dir().join(format!("freestar-imaging-fits-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.fit");
+        write_new(&p, b"first").unwrap();
+        assert_eq!(write_new(&p, b"second"), Err(StackError::Exists));
+        assert_eq!(std::fs::read(&p).unwrap(), b"first");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

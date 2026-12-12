@@ -1,0 +1,5 @@
+//! Freestar's stacking (stage 4a): calibrate, debayer, register and stack saved sub-frames into stock's file shape.
+
+pub mod debayer;
+pub mod error;
+pub mod fits;

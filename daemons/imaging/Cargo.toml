@@ -1,0 +1,27 @@
+[package]
+name = "freestar-imaging"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Freestar's stacking: calibrate, debayer, register and stack saved Seestar sub-frames (freestar-stack)"
+
+[lib]
+name = "freestar_imaging"
+path = "src/lib.rs"
+
+[[bin]]
+name = "freestar-stack"
+path = "src/main.rs"
+
+[dependencies]
+freestar-solver = { path = "../solver" }
+serde_json = "1"
+# The same pin as the solver's, for the same reason (olive-solve pulls it in; 0.8.13 needs Rust 1.95).
+generator = "=0.8.5"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
