@@ -18,6 +18,12 @@
     "type": "datasource",
     "query": "prometheus",
     "label": "Prometheus"
+   },
+   {
+    "name": "tempo",
+    "type": "datasource",
+    "query": "tempo",
+    "label": "Tempo"
    }
   ]
  },
@@ -253,6 +259,140 @@
     "defaults": {
      "unit": "celsius"
     },
+    "overrides": []
+   }
+  },
+  {
+   "id": 8,
+   "type": "timeseries",
+   "title": "Frames per second by result (from traces)",
+   "datasource": {
+    "type": "tempo",
+    "uid": "${tempo}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 24,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "${tempo}"
+     },
+     "queryType": "traceql",
+     "query": "{ name = \"frame\" } | rate() by (span.result)",
+     "filters": [],
+     "limit": 20,
+     "metricsQueryType": "range"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 9,
+   "type": "timeseries",
+   "title": "Frame duration p95 (from traces)",
+   "datasource": {
+    "type": "tempo",
+    "uid": "${tempo}"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 24,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "${tempo}"
+     },
+     "queryType": "traceql",
+     "query": "{ name = \"frame\" } | quantile_over_time(duration, .95)",
+     "filters": [],
+     "limit": 20,
+     "metricsQueryType": "range"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 10,
+   "type": "table",
+   "title": "Slowest recent frames (over 3 s)",
+   "datasource": {
+    "type": "tempo",
+    "uid": "${tempo}"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 24,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "${tempo}"
+     },
+     "queryType": "traceql",
+     "query": "{ name = \"frame\" && duration > 3s }",
+     "filters": [],
+     "limit": 20,
+     "tableType": "traces"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
+    "overrides": []
+   }
+  },
+  {
+   "id": 11,
+   "type": "table",
+   "title": "Camera failures (error spans)",
+   "datasource": {
+    "type": "tempo",
+    "uid": "${tempo}"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 32,
+    "w": 24,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "tempo",
+      "uid": "${tempo}"
+     },
+     "queryType": "traceql",
+     "query": "{ name = \"capture\" && status = error }",
+     "filters": [],
+     "limit": 20,
+     "tableType": "traces"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {},
     "overrides": []
    }
   }

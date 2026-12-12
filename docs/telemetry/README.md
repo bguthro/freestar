@@ -16,6 +16,11 @@ frame: `frame` with children `capture` and `stack`, and `solve` under `stack`; a
 A camera failure puts an error status on `capture`. Attributes are `exposure_ms`, `result`, `reason` and `frames`, from fixed sets: no target
 name, file name, coordinate or pose. Spans are sent in the background in batches; an unreachable collector costs nothing but the dropped spans.
 
+[`tempo.yaml`](tempo.yaml) is the Tempo config the traces were proven against (single binary, local storage, OTLP on 4317 and 4318, 14 days). Its
+`local-blocks` metrics generator, with `filter_server_spans: false` (Freestar's spans are internal, not server, spans), is what makes TraceQL metrics and
+Grafana's Traces Drilldown Rate, Errors and Duration views show data; without it they are empty. It counts only spans received after it was on.
+The dashboard's four trace panels (frames per second, p95 frame duration, slowest frames, camera failures) read Tempo through the `Tempo` datasource variable.
+
 Not yet: logs, the focus gauge, spans for `freestar-camerad` (see `docs/research/deferred.md`, "Telemetry beyond metrics").
 
 | Metric | Type | Labels | From |

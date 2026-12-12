@@ -21,7 +21,7 @@ def emitted():
 def queried(dashboard):
     exprs = []
     for panel in dashboard["panels"]:
-        exprs += [t["expr"] for t in panel.get("targets", [])]
+        exprs += [t["expr"] for t in panel.get("targets", []) if "expr" in t]
     return exprs, {m for e in exprs for m in re.findall(r"freestar_[a-z_]+", e)}
 
 
@@ -47,3 +47,17 @@ def test_no_site_position_is_in_the_telemetry_files():
     for f in DIR.iterdir():
         text = f.read_text()
         assert not re.search(r"SITELAT|SITELONG|latitude|longitude", text, re.I), f.name
+
+
+def spans_emitted():
+    src = (REPO / "daemons/imaging/src/stackd.rs").read_text()
+    return set(re.findall(r'(?:root|child)\("([a-z_]+)"\)', src))
+
+
+def test_the_dashboard_traceql_names_only_spans_the_code_emits():
+    d = json.loads((DIR / "freestar-dashboard.json").read_text())
+    queries = [t["query"] for p in d["panels"] for t in p.get("targets", []) if t.get("queryType") == "traceql"]
+    assert len(queries) >= 3, "the dashboard has trace panels"
+    named = {m for q in queries for m in re.findall(r'name\s*=\s*"([a-z_]+)"', q)}
+    assert named and named <= spans_emitted(), named - spans_emitted()
+    assert {"frame", "capture", "stack", "solve", "dark_run"} <= spans_emitted()
