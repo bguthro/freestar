@@ -1,11 +1,12 @@
 //! The stack run: calibrate, solve, debayer, register and stack, one frame in flight at a time.
 
-use crate::calibrate::{self, Mosaic};
-use crate::debayer::{debayer, Method, Rgb};
+use crate::calibrate::Mosaic;
+use crate::debayer::{Method, Rgb};
 use crate::error::StackError;
 use crate::fits::Meta;
-use crate::register::{self, Pose};
-use crate::stack::{Counts, Stacker};
+use crate::live::{LiveStack, Outcome};
+use crate::register::Pose;
+use crate::stack::Counts;
 use freestar_solver::fits::Frame;
 
 /// A frame left out of the stack, with the named reason.
@@ -47,10 +48,7 @@ pub fn stack_with_cover(
     method: Method,
 ) -> Result<Stacked, StackError> {
     let mut skipped = Vec::new();
-    let mut first: Option<(usize, usize, Option<u32>, Option<f64>)> = None;
-    let mut reference: Option<Pose> = None;
-    let mut stacker: Option<Stacker> = None;
-    let mut stacked = 0u32;
+    let mut live = LiveStack::new(kappa, method, dark.cloned());
     for (name, frame) in inputs {
         let frame = match frame {
             Ok(f) => f,
@@ -59,53 +57,19 @@ pub fn stack_with_cover(
                 continue;
             }
         };
-        let shape = (frame.width, frame.height, frame.header.gain, frame.header.exptime_s);
-        match first {
-            None => first = Some(shape),
-            Some(f) if f != shape => return Err(StackError::SizeMismatch),
-            Some(_) => {}
+        if let Outcome::Dropped(reason) = live.add(frame, &mut solve)? {
+            skipped.push(Skipped { file: name, reason });
         }
-        if frame.header.bayer.as_deref().map(str::trim) != Some("GRBG") {
-            skipped.push(Skipped { file: name, reason: "not_grbg" });
-            continue;
-        }
-        if let Some(d) = dark {
-            if d.width != frame.width || d.height != frame.height {
-                return Err(StackError::SizeMismatch);
-            }
-        }
-        let pose = match solve(&frame) {
-            Ok(p) => p,
-            Err(reason) => {
-                skipped.push(Skipped { file: name, reason });
-                continue;
-            }
-        };
-        let (w, h) = (frame.width, frame.height);
-        let mut mosaic = Mosaic { width: w, height: h, data: frame.pixels };
-        if let Some(d) = dark {
-            calibrate::subtract(&mut mosaic, d)?;
-        }
-        let mut rgb = debayer(method, &mosaic.data, w, h);
-        drop(mosaic);
-        match reference {
-            None => reference = Some(pose),
-            Some(r) => rgb = register::warp(&rgb, &register::between(&r, &pose, w, h)),
-        }
-        stacker.get_or_insert_with(|| Stacker::new(w, h, kappa)).add(&rgb);
-        stacked += 1;
     }
-    let (w, h, gain, exposure) = first.ok_or(StackError::NoFrames)?;
-    let _ = (w, h);
-    let (mut image, counts) = stacker.ok_or(StackError::NoFrames)?.finish_covered(min_cover);
-    crate::stack::balance_background(&mut image);
-    let meta = Meta { exposure_s: exposure.unwrap_or(0.0), gain: gain.unwrap_or(0), stack_count: stacked };
+    let stacked = live.stacked();
+    let (image, meta, counts) = live.finish(min_cover, false)?;
     Ok(Stacked { image, meta, counts, stacked, skipped })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::register;
     use freestar_solver::fits::Header;
 
     const W: usize = 16;

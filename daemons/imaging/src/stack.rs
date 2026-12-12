@@ -18,6 +18,7 @@ const MIN_SAMPLES: u16 = 4;
 /// Until the frame noise is measured, no pixel is clipped; a deviation under this many ADU never is.
 const ABS_FLOOR: f32 = 2.0;
 
+#[derive(Clone)]
 pub struct Stacker {
     width: usize,
     height: usize,

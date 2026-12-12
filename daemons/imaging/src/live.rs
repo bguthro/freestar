@@ -1,0 +1,204 @@
+//! A stack that grows one frame at a time: what a live stack and the saved-frame command both run on.
+
+use crate::background::subtract_gradient;
+use crate::calibrate::{self, Mosaic};
+use crate::debayer::{debayer, Method, Rgb};
+use crate::error::StackError;
+use crate::fits::Meta;
+use crate::register::{self, Pose};
+use crate::stack::{balance_background, Counts, Stacker};
+use freestar_solver::fits::Frame;
+
+/// What became of a frame offered to the stack.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Stacked,
+    /// Left out, with the named reason (`not_grbg`, or the solver's).
+    Dropped(&'static str),
+}
+
+pub struct LiveStack {
+    kappa: f32,
+    method: Method,
+    dark: Option<Mosaic>,
+    /// Width, height, gain and exposure of the first frame offered; later frames must match.
+    shape: Option<(usize, usize, Option<u32>, Option<f64>)>,
+    reference: Option<Pose>,
+    stacker: Option<Stacker>,
+    stacked: u32,
+    dropped: u32,
+}
+
+impl LiveStack {
+    pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
+        LiveStack { kappa, method, dark, shape: None, reference: None, stacker: None, stacked: 0, dropped: 0 }
+    }
+
+    pub fn stacked(&self) -> u32 {
+        self.stacked
+    }
+
+    pub fn dropped(&self) -> u32 {
+        self.dropped
+    }
+
+    /// The size of the frames stacked so far.
+    pub fn size(&self) -> Option<(usize, usize)> {
+        self.shape.map(|(w, h, _, _)| (w, h))
+    }
+
+    /// Starts over: the next frame becomes the reference. Keeps the dark and the settings.
+    pub fn clear(&mut self) {
+        self.shape = None;
+        self.reference = None;
+        self.stacker = None;
+        self.stacked = 0;
+        self.dropped = 0;
+    }
+
+    /// Offers a frame. `solve` gives its pose or the reason it did not solve. A frame whose size, gain or exposure differs
+    /// from the first, or a dark of another size, is an error and changes nothing else; a frame that is not GRBG or does not
+    /// solve is dropped (and counted).
+    pub fn add(&mut self, frame: Frame, solve: impl FnOnce(&Frame) -> Result<Pose, &'static str>) -> Result<Outcome, StackError> {
+        let shape = (frame.width, frame.height, frame.header.gain, frame.header.exptime_s);
+        match self.shape {
+            None => self.shape = Some(shape),
+            Some(f) if f != shape => return Err(StackError::SizeMismatch),
+            Some(_) => {}
+        }
+        if frame.header.bayer.as_deref().map(str::trim) != Some("GRBG") {
+            self.dropped += 1;
+            return Ok(Outcome::Dropped("not_grbg"));
+        }
+        if let Some(d) = &self.dark {
+            if d.width != frame.width || d.height != frame.height {
+                return Err(StackError::SizeMismatch);
+            }
+        }
+        let pose = match solve(&frame) {
+            Ok(p) => p,
+            Err(reason) => {
+                self.dropped += 1;
+                return Ok(Outcome::Dropped(reason));
+            }
+        };
+        let (w, h) = (frame.width, frame.height);
+        let mut mosaic = Mosaic { width: w, height: h, data: frame.pixels };
+        if let Some(d) = &self.dark {
+            calibrate::subtract(&mut mosaic, d)?;
+        }
+        let mut rgb = debayer(self.method, &mosaic.data, w, h);
+        drop(mosaic);
+        match self.reference {
+            None => self.reference = Some(pose),
+            Some(r) => rgb = register::warp(&rgb, &register::between(&r, &pose, w, h)),
+        }
+        self.stacker.get_or_insert_with(|| Stacker::new(w, h, self.kappa)).add(&rgb);
+        self.stacked += 1;
+        Ok(Outcome::Stacked)
+    }
+
+    /// The stack so far (channel medians balanced), and what it holds; the stack goes on growing. A pixel seen in fewer than
+    /// `min_cover` of the frames is missing. `None` before the first frame is stacked. With `gradient`, the background gradient
+    /// is subtracted.
+    pub fn snapshot(&self, min_cover: f32, gradient: bool) -> Option<(Rgb, Meta, Counts)> {
+        self.clone_stacker()?.finish_with(self.meta(), min_cover, gradient)
+    }
+
+    fn clone_stacker(&self) -> Option<StackerCopy> {
+        self.stacker.clone().map(StackerCopy)
+    }
+
+    fn meta(&self) -> Meta {
+        let (gain, exposure) = self.shape.map(|(_, _, g, e)| (g, e)).unwrap_or((None, None));
+        Meta { exposure_s: exposure.unwrap_or(0.0), gain: gain.unwrap_or(0), stack_count: self.stacked }
+    }
+
+    /// As `snapshot`, ending the stack (no copy).
+    pub fn finish(self, min_cover: f32, gradient: bool) -> Result<(Rgb, Meta, Counts), StackError> {
+        let meta = self.meta();
+        StackerCopy(self.stacker.ok_or(StackError::NoFrames)?).finish_with(meta, min_cover, gradient).ok_or(StackError::NoFrames)
+    }
+}
+
+struct StackerCopy(Stacker);
+
+impl StackerCopy {
+    fn finish_with(self, meta: Meta, min_cover: f32, gradient: bool) -> Option<(Rgb, Meta, Counts)> {
+        let (mut image, counts) = self.0.finish_covered(min_cover);
+        if counts.frames == 0 {
+            return None;
+        }
+        balance_background(&mut image);
+        if gradient {
+            subtract_gradient(&mut image);
+        }
+        Some((image, meta, counts))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use freestar_solver::fits::Header;
+
+    const W: usize = 16;
+    const H: usize = 12;
+
+    fn frame(value: u16, gain: u32) -> Frame {
+        Frame {
+            width: W,
+            height: H,
+            pixels: vec![value; W * H],
+            header: Header { bayer: Some("GRBG".into()), gain: Some(gain), exptime_s: Some(10.0), ..Header::default() },
+        }
+    }
+
+    fn pose() -> Pose {
+        Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 3.0 }
+    }
+
+    #[test]
+    fn frames_grow_the_stack_and_a_snapshot_does_not_end_it() {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        assert!(s.snapshot(0.0, false).is_none(), "nothing before the first frame");
+        for v in [100, 102, 98] {
+            assert_eq!(s.add(frame(v, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
+        }
+        let (img, meta, counts) = s.snapshot(0.0, false).unwrap();
+        assert_eq!((meta.stack_count, meta.gain, counts.frames), (3, 80, 3));
+        assert!((img.planes[1][5] - 100.0).abs() < 1.0);
+        assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
+        assert_eq!((s.stacked(), s.snapshot(0.0, false).unwrap().1.stack_count), (4, 4));
+    }
+
+    #[test]
+    fn an_unsolved_or_non_grbg_frame_is_dropped_and_counted_and_a_different_gain_is_refused() {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        assert_eq!(s.add(frame(100, 80), |_| Err("no_match")), Ok(Outcome::Dropped("no_match")));
+        let mut f = frame(100, 80);
+        f.header.bayer = Some("RGGB".into());
+        assert_eq!(s.add(f, |_| Ok(pose())), Ok(Outcome::Dropped("not_grbg")));
+        assert_eq!((s.stacked(), s.dropped()), (0, 2));
+        assert_eq!(s.add(frame(100, 81), |_| Ok(pose())), Err(StackError::SizeMismatch));
+        assert!(s.snapshot(0.0, false).is_none());
+    }
+
+    #[test]
+    fn clear_starts_over_and_keeps_the_settings() {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        s.add(frame(100, 80), |_| Ok(pose())).unwrap();
+        s.clear();
+        assert_eq!((s.stacked(), s.dropped(), s.size()), (0, 0, None));
+        assert!(s.add(frame(100, 81), |_| Ok(pose())).is_ok(), "a new first frame sets the shape afresh");
+        assert_eq!(s.stacked(), 1);
+    }
+
+    #[test]
+    fn finish_ends_the_stack_and_no_frames_is_an_error() {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
+        assert!(s.finish(0.0, false).is_ok());
+        assert_eq!(LiveStack::new(3.5, Method::Bilinear, None).finish(0.0, false).unwrap_err(), StackError::NoFrames);
+    }
+}

@@ -5,6 +5,7 @@ pub mod calibrate;
 pub mod debayer;
 pub mod error;
 pub mod fits;
+pub mod live;
 pub mod pipeline;
 pub mod register;
 pub mod stack;
