@@ -52,3 +52,31 @@ fn no_address_means_no_listener_and_a_port_in_use_is_not_fatal() {
     assert_eq!(serve_or_warn(r.clone(), Some(&addr), "test"), None);
     assert!(serve_or_warn(r, Some("127.0.0.1:0"), "test").is_some());
 }
+
+#[test]
+fn clients_that_drip_a_byte_at_a_time_cannot_use_up_every_slot() {
+    let (addr, _r) = start();
+    let drippers: Vec<_> = (0..20)
+        .map(|_| {
+            std::thread::spawn(move || {
+                let mut s = TcpStream::connect(addr).unwrap();
+                for _ in 0..20 {
+                    if s.write_all(b"G").is_err() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(300));
+                }
+            })
+        })
+        .collect();
+    std::thread::sleep(Duration::from_millis(200));
+    let t = Instant::now();
+    let mut answered = false;
+    while t.elapsed() < Duration::from_millis(3500) && !answered {
+        answered = ask(addr, "GET /metrics HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 200");
+    }
+    assert!(answered, "a real scrape is answered while slow clients drip");
+    for d in drippers {
+        let _ = d.join();
+    }
+}

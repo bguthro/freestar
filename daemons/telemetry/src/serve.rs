@@ -8,9 +8,11 @@ use std::time::Duration;
 const MAX_REQUEST: usize = 4096;
 const MAX_CLIENTS: usize = 16;
 const TIMEOUT: Duration = Duration::from_secs(1);
+/// The whole request must arrive within this, however slowly it is sent.
+const REQUEST_DEADLINE: Duration = Duration::from_secs(2);
 
-/// Binds `addr` and answers `GET /metrics` on a thread of its own. Each client gets a short-lived thread with read and write
-/// timeouts, so a silent or stuck client costs one thread for about a second and never holds up the daemon or the next scrape.
+/// Binds `addr` and answers `GET /metrics` on a thread of its own. Each client gets a short-lived thread, and a request has two seconds
+/// in all to arrive (a client that drips a byte at a time is cut off too), so no client holds a slot for long or holds up the next scrape.
 pub fn serve(registry: Arc<Registry>, addr: &str) -> std::io::Result<SocketAddr> {
     let listener = TcpListener::bind(addr)?;
     let bound = listener.local_addr()?;
@@ -47,11 +49,16 @@ pub fn serve_or_warn(registry: Arc<Registry>, addr: Option<&str>, who: &str) -> 
 }
 
 fn answer(mut s: TcpStream, registry: &Registry) -> std::io::Result<()> {
-    s.set_read_timeout(Some(TIMEOUT))?;
     s.set_write_timeout(Some(TIMEOUT))?;
+    let deadline = std::time::Instant::now() + REQUEST_DEADLINE;
     let mut buf = [0u8; MAX_REQUEST];
     let mut len = 0;
     while len < MAX_REQUEST && !buf[..len].windows(4).any(|w| w == b"\r\n\r\n") {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Ok(());
+        }
+        s.set_read_timeout(Some(left))?;
         match s.read(&mut buf[len..])? {
             0 => return Ok(()),
             n => len += n,
