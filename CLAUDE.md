@@ -40,10 +40,22 @@ This project is developed with the `superpowers` plugin. Invoke the skill before
 - Before saying anything is done, fixed or passing: `superpowers:verification-before-completion`. Run the command and read the output.
 - Finishing: `superpowers:finishing-a-development-branch`. Review: `superpowers:requesting-code-review`.
 
-## MCP tools
+## Plugins and MCP tools
 
-- `rea` (reverse engineering): used for stock binaries, to learn names, counts and tables. See the clean-room rules below.
-- `seestar`: drives the scope through the stock imager. Its safety skill applies to every slew, park, reboot or shutdown: confirm first.
+Sources, so you can read what a tool does or install it:
+
+| Tool | What it is | Source |
+|---|---|---|
+| superpowers | skills for brainstorming, planning, TDD, debugging, review (plugin `superpowers@claude-plugins-official`) | https://github.com/obra/superpowers |
+| rea | reverse-engineering MCP server and skill (`rea@rea`, npm package `rea-agents`) | https://github.com/morluto/rea |
+| seestar | MCP server and skills that drive the scope through the stock imager (`seestar@seestar-alp`; the owner's fork) | https://github.com/bguthro/seestar_alp (`mcp/`) |
+| ponytail | a skills plugin (not an MCP server) that keeps changes small: YAGNI, reuse what exists, standard library first | https://github.com/DietrichGebert/ponytail |
+
+- `rea`: used on stock binaries, to learn names, counts and tables only. See the clean-room rules below.
+- `seestar`: its safety skill applies to every slew, park, reboot or shutdown: confirm first.
+- `ponytail`: apply it to the size of a change (no options, wrappers or abstractions nobody asked for; use the codebase's own helpers
+  first). It does not relax anything else here: tests still come first, validation at trust boundaries stays, and the hardware
+  calibration and clean-room rules are never "extra".
 - Prefer a tool's own dedicated read/search function over shell where one fits.
 
 ## Conventions
