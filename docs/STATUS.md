@@ -1,6 +1,6 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after the telemetry plan). This file is kept
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after the telemetry proof). This file is kept
 current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map.
 
 ## What Freestar is
@@ -22,7 +22,7 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | Stage 3: camera capture | done, dark frames match stock after the black-level fix | [`validation/camera-on-unit.md`](validation/camera-on-unit.md) |
 | Album and thumbnails (4801) | done | [`validation/image-filer-reference.md`](validation/image-filer-reference.md) |
 | **Stage 4: imaging** | in progress, below | [`superpowers/plans/2026-12-11-imaging-stage4.md`](superpowers/plans/2026-12-11-imaging-stage4.md) |
-| Telemetry (metrics and traces for the owner's Grafana and Tempo) | built and host-tested (stackd, camerad metrics; stackd traces); on-unit proof pending | [`superpowers/plans/2026-12-12-telemetry.md`](superpowers/plans/2026-12-12-telemetry.md) |
+| Telemetry (metrics and traces for the owner's Grafana and Tempo) | done: proven on the unit 2026-12-12 (metrics scraped by the owner's Prometheus, frame traces in the owner's Tempo) | [`validation/telemetry-on-unit.md`](validation/telemetry-on-unit.md), [`telemetry/README.md`](telemetry/README.md) | [`superpowers/plans/2026-12-12-telemetry.md`](superpowers/plans/2026-12-12-telemetry.md) |
 | Stage 5: focus, filter wheel, polar alignment, mosaic, scheduler | not started (the 4g to 4i items overlap) | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
 | Stage 6: Bluetooth, ISP/GPU/Wi-Fi vendor modules | not started; separate, very large | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
 
@@ -44,11 +44,12 @@ Nothing in 4b to 4i reaches a user until 4z: those daemons are commands, not ser
 
 ## What is installed on the unit
 
-Release 0.3.1-288-ga3d4735, installed and confirmed on 2026-12-12. It carries the black-level fix, `freestar-viewd`,
-the DMA-copy speedup, `freestar-stackd`, the dark library and the camera failure state. After the install, with stock stopped
-and the wheel closed, a 14 s stack at 2 s exposures stacked 7 frames and wrote the sub-frames and the stack file. Stock came back
-and the wheel was reopened. The dark run and the viewd client were not re-run on this release (both were proven on the earlier
-test builds). Installing and testing on the scope is standing practice, one release at a time.
+Release 0.3.1-300-gf72c8d5, installed and confirmed on 2026-12-12. On top of 0.3.1-288 (the black-level fix, `freestar-viewd`, the DMA-copy speedup,
+`freestar-stackd`, the dark library, the camera failure state) it adds stock gain in `freestar-stackd`'s file headers, and telemetry: `--metrics` on
+`freestar-stackd` and `freestar-camerad`, `--otlp` on `freestar-stackd`. Run on the unit with stock stopped and the wheel closed, a 57 s stack at
+2 s exposures stacked 25 frames, the owner's Prometheus scraped both ports and the owner's Tempo received the frame traces
+([`validation/telemetry-on-unit.md`](validation/telemetry-on-unit.md)). Stock came back and the wheel was reopened. The dark run and the viewd client were
+not re-run on this release. Installing and testing on the scope is standing practice, one release at a time.
 
 ## Deferred items
 

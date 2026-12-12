@@ -112,7 +112,7 @@
 - [ ] **Step 4: Run** the test — Expected: PASS.
 - [ ] **Step 5: Commit** `docs(telemetry): dashboard, scrape job and wiring test`.
 
-### Task 5: Release, scrape and prove it
+### Task 5: Release, scrape and prove it (done 2026-12-12, `docs/validation/telemetry-on-unit.md`)
 
 Needs the owner for the Prometheus and Grafana changes (both are the owner's systems).
 
@@ -122,7 +122,7 @@ Needs the owner for the Prometheus and Grafana changes (both are the owner's sys
 - [ ] **Step 4:** After a scrape, `query_prometheus` for `freestar_stack_frames_total` and `rate(freestar_frame_seconds_count[1m])`. Expected: series present.
 - [ ] **Step 5:** Record the run in `docs/validation/telemetry-on-unit.md`, update `docs/STATUS.md`, commit.
 
-### Task 6: The trace exporter and `freestar-stackd` spans
+### Task 6: The trace exporter and `freestar-stackd` spans (done 2026-12-12)
 
 The owner added Tempo on the NAS (OTLP HTTP on 4318); this lifts the "no traces" cut. One trace per frame, not per stack session: Tempo drops
 spans past 5 MB a trace, and a night's stack would pass that.
