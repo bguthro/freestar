@@ -55,7 +55,7 @@ Everything decided "not now" is in **[`research/deferred.md`](research/deferred.
 picked up. The ones that matter most now:
 
 - Guest mode, master/client identity and the `Client` events (owner, 2026-12-10).
-- Sensor temperature for dark-library naming (stock's source is probably the IMU) and the stock gain table beyond 80.
+- Sensor temperature for dark-library naming (stock's source is the IMU, confirmed 2026-12-12; reading it needs the IIO buffer off) and the stock gain table beyond 80.
 - Stock's non-linear bright-star stacking, and our mid-star flux about 20% below stock's.
 - Auto-focus's focuser driver; bias, flats and calibration-frame methods; special stacking modes, AVI and RTSP.
 - The 4800 image header words and the app run (night test 3); the strace star-mode trace (night test 1).
@@ -66,7 +66,7 @@ picked up. The ones that matter most now:
 - **A clear night and the owner present:** on-sky proof of stacking, auto-focus, polar alignment, goto centring (4g to 4i), and
   [`validation/night-tests.md`](validation/night-tests.md) (including the strace star-mode trace and the 4800 header words).
 - **The Seestar app:** the 4c app run and the 4z acceptance test. The app forces firmware upgrades on stock; it is never run against a stock boot.
-- **Unknowns:** where stock reads the sensor temperature; stock's non-linear bright-star stacking; the stock gain table beyond 80. See
+- **Unknowns:** stock's non-linear bright-star stacking; the stock gain table beyond 80. See
   [`research/deferred.md`](research/deferred.md), which lists every deferral.
 
 ## Standing rules
