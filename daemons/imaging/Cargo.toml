@@ -20,6 +20,7 @@ path = "src/bin/stackd.rs"
 [dependencies]
 freestar-solver = { path = "../solver" }
 freestar-camera = { path = "../camera" }
+ndarray = "0.17"
 serde_json = "1"
 # The same pin as the solver's, for the same reason (olive-solve pulls it in; 0.8.13 needs Rust 1.95).
 generator = "=0.8.5"

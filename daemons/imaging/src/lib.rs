@@ -5,6 +5,7 @@ pub mod calibrate;
 pub mod darks;
 pub mod debayer;
 pub mod error;
+pub mod focus;
 pub mod fits;
 pub mod live;
 pub mod pipeline;

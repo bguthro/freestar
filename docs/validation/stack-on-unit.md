@@ -140,3 +140,14 @@ Not yet run: a stack with real solving on sky (needs a clear night), the app sho
 - A stack started at 10 s picked our master (the nearer by the temperature in the file name, which on this unit is the SoC's
   thermal zone, 40 C, not the sensor's 17 C; see deferred) and reported its name in `get_stack_state`.
 - The header carries the sensor gain (2), not stock's 80, as the sub-frames do; the front maps this at 4z.
+
+## The focus measure (stage 4g, first part)
+
+`freestar_imaging::focus`: `measure(frame)` (median half-flux diameter of up to 40 extracted stars, on the 2 x 2 binned plane, in sensor
+pixels), `best_position(samples)` (least-squares parabola, vertex must lie inside the swept range) and `sweep(focuser, grab, start, end, step,
+stopped)` over a `Focuser` trait (position, move_to), which puts the focuser back where it was on any failure (no minimum, no stars, stopped).
+Tests use synthetic Gaussian star fields (size grows with defocus; the sweep finds a planted best position within a quarter step).
+On four real Double Cluster sub-frames from 2026-12-11, 20 minutes apart, it measured 39 stars each and a half-flux diameter of
+4.82, 4.86, 4.59 and 4.62 pixels: stable, as one night's focus should be. Not done: the real focuser (`/dev/eaf-misc`: STEP, DIR and ENABLE
+channels, position tracking, limits and homing are all userspace, `docs/specs/drivers/eaf.md`), the stock `start_auto_focuse` method and its
+`AutoFocus` events, and the on-sky V-curve.

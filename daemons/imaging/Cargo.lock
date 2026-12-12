@@ -329,6 +329,7 @@ dependencies = [
  "freestar-camera",
  "freestar-solver",
  "generator",
+ "ndarray",
  "serde_json",
 ]
 
