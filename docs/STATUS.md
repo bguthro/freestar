@@ -1,6 +1,6 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after stage 4e/4g-first-part). This file is kept
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after stage 4e/4g-first-part and the failure-state fix). This file is kept
 current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map.
 
 ## What Freestar is
@@ -45,6 +45,18 @@ Nothing in 4b to 4i reaches a user until 4z: those daemons are commands, not ser
 
 Release 0.3.1-270. It lacks several later changes (the black-level fix, `freestar-viewd`, the DMA-copy speedup, `freestar-stackd`,
 the dark library). The next release will carry them. Installing and testing on the scope is standing practice, one release at a time.
+
+## Deferred items
+
+Everything decided "not now" is in **[`research/deferred.md`](research/deferred.md)**, one row each with the date, the reason and where it gets
+picked up. The ones that matter most now:
+
+- Guest mode, master/client identity and the `Client` events (owner, 2026-12-10).
+- Sensor temperature for dark-library naming (stock's source is probably the IMU) and the stock gain table beyond 80.
+- Stock's non-linear bright-star stacking, and our mid-star flux about 20% below stock's.
+- Auto-focus's focuser driver; bias, flats and calibration-frame methods; special stacking modes, AVI and RTSP.
+- The 4800 image header words and the app run (night test 3); the strace star-mode trace (night test 1).
+- Bluetooth bypassing the front; the whole-sky solver tiles and a blind-solve fallback.
 
 ## What is blocked on what
 
