@@ -48,3 +48,27 @@ The words at bytes 24 to 29 of an image header (`03e8`, `0001`, `ffff` or a smal
 without knowing what they carry. The open client ignores them; the stock app has not been run against Freestar (and must not be, on a
 stock-firmware upgrade risk). To settle before the switch-over, by an owner-approved app run on a Freestar boot.
 `get_stacked_img` with a stack present (a zip with `raw_data`, from the ALP reader) is stage 4d.
+
+## Freestar's side, on the unit (2026-12-12, stage 4c)
+
+`freestar-camerad` and `freestar-viewd` (a cross-built build of the tree, run by hand with the stock world stopped; `freestar-viewd` listened on
+127.0.0.1:4810, since stock holds 4800) were driven by a plain client that follows the protocol above. Results:
+
+- `test_connection` and `begin_streaming` answered with headers byte for byte the same as stock's (`03c3...7321...0002...` and `...6465...0015...`).
+- `iscope_start_view` (star) on the control socket returned 0 with the `View working` and `ContinuousExposure working` events; six image messages
+  followed 0.5 s apart (1.86 fps over the first 3.3 s, 2.0 fps over the run; stock reports 2.03), each 80 + 4,147,200 bytes, 1080 x 1920, with the
+  first and last payload bytes in header bytes 10 and 11 and the begin_streaming id in byte 15. Pixel median 512 in a dark room (gain 2 sensor,
+  stock 80's equivalent).
+- `get_view_state` was `{}` before, the `View working` object with `ContinuousExposure` and `stage` during (shape as stock's), and `View cancel`
+  with `mode none` after `iscope_stop_view` (which gave the three cancel events); `stop_streaming` answered `done` and the images stopped.
+- The stock world was started again and answers `test_connection` on 4700.
+
+Found on the way: reading the frame buffer a byte at a time was slow (about 0.68 s a frame, the whole of a core) because the driver's DMA
+buffer is not cached; one block copy first brings a frame to 0.5 s (the exposure). The camera service, `freestar-capture` and the viewer all use that read.
+
+Not tested: the stock app against it (never to be run on a stock-firmware upgrade risk), a client that connects before the view starts and stays
+for several views, two clients at once on the hub, any mode but `star`, a camera failure mid-view (the view thread ends; the state stays `working`,
+a known gap below).
+
+**Known gap:** if the camera stream fails during a view, the frame thread exits but `get_view_state` still says `working`; it should become
+`fail` with an event. Recorded in `docs/research/deferred.md`.

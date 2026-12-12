@@ -363,7 +363,9 @@ impl Device for Camera {
         let frame = if used < need || map.len < need {
             Err(CaptureError::BadFormat)
         } else {
-            let bytes = unsafe { std::slice::from_raw_parts(map.ptr as *const u8, map.len) };
+            // The buffer is DMA memory that may be uncached: one block copy is far faster than reading it byte by byte.
+            let mapped = unsafe { std::slice::from_raw_parts(map.ptr as *const u8, need) };
+            let bytes = mapped.to_vec();
             let mut data = Vec::with_capacity((SENSOR_WIDTH * SENSOR_HEIGHT) as usize);
             for y in 0..SENSOR_HEIGHT as usize {
                 let row = &bytes[y * self.stride..y * self.stride + row_bytes];
