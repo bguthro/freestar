@@ -4,7 +4,8 @@
 
 Prints one JSON object: shapes, per-plane level and noise, the red-to-green and blue-to-green ratios, how many stars each
 has, how many match, the median offset of matched stars in pixels, and the signal-to-noise ratio ours/stock on the
-brightest matched stars. Needs numpy and sep (the solver extra). Reads the 16-bit, three-plane FITS both write.
+brightest matched stars; and, when the frames differ in rotation or framing, an `aligned` block with the rotation,
+shift, matches and residual after a rigid fit. Needs numpy and sep (the solver extra). Reads the 16-bit, three-plane FITS both write.
 """
 from __future__ import annotations
 
@@ -79,6 +80,72 @@ def _stars(img: np.ndarray):
     return x[order], y[order], flux[order], snr[order]
 
 
+def align(xa, ya, xb, yb, tol=2.0, top=40, near=200):
+    """The rotation and shift that carry stock's stars (xb, yb) onto ours (xa, ya), or None.
+
+    Tries every pair of stock's brightest `top` stars against every pair of ours with the same separation, scores each by
+    how many of the brightest `near` stars land within `tol` pixels, and refines the best by a least-squares fit over
+    its matches. Lists are brightest first. Returns rotation (degrees), shift (pixels), the match count and the
+    median residual after the fit."""
+    na, nb = min(xa.size, near), min(xb.size, near)
+    if na < 3 or nb < 3:
+        return None
+    A = np.stack([xa[:na], ya[:na]], axis=1)
+    B = np.stack([xb[:nb], yb[:nb]], axis=1)
+    ta, tb = min(top, na), min(top, nb)
+    best = (0, None)
+    for i in range(tb):
+        for j in range(i + 1, tb):
+            vb = B[j] - B[i]
+            sep = float(np.hypot(*vb))
+            if sep < 20:
+                continue
+            for k in range(ta):
+                for l in range(ta):
+                    if k == l:
+                        continue
+                    va = A[l] - A[k]
+                    if abs(float(np.hypot(*va)) - sep) > tol:
+                        continue
+                    th = np.arctan2(va[1], va[0]) - np.arctan2(vb[1], vb[0])
+                    c, s = np.cos(th), np.sin(th)
+                    R = np.array([[c, -s], [s, c]])
+                    t = A[k] - R @ B[i]
+                    moved = B @ R.T + t
+                    d = np.hypot(moved[:, None, 0] - A[None, :, 0], moved[:, None, 1] - A[None, :, 1])
+                    score = int((d.min(axis=1) <= tol).sum())
+                    if score > best[0]:
+                        best = (score, (R, t))
+    if best[1] is None or best[0] < 3:
+        return None
+    R, t = best[1]
+    for _ in range(3):  # refine on the matches, then match again
+        moved = B @ R.T + t
+        d = np.hypot(moved[:, None, 0] - A[None, :, 0], moved[:, None, 1] - A[None, :, 1])
+        jj = d.argmin(axis=1)
+        keep = d[np.arange(nb), jj] <= tol
+        if keep.sum() < 3:
+            return None
+        P, Q = B[keep], A[jj[keep]]
+        pm, qm = P.mean(axis=0), Q.mean(axis=0)
+        u, _, vt = np.linalg.svd((P - pm).T @ (Q - qm))
+        R = (u @ vt).T
+        if np.linalg.det(R) < 0:
+            return None
+        t = qm - R @ pm
+    moved = B @ R.T + t
+    d = np.hypot(moved[:, None, 0] - A[None, :, 0], moved[:, None, 1] - A[None, :, 1])
+    jj = d.argmin(axis=1)
+    keep = d[np.arange(nb), jj] <= tol
+    return {
+        "rotation_deg": float(np.degrees(np.arctan2(R[1, 0], R[0, 0]))),
+        "shift_px": [float(t[0]), float(t[1])],
+        "matched": int(keep.sum()),
+        "residual_median_px": float(np.median(d[np.arange(nb), jj][keep])),
+        "pairs": [(int(i), int(jj[i])) for i in np.nonzero(keep)[0]],
+    }
+
+
 def compare(ours: Path, stock: Path) -> dict:
     ho, a = read_planes(ours)
     hs, b = read_planes(stock)
@@ -110,6 +177,15 @@ def compare(ours: Path, stock: Path) -> dict:
         out["offset_px"] = {"dx": float(np.median(dx)), "dy": float(np.median(dy)), "median_abs": float(np.median(np.hypot(dx, dy)))}
         top = pairs[:BRIGHTEST]
         out["snr_ratio"] = float(np.median([sa[j] / sb[i] for i, j in top if sb[i] > 0]))
+    # Where the two stacks are framed differently (another reference frame, the sky turned between them) the plain match
+    # finds few stars; the aligned match finds the rotation and shift and compares on the stars that line up.
+    fit = align(xa, ya, xb, yb)
+    if fit is None:
+        out["aligned"] = None
+    else:
+        pairs_al = fit.pop("pairs")
+        fit["snr_ratio"] = float(np.median([sa[j] / sb[i] for i, j in pairs_al[:BRIGHTEST] if sb[i] > 0])) if pairs_al else None
+        out["aligned"] = fit
     return out
 
 

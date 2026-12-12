@@ -92,3 +92,44 @@ def test_the_command_prints_json_and_a_bad_file_is_an_error(tmp_path):
     (tmp_path / "bad.fit").write_bytes(b"nope")
     bad = subprocess.run([sys.executable, "-m", "imaging.compare_stacks", str(a), str(tmp_path / "bad.fit")], cwd=TOOLS, capture_output=True, text=True)
     assert bad.returncode == 1 and "error:" in bad.stderr
+
+
+def test_align_finds_a_rotation_and_shift_among_outliers():
+    rng = np.random.default_rng(3)
+    xb = rng.uniform(100, 900, 60)
+    yb = rng.uniform(100, 1700, 60)
+    theta = np.radians(11.0)
+    c, s = np.cos(theta), np.sin(theta)
+    xa = c * xb - s * yb + 40.0
+    ya = s * xb + c * yb - 25.0
+    # Thirty stars in each list that the other does not have.
+    xa = np.concatenate([xa, rng.uniform(0, 1000, 30)])
+    ya = np.concatenate([ya, rng.uniform(0, 1800, 30)])
+    xb = np.concatenate([xb, rng.uniform(0, 1000, 30)])
+    yb = np.concatenate([yb, rng.uniform(0, 1800, 30)])
+    fit = cs.align(xa, ya, xb, yb)
+    assert fit is not None
+    assert abs(fit["rotation_deg"] - 11.0) < 0.05
+    assert abs(fit["shift_px"][0] - 40.0) < 0.5 and abs(fit["shift_px"][1] + 25.0) < 0.5
+    assert fit["matched"] >= 55
+    assert fit["residual_median_px"] < 0.05
+
+
+def test_align_returns_none_when_there_are_too_few_stars():
+    assert cs.align(np.array([1.0, 2.0]), np.array([1.0, 2.0]), np.array([1.0, 2.0]), np.array([1.0, 2.0])) is None
+
+
+def test_a_rotated_stack_is_reported_with_its_rotation(tmp_path):
+    rng = np.random.default_rng(5)
+    theta = np.radians(9.0)
+    cx, cy = (W - 1) / 2, (H - 1) / 2
+    pts = [(rng.uniform(25, W - 25), rng.uniform(25, H - 25), 3000 + 200 * i) for i in range(25)]
+    rotated = []
+    for x, y, a in pts:
+        u, v = x - cx, y - cy
+        rotated.append((np.cos(theta) * u - np.sin(theta) * v + cx, np.sin(theta) * u + np.cos(theta) * v + cy, a))
+    a, b = write_rgb(tmp_path / "a.fit", scene(1, stars=rotated)), write_rgb(tmp_path / "b.fit", scene(2, stars=pts))
+    out = cs.compare(a, b)
+    assert out["aligned"] is not None
+    assert abs(abs(out["aligned"]["rotation_deg"]) - 9.0) < 0.3
+    assert out["aligned"]["matched"] >= 15

@@ -31,8 +31,19 @@ pub struct Stacked {
 pub fn stack_with(
     inputs: impl Iterator<Item = (String, Result<Frame, &'static str>)>,
     dark: Option<&Mosaic>,
+    solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
+    kappa: f32,
+) -> Result<Stacked, StackError> {
+    stack_with_cover(inputs, dark, solve, kappa, 0.0)
+}
+
+/// As `stack_with`; a pixel seen in fewer than `min_cover` of the stacked frames is left missing (NaN).
+pub fn stack_with_cover(
+    inputs: impl Iterator<Item = (String, Result<Frame, &'static str>)>,
+    dark: Option<&Mosaic>,
     mut solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
     kappa: f32,
+    min_cover: f32,
 ) -> Result<Stacked, StackError> {
     let mut skipped = Vec::new();
     let mut first: Option<(usize, usize, Option<u32>, Option<f64>)> = None;
@@ -85,7 +96,7 @@ pub fn stack_with(
     }
     let (w, h, gain, exposure) = first.ok_or(StackError::NoFrames)?;
     let _ = (w, h);
-    let (mut image, counts) = stacker.ok_or(StackError::NoFrames)?.finish();
+    let (mut image, counts) = stacker.ok_or(StackError::NoFrames)?.finish_covered(min_cover);
     crate::stack::balance_background(&mut image);
     let meta = Meta { exposure_s: exposure.unwrap_or(0.0), gain: gain.unwrap_or(0), stack_count: stacked };
     Ok(Stacked { image, meta, counts, stacked, skipped })

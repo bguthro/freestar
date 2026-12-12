@@ -85,10 +85,17 @@ impl Stacker {
 
     /// The stacked frame (a pixel with no sample is NaN) and what was done.
     pub fn finish(self) -> (Rgb, Counts) {
+        self.finish_covered(0.0)
+    }
+
+    /// As `finish`, and a pixel with fewer samples than `min_cover` of the frames added is NaN too (the edges where
+    /// the frames do not overlap).
+    pub fn finish_covered(self, min_cover: f32) -> (Rgb, Counts) {
+        let need = ((self.counts.frames as f32 * min_cover).ceil() as u32).max(1);
         let mut planes = self.mean;
         for (plane, n) in planes.iter_mut().zip(&self.n) {
             for (v, &k) in plane.iter_mut().zip(n) {
-                if k == 0 {
+                if (k as u32) < need {
                     *v = f32::NAN;
                 }
             }
@@ -239,5 +246,23 @@ mod tests {
         s.add(&flat(3, 2, 5.0));
         let (_, counts) = s.finish();
         assert_eq!(counts.frames, 0);
+    }
+
+    #[test]
+    fn finish_covered_masks_pixels_seen_in_too_few_frames() {
+        let mut s = Stacker::new(4, 1, 3.5);
+        let a = flat(4, 1, 100.0);
+        let mut b = flat(4, 1, 100.0);
+        // The last pixel is only in the first of four frames.
+        for c in 0..3 {
+            b.planes[c][3] = f32::NAN;
+        }
+        s.add(&a);
+        for _ in 0..3 {
+            s.add(&b);
+        }
+        let (out, _) = s.finish_covered(0.5);
+        assert!(out.planes[1][3].is_nan());
+        assert!(!out.planes[1][0].is_nan());
     }
 }
