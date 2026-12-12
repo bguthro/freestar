@@ -1,6 +1,6 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after stage 4e/4g-first-part and the failure-state fix). This file is kept
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-12** (after installing release 0.3.1-288). This file is kept
 current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map.
 
 ## What Freestar is
@@ -43,8 +43,11 @@ Nothing in 4b to 4i reaches a user until 4z: those daemons are commands, not ser
 
 ## What is installed on the unit
 
-Release 0.3.1-270. It lacks several later changes (the black-level fix, `freestar-viewd`, the DMA-copy speedup, `freestar-stackd`,
-the dark library). The next release will carry them. Installing and testing on the scope is standing practice, one release at a time.
+Release 0.3.1-288-ga3d4735, installed and confirmed on 2026-12-12. It carries the black-level fix, `freestar-viewd`,
+the DMA-copy speedup, `freestar-stackd`, the dark library and the camera failure state. After the install, with stock stopped
+and the wheel closed, a 14 s stack at 2 s exposures stacked 7 frames and wrote the sub-frames and the stack file. Stock came back
+and the wheel was reopened. The dark run and the viewd client were not re-run on this release (both were proven on the earlier
+test builds). Installing and testing on the scope is standing practice, one release at a time.
 
 ## Deferred items
 
