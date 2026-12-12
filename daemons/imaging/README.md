@@ -8,7 +8,7 @@ stock's file shape. A command, not a service; nothing starts it.
 For each frame: read it (16-bit, `BZERO` 32768, Bayer `GRBG`), solve it with `freestar-solve`'s library (the tiles in
 `/boot/Image/freestar/solver/` by default), subtract the dark if one is given, debayer (bilinear), warp it onto the first
 solved frame from the two solutions (centre, roll, scale; no separate star matcher), and add it to a running mean with
-per-pixel sigma clipping (`--kappa`, default 3, from the third sample of a pixel on).
+per-pixel sigma clipping (`--kappa`, default 3.5; from the fourth sample of a pixel on, with the spread never below the frame noise measured from the first two frames), then makes the three channel medians equal, as stock's stacks are.
 
 Output: `DIR/Stacked_<n>_<first frame's name>.fit`, 1080 x 1920 x 3 planes, 16-bit, `BZERO` 32768, `STACKCNT`, `TOTALEXP`,
 `EXPTIME`, `GAIN`, `IMAGETYP` `Light`. No position, time or site card is written. One JSON line on stdout:

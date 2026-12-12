@@ -13,8 +13,10 @@ pub struct Counts {
     pub rejected: u64,
 }
 
-/// A deviation of at least this many ADU is needed to reject, whatever the measured spread (a flat region has none).
-const SIGMA_FLOOR: f32 = 2.0;
+/// A pixel is clipped only once it has this many samples.
+const MIN_SAMPLES: u16 = 4;
+/// Until the frame noise is measured, no pixel is clipped; a deviation under this many ADU never is.
+const ABS_FLOOR: f32 = 2.0;
 
 pub struct Stacker {
     width: usize,
@@ -24,6 +26,10 @@ pub struct Stacker {
     m2: [Vec<f32>; 3],
     n: [Vec<u16>; 3],
     counts: Counts,
+    /// The first frame, kept until the second arrives to measure the frame noise from their difference.
+    first: Option<Rgb>,
+    /// Per-channel frame noise (robust sigma of the difference of two frames over root two); the spread never goes below it.
+    noise: Option<[f32; 3]>,
 }
 
 impl Stacker {
@@ -38,6 +44,8 @@ impl Stacker {
             m2: [plane(), plane(), plane()],
             n: [cnt(), cnt(), cnt()],
             counts: Counts::default(),
+            first: None,
+            noise: None,
         }
     }
 
@@ -47,14 +55,20 @@ impl Stacker {
             return;
         }
         self.counts.frames += 1;
+        if self.noise.is_none() {
+            match self.first.take() {
+                None => self.first = Some(frame.clone()),
+                Some(first) => self.noise = Some(frame_noise(&first, frame)),
+            }
+        }
         for c in 0..3 {
             for (i, &v) in frame.planes[c].iter().enumerate() {
                 if v.is_nan() {
                     continue;
                 }
                 let n = self.n[c][i];
-                if n >= 3 {
-                    let sd = (self.m2[c][i] / (n - 1) as f32).sqrt().max(SIGMA_FLOOR);
+                if let (true, Some(noise)) = (n >= MIN_SAMPLES, self.noise) {
+                    let sd = (self.m2[c][i] / (n - 1) as f32).sqrt().max(noise[c]).max(ABS_FLOOR);
                     if (v - self.mean[c][i]).abs() > self.kappa * sd {
                         self.counts.rejected += 1;
                         continue;
@@ -80,6 +94,44 @@ impl Stacker {
             }
         }
         (Rgb { width: self.width, height: self.height, planes }, self.counts)
+    }
+}
+
+/// Per channel: the robust sigma of `b - a` over the pixels present in both, over root two.
+fn frame_noise(a: &Rgb, b: &Rgb) -> [f32; 3] {
+    let mut out = [0f32; 3];
+    for (c, o) in out.iter_mut().enumerate() {
+        let mut d: Vec<f32> = a.planes[c].iter().zip(&b.planes[c]).filter(|(x, y)| !x.is_nan() && !y.is_nan()).map(|(x, y)| y - x).collect();
+        if d.is_empty() {
+            continue;
+        }
+        let mid = d.len() / 2;
+        let med = *d.select_nth_unstable_by(mid, |x, y| x.total_cmp(y)).1;
+        let mut dev: Vec<f32> = d.iter().map(|v| (v - med).abs()).collect();
+        let mad = *dev.select_nth_unstable_by(mid, |x, y| x.total_cmp(y)).1;
+        *o = 1.4826 * mad / std::f32::consts::SQRT_2;
+    }
+    out
+}
+
+/// Shifts each channel so its median equals the green channel's, which is what stock's stacks show (equal medians).
+/// Missing pixels are left missing.
+pub fn balance_background(img: &mut Rgb) {
+    let median = |p: &[f32]| {
+        let mut v: Vec<f32> = p.iter().copied().filter(|x| !x.is_nan()).collect();
+        if v.is_empty() {
+            return None;
+        }
+        let mid = v.len() / 2;
+        Some(*v.select_nth_unstable_by(mid, |a, b| a.total_cmp(b)).1)
+    };
+    let Some(g) = median(&img.planes[1]) else { return };
+    for c in [0, 2] {
+        if let Some(m) = median(&img.planes[c]) {
+            for v in img.planes[c].iter_mut() {
+                *v += g - m;
+            }
+        }
     }
 }
 
@@ -144,6 +196,41 @@ mod tests {
         assert!(out.planes[0][0].is_nan());
         assert!((out.planes[2][1] - 125.0).abs() < 1e-3, "mean of 120 and 130");
         assert!((out.planes[2][0] - 115.0).abs() < 1e-3);
+    }
+
+    /// Deterministic roughly-Gaussian noise (sum of uniforms).
+    fn noisy(w: usize, h: usize, base: f32, sd: f32, seed: &mut u64) -> Rgb {
+        let mut next = || {
+            *seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((*seed >> 33) as f32) / (1u64 << 31) as f32
+        };
+        let mut plane = || (0..w * h).map(|_| base + sd * ((0..12).map(|_| next()).sum::<f32>() - 6.0)).collect::<Vec<f32>>();
+        Rgb { width: w, height: h, planes: [plane(), plane(), plane()] }
+    }
+
+    #[test]
+    fn gaussian_frame_noise_is_almost_never_clipped_and_averages_down() {
+        let mut seed = 7;
+        let mut s = Stacker::new(60, 60, 3.5);
+        for _ in 0..12 {
+            s.add(&noisy(60, 60, 1000.0, 30.0, &mut seed));
+        }
+        let (out, counts) = s.finish();
+        let total = 12 * 3 * 3600;
+        assert!(counts.rejected * 100 < total as u64, "rejected {} of {total}", counts.rejected);
+        let m = out.planes[1].iter().sum::<f32>() / 3600.0;
+        let sd = (out.planes[1].iter().map(|v| (v - m).powi(2)).sum::<f32>() / 3600.0).sqrt();
+        assert!(sd < 30.0 / 3.0, "stacked sd {sd} should be near 30/sqrt(12) = 8.7");
+    }
+
+    #[test]
+    fn balance_matches_channel_medians_to_green_and_leaves_missing_alone() {
+        let mut img = Rgb { width: 3, height: 1, planes: [vec![100.0, 110.0, f32::NAN], vec![200.0, 210.0, 220.0], vec![50.0, 60.0, 70.0]] };
+        balance_background(&mut img);
+        assert_eq!(img.planes[0][..2], [200.0, 210.0]);
+        assert!(img.planes[0][2].is_nan());
+        assert_eq!(img.planes[1], vec![200.0, 210.0, 220.0]);
+        assert_eq!(img.planes[2], vec![200.0, 210.0, 220.0]);
     }
 
     #[test]

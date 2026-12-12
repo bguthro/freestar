@@ -17,7 +17,7 @@ use freestar_solver::fits::read_frame;
 use freestar_solver::solve::{RunOptions, SolveReport, Solver};
 
 const USAGE: &str = "usage: freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] FRAME...";
-const DEFAULT_KAPPA: f32 = 3.0;
+const DEFAULT_KAPPA: f32 = 3.5;
 
 #[derive(Debug, PartialEq)]
 struct Args {

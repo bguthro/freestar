@@ -85,7 +85,8 @@ pub fn stack_with(
     }
     let (w, h, gain, exposure) = first.ok_or(StackError::NoFrames)?;
     let _ = (w, h);
-    let (image, counts) = stacker.ok_or(StackError::NoFrames)?.finish();
+    let (mut image, counts) = stacker.ok_or(StackError::NoFrames)?.finish();
+    crate::stack::balance_background(&mut image);
     let meta = Meta { exposure_s: exposure.unwrap_or(0.0), gain: gain.unwrap_or(0), stack_count: stacked };
     Ok(Stacked { image, meta, counts, stacked, skipped })
 }
