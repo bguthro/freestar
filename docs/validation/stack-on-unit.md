@@ -126,3 +126,17 @@ a scratch directory, `--album`): a 2 s exposure, `register: identity` (no solve,
 - The 18 events polled were `working` (start), one per frame, then `cancel`.
 
 Not yet run: a stack with real solving on sky (needs a clear night), the app showing the stack.
+
+## The dark library on the unit (stage 4e)
+
+`freestar-stackd` with a scratch album, wheel closed, stock world stopped: `start_create_dark {exposure_ms 10000, count 5}`.
+
+- Five 10 s frames, 9.8 s apart (49.7 s in all); `DarkLibrary` events went `working` with the frame count 0 to 5, then `complete` naming
+  `darklibrary/10s/MasterDark_5_10.0s_40.5C_<stamp>.fit`. `get_dark_files` showed a stock master copied into the scratch library
+  (read and counted, so the stock file name and layout parse) and then two.
+- Our master against stock's 5 x 10 s master from 2026-12-11 (17.4 C): median 480 against 476 (before the black-level fix it was 89
+  counts off); 99.9th percentile 512 against 518. Robust sigma 0 against 10.4: ours is a per-pixel median of five, which snaps to
+  the sensor's coarse levels, and stock's is probably a mean. Not a problem for subtraction; noted for later.
+- A stack started at 10 s picked our master (the nearer by the temperature in the file name, which on this unit is the SoC's
+  thermal zone, 40 C, not the sensor's 17 C; see deferred) and reported its name in `get_stack_state`.
+- The header carries the sensor gain (2), not stock's 80, as the sub-frames do; the front maps this at 4z.
