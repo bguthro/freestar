@@ -47,3 +47,43 @@ pub fn capture(socket: &Path, exposure_us: u64, gain: u32, count: u32, wait: Dur
         })
         .collect())
 }
+
+/// A running stream from the service: frames arrive until it is dropped.
+pub struct Stream {
+    reader: BufReader<UnixStream>,
+    pub exposure_us: u64,
+    pub gain: u32,
+    pub black_ok: bool,
+}
+
+impl Stream {
+    /// Starts a stream at `exposure_us` and `gain`. The service sends its header once the sensor delivers its first frame.
+    pub fn open(socket: &Path, exposure_us: u64, gain: u32, wait: Duration) -> Result<Stream, CaptureError> {
+        let mut s = UnixStream::connect(socket).map_err(|_| CaptureError::NoNode)?;
+        s.set_read_timeout(Some(wait)).map_err(|_| CaptureError::CaptureFailed)?;
+        writeln!(s, "{}", json!({"cmd": "stream", "exposure_us": exposure_us, "gain": gain})).map_err(|_| CaptureError::CaptureFailed)?;
+        let mut reader = BufReader::new(s);
+        let mut line = String::new();
+        reader.read_line(&mut line).map_err(|_| CaptureError::CaptureFailed)?;
+        let head: Value = serde_json::from_str(line.trim()).map_err(|_| CaptureError::CaptureFailed)?;
+        if head["ok"] != true {
+            return Err(reason(&head));
+        }
+        if head["frame_bytes"].as_u64() != Some((SENSOR_WIDTH * SENSOR_HEIGHT * 2) as u64) {
+            return Err(CaptureError::BadFormat);
+        }
+        Ok(Stream { reader, exposure_us, gain, black_ok: head["black_ok"] == true })
+    }
+
+    /// The next frame, waiting at most the open's `wait`.
+    pub fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+        let size = (SENSOR_WIDTH * SENSOR_HEIGHT) as usize;
+        let mut bytes = vec![0u8; size * 2];
+        self.reader.read_exact(&mut bytes).map_err(|_| CaptureError::CaptureFailed)?;
+        Ok(RawFrame {
+            width: SENSOR_WIDTH,
+            height: SENSOR_HEIGHT,
+            data: bytes.chunks_exact(2).map(|w| u16::from_le_bytes([w[0], w[1]])).collect(),
+        })
+    }
+}

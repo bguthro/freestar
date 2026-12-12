@@ -1,7 +1,8 @@
 //! The camera service: one process serves capture requests on a Unix socket, one client at a time, in turn.
 //!
 //! A request is one JSON line: `{"cmd":"ping"}` or `{"cmd":"capture","exposure_us":N,"gain":N|"stock_gain":N,"count":N}`.
-//! The reply is one JSON line, then for a capture `bytes` of frame data: `count` frames, each 1920 x 1080 little-endian
+//! `{"cmd":"stream","exposure_us":N,"gain":N|"stock_gain":N}` streams: a header line, then frames back to back until the client
+//! closes the connection (see `stream`). The reply to a capture is one JSON line, then for a capture `bytes` of frame data: `count` frames, each 1920 x 1080 little-endian
 //! 16-bit words in the sensor's orientation (RGGB, 12-bit data as the sensor gives it). The camera is opened for a capture
 //! and released after it, so a client that stops the daemon, or a stock start after it, finds the sensor free.
 
@@ -9,7 +10,7 @@ use crate::capture::capture;
 use crate::device::Device;
 use crate::error::CaptureError;
 use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
-use crate::sensor::{sensor_gain_for_stock, BLACK_OK_MAX_GAIN};
+use crate::sensor::{black_offset_for_gain, check_gain, exposure_lines, sensor_gain_for_stock, BLACK_OK_MAX_GAIN};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -24,26 +25,36 @@ const MAX_REQUEST: u64 = 4096;
 pub enum Request {
     Ping,
     Capture { exposure_us: u64, gain: u32, count: u32 },
+    Stream { exposure_us: u64, gain: u32 },
 }
 
 fn number(v: &Value, key: &str) -> Option<u64> {
     v.get(key).and_then(Value::as_u64)
 }
 
+fn gain_of(v: &Value) -> Result<u32, CaptureError> {
+    match (v.get("gain"), v.get("stock_gain")) {
+        (Some(_), Some(_)) => Err(CaptureError::BadRequest),
+        (Some(g), None) => g.as_u64().and_then(|g| u32::try_from(g).ok()).ok_or(CaptureError::BadGain),
+        (None, Some(s)) => sensor_gain_for_stock(s.as_u64().and_then(|s| u32::try_from(s).ok()).ok_or(CaptureError::BadGain)?),
+        (None, None) => Err(CaptureError::BadGain),
+    }
+}
+
 pub fn parse_request(line: &str) -> Result<Request, CaptureError> {
     let v: Value = serde_json::from_str(line).map_err(|_| CaptureError::BadRequest)?;
     match v.get("cmd").and_then(Value::as_str) {
         Some("ping") => Ok(Request::Ping),
+        Some("stream") => {
+            let exposure_us = number(&v, "exposure_us").ok_or(CaptureError::BadExposure)?;
+            let gain = gain_of(&v)?;
+            exposure_lines(exposure_us)?;
+            check_gain(gain)?;
+            Ok(Request::Stream { exposure_us, gain })
+        }
         Some("capture") => {
             let exposure_us = number(&v, "exposure_us").ok_or(CaptureError::BadExposure)?;
-            let gain = match (v.get("gain"), v.get("stock_gain")) {
-                (Some(_), Some(_)) => return Err(CaptureError::BadRequest),
-                (Some(g), None) => g.as_u64().and_then(|g| u32::try_from(g).ok()).ok_or(CaptureError::BadGain)?,
-                (None, Some(s)) => {
-                    sensor_gain_for_stock(s.as_u64().and_then(|s| u32::try_from(s).ok()).ok_or(CaptureError::BadGain)?)?
-                }
-                (None, None) => return Err(CaptureError::BadGain),
-            };
+            let gain = gain_of(&v)?;
             let count = match v.get("count") {
                 None => 1,
                 Some(c) => c.as_u64().and_then(|c| u32::try_from(c).ok()).ok_or(CaptureError::BadCount)?,
@@ -74,6 +85,7 @@ pub fn handle<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, line
         Err(e) => return failure(e),
     };
     match req {
+        Request::Stream { .. } => failure(CaptureError::BadRequest),
         Request::Ping => Reply { header: json!({"ok": true, "service": "freestar-camerad"}), payload: Vec::new() },
         Request::Capture { exposure_us, gain, count } => {
             let frames = {
@@ -102,7 +114,51 @@ pub fn handle<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, line
     }
 }
 
-fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut stream: UnixStream) {
+/// Streams frames to `out` until it fails or `stop()`: a header line, then each frame as 16-bit little-endian words. The first
+/// frame the device gives is dropped. A failure before the header is a named reply; one after it closes the connection.
+fn run_stream<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, out: &mut UnixStream, exposure_us: u64, gain: u32, stop: &dyn Fn() -> bool) {
+    let begin = |dev: &mut D| -> Result<(), CaptureError> {
+        dev.set_black_offset(black_offset_for_gain(gain));
+        dev.set_controls(exposure_lines(exposure_us)?, gain)?;
+        dev.start()?;
+        dev.next_frame().map(|_| ())
+    };
+    let mut dev = match open() {
+        Ok(d) => d,
+        Err(e) => return reply_failure(out, e),
+    };
+    if let Err(e) = begin(&mut dev) {
+        dev.stop();
+        return reply_failure(out, e);
+    }
+    let size = (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize;
+    let head = json!({"ok": true, "width": SENSOR_WIDTH, "height": SENSOR_HEIGHT, "frame_bytes": size, "exposure_us": exposure_us,
+                      "gain": gain, "black_ok": gain <= BLACK_OK_MAX_GAIN});
+    let _ = out.set_write_timeout(Some(Duration::from_secs(10)));
+    if writeln!(out, "{head}").is_ok() {
+        let mut bytes = Vec::with_capacity(size);
+        while !stop() {
+            let Ok(frame) = dev.next_frame() else { break };
+            if frame.width != SENSOR_WIDTH || frame.height != SENSOR_HEIGHT || frame.data.len() * 2 != size {
+                break;
+            }
+            bytes.clear();
+            for w in &frame.data {
+                bytes.extend_from_slice(&w.to_le_bytes());
+            }
+            if out.write_all(&bytes).is_err() {
+                break;
+            }
+        }
+    }
+    dev.stop();
+}
+
+fn reply_failure(out: &mut UnixStream, e: CaptureError) {
+    let _ = writeln!(out, "{}", failure(e).header);
+}
+
+fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut stream: UnixStream, stop: &dyn Fn() -> bool) {
     // The accepted stream must block (the listener is non-blocking); a client that sends nothing gives up after 5 s.
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -112,7 +168,12 @@ fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut s
         Err(_) => return,
     };
     let reply = match read {
-        Ok(n) if n > 0 && line.ends_with('\n') => handle(open, line.trim()),
+        Ok(n) if n > 0 && line.ends_with('\n') => {
+            if let Ok(Request::Stream { exposure_us, gain }) = parse_request(line.trim()) {
+                return run_stream(open, &mut stream, exposure_us, gain, stop);
+            }
+            handle(open, line.trim())
+        }
         _ => failure(CaptureError::BadRequest),
     };
     let _ = writeln!(stream, "{}", reply.header);
@@ -124,7 +185,7 @@ pub fn serve<D: Device>(listener: &UnixListener, open: &mut dyn FnMut() -> Resul
     let _ = listener.set_nonblocking(true);
     while !stop() {
         match listener.accept() {
-            Ok((stream, _)) => serve_one(open, stream),
+            Ok((stream, _)) => serve_one(open, stream, stop),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }

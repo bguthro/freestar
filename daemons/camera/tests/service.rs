@@ -10,6 +10,21 @@ use std::sync::Arc;
 use std::time::Duration;
 
 struct Fake(u16);
+
+struct Counting(std::sync::Arc<AtomicU16>);
+impl Device for Counting {
+    fn set_controls(&mut self, _: u32, _: u32) -> Result<(), CaptureError> {
+        Ok(())
+    }
+    fn start(&mut self) -> Result<(), CaptureError> {
+        Ok(())
+    }
+    fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+        let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
+        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+    }
+    fn stop(&mut self) {}
+}
 impl Device for Fake {
     fn set_controls(&mut self, _: u32, _: u32) -> Result<(), CaptureError> {
         Ok(())
@@ -51,4 +66,32 @@ fn two_clients_are_served_in_turn_then_the_socket_stops() {
 fn no_service_is_no_node() {
     let path = std::env::temp_dir().join("freestar-camerad-absent.sock");
     assert_eq!(client::capture(&path, 10_000, 0, 1, Duration::from_secs(1)).unwrap_err(), CaptureError::NoNode);
+}
+
+#[test]
+fn a_stream_delivers_frames_until_the_client_leaves_and_then_the_next_client_is_served() {
+    let path = std::env::temp_dir().join(format!("freestar-camerad-stream-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let counter = Arc::new(AtomicU16::new(0));
+    let (stop2, c2) = (stop.clone(), counter.clone());
+    let server = std::thread::spawn(move || {
+        let mut open = || Ok(Counting(c2.clone()));
+        service::serve(&listener, &mut open, &|| stop2.load(Ordering::SeqCst));
+    });
+    let wait = Duration::from_secs(10);
+    let mut s = client::Stream::open(&path, 10_000, 0, wait).unwrap();
+    let a = s.next_frame().unwrap();
+    let b = s.next_frame().unwrap();
+    assert_eq!(a.data[0], 2, "the first frame the device gave is dropped");
+    assert!(b.data[0] > a.data[0], "frames keep coming in order");
+    drop(s);
+    // The stream ends when the client leaves; the next client is served.
+    let frames = client::capture(&path, 10_000, 0, 1, wait).unwrap();
+    assert_eq!(frames.len(), 1);
+    assert_eq!(client::Stream::open(&path, 0, 0, wait).err(), Some(CaptureError::BadExposure));
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+    std::fs::remove_file(&path).unwrap();
 }
