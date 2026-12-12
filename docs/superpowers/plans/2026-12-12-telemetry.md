@@ -66,12 +66,12 @@
 
 **Interfaces:**
 - Consumes: Task 1's `Registry`, `Counter`, `Gauge`, `Histogram`, `serve_or_warn`.
-- Produces: `StackService::with_metrics(self, registry: Arc<Registry>) -> Self`; the metrics `freestar_stack_frames_total{result,reason}`, `freestar_frame_seconds{stage}`, `freestar_stack_frames`, `freestar_stack_failed_total`, `freestar_dark_runs_total{result}`, `freestar_focus_hfd_pixels`, `freestar_soc_temperature_celsius` as in the spec table; the flag `--metrics ADDR` on `freestar-stackd`.
-- Drop reasons: `not_grbg`, `no_solve`, and `other` for anything else. A function `reason_label(&str) -> &'static str` does the mapping.
+- Produces: `StackService::with_metrics(self, registry: Arc<Registry>) -> Self`; the metrics `freestar_stack_frames_total{result,reason}`, `freestar_frame_seconds{stage}`, `freestar_stack_frames`, `freestar_stack_failed_total`, `freestar_dark_runs_total{result}`, `freestar_soc_temperature_celsius` as in the spec table; the flag `--metrics ADDR` on `freestar-stackd`.
+- Drop reasons: `not_grbg`, `size_mismatch`, `no_match` (the solver's), and `other` for anything else. A function `reason_label(&str) -> &'static str` does the mapping.
 
 - [ ] **Step 1: Write the failing tests** in `tests/stackd.rs`, using a `Registry` passed through `with_metrics` and reading `registry.render()`:
   - `a_stack_records_frames_and_timings`: after 3 stacked frames the output contains `freestar_stack_frames_total{result="stacked",reason=""} 3`, a `freestar_frame_seconds_count{stage="stack"}` of at least 3, and `freestar_stack_frames 3`.
-  - `a_dropped_frame_is_counted_with_a_fixed_reason`: an unsolved frame counts under `reason="no_solve"`; a solver reason the code does not know counts under `reason="other"`.
+  - `a_dropped_frame_is_counted_with_a_fixed_reason`: an unsolved frame counts under `reason="no_match"`; a solver reason the code does not know counts under `reason="other"`.
   - `a_failed_camera_counts_a_failure`: the dying-camera test from the existing suite also shows `freestar_stack_failed_total 1`.
   - `scraping_while_stacking_changes_nothing`: run the grow test with a loop calling `render()` and a real `serve` scraped twenty times; the stack has the same frame count and file as without scraping.
   - A unit test for `reason_label`.

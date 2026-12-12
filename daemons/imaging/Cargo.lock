@@ -328,6 +328,7 @@ version = "0.1.0"
 dependencies = [
  "freestar-camera",
  "freestar-solver",
+ "freestar-telemetry",
  "generator",
  "ndarray",
  "serde_json",
@@ -348,6 +349,10 @@ dependencies = [
  "serde_json",
  "tetra3",
 ]
+
+[[package]]
+name = "freestar-telemetry"
+version = "0.1.0"
 
 [[package]]
 name = "generator"

@@ -3,6 +3,7 @@
 use freestar_camera::frame::{RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use freestar_imaging::register::Pose;
 use freestar_imaging::stackd::{Opener, Solve, Source, StackService};
+use freestar_telemetry::Registry;
 use serde_json::json;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -206,6 +207,116 @@ fn a_camera_that_dies_mid_stack_fails_the_stack_and_keeps_what_it_has() {
     assert_eq!(ev["code"], 207);
     assert_eq!(svc.call("save_stack", &json!({}), 4)["code"], 0, "what was stacked can still be saved");
     assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "Die", "exposure_ms": 10, "restart": false}), 5)["code"], 0, "and a new start is allowed");
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn line(text: &str, prefix: &str) -> f64 {
+    text.lines().find(|l| l.starts_with(prefix)).unwrap_or_else(|| panic!("no {prefix} in {text}")).rsplit(' ').next().unwrap().parse().unwrap()
+}
+
+#[test]
+fn a_stack_records_frames_and_timings() {
+    let dir = album("m-grow");
+    let reg = Registry::new();
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_metrics(reg.clone());
+    svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "TestField", "exposure_ms": 10}), 1);
+    wait_for(&svc, 3);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let text = reg.render();
+    let n = svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_f64().unwrap();
+    assert!(n >= 3.0);
+    assert_eq!(line(&text, "freestar_stack_frames_total{result=\"stacked\",reason=\"\"}"), n);
+    assert!(line(&text, "freestar_frame_seconds_count{stage=\"stack\"}") >= 3.0, "{text}");
+    assert!(line(&text, "freestar_frame_seconds_count{stage=\"capture\"}") >= 3.0);
+    assert_eq!(line(&text, "freestar_stack_frames "), n);
+    assert!(!text.contains("TestField"), "no target names in metrics");
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_dropped_frame_is_counted_with_a_fixed_reason() {
+    let dir = album("m-drop");
+    let reg = Registry::new();
+    let unsolved: Solve = Box::new(|_, _| Err("no_match"));
+    let svc = StackService::new(dir.clone(), camera(), unsolved).with_metrics(reg.clone());
+    svc.call("iscope_start_stack", &json!({"target_name": "Drops", "exposure_ms": 10}), 1);
+    let t = Instant::now();
+    while svc.call("get_stack_state", &json!({}), 2)["result"]["dropped_frame"].as_u64().unwrap_or(0) < 2 {
+        assert!(t.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    svc.shutdown();
+    let text = reg.render();
+    assert!(line(&text, "freestar_stack_frames_total{result=\"dropped\",reason=\"no_match\"}") >= 2.0, "{text}");
+    let odd: Solve = Box::new(|_, _| Err("a reason nobody has seen"));
+    let reg2 = Registry::new();
+    let svc = StackService::new(album("m-odd"), camera(), odd).with_metrics(reg2.clone());
+    svc.call("iscope_start_stack", &json!({"target_name": "Odd", "exposure_ms": 10}), 1);
+    let t = Instant::now();
+    while svc.call("get_stack_state", &json!({}), 2)["result"]["dropped_frame"].as_u64().unwrap_or(0) < 1 {
+        assert!(t.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    svc.shutdown();
+    let text = reg2.render();
+    assert!(line(&text, "freestar_stack_frames_total{result=\"dropped\",reason=\"other\"}") >= 1.0, "{text}");
+    assert!(!text.contains("nobody"), "an unknown reason never becomes a label");
+    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(album("m-odd"));
+}
+
+#[test]
+fn a_failed_camera_and_a_dark_run_are_counted() {
+    let dir = album("m-die");
+    let reg = Registry::new();
+    let open: Opener = Box::new(|_, _| {
+        let mut left = 2;
+        let source: Source = Box::new(move || {
+            if left == 0 {
+                return Err(freestar_camera::error::CaptureError::NoNode);
+            }
+            left -= 1;
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        });
+        Ok(source)
+    });
+    let svc = StackService::new(dir.clone(), open, solved()).with_metrics(reg.clone());
+    svc.call("iscope_start_stack", &json!({"target_name": "Die", "exposure_ms": 10}), 1);
+    wait_event(&svc, "Stack", "fail");
+    assert_eq!(line(&reg.render(), "freestar_stack_failed_total"), 1.0);
+    svc.shutdown();
+    // A dark run that completes counts `ok`.
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_metrics(reg.clone());
+    svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 2}), 2);
+    wait_event(&svc, "DarkLibrary", "complete");
+    assert_eq!(line(&reg.render(), "freestar_dark_runs_total{result=\"ok\"}"), 1.0);
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn scraping_while_stacking_changes_nothing() {
+    let dir = album("m-scrape");
+    let reg = Registry::new();
+    let addr = freestar_telemetry::serve(reg.clone(), "127.0.0.1:0").unwrap();
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_metrics(reg.clone());
+    svc.call("iscope_start_stack", &json!({"target_name": "Scrape", "exposure_ms": 10}), 1);
+    for _ in 0..20 {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        s.write_all(b"GET /metrics HTTP/1.1\r\n\r\n").unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        assert!(out.starts_with("HTTP/1.1 200"));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    wait_for(&svc, 3);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let n = svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_f64().unwrap();
+    assert_eq!(line(&reg.render(), "freestar_stack_frames_total{result=\"stacked\",reason=\"\"}"), n, "every stacked frame counted once");
+    assert_eq!(names(&dir.join("MyWorks/Scrape")).len(), 1, "one stack file");
     svc.shutdown();
     std::fs::remove_dir_all(&dir).unwrap();
 }

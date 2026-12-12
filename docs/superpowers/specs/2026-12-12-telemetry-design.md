@@ -53,15 +53,16 @@ nights without Claude watching a terminal, and seeing performance change between
 
 | Metric | Type | Labels (fixed sets) | Daemon |
 |---|---|---|---|
-| `freestar_stack_frames_total` | counter | `result` = `stacked`, `dropped`; `reason` = the drop reasons | stackd |
+| `freestar_stack_frames_total` | counter | `result` = `stacked`, `dropped`; `reason` = `not_grbg`, `size_mismatch`, `no_match`, `other` (the solver's own reasons that are not listed) | stackd |
 | `freestar_frame_seconds` | histogram | `stage` = `capture`, `solve`, `stack` | stackd |
 | `freestar_stack_frames` | gauge | none (frames in the current stack) | stackd |
 | `freestar_stack_failed_total` | counter | none | stackd |
 | `freestar_dark_runs_total` | counter | `result` = `ok`, `stopped`, `failed` | stackd |
-| `freestar_focus_hfd_pixels` | gauge | none (last measured median HFD) | stackd |
 | `freestar_camera_frames_total` | counter | `result` = `ok`, `failed` | camerad |
 | `freestar_camera_capture_seconds` | histogram | none | camerad |
 | `freestar_soc_temperature_celsius` | gauge | none | stackd, camerad |
+
+`freestar_focus_hfd_pixels` (last median HFD) is left out until auto-focus is wired into `freestar-stackd`; a gauge that always reads 0 would mislead.
 
 ## Left to the builder
 

@@ -8,6 +8,7 @@ pub mod error;
 pub mod focus;
 pub mod fits;
 pub mod live;
+pub mod metrics;
 pub mod pipeline;
 pub mod register;
 pub mod stack;

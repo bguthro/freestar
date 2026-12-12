@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-const USAGE: &str = "usage: freestar-stackd [--album DIR] [--tiles DIR] [--camera SOCKET] [--control SOCKET]";
+const USAGE: &str = "usage: freestar-stackd [--album DIR] [--tiles DIR] [--camera SOCKET] [--control SOCKET] [--metrics ADDR]";
 
 static STOP: AtomicBool = AtomicBool::new(false);
 extern "C" fn on_signal(_: i32) {
@@ -26,6 +26,7 @@ fn main() -> ExitCode {
     let mut tiles = RunOptions::default().tiles_dir;
     let mut camera = PathBuf::from("/run/freestar/camera.sock");
     let mut control = PathBuf::from("/run/freestar/stack.sock");
+    let mut metrics: Option<String> = None;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -34,6 +35,7 @@ fn main() -> ExitCode {
             ("--tiles", Some(v)) => tiles = PathBuf::from(v),
             ("--camera", Some(v)) => camera = PathBuf::from(v),
             ("--control", Some(v)) => control = PathBuf::from(v),
+            ("--metrics", Some(v)) => metrics = Some(v.clone()),
             ("-h" | "--help", _) => {
                 eprintln!("{USAGE}");
                 return ExitCode::SUCCESS;
@@ -89,7 +91,9 @@ fn main() -> ExitCode {
         libc_signal(libc_sigint(), on_signal);
         libc_signal(libc_sigterm(), on_signal);
     }
-    let svc = Arc::new(StackService::new(album, open, solve));
+    let registry = freestar_telemetry::Registry::new();
+    freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-stackd");
+    let svc = Arc::new(StackService::new(album, open, solve).with_metrics(registry));
     let stop = AtomicBool::new(false);
     std::thread::scope(|sc| {
         sc.spawn(|| serve_control(&listener, &svc, &stop));

@@ -10,6 +10,7 @@ use crate::debayer::Method;
 use crate::error::StackError;
 use crate::fits::{to_bytes, write_new, Meta};
 use crate::live::{LiveStack, Outcome};
+use crate::metrics::StackMetrics;
 use crate::register::Pose;
 use freestar_camera::error::CaptureError;
 use freestar_camera::fits::{to_bytes as sub_bytes, Meta as SubMeta};
@@ -19,7 +20,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Reads the next camera frame (sensor orientation); an error ends the stack.
 pub type Source = Box<dyn FnMut() -> Result<RawFrame, CaptureError> + Send>;
@@ -56,7 +57,8 @@ pub struct StackService {
     solve: Arc<Mutex<Solve>>,
     shared: Arc<Mutex<Shared>>,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
-    temperature: Box<dyn Fn() -> Option<f64> + Send + Sync>,
+    temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
+    metrics: Arc<StackMetrics>,
 }
 
 /// `YYYYMMDD-HHMMSS` in UTC.
@@ -108,7 +110,13 @@ fn sensor_temperature() -> Option<f64> {
 impl StackService {
     /// Replaces where the temperature comes from (the tests').
     pub fn with_temperature(mut self, f: impl Fn() -> Option<f64> + Send + Sync + 'static) -> StackService {
-        self.temperature = Box::new(f);
+        self.temperature = Arc::new(f);
+        self
+    }
+
+    /// Records this service's metrics in `registry` (otherwise they go to a private registry nobody reads).
+    pub fn with_metrics(mut self, registry: Arc<freestar_telemetry::Registry>) -> StackService {
+        self.metrics = Arc::new(StackMetrics::new(&registry));
         self
     }
 
@@ -124,7 +132,7 @@ impl StackService {
             failed: false,
             dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Box::new(sensor_temperature) }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())) }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -226,13 +234,17 @@ impl StackService {
         }
         let sub_dir = self.album.join("MyWorks").join(format!("{target}_sub"));
         let (shared, solve) = (self.shared.clone(), self.solve.clone());
+        let (metrics, temperature) = (self.metrics.clone(), self.temperature.clone());
+        let mut soc_read: Option<Instant> = None;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
+                let waited = Instant::now();
                 let Ok(raw) = source() else {
                     if !flag.load(Ordering::SeqCst) {
+                        metrics.failed();
                         let mut s = shared.lock().unwrap();
                         s.working = false;
                         s.failed = true;
@@ -243,6 +255,13 @@ impl StackService {
                     }
                     break;
                 };
+                metrics.capture(waited.elapsed());
+                if soc_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
+                    soc_read = Some(Instant::now());
+                    if let Some(c) = temperature() {
+                        metrics.soc(c);
+                    }
+                }
                 let when = stamp(SystemTime::now());
                 // The sub-frame goes to the album as the stock imager's does, whether or not it stacks.
                 if std::fs::create_dir_all(&sub_dir).is_ok() {
@@ -258,13 +277,24 @@ impl StackService {
                     }
                 }
                 let frame = solver_frame(&raw, exposure_s, gain, hint);
-                let outcome = {
+                let mut solve_time = Duration::ZERO;
+                let (outcome, add_time) = {
                     let mut solve = solve.lock().unwrap();
                     let mut s = shared.lock().unwrap();
                     if s.first_stamp.is_empty() {
                         s.first_stamp = when.clone();
                     }
-                    s.live.add(frame, |f| if identity { Ok(Pose { ra_deg: 0.0, dec_deg: 0.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 }) } else { solve(f, hint) })
+                    let began = Instant::now();
+                    let outcome = s.live.add(frame, |f| {
+                        if identity {
+                            return Ok(Pose { ra_deg: 0.0, dec_deg: 0.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 });
+                        }
+                        let t = Instant::now();
+                        let r = solve(f, hint);
+                        solve_time = t.elapsed();
+                        r
+                    });
+                    (outcome, began.elapsed())
                 };
                 let mut s = shared.lock().unwrap();
                 let (state, dropped_reason) = match outcome {
@@ -272,6 +302,10 @@ impl StackService {
                     Ok(Outcome::Dropped(r)) => ("working", Some(r)),
                     Err(_) => ("working", Some("size_mismatch")),
                 };
+                match dropped_reason {
+                    None => metrics.stacked(solve_time, add_time.saturating_sub(solve_time), u64::from(s.live.stacked())),
+                    Some(r) => metrics.dropped(r, solve_time),
+                }
                 let ev = json!({"Event": "Stack", "state": state, "lapse_ms": s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
                     "frame_errcode": 0, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
                     "dropped_reason": dropped_reason});
@@ -413,6 +447,7 @@ impl StackService {
             }
         };
         let (shared, album, temp) = (self.shared.clone(), self.album.clone(), (self.temperature)());
+        let metrics = self.metrics.clone();
         let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
         Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": 0}));
         self.spawn_job(move |stop| {
@@ -424,6 +459,7 @@ impl StackService {
                 Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": frames.len()}));
             }
             if frames.len() < count as usize {
+                metrics.dark_run(if stop.load(Ordering::SeqCst) { "stopped" } else { "failed" });
                 Self::event(&shared, "DarkLibrary", "cancel", json!({"frames": frames.len()}));
                 return;
             }
@@ -432,8 +468,14 @@ impl StackService {
                     .map_err(|e| e.reason())
             });
             match done {
-                Ok(name) => Self::event(&shared, "DarkLibrary", "complete", json!({"file_name": name})),
-                Err(reason) => Self::event(&shared, "DarkLibrary", "fail", json!({"error": reason})),
+                Ok(name) => {
+                    metrics.dark_run("ok");
+                    Self::event(&shared, "DarkLibrary", "complete", json!({"file_name": name}))
+                }
+                Err(reason) => {
+                    metrics.dark_run("failed");
+                    Self::event(&shared, "DarkLibrary", "fail", json!({"error": reason}))
+                }
             }
         });
         Ok(vec![json!({"Event": "DarkLibrary", "state": "working"})])
