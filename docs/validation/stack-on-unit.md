@@ -1,0 +1,55 @@
+# `freestar-stack` on the unit (stage 4a)
+
+2026-12-11. Plan: `docs/superpowers/plans/2026-12-11-imaging-stage4.md`, Task 7. Binary: cross-built from commit f2e7f4f (armv7, release),
+copied to `/home/pi` and run by hand, read-only on `/boot/Image/MyWorks/Unknown_sub`, output under `/home/pi/stack-test`, all removed
+afterwards. The stock world was running and idle (imager parked, scope indoors). Not part of an installed release yet.
+
+## Question
+
+Does re-stacking the saved sub-frames with Freestar's pipeline (solve, debayer, register by the solutions, sigma-clipped mean)
+reproduce stock's own stacks of the same sub-frames?
+
+## Runs
+
+The sub-frames of each stack were chosen by time (the N frames up to the stock stack's time stamp; `Stacked_7` is exactly the seven
+frames 211825 to 211945). Comparison: `python -m imaging.compare_stacks OURS STOCK` (stars found with `sep` on the mean of the
+three planes; stock's brightest 400 matched to ours within 3 px; signal to noise from a 4 px aperture on the same background model).
+
+| stack | frames | stacked | skipped | run time | rejected pixel samples | stars ours / stock | matched | median offset | SNR ours / stock |
+|---|---:|---:|---:|---:|---:|---|---:|---:|---:|
+| `Stacked_7` | 7 | 7 | 0 | 14.6 s | 3.36 M of 43.5 M (7.7%) | 703 / 754 | 190 | 0.35 px | 0.87 |
+| `Stacked_9` | 9 | 9 | 0 | 19.5 s | 7.09 M of 55.9 M (12.7%) | 1135 / 938 | 311 | 0.32 px | 0.56 |
+| `Stacked_588` | 588 | 583 | 5 (4 `too_few_matches`, 1 `too_few_stars`) | 1046 s (1.8 s per frame) | 434 M of 3.65 G (11.9%) | 992 / 394 | 201 | 0.22 px | 0.50 |
+
+OBSERVED. Median offsets of the matched stars are well under the 0.5 px target in all three, and the mean offset (dx, dy) is
+within 0.12 px of zero: **the geometry agrees with stock's**. The run is also light: the 583-frame stack ran in about 17 minutes
+with the stock world up, and the process held about 62 MB of stack state plus the frame in flight (resident size not measured; no
+`time` command on the unit).
+
+## Where it disagrees with stock
+
+1. **Colour balance.** Stock's three planes have the same median (about 1229, 1082, 1175 in the three stacks: R, G and B within a
+   count of each other). Ours are raw: red/green 0.87 and blue/green 0.73 (`Stacked_7`), similar in the others. Stock applies
+   a background and white balance after stacking that Freestar does not. The 5% colour target is **not met** as measured.
+2. **Noise.** Ours is noisier: SNR ratio 0.87, 0.56 and 0.50 against the 0.9 to 1.0 wanted ("no worse than stock's"), and the
+   robust sigma of the 588 stack is 196, 225 and 80 (R, G, B) against stock's 120, 111 and 79. The gap grows with the number of
+   frames, which an average of independent noise should not do.
+3. **Rejection rate.** 8 to 13% of pixel samples were clipped. Gaussian noise at kappa 3 would clip about 0.3%.
+4. **Frame count.** 583 stacked against stock's 588: five frames did not solve with the header position as the hint. Stock stacked
+   them (INFERRED: it takes the mount position when its own solve is off, see `docs/research/imager-reuse.md`).
+
+Per the plan, nothing was tuned to make the numbers match.
+
+## Causes to test (HYPOTHESES, not observed)
+
+- The clip is the cause of 2 and 3: with a running mean and variance the first samples of a pixel set a tight spread, so ordinary
+  later samples are clipped, and a bright star pixel that moves a little between frames is clipped on the frames that matter. A
+  two-pass or a fixed-noise-floor clip (a spread from the sensor's own noise, not from three samples) would fix this.
+- Stock's lower background noise may come from a background-gradient subtraction as well as a better average, since the robust
+  sigma here includes the sky gradient; `compare_stacks` does not remove one.
+- 1 is a per-channel offset and gain; the stock values to match are in its stacks' medians.
+- 4 is a fallback ladder (header, then last good solve, then neighbours), already in `docs/research/deferred.md`.
+
+## Not done
+
+Colour of a lit scene by eye; a stack on sky with no stock stack to compare with; resident memory on the unit.
