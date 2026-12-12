@@ -114,6 +114,9 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       # The camera capture command: run by hand with the stock world stopped; no unit, nothing enabled.
       install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-capture \
         "$1"/usr/lib/freestar/freestar-capture
+      # The camera service: serves raw frames on a Unix socket; a command too, run with the stock world stopped.
+      install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-camerad \
+        "$1"/usr/lib/freestar/freestar-camerad
       # The stacking command: reads saved frames, writes to a directory the caller names; no unit, nothing enabled.
       install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-stack \
         "$1"/usr/lib/freestar/freestar-stack

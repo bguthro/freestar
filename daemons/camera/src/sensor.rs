@@ -81,11 +81,36 @@ mod tests {
             CaptureError::CaptureFailed,
             CaptureError::WriteFailed,
             CaptureError::Exists,
+            CaptureError::UnmappedGain,
+            CaptureError::BadRequest,
         ];
         let mut reasons: Vec<&str> = all.iter().map(|e| e.reason()).collect();
         reasons.sort();
         reasons.dedup();
         assert_eq!(reasons.len(), all.len());
         assert!(reasons.iter().all(|r| r.chars().all(|c| c.is_ascii_lowercase() || c == '_')));
+    }
+}
+
+/// Stock `Gain` values with a measured sensor gain: (stock, sensor). Only 80 is measured so far: closed-wheel dark noise and
+/// matched-star flux put it at sensor gain 2 to 10 and 1 to 2, so 2 (the low end of the dark estimate and the flux estimate's
+/// neighbour). Other values are refused until measured (`docs/research/deferred.md`).
+pub const STOCK_GAIN_TABLE: &[(u32, u32)] = &[(80, 2)];
+
+/// The sensor `ANALOGUE_GAIN` for a stock `Gain`, or `unmapped_gain`.
+pub fn sensor_gain_for_stock(stock: u32) -> Result<u32, CaptureError> {
+    STOCK_GAIN_TABLE.iter().find(|(s, _)| *s == stock).map(|(_, g)| *g).ok_or(CaptureError::UnmappedGain)
+}
+
+#[cfg(test)]
+mod stock_gain_tests {
+    use super::*;
+
+    #[test]
+    fn stock_80_maps_and_unmeasured_values_are_refused() {
+        assert_eq!(sensor_gain_for_stock(80), Ok(2));
+        assert_eq!(sensor_gain_for_stock(0), Err(CaptureError::UnmappedGain));
+        assert_eq!(sensor_gain_for_stock(400), Err(CaptureError::UnmappedGain));
+        assert!(STOCK_GAIN_TABLE.iter().all(|(_, g)| check_gain(*g).is_ok()));
     }
 }

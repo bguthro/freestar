@@ -28,6 +28,11 @@ extern "C" fn on_signal(_: c_int) {
     INTERRUPTED.store(true, Ordering::SeqCst);
 }
 
+/// True once SIGINT or SIGTERM arrived.
+pub fn interrupted() -> bool {
+    INTERRUPTED.load(Ordering::SeqCst)
+}
+
 /// Makes SIGINT and SIGTERM end a capture cleanly instead of killing the process mid-stream.
 pub fn install_signal_handlers() {
     unsafe {

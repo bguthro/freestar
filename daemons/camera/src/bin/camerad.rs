@@ -1,0 +1,80 @@
+//! `freestar-camerad`: serves raw frames to local clients on a Unix socket, one at a time.
+//!
+//! Run it only with the stock world stopped (one process can stream the sensor). A command, not a service: nothing starts it.
+
+use std::process::ExitCode;
+
+#[cfg(target_os = "linux")]
+const USAGE: &str = "usage: freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH]";
+
+#[cfg(target_os = "linux")]
+fn main() -> ExitCode {
+    use freestar_camera::{service::serve, v4l2};
+    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+    use std::os::unix::net::UnixListener;
+    use std::path::PathBuf;
+    let mut socket = PathBuf::from("/run/freestar/camera.sock");
+    let mut node = PathBuf::from("/dev/video1");
+    let mut subdev = PathBuf::from("/dev/v4l-subdev2");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let value = |it: &mut std::slice::Iter<String>| it.next().map(PathBuf::from);
+        match a.as_str() {
+            "-h" | "--help" => {
+                eprintln!("{USAGE}");
+                return ExitCode::SUCCESS;
+            }
+            "--socket" | "--node" | "--subdev" => match value(&mut it) {
+                Some(p) => match a.as_str() {
+                    "--socket" => socket = p,
+                    "--node" => node = p,
+                    _ => subdev = p,
+                },
+                None => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                }
+            },
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            }
+        }
+    }
+    if socket.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
+    if let Some(dir) = socket.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    // Replace a leftover socket from an earlier run, but never any other kind of file.
+    if let Ok(m) = std::fs::symlink_metadata(&socket) {
+        if m.file_type().is_socket() {
+            let _ = std::fs::remove_file(&socket);
+        } else {
+            eprintln!("freestar-camerad: {} exists and is not a socket", socket.display());
+            return ExitCode::from(1);
+        }
+    }
+    let listener = match UnixListener::bind(&socket) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("freestar-camerad: cannot bind {}: {e}", socket.display());
+            return ExitCode::from(1);
+        }
+    };
+    let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o660));
+    v4l2::install_signal_handlers();
+    let mut open = || v4l2::Camera::open(&node, &subdev);
+    serve(&listener, &mut open, &v4l2::interrupted);
+    let _ = std::fs::remove_file(&socket);
+    ExitCode::SUCCESS
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() -> ExitCode {
+    eprintln!("freestar-camerad runs on the unit only");
+    ExitCode::from(1)
+}

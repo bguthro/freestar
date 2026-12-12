@@ -1,0 +1,231 @@
+//! The camera service: one process serves capture requests on a Unix socket, one client at a time, in turn.
+//!
+//! A request is one JSON line: `{"cmd":"ping"}` or `{"cmd":"capture","exposure_us":N,"gain":N|"stock_gain":N,"count":N}`.
+//! The reply is one JSON line, then for a capture `bytes` of frame data: `count` frames, each 1920 x 1080 little-endian
+//! 16-bit words in the sensor's orientation (RGGB, 12-bit data as the sensor gives it). The camera is opened for a capture
+//! and released after it, so a client that stops the daemon, or a stock start after it, finds the sensor free.
+
+use crate::capture::capture;
+use crate::device::Device;
+use crate::error::CaptureError;
+use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
+use crate::sensor::sensor_gain_for_stock;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::time::Duration;
+
+/// The most frames one request takes (8 frames are about 33 MB; a client asks again for more).
+pub const MAX_FRAMES: u32 = 8;
+/// The longest request line read.
+const MAX_REQUEST: u64 = 4096;
+
+#[derive(Debug, PartialEq)]
+pub enum Request {
+    Ping,
+    Capture { exposure_us: u64, gain: u32, count: u32 },
+}
+
+fn number(v: &Value, key: &str) -> Option<u64> {
+    v.get(key).and_then(Value::as_u64)
+}
+
+pub fn parse_request(line: &str) -> Result<Request, CaptureError> {
+    let v: Value = serde_json::from_str(line).map_err(|_| CaptureError::BadRequest)?;
+    match v.get("cmd").and_then(Value::as_str) {
+        Some("ping") => Ok(Request::Ping),
+        Some("capture") => {
+            let exposure_us = number(&v, "exposure_us").ok_or(CaptureError::BadExposure)?;
+            let gain = match (v.get("gain"), v.get("stock_gain")) {
+                (Some(_), Some(_)) => return Err(CaptureError::BadRequest),
+                (Some(g), None) => g.as_u64().and_then(|g| u32::try_from(g).ok()).ok_or(CaptureError::BadGain)?,
+                (None, Some(s)) => {
+                    sensor_gain_for_stock(s.as_u64().and_then(|s| u32::try_from(s).ok()).ok_or(CaptureError::BadGain)?)?
+                }
+                (None, None) => return Err(CaptureError::BadGain),
+            };
+            let count = match v.get("count") {
+                None => 1,
+                Some(c) => c.as_u64().and_then(|c| u32::try_from(c).ok()).ok_or(CaptureError::BadCount)?,
+            };
+            if count == 0 || count > MAX_FRAMES {
+                return Err(CaptureError::BadCount);
+            }
+            Ok(Request::Capture { exposure_us, gain, count })
+        }
+        _ => Err(CaptureError::BadRequest),
+    }
+}
+
+/// A reply: its header line and the frame bytes that follow.
+pub struct Reply {
+    pub header: Value,
+    pub payload: Vec<u8>,
+}
+
+fn failure(e: CaptureError) -> Reply {
+    Reply { header: json!({"ok": false, "reason": e.reason()}), payload: Vec::new() }
+}
+
+/// Answers one request line. `open` makes the device for a capture; the device is dropped (released) before this returns.
+pub fn handle<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, line: &str) -> Reply {
+    let req = match parse_request(line) {
+        Ok(r) => r,
+        Err(e) => return failure(e),
+    };
+    match req {
+        Request::Ping => Reply { header: json!({"ok": true, "service": "freestar-camerad"}), payload: Vec::new() },
+        Request::Capture { exposure_us, gain, count } => {
+            let frames = {
+                let mut dev = match open() {
+                    Ok(d) => d,
+                    Err(e) => return failure(e),
+                };
+                match capture(&mut dev, exposure_us, gain, count) {
+                    Ok(f) => f,
+                    Err(e) => return failure(e),
+                }
+            };
+            let mut payload = Vec::with_capacity(frames.len() * (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize);
+            for f in &frames {
+                for w in &f.data {
+                    payload.extend_from_slice(&w.to_le_bytes());
+                }
+            }
+            Reply {
+                header: json!({"ok": true, "width": SENSOR_WIDTH, "height": SENSOR_HEIGHT, "count": frames.len(),
+                               "exposure_us": exposure_us, "gain": gain, "bytes": payload.len()}),
+                payload,
+            }
+        }
+    }
+}
+
+fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut stream: UnixStream) {
+    // The accepted stream must block (the listener is non-blocking); a client that sends nothing gives up after 5 s.
+    let _ = stream.set_nonblocking(false);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut line = String::new();
+    let read = match stream.try_clone() {
+        Ok(s) => BufReader::new(s.take(MAX_REQUEST)).read_line(&mut line),
+        Err(_) => return,
+    };
+    let reply = match read {
+        Ok(n) if n > 0 && line.ends_with('\n') => handle(open, line.trim()),
+        _ => failure(CaptureError::BadRequest),
+    };
+    let _ = writeln!(stream, "{}", reply.header);
+    let _ = stream.write_all(&reply.payload);
+}
+
+/// Serves until `stop()` is true: one connection at a time, so two clients are answered in turn. Never logs a request.
+pub fn serve<D: Device>(listener: &UnixListener, open: &mut dyn FnMut() -> Result<D, CaptureError>, stop: &dyn Fn() -> bool) {
+    let _ = listener.set_nonblocking(true);
+    while !stop() {
+        match listener.accept() {
+            Ok((stream, _)) => serve_one(open, stream),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => std::thread::sleep(Duration::from_millis(200)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::RawFrame;
+
+    struct Fake {
+        value: u16,
+    }
+    impl Device for Fake {
+        fn set_controls(&mut self, _: u32, _: u32) -> Result<(), CaptureError> {
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), CaptureError> {
+            Ok(())
+        }
+        fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![self.value; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        }
+        fn stop(&mut self) {}
+    }
+
+    #[test]
+    fn requests_parse() {
+        assert_eq!(parse_request(r#"{"cmd":"ping"}"#), Ok(Request::Ping));
+        assert_eq!(
+            parse_request(r#"{"cmd":"capture","exposure_us":10000,"gain":5,"count":2}"#),
+            Ok(Request::Capture { exposure_us: 10_000, gain: 5, count: 2 })
+        );
+        assert_eq!(
+            parse_request(r#"{"cmd":"capture","exposure_us":10000,"stock_gain":80}"#),
+            Ok(Request::Capture { exposure_us: 10_000, gain: 2, count: 1 })
+        );
+    }
+
+    #[test]
+    fn bad_requests_are_named() {
+        for (line, want) in [
+            ("nonsense", CaptureError::BadRequest),
+            (r#"{"cmd":"reboot"}"#, CaptureError::BadRequest),
+            (r#"{"cmd":"capture","gain":1}"#, CaptureError::BadExposure),
+            (r#"{"cmd":"capture","exposure_us":1}"#, CaptureError::BadGain),
+            (r#"{"cmd":"capture","exposure_us":1,"gain":1,"stock_gain":80}"#, CaptureError::BadRequest),
+            (r#"{"cmd":"capture","exposure_us":1,"stock_gain":123}"#, CaptureError::UnmappedGain),
+            (r#"{"cmd":"capture","exposure_us":1,"gain":1,"count":0}"#, CaptureError::BadCount),
+            (r#"{"cmd":"capture","exposure_us":1,"gain":1,"count":9}"#, CaptureError::BadCount),
+            (r#"{"cmd":"capture","exposure_us":1,"gain":-1}"#, CaptureError::BadGain),
+        ] {
+            assert_eq!(parse_request(line), Err(want), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_capture_reply_carries_the_frames_little_endian() {
+        let mut open = || Ok(Fake { value: 0x0102 });
+        let r = handle(&mut open, r#"{"cmd":"capture","exposure_us":10000,"gain":0,"count":2}"#);
+        assert_eq!(r.header["ok"], true);
+        assert_eq!(r.header["bytes"], 2 * 1920 * 1080 * 2);
+        assert_eq!(r.payload.len(), 2 * 1920 * 1080 * 2);
+        assert_eq!(&r.payload[..2], &[0x02, 0x01]);
+    }
+
+    #[test]
+    fn a_device_that_will_not_open_is_a_named_failure() {
+        let mut open = || -> Result<Fake, CaptureError> { Err(CaptureError::NoNode) };
+        let r = handle(&mut open, r#"{"cmd":"capture","exposure_us":10000,"gain":0}"#);
+        assert_eq!(r.header["reason"], "no_node");
+        assert!(r.payload.is_empty());
+    }
+
+    #[test]
+    fn the_device_is_dropped_after_each_capture() {
+        use std::cell::Cell;
+        thread_local!(static LIVE: Cell<i32> = const { Cell::new(0) });
+        struct Counted(Fake);
+        impl Drop for Counted {
+            fn drop(&mut self) {
+                LIVE.with(|l| l.set(l.get() - 1));
+            }
+        }
+        impl Device for Counted {
+            fn set_controls(&mut self, a: u32, b: u32) -> Result<(), CaptureError> {
+                self.0.set_controls(a, b)
+            }
+            fn start(&mut self) -> Result<(), CaptureError> {
+                self.0.start()
+            }
+            fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+                self.0.next_frame()
+            }
+            fn stop(&mut self) {}
+        }
+        let mut open = || {
+            LIVE.with(|l| l.set(l.get() + 1));
+            Ok(Counted(Fake { value: 1 }))
+        };
+        handle(&mut open, r#"{"cmd":"capture","exposure_us":10000,"gain":0}"#);
+        assert_eq!(LIVE.with(|l| l.get()), 0, "the camera is released when the reply is built");
+    }
+}

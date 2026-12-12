@@ -13,6 +13,10 @@ path = "src/lib.rs"
 name = "freestar-capture"
 path = "src/main.rs"
 
+[[bin]]
+name = "freestar-camerad"
+path = "src/bin/camerad.rs"
+
 [dependencies]
 libc = "0.2"
 serde_json = "1"

@@ -33,3 +33,9 @@ def test_the_camera_is_not_a_service():
             assert "capture" not in line and "camera" not in line.replace("freestar-camera.service", ""), line
     units = OS / "overlay" / "etc" / "systemd" / "system"
     assert not list(units.glob("freestar-capture*"))
+
+
+def test_camerad_is_installed_as_a_command_with_no_unit():
+    assert re.search(r"install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-camerad\s*\\?\s*"
+                     r"\"\$1\"/usr/lib/freestar/freestar-camerad\s", build_sh())
+    assert not list((OS / "overlay" / "etc" / "systemd" / "system").glob("freestar-camerad*"))

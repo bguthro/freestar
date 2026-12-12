@@ -18,6 +18,10 @@ pub enum CaptureError {
     WriteFailed,
     /// The output file already exists; it is never overwritten.
     Exists,
+    /// A stock gain with no measured sensor gain yet.
+    UnmappedGain,
+    /// A request line that is not valid JSON or has no known command.
+    BadRequest,
 }
 
 impl CaptureError {
@@ -31,6 +35,8 @@ impl CaptureError {
             CaptureError::CaptureFailed => "capture_failed",
             CaptureError::WriteFailed => "write_failed",
             CaptureError::Exists => "exists",
+            CaptureError::UnmappedGain => "unmapped_gain",
+            CaptureError::BadRequest => "bad_request",
         }
     }
 }
