@@ -199,7 +199,7 @@ impl StackService {
         // Stock's `restart` true starts a new stack; without it a stopped stack goes on from where it was.
         let restart = params.get("restart").and_then(Value::as_bool).unwrap_or(true);
         let mut source = (self.open)(exposure_ms * 1000, STOCK_GAIN).map_err(|_| 207i64)?;
-        let gain = freestar_camera::sensor::sensor_gain_for_stock(STOCK_GAIN).map_err(|_| 207i64)?;
+        let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
         {
             let mut s = self.shared.lock().unwrap();
             if restart || s.target != target {
@@ -413,7 +413,7 @@ impl StackService {
             }
         };
         let (shared, album, temp) = (self.shared.clone(), self.album.clone(), (self.temperature)());
-        let gain = freestar_camera::sensor::sensor_gain_for_stock(STOCK_GAIN).map_err(|_| 207i64)?;
+        let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
         Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": 0}));
         self.spawn_job(move |stop| {
             let mut frames: Vec<Mosaic> = Vec::new();
@@ -453,7 +453,7 @@ impl StackService {
                 return Err(207);
             }
         };
-        let gain = freestar_camera::sensor::sensor_gain_for_stock(STOCK_GAIN).map_err(|_| 207i64)?;
+        let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
         let (shared, dir) = (self.shared.clone(), self.album.join("MyWorks").join("SingleExposure"));
         let exposure_s = exposure_ms as f64 / 1000.0;
         Self::event(&shared, "Exposure", "working", json!({}));
