@@ -1,0 +1,25 @@
+[package]
+name = "freestar-camera"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Freestar's raw camera capture: frames from the S50's IMX462 through the open drivers (freestar-capture)"
+
+[lib]
+name = "freestar_camera"
+path = "src/lib.rs"
+
+[[bin]]
+name = "freestar-capture"
+path = "src/main.rs"
+
+[dependencies]
+libc = "0.2"
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
