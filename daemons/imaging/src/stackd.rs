@@ -1,0 +1,309 @@
+//! The live stack service: starts a stack from the camera's frames, grows it, saves the sub-frames and the stack in the album.
+//!
+//! Methods (`call`): `iscope_start_stack {restart, target_name, exposure_ms, ra_dec, register}`, `iscope_stop_stack`,
+//! `get_stack_info`, `get_stack_state` (the `Stack` object of the view state), `save_stack`, `clear_stack`, and `poll_events`
+//! (the events since the last poll). The front maps stock's names onto these at the switch-over.
+
+use crate::debayer::Method;
+use crate::error::StackError;
+use crate::fits::{to_bytes, write_new, Meta};
+use crate::live::{LiveStack, Outcome};
+use crate::register::Pose;
+use freestar_camera::error::CaptureError;
+use freestar_camera::fits::{to_bytes as sub_bytes, Meta as SubMeta};
+use freestar_camera::frame::{rotate_cw, RawFrame};
+use freestar_solver::fits::{Frame, Header};
+use serde_json::{json, Value};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+/// Reads the next camera frame (sensor orientation); an error ends the stack.
+pub type Source = Box<dyn FnMut() -> Result<RawFrame, CaptureError> + Send>;
+/// Opens the camera stream at (exposure in microseconds, stock gain).
+pub type Opener = Box<dyn Fn(u64, u32) -> Result<Source, CaptureError> + Send + Sync>;
+/// Gives a frame's pose from its pixels and the pointing hint, or the reason it did not solve.
+pub type Solve = Box<dyn FnMut(&Frame, Option<(f64, f64)>) -> Result<Pose, &'static str> + Send>;
+
+const DEFAULT_EXPOSURE_MS: u64 = 10_000;
+const STOCK_GAIN: u32 = 80;
+const FILTER: &str = "IRCUT";
+const KAPPA: f32 = 3.5;
+
+/// The state shared with the worker.
+struct Shared {
+    live: LiveStack,
+    working: bool,
+    started: Option<Instant>,
+    target: String,
+    /// The stamp of the first frame of this stack, for the stack file's name.
+    first_stamp: String,
+    events: Vec<Value>,
+}
+
+pub struct StackService {
+    album: PathBuf,
+    open: Opener,
+    solve: Arc<Mutex<Solve>>,
+    shared: Arc<Mutex<Shared>>,
+    worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
+}
+
+/// `YYYYMMDD-HHMMSS` in UTC.
+fn stamp(t: SystemTime) -> String {
+    let secs = t.duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+fn valid_target(t: &str) -> bool {
+    !t.is_empty() && t.len() <= 64 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The camera frame as the solver and stacker read it: stock's orientation (GRBG, 1080 by 1920), with the header the solver needs.
+fn solver_frame(raw: &RawFrame, exposure_s: f64, gain: u32, hint: Option<(f64, f64)>) -> Frame {
+    let turned = rotate_cw(raw);
+    Frame {
+        width: turned.width as usize,
+        height: turned.height as usize,
+        pixels: turned.data,
+        header: Header {
+            bayer: Some("GRBG".into()),
+            ra_deg: hint.map(|h| h.0),
+            dec_deg: hint.map(|h| h.1),
+            focal_mm: Some(250.0),
+            pixel_um: Some(2.9),
+            exptime_s: Some(exposure_s),
+            gain: Some(gain),
+        },
+    }
+}
+
+impl StackService {
+    pub fn new(album: PathBuf, open: Opener, solve: Solve) -> StackService {
+        let shared = Shared {
+            live: LiveStack::new(KAPPA, Method::Bilinear, None),
+            working: false,
+            started: None,
+            target: "Unknown".into(),
+            first_stamp: String::new(),
+            events: vec![],
+        };
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None) }
+    }
+
+    fn stack_json(&self, s: &Shared) -> Value {
+        let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
+        json!({"state": if s.working { "working" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
+               "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0})
+    }
+
+    pub fn call(&self, method: &str, params: &Value, id: u64) -> Value {
+        let result: Result<(Value, Vec<Value>), i64> = match method {
+            "iscope_start_stack" => self.start(params).map(|e| (json!(0), e)),
+            "iscope_stop_stack" => Ok((json!(0), self.stop())),
+            "get_stack_info" => {
+                let s = self.shared.lock().unwrap();
+                Ok(match s.live.size() {
+                    Some((w, h)) if s.live.stacked() > 0 => (json!({"width": w, "height": h}), vec![]),
+                    _ => (json!({"width": 0, "height": 0}), vec![]),
+                })
+            }
+            "get_stack_state" => Ok((self.stack_json(&self.shared.lock().unwrap()), vec![])),
+            "save_stack" => self.save().map(|name| (json!({"file": name}), vec![])),
+            "clear_stack" => {
+                self.stop();
+                self.shared.lock().unwrap().live.clear();
+                Ok((json!(0), vec![]))
+            }
+            "poll_events" => Ok((json!(std::mem::take(&mut self.shared.lock().unwrap().events)), vec![])),
+            _ => Err(103),
+        };
+        let mut r = json!({"jsonrpc": "2.0", "method": method, "id": id});
+        match result {
+            Ok((v, events)) => {
+                r["code"] = json!(0);
+                r["result"] = v;
+                r["events"] = json!(events);
+            }
+            Err(code) => {
+                r["code"] = json!(code);
+                r["error"] = json!(match code {
+                    103 => "method not found",
+                    203 => "stack is already running",
+                    206 => "no stack to save",
+                    _ => "fail to operate",
+                });
+            }
+        }
+        r
+    }
+
+    fn start(&self, params: &Value) -> Result<Vec<Value>, i64> {
+        let target = params.get("target_name").and_then(Value::as_str).unwrap_or("Unknown").to_string();
+        if !valid_target(&target) {
+            return Err(207);
+        }
+        let exposure_ms = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(DEFAULT_EXPOSURE_MS);
+        if exposure_ms == 0 || exposure_ms > 600_000 {
+            return Err(207);
+        }
+        let hint = params.get("ra_dec").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
+        let identity = params.get("register").and_then(Value::as_str) == Some("identity");
+        {
+            let s = self.shared.lock().unwrap();
+            if s.working {
+                return Err(203);
+            }
+        }
+        // Stock's `restart` true starts a new stack; without it a stopped stack goes on from where it was.
+        let restart = params.get("restart").and_then(Value::as_bool).unwrap_or(true);
+        let mut source = (self.open)(exposure_ms * 1000, STOCK_GAIN).map_err(|_| 207i64)?;
+        let gain = freestar_camera::sensor::sensor_gain_for_stock(STOCK_GAIN).map_err(|_| 207i64)?;
+        {
+            let mut s = self.shared.lock().unwrap();
+            if restart || s.target != target {
+                s.live.clear();
+                s.first_stamp.clear();
+            }
+            s.target = target.clone();
+            s.working = true;
+            s.started = Some(Instant::now());
+            let ev = json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "frame_errcode": 0, "stacked_frame": s.live.stacked(),
+                            "dropped_frame": s.live.dropped(), "can_annotate": false});
+            s.events.push(ev);
+        }
+        let sub_dir = self.album.join("MyWorks").join(format!("{target}_sub"));
+        let (shared, solve) = (self.shared.clone(), self.solve.clone());
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let exposure_s = exposure_ms as f64 / 1000.0;
+        let handle = std::thread::spawn(move || {
+            while !flag.load(Ordering::SeqCst) {
+                let Ok(raw) = source() else { break };
+                let when = stamp(SystemTime::now());
+                // The sub-frame goes to the album as the stock imager's does, whether or not it stacks.
+                if std::fs::create_dir_all(&sub_dir).is_ok() {
+                    if let Ok(bytes) = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into() }) {
+                        // Two frames in one second (short exposures) get a counter on the name; a file is never overwritten.
+                        for k in 0..100 {
+                            let tail = if k == 0 { String::new() } else { format!("-{k}") };
+                            let name = format!("Light_{target}_{exposure_s:.1}s_{FILTER}_{when}{tail}.fit");
+                            if !matches!(freestar_camera::fits::write_new(&sub_dir.join(&name), &bytes), Err(CaptureError::Exists)) {
+                                break;
+                            }
+                        }
+                    }
+                }
+                let frame = solver_frame(&raw, exposure_s, gain, hint);
+                let outcome = {
+                    let mut solve = solve.lock().unwrap();
+                    let mut s = shared.lock().unwrap();
+                    if s.first_stamp.is_empty() {
+                        s.first_stamp = when.clone();
+                    }
+                    s.live.add(frame, |f| if identity { Ok(Pose { ra_deg: 0.0, dec_deg: 0.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 }) } else { solve(f, hint) })
+                };
+                let mut s = shared.lock().unwrap();
+                let (state, dropped_reason) = match outcome {
+                    Ok(Outcome::Stacked) => ("working", None),
+                    Ok(Outcome::Dropped(r)) => ("working", Some(r)),
+                    Err(_) => ("working", Some("size_mismatch")),
+                };
+                let ev = json!({"Event": "Stack", "state": state, "lapse_ms": s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
+                    "frame_errcode": 0, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
+                    "dropped_reason": dropped_reason});
+                s.events.push(ev);
+            }
+        });
+        *self.worker.lock().unwrap() = Some((stop, handle));
+        Ok(vec![json!({"Event": "Stack", "state": "working", "lapse_ms": 0})])
+    }
+
+    fn stop(&self) -> Vec<Value> {
+        let worker = self.worker.lock().unwrap().take();
+        if let Some((flag, handle)) = worker {
+            flag.store(true, Ordering::SeqCst);
+            let _ = handle.join();
+        }
+        let was_working = {
+            let mut s = self.shared.lock().unwrap();
+            std::mem::replace(&mut s.working, false)
+        };
+        if !was_working {
+            return vec![];
+        }
+        // A stopped stack with frames is saved, as stock's is: the stop event names the file.
+        let jpg = self.save().ok();
+        let s = self.shared.lock().unwrap();
+        let mut ev = json!({"Event": "Stack", "state": "cancel", "lapse_ms": s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
+            "frame_errcode": 0, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0});
+        if let Some(name) = jpg {
+            ev["file_name"] = json!(name);
+        }
+        drop(s);
+        self.shared.lock().unwrap().events.push(ev.clone());
+        vec![ev]
+    }
+
+    /// Writes the stack so far as `MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`; the name, relative to the album.
+    fn save(&self) -> Result<String, i64> {
+        let (snapshot, target, first) = {
+            let s = self.shared.lock().unwrap();
+            (s.live.snapshot(0.0, true), s.target.clone(), s.first_stamp.clone())
+        };
+        let (image, meta, _) = snapshot.ok_or(206i64)?;
+        let dir = self.album.join("MyWorks").join(&target);
+        std::fs::create_dir_all(&dir).map_err(|_| 208i64)?;
+        let name = format!("Stacked_{}_{target}_{:.1}s_{FILTER}_{first}.fit", meta.stack_count, meta.exposure_s);
+        match write_new(&dir.join(&name), &to_bytes(&image, &Meta { ..meta })) {
+            Ok(()) => {}
+            // The same stack saved twice with no new frame in between: the earlier file stands.
+            Err(StackError::Exists) => {}
+            Err(_) => return Err(208),
+        }
+        Ok(format!("MyWorks/{target}/{name}"))
+    }
+
+    pub fn shutdown(&self) {
+        self.stop();
+    }
+}
+
+/// Serves the control socket: one JSON request line per connection (`{"id","method","params"}`), one JSON reply line.
+#[cfg(unix)]
+pub fn serve_control(listener: &std::os::unix::net::UnixListener, svc: &StackService, stop: &AtomicBool) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let _ = listener.set_nonblocking(true);
+    while !stop.load(Ordering::SeqCst) {
+        match listener.accept() {
+            Ok((mut s, _)) => {
+                let _ = s.set_nonblocking(false);
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                let mut line = String::new();
+                let ok = s.try_clone().ok().map(|c| BufReader::new(c.take(4096)).read_line(&mut line).is_ok()).unwrap_or(false);
+                let reply = match serde_json::from_str::<Value>(line.trim()) {
+                    Ok(v) if ok => {
+                        let method = v.get("method").and_then(Value::as_str).unwrap_or("");
+                        svc.call(method, v.get("params").unwrap_or(&Value::Null), v.get("id").and_then(Value::as_u64).unwrap_or(0))
+                    }
+                    _ => json!({"jsonrpc": "2.0", "error": "bad request", "code": 100}),
+                };
+                let _ = writeln!(s, "{reply}");
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
+        }
+    }
+}

@@ -315,9 +315,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "freestar-camera"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+]
+
+[[package]]
 name = "freestar-imaging"
 version = "0.1.0"
 dependencies = [
+ "freestar-camera",
  "freestar-solver",
  "generator",
  "serde_json",

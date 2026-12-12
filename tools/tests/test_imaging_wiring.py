@@ -39,3 +39,10 @@ def test_the_crate_has_a_lockfile_and_a_target_ignore():
     crate = REPO / "daemons" / "imaging"
     assert (crate / "Cargo.lock").is_file()
     assert "target/" in (crate / ".gitignore").read_text()
+
+
+def test_stackd_is_installed_as_a_command_with_no_unit():
+    build = (OS / "build.sh").read_text()
+    assert re.search(r"install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-stackd\s*\\?\s*"
+                     r"\"\$1\"/usr/lib/freestar/freestar-stackd\s", build)
+    assert not list((OS / "overlay" / "etc" / "systemd" / "system").glob("freestar-stackd*"))

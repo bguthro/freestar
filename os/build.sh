@@ -123,6 +123,9 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
       # The stacking command: reads saved frames, writes to a directory the caller names; no unit, nothing enabled.
       install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-stack \
         "$1"/usr/lib/freestar/freestar-stack
+      # The live stack: grows a stack from the camera service's frames, saves it in the album; a command until the switch-over.
+      install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-stackd \
+        "$1"/usr/lib/freestar/freestar-stackd
       # olive-solve (Apache-2.0) wants its LICENSE and NOTICE with the binary; OpenNGC (CC BY-SA 4.0) its attribution.
       install -D -m 0644 /daemons/solver/licenses/olive-solve-LICENSE.md \
         "$1"/usr/share/doc/freestar-solver/LICENSE.md

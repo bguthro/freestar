@@ -9,3 +9,4 @@ pub mod live;
 pub mod pipeline;
 pub mod register;
 pub mod stack;
+pub mod stackd;
