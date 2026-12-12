@@ -5,17 +5,18 @@
 use std::process::ExitCode;
 
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH]";
+const USAGE: &str = "usage: freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH] [--metrics ADDR]";
 
 #[cfg(target_os = "linux")]
 fn main() -> ExitCode {
-    use freestar_camera::{service::serve, v4l2};
+    use freestar_camera::{service::serve_with_metrics, v4l2};
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
     let mut socket = PathBuf::from("/run/freestar/camera.sock");
     let mut node = PathBuf::from("/dev/video1");
     let mut subdev = PathBuf::from("/dev/v4l-subdev2");
+    let mut metrics: Option<String> = None;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -25,6 +26,13 @@ fn main() -> ExitCode {
                 eprintln!("{USAGE}");
                 return ExitCode::SUCCESS;
             }
+            "--metrics" => match it.next() {
+                Some(v) => metrics = Some(v.clone()),
+                None => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                }
+            },
             "--socket" | "--node" | "--subdev" => match value(&mut it) {
                 Some(p) => match a.as_str() {
                     "--socket" => socket = p,
@@ -68,7 +76,10 @@ fn main() -> ExitCode {
     let _ = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o660));
     v4l2::install_signal_handlers();
     let mut open = || v4l2::Camera::open(&node, &subdev);
-    serve(&listener, &mut open, &v4l2::interrupted);
+    let registry = freestar_telemetry::Registry::new();
+    freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-camerad");
+    let counters = freestar_camera::metrics::CameraMetrics::new(&registry);
+    serve_with_metrics(&listener, &mut open, &v4l2::interrupted, &counters);
     let _ = std::fs::remove_file(&socket);
     ExitCode::SUCCESS
 }

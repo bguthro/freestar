@@ -10,6 +10,7 @@ use crate::capture::capture;
 use crate::device::Device;
 use crate::error::CaptureError;
 use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
+use crate::metrics::CameraMetrics;
 use crate::sensor::{black_offset_for_gain, check_gain, exposure_lines, sensor_gain_for_stock, BLACK_OK_MAX_GAIN};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -116,7 +117,14 @@ pub fn handle<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, line
 
 /// Streams frames to `out` until it fails or `stop()`: a header line, then each frame as 16-bit little-endian words. The first
 /// frame the device gives is dropped. A failure before the header is a named reply; one after it closes the connection.
-fn run_stream<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, out: &mut UnixStream, exposure_us: u64, gain: u32, stop: &dyn Fn() -> bool) {
+fn run_stream<D: Device>(
+    open: &mut dyn FnMut() -> Result<D, CaptureError>,
+    out: &mut UnixStream,
+    exposure_us: u64,
+    gain: u32,
+    stop: &dyn Fn() -> bool,
+    metrics: Option<&CameraMetrics>,
+) {
     let begin = |dev: &mut D| -> Result<(), CaptureError> {
         dev.set_black_offset(black_offset_for_gain(gain));
         dev.set_controls(exposure_lines(exposure_us)?, gain)?;
@@ -138,9 +146,21 @@ fn run_stream<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, out:
     if writeln!(out, "{head}").is_ok() {
         let mut bytes = Vec::with_capacity(size);
         while !stop() {
-            let Ok(frame) = dev.next_frame() else { break };
-            if frame.width != SENSOR_WIDTH || frame.height != SENSOR_HEIGHT || frame.data.len() * 2 != size {
+            let began = std::time::Instant::now();
+            let Ok(frame) = dev.next_frame() else {
+                if let Some(m) = metrics {
+                    m.failed();
+                }
                 break;
+            };
+            if frame.width != SENSOR_WIDTH || frame.height != SENSOR_HEIGHT || frame.data.len() * 2 != size {
+                if let Some(m) = metrics {
+                    m.failed();
+                }
+                break;
+            }
+            if let Some(m) = metrics {
+                m.frame(began.elapsed());
             }
             bytes.clear();
             for w in &frame.data {
@@ -158,7 +178,7 @@ fn reply_failure(out: &mut UnixStream, e: CaptureError) {
     let _ = writeln!(out, "{}", failure(e).header);
 }
 
-fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut stream: UnixStream, stop: &dyn Fn() -> bool) {
+fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut stream: UnixStream, stop: &dyn Fn() -> bool, metrics: Option<&CameraMetrics>) {
     // The accepted stream must block (the listener is non-blocking); a client that sends nothing gives up after 5 s.
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -170,7 +190,7 @@ fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut s
     let reply = match read {
         Ok(n) if n > 0 && line.ends_with('\n') => {
             if let Ok(Request::Stream { exposure_us, gain }) = parse_request(line.trim()) {
-                return run_stream(open, &mut stream, exposure_us, gain, stop);
+                return run_stream(open, &mut stream, exposure_us, gain, stop, metrics);
             }
             handle(open, line.trim())
         }
@@ -182,10 +202,19 @@ fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut s
 
 /// Serves until `stop()` is true: one connection at a time, so two clients are answered in turn. Never logs a request.
 pub fn serve<D: Device>(listener: &UnixListener, open: &mut dyn FnMut() -> Result<D, CaptureError>, stop: &dyn Fn() -> bool) {
+    serve_inner(listener, open, stop, None);
+}
+
+/// `serve`, counting the stream's frames and failures in `metrics`.
+pub fn serve_with_metrics<D: Device>(listener: &UnixListener, open: &mut dyn FnMut() -> Result<D, CaptureError>, stop: &dyn Fn() -> bool, metrics: &CameraMetrics) {
+    serve_inner(listener, open, stop, Some(metrics));
+}
+
+fn serve_inner<D: Device>(listener: &UnixListener, open: &mut dyn FnMut() -> Result<D, CaptureError>, stop: &dyn Fn() -> bool, metrics: Option<&CameraMetrics>) {
     let _ = listener.set_nonblocking(true);
     while !stop() {
         match listener.accept() {
-            Ok((stream, _)) => serve_one(open, stream, stop),
+            Ok((stream, _)) => serve_one(open, stream, stop, metrics),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }

@@ -95,3 +95,49 @@ fn a_stream_delivers_frames_until_the_client_leaves_and_then_the_next_client_is_
     server.join().unwrap();
     std::fs::remove_file(&path).unwrap();
 }
+
+struct Dying(u16);
+impl Device for Dying {
+    fn set_controls(&mut self, _: u32, _: u32) -> Result<(), CaptureError> {
+        Ok(())
+    }
+    fn start(&mut self) -> Result<(), CaptureError> {
+        Ok(())
+    }
+    fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+        if self.0 == 0 {
+            return Err(CaptureError::NoNode);
+        }
+        self.0 -= 1;
+        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![7; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+    }
+    fn stop(&mut self) {}
+}
+
+#[test]
+fn frames_and_failures_are_counted() {
+    let path = std::env::temp_dir().join(format!("freestar-camerad-metrics-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let registry = freestar_telemetry::Registry::new();
+    let (stop2, reg2) = (stop.clone(), registry.clone());
+    let server = std::thread::spawn(move || {
+        let metrics = freestar_camera::metrics::CameraMetrics::new(&reg2);
+        // The device gives four frames then fails; the first is the warm-up the stream drops, so three are served.
+        let mut open = || Ok(Dying(4));
+        service::serve_with_metrics(&listener, &mut open, &|| stop2.load(Ordering::SeqCst), &metrics);
+    });
+    let mut s = client::Stream::open(&path, 10_000, 0, Duration::from_secs(10)).unwrap();
+    for _ in 0..3 {
+        s.next_frame().unwrap();
+    }
+    assert!(s.next_frame().is_err(), "the stream ends when the camera fails");
+    let text = registry.render();
+    assert!(text.contains("freestar_camera_frames_total{result=\"ok\"} 3\n"), "{text}");
+    assert!(text.contains("freestar_camera_frames_total{result=\"failed\"} 1\n"), "{text}");
+    assert!(text.contains("freestar_camera_capture_seconds_count 3\n"), "{text}");
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+    std::fs::remove_file(&path).unwrap();
+}

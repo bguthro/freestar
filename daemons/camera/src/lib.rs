@@ -6,6 +6,7 @@ pub mod device;
 pub mod error;
 pub mod fits;
 pub mod frame;
+pub mod metrics;
 pub mod sensor;
 pub mod view;
 pub mod service;
