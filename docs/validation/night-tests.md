@@ -47,4 +47,4 @@ field, 2 s frames, and seeded versus blind timing.
 
 ## Done
 
-(none yet)
+- Test 2, dense Milky Way field and a sparser one: 61 single 10 s frames solved 61 of 61, median RMS under 1 arcsec, 15 ms per solve, 2026-12-11. Details in `docs/validation/sky-night-2026-12-11.md`. Still open from test 2: 2 s frames from the stock path, and seeded versus blind timing.

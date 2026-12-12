@@ -53,3 +53,19 @@ Per the plan, nothing was tuned to make the numbers match.
 ## Not done
 
 Colour of a lit scene by eye; a stack on sky with no stock stack to compare with; resident memory on the unit.
+
+## After the fix (same day, commit c1c9e07)
+
+The clip now uses a floor measured from the first two frames (robust sigma of their difference) and starts at the fourth sample, with kappa
+3.5, and the channel medians are made equal. Same sub-frames, same unit, the comparison tool unchanged (OBSERVED):
+
+| stack | stacked | rejected samples | matched | median offset | SNR ours / stock | channel medians ours / stock |
+|---|---:|---:|---:|---:|---:|---|
+| `Stacked_7` | 7 | 0.03% | 176 | 0.24 px | 1.13 | 1149 each / 1228 to 1229 |
+| `Stacked_9` | 9 | 0.27% | 329 | 0.26 px | 0.99 | 994 each / 1082 to 1083 |
+| `Stacked_588` | 583 | 1.1% | 243 | 0.16 px | 0.78 | 1431 each / 1175 |
+
+Colour balance now matches in form (equal medians), rejection is a few tenths of a percent for short stacks, and short stacks are as clean
+as stock's. The 583-frame stack is still noisier than stock's (robust sigma 288, 268, 113 against 120, 111, 79) and brighter in the
+background (1431 against 1175), which is the sky gradient: stock probably subtracts a background model and we do not. The five frames that
+did not solve from the header hint remain skipped. Not tuned further.
