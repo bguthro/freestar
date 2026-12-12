@@ -42,6 +42,8 @@ pub struct Header {
     pub pixel_um: Option<f64>,
     /// `EXPTIME`, seconds.
     pub exptime_s: Option<f64>,
+    /// `GAIN`, the sensor gain setting (stock writes 0 to 240).
+    pub gain: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -123,6 +125,7 @@ fn parse(bytes: &[u8]) -> Result<Frame, FitsError> {
             "FOCALLEN" => header.focal_mm = real(value()),
             "XPIXSZ" => header.pixel_um = real(value()),
             "EXPTIME" => header.exptime_s = real(value()),
+            "GAIN" => header.gain = int(value()).and_then(|g| u32::try_from(g).ok()),
             _ => {}
         }
     }
@@ -281,6 +284,7 @@ mod tests {
             card("FOCALLEN", "250.0"),
             card("XPIXSZ", "2.9"),
             card("EXPTIME", "10."),
+            card("GAIN", "80"),
         ]);
         let frame = read("keys.fit", &cards, &[0; 8]).unwrap();
         assert_eq!(frame.width, 4);
@@ -292,6 +296,7 @@ mod tests {
         assert_eq!(frame.header.focal_mm, Some(250.0));
         assert_eq!(frame.header.pixel_um, Some(2.9));
         assert_eq!(frame.header.exptime_s, Some(10.0));
+        assert_eq!(frame.header.gain, Some(80));
     }
 
     #[test]

@@ -1,1 +1,188 @@
-fn main() {}
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! `freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] FRAME...`
+//!
+//! Stacks saved Seestar sub-frames into stock's file shape and prints one JSON line. Exit 0 on a written stack, 1 when
+//! nothing could be stacked or the run was refused, 2 on a usage error or an unreadable tile index.
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use freestar_imaging::calibrate::Mosaic;
+use freestar_imaging::error::StackError;
+use freestar_imaging::fits;
+use freestar_imaging::pipeline::stack_with;
+use freestar_imaging::register::Pose;
+use freestar_solver::fits::read_frame;
+use freestar_solver::solve::{RunOptions, SolveReport, Solver};
+
+const USAGE: &str = "usage: freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] FRAME...";
+const DEFAULT_KAPPA: f32 = 3.0;
+
+#[derive(Debug, PartialEq)]
+struct Args {
+    out: PathBuf,
+    dark: Option<PathBuf>,
+    opts: RunOptions,
+    kappa: f32,
+    frames: Vec<PathBuf>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Command {
+    Help,
+    Run(Args),
+}
+
+fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String> {
+    let mut opts = RunOptions::default();
+    let (mut out, mut dark, mut kappa, mut frames) = (None, None, DEFAULT_KAPPA, Vec::new());
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(Command::Help),
+            "--out" => out = Some(PathBuf::from(value("--out")?)),
+            "--dark" => dark = Some(PathBuf::from(value("--dark")?)),
+            "--tiles" => opts.tiles_dir = PathBuf::from(value("--tiles")?),
+            "--hint" => opts.hint = Some(parse_hint(&value("--hint")?)?),
+            "--kappa" => {
+                kappa = value("--kappa")?.parse().ok().filter(|k: &f32| *k >= 1.0 && *k <= 20.0).ok_or("--kappa needs a number from 1 to 20")?;
+            }
+            "--" => frames.extend(args.by_ref().map(PathBuf::from)),
+            a if a.starts_with('-') && a.len() > 1 => return Err(format!("unknown option {a}")),
+            _ => frames.push(PathBuf::from(arg)),
+        }
+    }
+    let out = out.ok_or("--out is required")?;
+    if out.components().any(|c| c == std::path::Component::ParentDir) {
+        return Err("--out must not contain ..".into());
+    }
+    if frames.is_empty() {
+        return Err("no frames given".into());
+    }
+    Ok(Command::Run(Args { out, dark, opts, kappa, frames }))
+}
+
+fn parse_hint(s: &str) -> Result<(f64, f64), String> {
+    let bad = || "--hint needs RA,DEC in degrees".to_string();
+    let (ra, dec) = s.split_once(',').ok_or_else(bad)?;
+    let ra: f64 = ra.trim().parse().map_err(|_| bad())?;
+    let dec: f64 = dec.trim().parse().map_err(|_| bad())?;
+    if !(0.0..360.0).contains(&ra) || !(-90.0..=90.0).contains(&dec) {
+        return Err(bad());
+    }
+    Ok((ra, dec))
+}
+
+fn fail(reason: &str) -> ExitCode {
+    println!("{}", serde_json::json!({ "ok": false, "reason": reason }));
+    ExitCode::from(1)
+}
+
+fn main() -> ExitCode {
+    let args = match parse_args(std::env::args().skip(1)) {
+        Ok(Command::Run(a)) => a,
+        Ok(Command::Help) => {
+            println!("{USAGE}");
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => {
+            eprintln!("freestar-stack: {e}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    let mut solver = match Solver::new(&args.opts.tiles_dir) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("freestar-stack: {}: {e}", args.opts.tiles_dir.display());
+            return ExitCode::from(2);
+        }
+    };
+    let dark = match &args.dark {
+        None => None,
+        Some(p) => match read_frame(p) {
+            Ok(f) => Some(Mosaic { width: f.width, height: f.height, data: f.pixels }),
+            Err(_) => return fail(StackError::BadFits.reason()),
+        },
+    };
+    let started = Instant::now();
+    let inputs = args.frames.iter().map(|p| {
+        (p.display().to_string(), read_frame(p).map_err(|_| StackError::BadFits.reason()))
+    });
+    let result = stack_with(
+        inputs,
+        dark.as_ref(),
+        |frame| match solver.solve_frame(frame, &args.opts) {
+            SolveReport::Solved(s) => Ok(Pose::from(&s)),
+            SolveReport::Failed(f) => Err(f.reason),
+        },
+        args.kappa,
+    );
+    let stacked = match result {
+        Ok(s) => s,
+        Err(e) => return fail(e.reason()),
+    };
+    let name = file_name(&args.frames[0], stacked.stacked);
+    if std::fs::create_dir_all(&args.out).is_err() {
+        return fail(StackError::WriteFailed.reason());
+    }
+    let path = args.out.join(&name);
+    if let Err(e) = fits::write_new(&path, &fits::to_bytes(&stacked.image, &stacked.meta)) {
+        return fail(e.reason());
+    }
+    let skipped: Vec<_> = stacked.skipped.iter().map(|s| serde_json::json!({ "file": s.file, "reason": s.reason })).collect();
+    println!(
+        "{}",
+        serde_json::json!({
+            "ok": true,
+            "file": path.display().to_string(),
+            "stacked": stacked.stacked,
+            "rejected_px": stacked.counts.rejected,
+            "skipped": skipped,
+            "t_ms": started.elapsed().as_secs_f64() * 1000.0,
+        })
+    );
+    ExitCode::SUCCESS
+}
+
+/// `Stacked_<n>_<first frame's name without its Light_ prefix and extension>.fit`.
+fn file_name(first: &Path, n: u32) -> String {
+    let stem = first.file_stem().and_then(|s| s.to_str()).unwrap_or("frame");
+    let stem = stem.strip_prefix("Light_").unwrap_or(stem);
+    format!("Stacked_{n}_{stem}.fit")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(a: &[&str]) -> Result<Command, String> {
+        parse_args(a.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn a_full_command_line_parses() {
+        let Ok(Command::Run(a)) = parse(&["--out", "o", "--dark", "d.fit", "--kappa", "2.5", "--hint", "10,-5", "a.fit", "b.fit"]) else {
+            panic!("did not parse")
+        };
+        assert_eq!((a.out, a.dark, a.kappa, a.frames.len()), (PathBuf::from("o"), Some(PathBuf::from("d.fit")), 2.5, 2));
+        assert_eq!(a.opts.hint, Some((10.0, -5.0)));
+    }
+
+    #[test]
+    fn usage_errors() {
+        assert!(parse(&["a.fit"]).is_err(), "--out is required");
+        assert!(parse(&["--out", "o"]).is_err(), "no frames");
+        assert!(parse(&["--out", "../o", "a.fit"]).is_err(), "no ..");
+        assert!(parse(&["--out", "o", "--kappa", "0.5", "a.fit"]).is_err());
+        assert!(parse(&["--out", "o", "--bogus", "a.fit"]).is_err());
+        assert_eq!(parse(&["-h"]), Ok(Command::Help));
+    }
+
+    #[test]
+    fn the_output_name_keeps_the_first_frames_stamp() {
+        let n = file_name(Path::new("/x/Light_Unknown_10.0s_IRCUT_20261208-211825.fit"), 7);
+        assert_eq!(n, "Stacked_7_Unknown_10.0s_IRCUT_20261208-211825.fit");
+    }
+}
