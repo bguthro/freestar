@@ -16,7 +16,7 @@ in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main
 | [`front/`](front/README.md) | the imager's signed handshake and `rpc1` encryption on 4700 (relays to the stock imager) | TCP 4705 (outside 4700 redirected to it) | built, host-tested, not on the unit |
 | [`system/`](system/README.md) | the imager's system methods that Freestar answers or refuses (stage 1; fed by the front) | TCP 4706, loopback only | built and host-tested (getters, time, `set_setting` write-through), in the image as `freestar-system.service`, not on the unit |
 | [`solver/`](solver/README.md) | `freestar-solved` on loopback 4750 (JSON lines), and the command `freestar-solve`: plate-solve saved frames against tiles in `/boot/Image/freestar/solver/` | none | both are on the unit (0.3.1-236) |
-| [`camera/`](camera/README.md) | the command `freestar-capture`: raw frames from the IMX462 through the open drivers, as stock-format FITS (run by hand with the stock world stopped; not a service) | none | built and host-tested; not yet run on the unit |
+| [`camera/`](camera/README.md) | the command `freestar-capture`: raw frames from the IMX462 through the open drivers, as stock-format FITS (run by hand with the stock world stopped; not a service) | none | built and host-tested; run on the unit 2026-12-11 (bias, darks to 10 s; `docs/validation/camera-on-unit.md`) |
 
 `freestar-system.service` starts after the stock world and sends READY only once it has seeded its write-through
 values from the stock imager. The front `Wants=` it without waiting for it, and sends every method to the stock

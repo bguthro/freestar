@@ -25,6 +25,23 @@ pub fn rotate_cw(frame: &RawFrame) -> RawFrame {
     RawFrame { width: frame.height, height: frame.width, data }
 }
 
+/// Unpacks one row of the driver's compact 12-bit memory mode: two pixels in three bytes, least significant bits first
+/// (pixel 0 = byte 0 and the low nibble of byte 1; pixel 1 = the high nibble of byte 1 and byte 2). Each value is shifted left
+/// by 4 into 16 bits, as stock saves them. `row` holds at least `width * 3 / 2` bytes.
+pub fn unpack_compact12(row: &[u8], width: usize) -> Vec<u16> {
+    let mut out = Vec::with_capacity(width);
+    for i in 0..width {
+        let b = (i / 2) * 3;
+        let v = if i % 2 == 0 {
+            row[b] as u16 | ((row[b + 1] as u16 & 0x0f) << 8)
+        } else {
+            (row[b + 1] as u16 >> 4) | ((row[b + 2] as u16) << 4)
+        };
+        out.push(v << 4);
+    }
+    out
+}
+
 /// The mean of the pixel values.
 pub fn mean(frame: &RawFrame) -> f64 {
     if frame.data.is_empty() {
@@ -65,6 +82,16 @@ mod tests {
         let f = RawFrame { width: 4, height: 2, data: (0..8).collect() };
         let r = rotate_cw(&rotate_cw(&rotate_cw(&rotate_cw(&f))));
         assert_eq!(r, f);
+    }
+
+    #[test]
+    fn compact_12_bit_unpacks_two_pixels_from_three_bytes_shifted_by_4() {
+        // 0x12 0x34 0x56: pixel 0 = 0x412, pixel 1 = 0x563.
+        assert_eq!(unpack_compact12(&[0x12, 0x34, 0x56], 2), vec![0x4120, 0x5630]);
+        // The 12-bit maximum and zero.
+        assert_eq!(unpack_compact12(&[0xff, 0xff, 0xff, 0, 0, 0], 4), vec![0xfff0, 0xfff0, 0, 0]);
+        // A row longer than the data (the driver pads rows) is only read up to `width` pixels.
+        assert_eq!(unpack_compact12(&[0x1e, 0, 0, 0xaa, 0xaa, 0xaa], 2), vec![0x01e0, 0]);
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use crate::device::Device;
 use crate::error::CaptureError;
-use crate::frame::{RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
+use crate::frame::{unpack_compact12, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use crate::sensor::vblank_for;
 use std::ffi::CString;
 use std::os::raw::{c_int, c_ulong, c_void};
@@ -18,7 +18,7 @@ const BUFFERS: u32 = 3;
 const MAX_PLANES: usize = 8;
 
 const CID_EXPOSURE: u32 = 0x0098_0911;
-const CID_ANALOGUE_GAIN: u32 = 0x009a_0909;
+const CID_ANALOGUE_GAIN: u32 = 0x009e_0903; // V4L2_CID_IMAGE_SOURCE_CLASS_BASE (0x009e0900) + 3
 const CID_VBLANK: u32 = 0x009e_0901;
 
 /// Set by a SIGINT or SIGTERM handler; the frame wait gives up when it is set, and the camera's drop stops the stream.
@@ -148,7 +148,11 @@ fn ioctl<T>(fd: c_int, request: c_ulong, arg: &mut T) -> Result<(), CaptureError
         if r >= 0 {
             return Ok(());
         }
-        if std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::EINTR) {
+            if std::env::var_os("FREESTAR_CAPTURE_DEBUG").is_some() {
+                eprintln!("ioctl {request:#010x} failed: {err}");
+            }
             return Err(CaptureError::CaptureFailed);
         }
         if INTERRUPTED.load(Ordering::SeqCst) {
@@ -169,6 +173,8 @@ pub struct Camera {
     maps: Vec<Mapped>,
     streaming: bool,
     stride: usize,
+    /// The driver's compact memory mode: 12-bit pixels packed two in three bytes (the default on this chip), not 16-bit words.
+    compact: bool,
     wait_ms: c_int,
 }
 
@@ -193,7 +199,7 @@ impl Camera {
                 return Err(e);
             }
         };
-        let mut cam = Camera { video, subdev: sub, maps: Vec::new(), streaming: false, stride: 0, wait_ms: 10_000 };
+        let mut cam = Camera { video, subdev: sub, maps: Vec::new(), streaming: false, stride: 0, compact: false, wait_ms: 10_000 };
         cam.set_format()?;
         Ok(cam)
     }
@@ -208,12 +214,22 @@ impl Camera {
         f.fmt.pix_mp.num_planes = 1;
         ioctl(self.video, VIDIOC_S_FMT, &mut f)?;
         let p = unsafe { f.fmt.pix_mp };
+        if std::env::var_os("FREESTAR_CAPTURE_DEBUG").is_some() {
+            eprintln!(
+                "S_FMT gave {}x{} fourcc {:#010x} planes {} bytesperline {} sizeimage {}",
+                p.width, p.height, p.pixelformat, p.num_planes, p.plane_fmt[0].bytesperline, p.plane_fmt[0].sizeimage
+            );
+        }
         if p.width != SENSOR_WIDTH || p.height != SENSOR_HEIGHT || p.pixelformat != PIX_FMT_SRGGB12 || p.num_planes != 1 {
             return Err(CaptureError::BadFormat);
         }
         let stride = p.plane_fmt[0].bytesperline as usize;
-        self.stride = if stride == 0 { SENSOR_WIDTH as usize * 2 } else { stride };
-        if self.stride < SENSOR_WIDTH as usize * 2 {
+        let word = SENSOR_WIDTH as usize * 2; // 16-bit words
+        let packed = SENSOR_WIDTH as usize * 3 / 2; // compact 12-bit
+        self.stride = if stride == 0 { word } else { stride };
+        // A row at least as long as the 16-bit row is word mode; one that holds the packed row but not the word row is compact.
+        self.compact = self.stride < word;
+        if self.stride < packed {
             return Err(CaptureError::BadFormat);
         }
         Ok(())
@@ -221,7 +237,11 @@ impl Camera {
 
     fn set_control(&mut self, id: u32, value: i32) -> Result<(), CaptureError> {
         let mut c = Control { id, value };
-        ioctl(self.subdev, VIDIOC_S_CTRL, &mut c)
+        let r = ioctl(self.subdev, VIDIOC_S_CTRL, &mut c);
+        if r.is_err() && std::env::var_os("FREESTAR_CAPTURE_DEBUG").is_some() {
+            eprintln!("control {id:#010x} = {value} refused");
+        }
+        r
     }
 
     fn buffer(index: u32, planes: &mut [Plane; MAX_PLANES]) -> Buffer {
@@ -297,6 +317,9 @@ impl Device for Camera {
                 break;
             }
             if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                if std::env::var_os("FREESTAR_CAPTURE_DEBUG").is_some() {
+                    eprintln!("no frame within {} ms (poll {r})", self.wait_ms);
+                }
                 return Err(CaptureError::CaptureFailed);
             }
         }
@@ -305,7 +328,8 @@ impl Device for Camera {
         ioctl(self.video, VIDIOC_DQBUF, &mut b)?;
         let index = b.index as usize;
         let used = planes[0].bytesused as usize;
-        let need = self.stride * (SENSOR_HEIGHT as usize - 1) + SENSOR_WIDTH as usize * 2;
+        let row_bytes = if self.compact { SENSOR_WIDTH as usize * 3 / 2 } else { SENSOR_WIDTH as usize * 2 };
+        let need = self.stride * (SENSOR_HEIGHT as usize - 1) + row_bytes;
         let map = self.maps.get(index).ok_or(CaptureError::CaptureFailed)?;
         let frame = if used < need || map.len < need {
             Err(CaptureError::BadFormat)
@@ -313,8 +337,12 @@ impl Device for Camera {
             let bytes = unsafe { std::slice::from_raw_parts(map.ptr as *const u8, map.len) };
             let mut data = Vec::with_capacity((SENSOR_WIDTH * SENSOR_HEIGHT) as usize);
             for y in 0..SENSOR_HEIGHT as usize {
-                let row = &bytes[y * self.stride..y * self.stride + SENSOR_WIDTH as usize * 2];
-                data.extend(row.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])));
+                let row = &bytes[y * self.stride..y * self.stride + row_bytes];
+                if self.compact {
+                    data.extend(unpack_compact12(row, SENSOR_WIDTH as usize));
+                } else {
+                    data.extend(row.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])));
+                }
             }
             Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
         };
@@ -364,6 +392,14 @@ mod tests {
         assert_eq!(VIDIOC_STREAMON, 0x4004_5612);
         assert_eq!(VIDIOC_STREAMOFF, 0x4004_5613);
         assert_eq!(VIDIOC_S_CTRL, 0xc008_561c);
+    }
+
+    #[test]
+    fn control_ids_follow_the_v4l2_class_bases() {
+        // V4L2_CID_BASE + 17, and the image-source class (0x009e0900) + 1 and + 3.
+        assert_eq!(CID_EXPOSURE, 0x0098_0900 + 17);
+        assert_eq!(CID_VBLANK, 0x009e_0900 + 1);
+        assert_eq!(CID_ANALOGUE_GAIN, 0x009e_0900 + 3);
     }
 
     #[test]
