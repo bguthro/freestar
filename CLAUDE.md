@@ -1,0 +1,86 @@
+# Freestar: instructions for AI agents
+
+Freestar is an open OS for the ZWO Seestar S50 (Rockchip RV1126, armv7). It boots beside the stock system and replaces ZWO's closed
+userland piece by piece, behind a front that keeps the phone app working. Read `docs/STATUS.md` first: it is the one-page map of
+what is done, in progress and blocked.
+
+## Where to read
+
+| You need | Read |
+|---|---|
+| Current state, installed release, what is blocked | `docs/STATUS.md` |
+| Intent, goals, hardware facts, recovery model, roadmap | `docs/superpowers/specs/2026-11-13-freestar-design.md` |
+| A component's design | `docs/superpowers/specs/<date>-<topic>-design.md` (one per daemon: camera, solver, guider, front, updater, ...) |
+| How a piece is being built | `docs/superpowers/plans/<date>-<topic>.md`. The imaging plan is `2026-12-11-imaging-stage4.md`; it has the phase table (4a to 4z). |
+| Evidence that something works on the real unit | `docs/validation/*-on-unit.md` |
+| Stock behaviour we must match (protocols, methods, files) | `docs/validation/` (`image-socket-4800.md`, `imager-anatomy.md`, `guider-reference.md`, ...) and `docs/research/stock-host-contract.md` |
+| Hardware and driver specs | `docs/CAMERA_SPEC.md`, `docs/specs/drivers/` |
+| Anything decided "not now" | `docs/research/deferred.md` |
+| Building and releasing the OS | `os/README.md`, `daemons/README.md`, `tools/README.md` |
+
+Specs say what and why; plans say the order and the tests; validation notes say what was actually seen on the unit. When they
+disagree, the validation note (real evidence) wins over the plan, and the spec wins over the plan.
+
+## Layout
+
+- `daemons/<name>/`: one Rust crate per daemon (`camera`, `imaging`, `solver`, `guider`, `front`, `fileserver`, `image-filer`,
+  `discovery`, `updater`, `system`, `sdnotify`, `seestar-crypto`). Cross-built for `armv7-unknown-linux-gnueabihf`.
+- `drivers/zwo/`: open kernel drivers. `os/`: the root image build (`os/build.sh`), overlay and the signed-update tooling in `os/update/`.
+- `tools/`: Python (uv) tooling and the repo's wiring tests (`tools/tests/`).
+
+## Workflow: use the superpowers skills
+
+This project is developed with the `superpowers` plugin. Invoke the skill before acting; do not skip it because a task looks small.
+
+- New feature or behaviour: `superpowers:brainstorming`, then a design doc in `docs/superpowers/specs/`, then `superpowers:writing-plans`
+  into `docs/superpowers/plans/`. Name files `YYYY-MM-DD-<topic>[-design].md`.
+- Executing a plan: `superpowers:executing-plans` (inline) or `superpowers:subagent-driven-development`. **Do not spawn
+  subagents unless the owner asks.**
+- Code: `superpowers:test-driven-development` (write the test, watch it fail, then implement). Bugs: `superpowers:systematic-debugging`.
+- Before saying anything is done, fixed or passing: `superpowers:verification-before-completion`. Run the command and read the output.
+- Finishing: `superpowers:finishing-a-development-branch`. Review: `superpowers:requesting-code-review`.
+
+## MCP tools
+
+- `rea` (reverse engineering): used for stock binaries, to learn names, counts and tables. See the clean-room rules below.
+- `seestar`: drives the scope through the stock imager. Its safety skill applies to every slew, park, reboot or shutdown: confirm first.
+- Prefer a tool's own dedicated read/search function over shell where one fits.
+
+## Conventions
+
+- **Commit and push straight to `main`.** No feature branches. Every commit ends with these trailers:
+  `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` and `Claude-Session: <the session URL you were given>`.
+- **Keep `docs/STATUS.md` current.** Any commit that finishes, proves or defers a stage or phase updates the matching row, the
+  "Last updated" date, the installed-release line and the blocked-on list.
+- **Every deferral goes in `docs/research/deferred.md`** with the date, the reason and where it is picked up.
+- **A release comes from a clean tree.** Build with `os/build.sh out/p2 out/os` (10+ minutes; run it in the background and log
+  to a file), package with `os/update/freestar-release build --zimage out/p3i/zImage ...`, verify, then
+  `os/update/freestar-upload <unit> <pkg>.iscope.sign`. Always package with `out/p3i/zImage` (p2i boots to stock and defeats rollback).
+- **No apostrophes in `os/build.sh` comments.** The script is passed quoted to mmdebstrap, and one apostrophe breaks the build.
+- Rust: `cargo test` and `cargo clippy --all-targets -- -D warnings` clean per crate before committing. Python: `uv run pytest` in `tools/`.
+- Don't log request or reply bodies. Don't commit build output (`out/`), keys or captured frames.
+- macOS shell: `sed -i ''`; use Python for multi-line edits; use `/bin/ls` or `find` when ls output is parsed (ls is aliased with colour).
+  zsh aborts a `&&` chain on an unmatched glob, so quote remote globs and never put destructive cleanup after a chain that may have failed.
+- Never `pkill -f` with a self-matching pattern; stop only processes you started, by exact pid.
+- Use the session scratchpad for temp files, not `/tmp` or the repo.
+
+## Hard limits
+
+- **The owner's observing site is private.** It lives only in the unit's `guider.json` and in the frames' FITS `SITELAT`/`SITELONG`.
+  It never goes in the repo, logs, reports, fixtures or commits. Mount RA/Dec and public sky-target coordinates are fine.
+- **Clean room.** No ZWO binaries, scripts or captures are committed. Decompiled output is read for names, counts and tables only.
+  Never suggest asking ZWO for source.
+- **Never use the Seestar app** to update the scope (it forces a firmware upgrade). **Never upload to port 4350 on a stock boot.**
+- **Freestar daemons run only under a Freestar boot.** No camera module load or unload at runtime (it hung the unit once).
+- **No slews indoors, and never toward or near the Sun.** Never send `popen` or `format_emmc`.
+- **strace and camera traces only in a window the owner has approved** (strace kills the stock imager's compass thread).
+- `~/dev/seestar_private_key.pem` is never committed. Nothing is sent to an external service without the owner's approval.
+- Hardware-in-the-loop: the owner has given standing permission to install a release on the scope and test it, one release at a time,
+  within the limits above. "Deploy" means build, install and test on the scope.
+
+## Testing on the unit
+
+The stock imager owns the camera. To test a Freestar daemon: close the wheel (`set_wheel_position "[0]"` via `/home/pi/rpc.py`), stop
+`freestar-stock-world`, start `freestar-camerad` and then the daemon under `sudo nohup`, drive its control socket, kill both by pid,
+start `freestar-stock-world`, wait for `test_connection` to answer, reopen the wheel (`[1]`), and remove the test files
+(they are root-owned, so use `sudo rm` on the exact test directory only). Record what you saw in the matching `docs/validation/*-on-unit.md`.
