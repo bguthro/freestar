@@ -47,6 +47,26 @@ Release `0.3.1-253-g753692a` (deployed 2026-12-11, self-confirmed) carries `/usr
 binary took two bias frames (mean 470.3 and 470.4, the same as the test build); the stock world was started again and `test_connection`
 is answered on 4700 with all six Freestar and stock units active. The solver was not changed in this release and was not re-run.
 
+## Stage 4b: the camera service and the black level (2026-12-12, release 0.3.1-270-g386471f)
+
+`freestar-camerad` (a command, like `freestar-capture`) ran on the unit with the stock world stopped and the wheel closed. Two clients in turn on
+the real sensor were answered (each a 10 ms frame at gain 0: median 464, robust sigma 23.7; 3.3 s for both). The camera is opened for each
+request and released after it. The stock world was started again afterwards.
+
+**Black level against gain.** Sweeping `ANALOGUE_GAIN` with the wheel closed (10 ms, median of a frame): the median is 464 up to gain 30 and then
+falls: 448 at 40, 416 at 60, 352 at 80, 208 at 100, then 16 (the floor) from 120. The fall is the same for any `cam_s_off` setting (the driver's
+black level, 16 counts a unit, default 30), so raising `cam_s_off` by the fall holds the pedestal. Measured fall in black-level units, with
+`cam_s_off` at 200: 35: 1, 50: 2, 60: 3, 70: 5, 80: 7, 90: 11, 100: 16, 110: 23, 120: 33, 130: 47, 140: 67, 150: 95. Above 150 the correction fails
+(at 160 the median stays near 1000 whatever the setting; from 170 it is at the floor): the sensor is in another regime and the camera service
+reports `black_ok: false` there.
+
+`sensor::black_offset_for_gain` holds that table; the camera writes it to `cam_s_off` before each capture and puts 30 back when it is released.
+With it, the median reads 464 at gains 0, 30, 60, 80, 100, 120, 140 and 150 (448 at one of two frames at 80). Noise rises with gain as expected
+(robust sigma 71 at 60, 237 at 100, 451 at 120, 664 at 140). `cam_s_off` is write-only, so the restore to 30 was not read back; the next
+capture at gain 0 and the stock world's start were normal.
+
+**Not found:** the stock gain table. Only stock 80 is mapped (to our gain 2); other stock values are refused as `unmapped_gain`.
+
 ## Not done
 
 Exposures past 10 s; gain above 80; a stack of many darks against a stock master; a lit (star) frame, to check the Bayer order by eye;

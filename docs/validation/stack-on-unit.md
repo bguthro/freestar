@@ -69,3 +69,25 @@ Colour balance now matches in form (equal medians), rejection is a few tenths of
 as stock's. The 583-frame stack is still noisier than stock's (robust sigma 288, 268, 113 against 120, 111, 79) and brighter in the
 background (1431 against 1175), which is the sky gradient: stock probably subtracts a background model and we do not. The five frames that
 did not solve from the header hint remain skipped. Not tuned further.
+
+
+## Gradient subtraction, crop and the rotation-aware comparison (2026-12-12)
+
+The Double Cluster field, was stacked on the unit with the new build: the 40 stock sub-frames of
+`DoubleCluster_sub`, `--hint` at the cluster, against stock's own 36-frame stack of the same night. The reference frames differ and the field
+rotated, so the plain comparison matches only 23 stars (offset 1.7 px, meaningless). The aligned comparison finds the rigid fit between them:
+
+| | ours with gradient | ours without | stock |
+|---|---|---|---|
+| frames | 40 | 40 | 36 |
+| rotation to stock's frame | 3.88 degrees | 3.88 | |
+| stars matched after the fit | 159 | 155 | |
+| residual after the fit, median | 0.17 px | 0.18 px | |
+| plane sigma (R, G, B) | 8.9, 10.4, 8.9 | 8.9, 10.4, 8.9 | 8.9, 8.9, 8.9 |
+| plane medians | 699, 699, 699 | 699, 699, 699 | 704, 701, 708 |
+| star SNR ratio, ours / stock | 0.51 | 0.54 | |
+
+The background noise now equals stock's (the 583-frame set before had 2 to 3 times stock's sigma). Registration is within 0.2 px. The star SNR is
+about half of stock's, with or without the gradient step (the gradient made no difference on this field, which has little gradient), so it is not the
+background: it is the star flux (blurring from the bilinear resampling and debayer, or the aperture), still to be found. `--crop` wrote a 3 MB
+file (smaller shape, as designed) that the comparison does not compare.
