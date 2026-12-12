@@ -110,3 +110,19 @@ matched after the rigid fit):
   2 px up from 0.59 to 0.71) but raises the noise, and the signal-to-noise on mid stars falls from 0.54 to 0.35 (12 frames). Bilinear stays the default.
 - **Left:** our stars are about 20% fainter in aperture flux than stock's (blur from the bilinear debayer and warp). Not worth a bicubic warp
   until a stack is shown to lack depth; recorded in the deferred list.
+
+## The live stack on the unit (stage 4d)
+
+`freestar-stackd` run on the unit (cross-built, with `freestar-camerad`, stock world stopped, wheel closed, album redirected to
+a scratch directory, `--album`): a 2 s exposure, `register: identity` (no solve, since the scene is dark), a 32 s run.
+
+- `iscope_start_stack` returned 0; `get_stack_state` counted 2, 6, 9, 12, 15 frames at 7 to 34 s (a 2 s exposure plus the
+  0.5 s camera open and the stacking, about 2.2 s a frame); 0 dropped.
+- `save_stack` mid-run wrote `MyWorks/IndoorDark/Stacked_15_IndoorDark_2.0s_IRCUT_<stamp>.fit`; `iscope_stop_stack` wrote the
+  16-frame one and its `cancel` event carried the file name. `get_stack_info` went from 0 by 0 to 1080 by 1920.
+- The stack FITS: `NAXIS3` 3, `STACKCNT` 16, `EXPTIME` 2, `TOTALEXP` 32, `CREATOR` Freestar stack, no site keys. Plane medians
+  470, robust sigma 2.97 against 16.8 for one raw frame (16 frames, 1/sqrt(16) gives 4.2; the debayer smooths more).
+- The sub-frames (`MyWorks/IndoorDark_sub/Light_..._2.0s_IRCUT_<stamp>.fit`, GRBG, 4,150,080 bytes) are all there, 16.
+- The 18 events polled were `working` (start), one per frame, then `cancel`.
+
+Not yet run: a stack with real solving on sky (needs a clear night), the app showing the stack.
