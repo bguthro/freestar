@@ -23,11 +23,13 @@ pub struct ViewService {
     open: Opener,
     clock: Instant,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
+    /// Events with no request to ride on (a camera failure); `poll_events` hands them out once.
+    pending: Arc<Mutex<Vec<Value>>>,
 }
 
 impl ViewService {
     pub fn new(hub: Arc<Hub>, open: Opener) -> ViewService {
-        ViewService { hub, view: Arc::new(Mutex::new(View::default())), open, clock: Instant::now(), worker: Mutex::new(None) }
+        ViewService { hub, view: Arc::new(Mutex::new(View::default())), open, clock: Instant::now(), worker: Mutex::new(None), pending: Arc::default() }
     }
 
     fn now_ms(&self) -> u64 {
@@ -42,6 +44,7 @@ impl ViewService {
                 Err((_, code)) => (Value::Null, code, vec![]),
             },
             "iscope_stop_view" => (json!(0), 0, self.stop()),
+            "poll_events" => (json!(std::mem::take(&mut *self.pending.lock().unwrap())), 0, vec![]),
             "get_view_state" => (self.view.lock().unwrap().json(self.now_ms()), 0, vec![]),
             _ => (Value::Null, 103, vec![]),
         };
@@ -70,11 +73,17 @@ impl ViewService {
         let events = guard.start(self.now_ms()).ok_or(("already_working", 203))?;
         drop(guard);
         let stop = Arc::new(AtomicBool::new(false));
-        let (hub, view, flag) = (self.hub.clone(), self.view.clone(), stop.clone());
+        let (hub, view, flag, pending) = (self.hub.clone(), self.view.clone(), stop.clone(), self.pending.clone());
         let clock = self.clock;
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
-                let Ok(raw) = source() else { break };
+                let Ok(raw) = source() else {
+                    if !flag.load(Ordering::SeqCst) {
+                        let events = view.lock().unwrap().fail(clock.elapsed().as_millis() as u64);
+                        pending.lock().unwrap().extend(events);
+                    }
+                    break;
+                };
                 let turned = rotate_cw(&raw);
                 hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data }));
                 view.lock().unwrap().frame(clock.elapsed().as_millis() as u64);
@@ -169,6 +178,32 @@ mod tests {
         assert_eq!(svc.call("iscope_start_view", &json!({"mode": "star"}), 2)["code"], 0);
         assert_eq!(svc.call("iscope_start_view", &json!({"mode": "star"}), 3)["code"], 203);
         assert_eq!(svc.call("nope", &json!({}), 4)["code"], 103);
+        svc.shutdown();
+    }
+
+    #[test]
+    fn a_camera_that_dies_mid_view_fails_the_view_and_the_event_is_polled_once() {
+        let open: Opener = Box::new(move || {
+            let mut left = 2;
+            Ok(Box::new(move || {
+                if left == 0 {
+                    return Err(CaptureError::NoNode);
+                }
+                left -= 1;
+                Ok(RawFrame { width: 1920, height: 1080, data: vec![500; 1920 * 1080] })
+            }))
+        });
+        let svc = ViewService::new(Arc::new(Hub::default()), open);
+        assert_eq!(svc.call("iscope_start_view", &json!({}), 1)["code"], 0);
+        let t = Instant::now();
+        while svc.call("get_view_state", &json!({}), 2)["result"]["View"]["state"] != "fail" {
+            assert!(t.elapsed().as_secs() < 20, "the view never failed");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let ev = svc.call("poll_events", &json!({}), 3)["result"].clone();
+        assert_eq!(ev.as_array().unwrap().iter().map(|e| e["state"].clone()).collect::<Vec<_>>(), vec![json!("fail"), json!("fail")]);
+        assert_eq!(svc.call("poll_events", &json!({}), 4)["result"], json!([]));
+        assert_eq!(svc.call("iscope_start_view", &json!({}), 5)["code"], 0, "a failed view can be started again");
         svc.shutdown();
     }
 

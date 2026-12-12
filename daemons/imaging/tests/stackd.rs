@@ -174,3 +174,34 @@ fn a_single_exposure_is_saved_and_a_dark_run_can_be_stopped() {
     assert_eq!(svc.call("start_single_expose", &json!({"exposure_ms": 0}), 4)["code"], 207);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_camera_that_dies_mid_stack_fails_the_stack_and_keeps_what_it_has() {
+    let dir = album("die");
+    let open: Opener = Box::new(|_, _| {
+        let mut left = 2;
+        let source: Source = Box::new(move || {
+            if left == 0 {
+                return Err(freestar_camera::error::CaptureError::NoNode);
+            }
+            left -= 1;
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        });
+        Ok(source)
+    });
+    let svc = StackService::new(dir.clone(), open, solved());
+    svc.call("iscope_start_stack", &json!({"target_name": "Die", "exposure_ms": 10}), 1);
+    let t = Instant::now();
+    while svc.call("get_stack_state", &json!({}), 2)["result"]["state"] != "fail" {
+        assert!(t.elapsed() < Duration::from_secs(60), "never failed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let st = svc.call("get_stack_state", &json!({}), 3)["result"].clone();
+    assert_eq!(st["stacked_frame"], 2);
+    let ev = wait_event(&svc, "Stack", "fail");
+    assert_eq!(ev["code"], 207);
+    assert_eq!(svc.call("save_stack", &json!({}), 4)["code"], 0, "what was stacked can still be saved");
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "Die", "exposure_ms": 10, "restart": false}), 5)["code"], 0, "and a new start is allowed");
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

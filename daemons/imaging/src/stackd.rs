@@ -44,6 +44,8 @@ struct Shared {
     events: Vec<Value>,
     /// What the worker is doing: `stack`, `dark` or `exposure`.
     job: &'static str,
+    /// The camera failed under the running stack: `working` is false and the state reads `fail` until the next start.
+    failed: bool,
     /// The master dark in use by the stack: its name relative to the album.
     dark_name: Option<String>,
 }
@@ -119,6 +121,7 @@ impl StackService {
             first_stamp: String::new(),
             events: vec![],
             job: "stack",
+            failed: false,
             dark_name: None,
         };
         StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Box::new(sensor_temperature) }
@@ -126,7 +129,7 @@ impl StackService {
 
     fn stack_json(&self, s: &Shared) -> Value {
         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
-        json!({"state": if s.working { "working" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
+        json!({"state": if s.working { "working" } else if s.failed { "fail" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
                "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
                "dark": s.dark_name})
     }
@@ -213,6 +216,7 @@ impl StackService {
                 s.live.set_dark(dark.map(|(_, m)| m));
             }
             s.job = "stack";
+            s.failed = false;
             s.target = target.clone();
             s.working = true;
             s.started = Some(Instant::now());
@@ -227,7 +231,18 @@ impl StackService {
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
-                let Ok(raw) = source() else { break };
+                let Ok(raw) = source() else {
+                    if !flag.load(Ordering::SeqCst) {
+                        let mut s = shared.lock().unwrap();
+                        s.working = false;
+                        s.failed = true;
+                        let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
+                        let ev = json!({"Event": "Stack", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse,
+                            "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0});
+                        s.events.push(ev);
+                    }
+                    break;
+                };
                 let when = stamp(SystemTime::now());
                 // The sub-frame goes to the album as the stock imager's does, whether or not it stacks.
                 if std::fs::create_dir_all(&sub_dir).is_ok() {

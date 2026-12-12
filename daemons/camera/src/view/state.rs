@@ -12,6 +12,8 @@ enum Phase {
     Idle,
     Working { frames: u64, first_frame_ms: Option<u64> },
     Cancelled { lapse_ms: u64, ce_lapse_ms: u64, fps: f64 },
+    /// The camera stopped giving frames; a new start is allowed.
+    Failed { lapse_ms: u64 },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +75,20 @@ impl View {
         ]
     }
 
+    /// The camera failed while working at `now_ms`: the events (ours; stock's failure shape is not known), or empty when not working.
+    pub fn fail(&mut self, now_ms: u64) -> Vec<Value> {
+        if !self.is_working() {
+            return vec![];
+        }
+        let lapse = now_ms.saturating_sub(self.started_ms);
+        self.phase = Phase::Failed { lapse_ms: lapse };
+        vec![
+            json!({"Event": "ContinuousExposure", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "route": ["View"]}),
+            json!({"Event": "View", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "mode": MODE_STAR, "cam_id": 0,
+                "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
+        ]
+    }
+
     /// The result of `get_view_state` at `now_ms`: `{}` when no view has run.
     pub fn json(&self, now_ms: u64) -> Value {
         match &self.phase {
@@ -83,6 +99,9 @@ impl View {
                     "ContinuousExposure": {"state": "working", "lapse_ms": lapse, "fps": Self::fps(*frames, *first_frame_ms, now_ms)},
                     "stage": "ContinuousExposure"}})
             }
+            Phase::Failed { lapse_ms } => json!({"View": {"state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse_ms, "mode": "none",
+                "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN,
+                "ContinuousExposure": {"state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse_ms}, "stage": "ContinuousExposure"}}),
             Phase::Cancelled { lapse_ms, ce_lapse_ms, fps } => json!({"View": {"state": "cancel", "lapse_ms": lapse_ms, "mode": "none", "cam_id": 0,
                 "lp_filter": false, "gain": STOCK_GAIN,
                 "ContinuousExposure": {"state": "cancel", "lapse_ms": ce_lapse_ms, "fps": fps}, "stage": "ContinuousExposure"}}),
@@ -124,6 +143,19 @@ mod tests {
         assert_eq!(j["View"]["stage"], "ContinuousExposure");
         let fps = j["View"]["ContinuousExposure"]["fps"].as_f64().unwrap();
         assert!((fps - 2.0).abs() < 0.2, "{fps}");
+    }
+
+    #[test]
+    fn a_camera_failure_ends_the_view_with_fail_events_and_allows_a_restart() {
+        let mut v = View::default();
+        assert!(v.fail(5).is_empty(), "nothing working, nothing to fail");
+        v.start(0);
+        let ev = v.fail(700);
+        assert_eq!((ev.len(), ev[1]["Event"].clone(), ev[1]["state"].clone()), (2, json!("View"), json!("fail")));
+        assert!(!v.is_working());
+        assert_eq!(v.json(900)["View"]["state"], "fail");
+        assert!(v.stop(1000).is_empty());
+        assert!(v.start(1200).is_some());
     }
 
     #[test]
