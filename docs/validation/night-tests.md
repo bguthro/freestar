@@ -45,6 +45,25 @@ Partly answered 2026-12-11 from the saved frames (`docs/validation/solver-on-uni
 fields solve at 99.2 % of astrometry.net's rate, median error about 1″, with G < 12 tiles of 8.5° radius. Still open: a dense Milky Way
 field, 2 s frames, and seeded versus blind timing.
 
+## 3. The 4800 image header words, on a star field
+
+Why: the 80-byte header of a 4800 image message has six bytes (24 to 29) whose meaning is not known: `03e8`, `0001`, then a word that was
+`ffff` in a dark room and `00ac`, `00ad` or `00af` in other frames (`docs/validation/image-socket-4800.md`). Freestar sends the constants;
+the stock app may use them. Reading stock's own values under changed conditions settles what they carry without running the app.
+
+How: with the stock world running, connect a plain client to the imager's 4800 on loopback (no trace, no module work), send
+`begin_streaming`, and read only the headers (drop the payloads). Start a star view (`iscope_start_view {"mode":"star"}`, no goto) on a star
+field the owner picks, and for each condition read about 10 headers: (a) the default exposure and gain; (b) the exposure changed
+(`set_setting` or the app-equivalent method for the view exposure, one or two other values); (c) the gain changed (a low, the default and a
+high value); (d) stars in the field against the scope capped or pointed at a dark patch; (e) the wheel at IRCUT, at the light-pollution filter
+and closed. Record each condition's words and the frames' mean and star count (from `freestar-solve` on a saved frame, or the payload itself).
+Also log the requests the stock imager receives on 4700 while the view runs (its own log, if it has one) so the methods the app sends for a
+live view are known.
+
+Answers: what `03e8` and `0001` follow (exposure, gain, filter, view mode), and whether the third word is a count of stars, a focus or
+brightness measure, or a sequence number. Then Freestar can fill them properly, and the app run at the switch-over has one fewer unknown.
+Safe to run first on the night: it only reads.
+
 ## Done
 
 - Test 2, dense Milky Way field and a sparser one: 61 single 10 s frames solved 61 of 61, median RMS under 1 arcsec, 15 ms per solve, 2026-12-11. Details in `docs/validation/sky-night-2026-12-11.md`. Still open from test 2: 2 s frames from the stock path, and seeded versus blind timing.
