@@ -73,6 +73,7 @@ The second argument is either `defconfig:<name>` or a `.config` file
 (for example `/cfg/seestar-s50.config` from a bind mount). `build.sh`
 forces:
 
+- `0004-power-bq25890-refresh-state-on-read.patch`: ours. The charger driver took its state (charging status, online, faults) from the chip only on the chip's interrupt, so a missed one left `status` at `Not charging` while the chip was fast charging, and stock's text for the charger came from that file. A read of `status`, `online` or `health` now re-reads the chip first (the interrupt handler's body is one helper, `bq25890_refresh_state`, which both use). Tested by `tools/tests/test_kernel_bq25890_refresh.py`.
 - `LOCALVERSION=""` and `LOCALVERSION_AUTO=n`, so `uname -r` = `4.19.111`;
 - `MODVERSIONS=n`;
 - `SMP`, `PREEMPT`, `MODULE_UNLOAD`;
