@@ -51,7 +51,7 @@ def test_unit_is_notify_unprivileged_and_restarts():
     t = active(UNIT.read_text())
     for line in ("Type=notify", "NotifyAccess=main", "User=pi", "NoNewPrivileges=yes", "ProtectSystem=full",
                  "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0",
-                 "ExecStart=/usr/lib/freestar/freestar-system"):
+                 "ExecStart=/usr/lib/freestar/freestar-system $FREESTAR_SYSTEM_ARGS"):
         assert re.search(rf"^{re.escape(line)}$", t, re.M), line
     assert re.search(r"^After=.*freestar-stock-world\.service", t, re.M)
     assert "home-pi.mount" in re.search(r"^After=(.*)$", t, re.M).group(1)
