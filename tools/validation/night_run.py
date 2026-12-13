@@ -3,6 +3,10 @@
 
   night_run.py headers LABEL [N]        read N image headers (default 10) from stock's 4800 on loopback; print bytes 24-29 and pixel stats
   night_run.py stack EXPOSURE_MS FRAMES [RA,DEC|identity]   drive freestar-stackd's control socket until FRAMES are stacked, then stop
+  night_run.py battery                  print the kernel battery gauge: percent, millivolts, status; exit 3 when at or below 20 percent
+
+`battery` reads /sys/class/power_supply/battery. Do not use stock's `pi_status.battery_capacity`: on 2026-12-13 it read 100 on every call while the kernel
+gauge read 11, and it carries an invalid temperature marker.
 
 `headers` is read-only: it sends begin_streaming and drops the payloads. `stack` needs freestar-camerad and freestar-stackd running
 (stock stopped). The mount RA,DEC hint is public sky coordinates, never the observing site. Nothing here writes a site position.
@@ -76,10 +80,21 @@ def stack(exposure_ms, frames, hint):
     print(json.dumps(call("get_stack_state")["result"]))
 
 
+def battery():
+    d = "/sys/class/power_supply/battery/"
+    r = {k: open(d + k).read().strip() for k in ("capacity", "voltage_now", "status")}
+    pct = int(r["capacity"])
+    print(json.dumps({"percent": pct, "millivolts": int(r["voltage_now"]) // 1000, "status": r["status"]}))
+    if pct <= 20:
+        sys.exit(3)
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a[:1] == ["headers"] and len(a) >= 2:
         headers(a[1], int(a[2]) if len(a) > 2 else 10)
+    elif a[:1] == ["battery"]:
+        battery()
     elif a[:1] == ["stack"] and len(a) >= 3:
         stack(int(a[1]), int(a[2]), a[3] if len(a) > 3 else None)
     else:
