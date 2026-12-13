@@ -20,6 +20,7 @@ if [ ! -f /.dockerenv ]; then
   exec docker run --rm --privileged -e VERSION="$version" \
     -v "$here":/os:ro -v "$here/../daemons":/daemons:ro -v "$kout":/kout:ro -v "$out":/out \
     -v freestar-cargo-cache:/cargo-cache -e CARGO_HOME=/cargo-cache \
+    -v freestar-rust-target:/rust-target \
     freestar-os-build /os/build.sh /kout /out
 fi
 
@@ -30,6 +31,17 @@ krel=4.19.111
 root=/build/root
 rm -rf /build && mkdir -p /build
 
+# Elapsed time per stage, printed as it finishes (bash counts SECONDS from the start of the script).
+last=0
+mark() { echo "build-time: $1 $((SECONDS - last))s"; last=$SECONDS; }
+
+# Cargo keeps its fingerprints and compiled crates in its target directory, and /build is wiped every run, so each
+# target directory is a link into a persistent volume: a build recompiles only the crates whose sources changed.
+# (RUSTFLAGS remaps the source paths, so a cached build is the same bytes as a clean one.)
+for d in rust rust-fileserver rust-discovery rust-image-filer rust-guider rust-front rust-system rust-solver rust-camera rust-imaging; do
+  mkdir -p /rust-target/$d && ln -s /rust-target/$d /build/$d
+done
+
 # SOURCE_DATE_EPOCH is the snapshot time: every timestamp mmdebstrap and
 # mksquashfs write comes from it.
 s=$SNAPSHOT
@@ -39,33 +51,43 @@ export SOURCE_DATE_EPOCH=$(date -u -d "${s:0:4}-${s:4:2}-${s:6:2}T${s:9:2}:${s:1
 # depend on where it was built.
 (cd /daemons/updater && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust)
+mark rust-updater
 # The file server daemon (daemons/fileserver): the same way.
 (cd /daemons/fileserver && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-fileserver)
+mark rust-fileserver
 # The discovery daemon (daemons/discovery): the same way.
 (cd /daemons/discovery && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-discovery)
+mark rust-discovery
 # The album and file socket daemon (daemons/image-filer): the same way.
 (cd /daemons/image-filer && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-image-filer)
+mark rust-image-filer
 # The guider daemon (daemons/guider): the same way.
 (cd /daemons/guider && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-guider)
+mark rust-guider
 # The front for TCP 4700 (daemons/front): the same way.
 (cd /daemons/front && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-front)
+mark rust-front
 # The system methods daemon (daemons/system): the same way.
 (cd /daemons/system && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-system)
+mark rust-system
 # The plate solver (daemons/solver, olive-solve from its pinned git revision): the same way.
 (cd /daemons/solver && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-solver)
+mark rust-solver
 # The camera capture command (daemons/camera): the same way.
 (cd /daemons/camera && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-camera)
+mark rust-camera
 # The stacking command (daemons/imaging, solver crate by path): the same way.
 (cd /daemons/imaging && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-imaging)
+mark rust-imaging
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
 mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
@@ -150,11 +172,14 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
   "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"
 
+mark mmdebstrap
+
 img=$out/root-$VERSION.sqfs
 rm -f "$img"
 # mksquashfs takes every timestamp from SOURCE_DATE_EPOCH.
 # (It refuses -all-time/-mkfs-time when SOURCE_DATE_EPOCH is set.)
 mksquashfs "$root" "$img" -comp zstd -noappend -quiet
+mark mksquashfs
 size_gate "$img"
 (cd "$out" && sha256sum "$(basename "$img")" > "$(basename "$img").sha256")
 cp "$root/bin/busybox" "$out/busybox"
