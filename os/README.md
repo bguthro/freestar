@@ -22,6 +22,9 @@ from the unit's own stock root (p6).
 
 ## Build
 
+The repo-root `Makefile` wraps the steps below: `make root`, `make package`, `make verify`,
+`make install UNIT=<host>`, or `make release UNIT=<host>` for all four. Run `make -n <target>` to see the commands.
+
 1. **Kernel and modules** (`tools/kernel/README.md`): `build.sh` into
    `out/p2`, then `build-exfat.sh` and `build-zwo-drivers.sh` into
    `out/p2/extra`, and `build-bcmdhd.sh` (our Wi-Fi driver) into
