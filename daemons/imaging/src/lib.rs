@@ -4,6 +4,7 @@ pub mod background;
 pub mod calibrate;
 pub mod darks;
 pub mod debayer;
+pub mod epoch;
 pub mod error;
 pub mod focus;
 pub mod fits;

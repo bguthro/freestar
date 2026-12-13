@@ -1,6 +1,6 @@
 //! The live stack service: starts a stack from the camera's frames, grows it, saves the sub-frames and the stack in the album.
 //!
-//! Methods (`call`): `iscope_start_stack {restart, target_name, exposure_ms, ra_dec, register}`, `iscope_stop_stack`,
+//! Methods (`call`): `iscope_start_stack {restart, target_name, exposure_ms, ra_dec (of date, as stock gives it; the solver gets it as J2000), register}`, `iscope_stop_stack`,
 //! `get_stack_info`, `get_stack_state` (the `Stack` object of the view state), `save_stack`, `clear_stack`, and `poll_events`
 //! (the events since the last poll). The front maps stock's names onto these at the switch-over.
 
@@ -203,7 +203,13 @@ impl StackService {
         if exposure_ms == 0 || exposure_ms > 600_000 {
             return Err(207);
         }
-        let hint = params.get("ra_dec").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)));
+        // The app's coordinates are of date (stock's); the solver and the catalogue are J2000.
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+        let hint = params
+            .get("ra_dec")
+            .and_then(Value::as_array)
+            .and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)))
+            .map(|(ra, dec)| crate::epoch::to_j2000(ra, dec, now));
         let identity = params.get("register").and_then(Value::as_str) == Some("identity");
         {
             let s = self.shared.lock().unwrap();

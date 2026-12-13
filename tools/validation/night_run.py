@@ -13,7 +13,7 @@
 while `stack` runs, so it cannot park: start stock again, then run `park`. Never use stock's own battery field for this decision.
 
 `headers` is read-only: it sends begin_streaming and drops the payloads. `stack` needs freestar-camerad and freestar-stackd running
-(stock stopped). The mount RA,DEC hint is public sky coordinates, never the observing site. Nothing here writes a site position.
+(stock stopped). The mount RA,DEC hint is public sky coordinates, never the observing site, and is of date as the mount reports it: stackd precesses it to J2000. Nothing here writes a site position.
 """
 import array
 import json

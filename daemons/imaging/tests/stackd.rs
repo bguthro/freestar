@@ -424,3 +424,22 @@ fn a_failed_camera_marks_the_capture_span() {
     svc.shutdown();
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_apps_coordinates_of_date_reach_the_solver_as_j2000() {
+    // Stock's coordinates are of date; the solver is J2000. In this decade the shift in RA at the Pleiades is 0.3 to 0.7 degrees.
+    let seen = std::sync::Arc::new(Mutex::new(Vec::<Option<(f64, f64)>>::new()));
+    let log = seen.clone();
+    let solve: Solve = Box::new(move |_, hint| {
+        log.lock().unwrap().push(hint);
+        Ok(Pose { ra_deg: 1.0, dec_deg: 2.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 })
+    });
+    let svc = StackService::new(album("epoch"), camera(), solve);
+    let r = svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Pleiades", "exposure_ms": 10, "ra_dec": [57.0, 24.2]}), 1);
+    assert_eq!(r["code"], 0, "{r}");
+    wait_for(&svc, 1);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let (ra, dec) = seen.lock().unwrap()[0].expect("the hint reaches the solver");
+    assert!((0.3..0.7).contains(&(57.0 - ra)), "ra {ra}");
+    assert!((0.03..0.15).contains(&(24.2 - dec)), "dec {dec}");
+}
