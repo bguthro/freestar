@@ -54,6 +54,14 @@ struct Shared {
 /// Bytes free on the partition holding a directory, or `None` when unknown.
 type FreeSpace = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
 
+/// Opens the focuser for one auto-focus run.
+pub type FocuserOpener = Arc<dyn Fn() -> Result<Box<dyn crate::focus::Focuser + Send>, &'static str> + Send + Sync>;
+
+/// An auto-focus sweep: 9 positions, `FOCUS_STEP` apart, centred on where the focuser is (clipped to its travel), 500 ms frames as stock's focus uses.
+const FOCUS_RANGE: i64 = 160;
+const FOCUS_STEP: i64 = 40;
+const FOCUS_EXPOSURE_MS: u64 = 500;
+
 pub struct StackService {
     album: PathBuf,
     open: Opener,
@@ -62,6 +70,7 @@ pub struct StackService {
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
     free_space: FreeSpace,
+    focuser: Option<FocuserOpener>,
     metrics: Arc<StackMetrics>,
     tracer: Option<Arc<freestar_telemetry::Tracer>>,
 }
@@ -119,6 +128,12 @@ impl StackService {
         self
     }
 
+    /// Gives the service a focuser to drive for `start_auto_focuse` (without one, that method answers 207).
+    pub fn with_focuser(mut self, open: impl Fn() -> Result<Box<dyn crate::focus::Focuser + Send>, &'static str> + Send + Sync + 'static) -> StackService {
+        self.focuser = Some(Arc::new(open));
+        self
+    }
+
     /// Replaces how free space on the album's partition is read (the tests').
     pub fn with_free_space(mut self, f: impl Fn(&Path) -> Option<u64> + Send + Sync + 'static) -> StackService {
         self.free_space = Arc::new(f);
@@ -149,7 +164,7 @@ impl StackService {
             failed: false,
             dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -166,6 +181,8 @@ impl StackService {
             "start_create_dark" => self.start_dark(params).map(|e| (json!(0), e)),
             "stop_create_dark" | "stop_exposure" => Ok((json!(0), self.stop_job())),
             "start_single_expose" | "start_exposure" => self.start_single(params).map(|e| (json!(0), e)),
+            "start_auto_focuse" => self.start_focus().map(|e| (json!(0), e)),
+            "stop_auto_focuse" => Ok((json!(0), self.stop_job())),
             "get_dark_files" => Ok((self.dark_files(), vec![])),
             "get_stack_info" => {
                 let s = self.shared.lock().unwrap();
@@ -576,6 +593,60 @@ impl StackService {
             }
         });
         Ok(vec![json!({"Event": "Exposure", "state": "working"})])
+    }
+
+    /// `start_auto_focuse` (no parameters, as the app sends it): sweeps the focuser around where it is, takes a frame at each position,
+    /// fits the star size, and leaves the focuser at the sharpest position. `AutoFocus` events: `working`, then `complete` (with
+    /// `position`), `fail` (with `error`: `no_stars`, `no_minimum`, `focuser` or `camera`) or `cancel`; the focus goes back to where it
+    /// was on any of the last three.
+    fn start_focus(&self) -> Result<Vec<Value>, i64> {
+        let open_focuser = self.focuser.clone().ok_or(207i64)?;
+        self.begin_job("focus")?;
+        let release = |s: &Self| s.shared.lock().unwrap().working = false;
+        let mut source = match (self.open)(FOCUS_EXPOSURE_MS * 1000, STOCK_GAIN) {
+            Ok(s) => s,
+            Err(_) => {
+                release(self);
+                return Err(207);
+            }
+        };
+        let mut focuser = match open_focuser() {
+            Ok(f) => f,
+            Err(_) => {
+                release(self);
+                return Err(207);
+            }
+        };
+        let shared = self.shared.clone();
+        Self::event(&shared, "AutoFocus", "working", json!({}));
+        self.spawn_job(move |stop| {
+            use crate::focus::{sweep, FocusError, Focuser};
+            use crate::focuser::{MAX_POSITION, MIN_POSITION};
+            let outcome = match focuser.position() {
+                Err(_) => Err(FocusError::Focuser("focuser")),
+                Ok(origin) => {
+                    // A frame already exposing when the focuser moved is stale: take one and discard it, then use the next.
+                    let grab = || {
+                        let _ = source();
+                        source().map(|raw| solver_frame(&raw, FOCUS_EXPOSURE_MS as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
+                    };
+                    sweep(&mut focuser, grab, (origin - FOCUS_RANGE).max(MIN_POSITION), (origin + FOCUS_RANGE).min(MAX_POSITION), FOCUS_STEP, || {
+                        stop.load(Ordering::SeqCst)
+                    })
+                }
+            };
+            match outcome {
+                Ok(r) => Self::event(&shared, "AutoFocus", "complete", json!({"position": r.best, "samples": r.samples})),
+                Err(FocusError::Stopped) => Self::event(&shared, "AutoFocus", "cancel", json!({})),
+                Err(FocusError::NoStars(p)) => Self::event(&shared, "AutoFocus", "fail", json!({"error": "no_stars", "position": p})),
+                Err(FocusError::NoMinimum) => Self::event(&shared, "AutoFocus", "fail", json!({"error": "no_minimum"})),
+                Err(FocusError::Focuser(e)) => {
+                    let error = if e == "camera" { "camera" } else { "focuser" };
+                    Self::event(&shared, "AutoFocus", "fail", json!({"error": error, "detail": e}));
+                }
+            }
+        });
+        Ok(vec![json!({"Event": "AutoFocus", "state": "working"})])
     }
 
     /// Stops a dark run or a single exposure; the worker reports its own `cancel`.

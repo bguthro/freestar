@@ -104,6 +104,15 @@ pub trait Focuser {
     fn move_to(&mut self, position: i64) -> Result<(), &'static str>;
 }
 
+impl<F: Focuser + ?Sized> Focuser for Box<F> {
+    fn position(&mut self) -> Result<i64, &'static str> {
+        (**self).position()
+    }
+    fn move_to(&mut self, position: i64) -> Result<(), &'static str> {
+        (**self).move_to(position)
+    }
+}
+
 /// Why a sweep gave up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FocusError {

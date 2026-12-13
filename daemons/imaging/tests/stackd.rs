@@ -460,3 +460,140 @@ fn a_full_partition_stops_the_saving_but_not_the_stack() {
     assert!(unsaved >= 3.0, "{text}");
     assert!(svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_u64().unwrap() >= 3);
 }
+
+// --- auto-focus through the service -------------------------------------------------------------------------------------------
+
+use freestar_imaging::focus::Focuser;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
+
+/// A focuser the test's camera can see (the position is shared), that can be slow.
+struct Rig {
+    at: Arc<AtomicI64>,
+    moves: Arc<Mutex<Vec<i64>>>,
+    delay: Duration,
+}
+impl Focuser for Rig {
+    fn position(&mut self) -> Result<i64, &'static str> {
+        Ok(self.at.load(Ordering::SeqCst))
+    }
+    fn move_to(&mut self, p: i64) -> Result<(), &'static str> {
+        std::thread::sleep(self.delay);
+        self.at.store(p, Ordering::SeqCst);
+        self.moves.lock().unwrap().push(p);
+        Ok(())
+    }
+}
+
+/// Gaussian stars on a noisy sky, as a raw sensor frame; `sigma` is in sensor pixels.
+fn starry(sigma: f64, seed: u64) -> RawFrame {
+    let (w, h) = (SENSOR_WIDTH as usize, SENSOR_HEIGHT as usize);
+    let mut s = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let mut next = move || {
+        s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (s >> 33) as f64 / (1u64 << 31) as f64
+    };
+    let mut px = vec![0f64; w * h];
+    for i in 0..30 {
+        let (sx, sy) = (60.0 + next() * (w as f64 - 120.0), 60.0 + next() * (h as f64 - 120.0));
+        let amp = 6000.0 / (sigma * sigma) * (1.0 + (i % 3) as f64 * 0.5);
+        for y in (sy as i64 - 20)..(sy as i64 + 20) {
+            for x in (sx as i64 - 20)..(sx as i64 + 20) {
+                let d2 = (x as f64 - sx).powi(2) + (y as f64 - sy).powi(2);
+                px[y as usize * w + x as usize] += amp * (-d2 / (2.0 * sigma * sigma)).exp();
+            }
+        }
+    }
+    RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: px.iter().map(|v| (500.0 + v + (next() - 0.5) * 8.0).clamp(0.0, 65535.0) as u16).collect() }
+}
+
+/// A camera whose star size follows the focuser: sharpest at `best`. `stars` false gives an empty sky.
+fn focus_camera(at: Arc<AtomicI64>, best: i64, stars: bool) -> Opener {
+    Box::new(move |_, _| {
+        let at = at.clone();
+        let source: Source = Box::new(move || {
+            std::thread::sleep(Duration::from_millis(5));
+            if !stars {
+                return Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] });
+            }
+            Ok(starry(1.5 + (at.load(Ordering::SeqCst) - best).abs() as f64 / 150.0, 7))
+        });
+        Ok(source)
+    })
+}
+
+fn focus_service(name: &str, start: i64, best: i64, stars: bool, delay: Duration) -> (StackService, Arc<AtomicI64>, Arc<Mutex<Vec<i64>>>) {
+    let at = Arc::new(AtomicI64::new(start));
+    let moves: Arc<Mutex<Vec<i64>>> = Arc::default();
+    let (a, m) = (at.clone(), moves.clone());
+    let svc = StackService::new(album(name), focus_camera(at.clone(), best, stars), solved()).with_focuser(move || {
+        Ok(Box::new(Rig { at: a.clone(), moves: m.clone(), delay }) as Box<dyn Focuser + Send>)
+    });
+    (svc, at, moves)
+}
+
+#[test]
+fn auto_focus_sweeps_and_leaves_the_focuser_at_the_sharpest_position() {
+    let (svc, at, moves) = focus_service("af-ok", 1500, 1460, true, Duration::ZERO);
+    let r = svc.call("start_auto_focuse", &json!({}), 1);
+    assert_eq!(r["code"], 0, "{r}");
+    let done = wait_event(&svc, "AutoFocus", "complete");
+    let best = done["position"].as_i64().unwrap();
+    assert!((best - 1460).abs() <= 30, "{done}");
+    assert_eq!(at.load(Ordering::SeqCst), best);
+    assert_eq!(moves.lock().unwrap().len(), 10, "nine sweep positions, then the best");
+}
+
+#[test]
+fn auto_focus_with_no_focuser_or_no_stars_fails_and_leaves_the_focus_where_it_was() {
+    let svc = StackService::new(album("af-none"), camera(), solved());
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 207, "no focuser configured");
+    let (svc, at, _) = focus_service("af-nostars", 1500, 1460, false, Duration::ZERO);
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    let failed = wait_event(&svc, "AutoFocus", "fail");
+    assert_eq!(failed["error"], "no_stars", "{failed}");
+    assert_eq!(at.load(Ordering::SeqCst), 1500);
+}
+
+#[test]
+fn stopping_an_auto_focus_puts_the_focuser_back_and_reports_cancel() {
+    let (svc, at, _) = focus_service("af-stop", 1500, 1460, true, Duration::from_millis(150));
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(svc.call("stop_auto_focuse", &json!({}), 2)["code"], 0);
+    wait_event(&svc, "AutoFocus", "cancel");
+    assert_eq!(at.load(Ordering::SeqCst), 1500);
+    assert_eq!(svc.call("get_stack_state", &json!({}), 3)["result"]["state"], "cancel");
+}
+
+#[test]
+fn auto_focus_waits_for_a_busy_camera() {
+    let (svc, _, _) = focus_service("af-busy", 1500, 1460, true, Duration::ZERO);
+    assert_eq!(svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Busy", "exposure_ms": 10}), 1)["code"], 0);
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 2)["code"], 203);
+    svc.call("iscope_stop_stack", &json!({}), 3);
+}
+
+#[test]
+fn auto_focus_discards_the_frame_that_was_exposing_while_the_focuser_moved() {
+    // A camera that lags the focuser by one frame: each frame shows where the focuser was when the PREVIOUS frame was asked for.
+    let at = Arc::new(AtomicI64::new(1500));
+    let seen = at.clone();
+    let open: Opener = Box::new(move |_, _| {
+        let (at, mut shown) = (seen.clone(), 1500i64);
+        let source: Source = Box::new(move || {
+            let frame = starry(1.5 + (shown - 1460).abs() as f64 / 150.0, 7);
+            shown = at.load(Ordering::SeqCst);
+            Ok(frame)
+        });
+        Ok(source)
+    });
+    let (a, m) = (at.clone(), Arc::new(Mutex::new(vec![])));
+    let svc = StackService::new(album("af-stale"), open, solved())
+        .with_focuser(move || Ok(Box::new(Rig { at: a.clone(), moves: m.clone(), delay: Duration::ZERO }) as Box<dyn Focuser + Send>));
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    let done = wait_event(&svc, "AutoFocus", "complete");
+    // 1460 is one of the sweep positions, so the sharpest sample must sit exactly there; a stale frame moves it by a whole step.
+    let sharpest = done["samples"].as_array().unwrap().iter().min_by(|a, b| a[1].as_f64().unwrap().total_cmp(&b[1].as_f64().unwrap())).unwrap();
+    assert_eq!(sharpest[0], 1460, "{done}");
+}

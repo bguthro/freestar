@@ -1,4 +1,4 @@
-//! `freestar-stackd`: the live stack. Starts, grows and saves a stack from the camera service's frames; the methods are on a Unix
+//! `freestar-stackd`: the live stack (and `start_auto_focuse`, which sweeps the focuser and needs `/dev/eaf-misc`). Starts, grows and saves a stack from the camera service's frames; the methods are on a Unix
 //! control socket. Run it with the stock world stopped, after `freestar-camerad`. A command, not a service: nothing starts it.
 
 use freestar_camera::client::Stream;
@@ -95,7 +95,12 @@ fn main() -> ExitCode {
     }
     let registry = freestar_telemetry::Registry::new();
     freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-stackd");
-    let mut service = StackService::new(album, open, solve).with_metrics(registry);
+    let mut service = StackService::new(album, open, solve).with_metrics(registry).with_focuser(|| {
+        // Opened for each auto-focus run, so the driver node is held only while one runs. The position is stock's own file.
+        let device = freestar_imaging::focuser::EafDevice::open("/dev/eaf-misc")?;
+        let store = freestar_imaging::focuser::EafXml(PathBuf::from("/home/pi/.ZWO/eaf.xml"));
+        Ok(Box::new(freestar_imaging::focuser::EafFocuser::new(device, store)) as Box<dyn freestar_imaging::focus::Focuser + Send>)
+    });
     if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {
         service = service.with_tracer(tracer);
     }

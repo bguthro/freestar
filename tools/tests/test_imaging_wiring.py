@@ -46,3 +46,10 @@ def test_stackd_is_installed_and_its_unit_is_never_enabled():
     assert re.search(r"install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-stackd\s*\\?\s*"
                      r"\"\$1\"/usr/lib/freestar/freestar-stackd\s", build)
     assert "[Install]" not in (OS / "overlay" / "etc" / "systemd" / "system" / "freestar-stackd.service").read_text()
+
+
+def test_freestar_focus_is_installed_as_a_command_with_no_unit():
+    build = (OS / "build.sh").read_text()
+    assert re.search(r"install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-focus\s*\\?\s*"
+                     r"\"\$1\"/usr/lib/freestar/freestar-focus\s", build)
+    assert not list((OS / "overlay" / "etc" / "systemd" / "system").glob("freestar-focus*"))
