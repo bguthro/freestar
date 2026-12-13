@@ -50,6 +50,11 @@ commits `patches/*.patch`:
   WiFi/BT module. ZWO's DTB names it in the `wireless-wlan` node's
   `assigned-clocks`, and Firefly's tree doesn't have it. Without the patch,
   `wlan-platdata` (`net/rfkill/rfkill-wlan.c`) fails to probe with `-ENOENT`.
+- `0003-power-bq25890-expose-temp-from-tspct.patch`: ours. Firefly's `bq25890` driver has no `temp` attribute, and the stock imager's status checker
+  (`CPiStatusChecker::BatteryChange`) gives up when `bq25890-charger/temp` cannot be read, so it reports a battery of 100 percent and an empty charger status
+  whatever the cell holds. The patch exposes `temp` in whole degrees C (the unit stock parses), converted from the thermistor register through the chip's own
+  JEITA points (header `bq25890_temp.h`, tested on the host by `tools/tests/test_kernel_bq25890_temp.py`), and fails the read when the ADC has no fresh value.
+  Design: `docs/superpowers/specs/2026-12-13-charger-temp-design.md`.
 
 ## Build
 

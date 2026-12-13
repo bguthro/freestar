@@ -1,0 +1,90 @@
+diff --git a/drivers/power/supply/bq25890_charger.c b/drivers/power/supply/bq25890_charger.c
+index 8e2c41ded..4765d86a8 100644
+--- a/drivers/power/supply/bq25890_charger.c
++++ b/drivers/power/supply/bq25890_charger.c
+@@ -28,6 +28,8 @@
+ #include <linux/acpi.h>
+ #include <linux/of.h>
+ 
++#include "bq25890_temp.h"
++
+ #define BQ25890_MANUFACTURER		"Texas Instruments"
+ #define BQ25890_IRQ_PIN			"bq25890_irq"
+ 
+@@ -453,6 +455,25 @@ static int bq25890_power_supply_get_property(struct power_supply *psy,
+ 		val->intval = bq25890_find_val(bq->init_data.iterm, TBL_ITERM);
+ 		break;
+ 
++	case POWER_SUPPLY_PROP_TEMP:
++		/*
++		 * Whole degrees Celsius, not the usual tenths: the stock imager
++		 * parses this file and compares it with whole-degree limits.
++		 * Fail the read when the ADC is not free-running or has not
++		 * run, so a stale value cannot look like a hot battery.
++		 */
++		ret = bq25890_field_read(bq, F_CONV_RATE);
++		if (ret < 0)
++			return ret;
++		if (!ret)
++			return -ENODATA;
++		ret = bq25890_field_read(bq, F_TSPCT);
++		if (ret < 0)
++			return ret;
++		if (bq25890_tspct_to_celsius(ret, &val->intval))
++			return -ENODATA;
++		break;
++
+ 	default:
+ 		return -EINVAL;
+ 	}
+@@ -650,6 +671,7 @@ static enum power_supply_property bq25890_power_supply_props[] = {
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE,
+ 	POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE_MAX,
+ 	POWER_SUPPLY_PROP_CHARGE_TERM_CURRENT,
++	POWER_SUPPLY_PROP_TEMP,
+ };
+ 
+ static char *bq25890_charger_supplied_to[] = {
+diff --git a/drivers/power/supply/bq25890_temp.h b/drivers/power/supply/bq25890_temp.h
+new file mode 100644
+index 000000000..fe8963431
+--- /dev/null
++++ b/drivers/power/supply/bq25890_temp.h
+@@ -0,0 +1,37 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++/*
++ * bq25890: convert the TS ADC reading (REG10, TSPCT) to whole degrees Celsius.
++ *
++ * TSPCT is the thermistor voltage as a percentage of REGN: 21 percent plus
++ * 0.465 percent per step. The chip's own JEITA points (TI datasheet SLUSC86D,
++ * typical values) are 73.25 percent = 0 C (T1), 68.25 = 10 C (T2),
++ * 44.75 = 45 C (T3) and 34.375 = 60 C (T5). The conversion is linear between
++ * them and continues on the nearest segment beyond 0 C and 60 C, so it is
++ * exact at those points and approximate elsewhere.
++ */
++#ifndef BQ25890_TEMP_H
++#define BQ25890_TEMP_H
++
++/* Returns 0 and sets *celsius, or -1 when the register holds no reading (its reset value, 0). */
++static inline int bq25890_tspct_to_celsius(unsigned int reg, int *celsius)
++{
++	/* thousandths of a percent of REGN, and degrees C, at T1, T2, T3 and T5 */
++	static const int pct[] = { 73250, 68250, 44750, 34375 };
++	static const int deg[] = { 0, 10, 45, 60 };
++	int p, i, t;
++
++	if (!reg)
++		return -1;
++
++	p = 21000 + (int)reg * 465;
++	i = p >= pct[1] ? 0 : (p >= pct[2] ? 1 : 2);
++	/* thousandths of a degree */
++	t = deg[i] * 1000 +
++	    (pct[i] - p) * ((deg[i + 1] - deg[i]) * 1000) / (pct[i] - pct[i + 1]);
++	t = t >= 0 ? (t + 500) / 1000 : -((-t + 500) / 1000);
++
++	*celsius = t < -40 ? -40 : (t > 125 ? 125 : t);
++	return 0;
++}
++
++#endif /* BQ25890_TEMP_H */
