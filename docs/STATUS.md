@@ -45,7 +45,7 @@ Nothing in 4b to 4i reaches a user until 4z: those daemons are commands, not ser
 
 ## What is installed on the unit
 
-Release 0.3.1-311-g4e4a06f, installed and confirmed on 2026-12-13. On top of 0.3.1-300 (telemetry, stock gain in `freestar-stackd`'s headers) it fixes the
+Release 0.3.1-319-gb67a036, installed and confirmed on 2026-12-13: the same as 0.3.1-311 plus kernel patch 0003 (the charger's `temp`, so stock reports the real battery; [`validation/power-status-on-unit.md`](validation/power-status-on-unit.md)). 0.3.1-311, on top of 0.3.1-300 (telemetry, stock gain in `freestar-stackd`'s headers) it fixes the
 stock gain table: stock gain 80 is sensor gain 28, not 2, and stock 0, 20, 40, 60, 80, 100, 120, 160 and 200 are mapped, measured on the sky
 ([`validation/sky-night-2026-12-13.md`](validation/sky-night-2026-12-13.md)). Run on sky after the install, a 10 s live stack at stock 80 stacked 11 of 11
 frames and, against stock's stack of the same field (4 frames), gave a signal-to-noise ratio of 1.56, which is 0.94 of stock's per frame (0.65 at the old gain 2).
