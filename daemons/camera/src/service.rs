@@ -251,7 +251,7 @@ mod tests {
         );
         assert_eq!(
             parse_request(r#"{"cmd":"capture","exposure_us":10000,"stock_gain":80}"#),
-            Ok(Request::Capture { exposure_us: 10_000, gain: 2, count: 1 })
+            Ok(Request::Capture { exposure_us: 10_000, gain: 28, count: 1 })
         );
     }
 

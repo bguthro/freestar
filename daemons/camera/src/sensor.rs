@@ -118,10 +118,11 @@ pub fn black_offset_for_gain(gain: u32) -> u32 {
     BLACK_DEFAULT + drop
 }
 
-/// Stock `Gain` values with a measured sensor gain: (stock, sensor). Only 80 is measured so far: closed-wheel dark noise and
-/// matched-star flux put it at sensor gain 2 to 10 and 1 to 2, so 2 (the low end of the dark estimate and the flux estimate's
-/// neighbour). Other values are refused until measured (`docs/research/deferred.md`).
-pub const STOCK_GAIN_TABLE: &[(u32, u32)] = &[(80, 2)];
+/// Stock `Gain` values with a measured sensor gain: (stock, sensor). Measured on the sky on 2026-12-12 (10 s frames of one field, wheel open): the
+/// background median and noise, and the bright-pixel tail, of stock's saved sub-frames at stock gains 0 to 200 against `freestar-camerad` frames at
+/// sensor gains 2 to 68 (`docs/validation/sky-night-2026-12-13.md`). Stock's `Gain` is in 0.1 dB steps and the sensor's in 0.3 dB, and stock 80 is
+/// sensor 28: sensor = 28 + (stock - 80) / 3, rounded; stock 0 sits at the sensor's flat low end. Other values are refused until measured.
+pub const STOCK_GAIN_TABLE: &[(u32, u32)] = &[(0, 1), (20, 8), (40, 15), (60, 21), (80, 28), (100, 35), (120, 41), (160, 55), (200, 68)];
 
 /// The sensor `ANALOGUE_GAIN` for a stock `Gain`, or `unmapped_gain`.
 pub fn sensor_gain_for_stock(stock: u32) -> Result<u32, CaptureError> {
@@ -161,8 +162,10 @@ mod stock_gain_tests {
 
     #[test]
     fn stock_80_maps_and_unmeasured_values_are_refused() {
-        assert_eq!(sensor_gain_for_stock(80), Ok(2));
-        assert_eq!(sensor_gain_for_stock(0), Err(CaptureError::UnmappedGain));
+        assert_eq!(sensor_gain_for_stock(80), Ok(28));
+        assert_eq!(sensor_gain_for_stock(0), Ok(1));
+        assert_eq!(sensor_gain_for_stock(200), Ok(68));
+        assert_eq!(sensor_gain_for_stock(90), Err(CaptureError::UnmappedGain));
         assert_eq!(sensor_gain_for_stock(400), Err(CaptureError::UnmappedGain));
         assert!(STOCK_GAIN_TABLE.iter().all(|(_, g)| check_gain(*g).is_ok()));
     }
