@@ -50,7 +50,7 @@ stock gain table: stock gain 80 is sensor gain 28, not 2, and stock 0, 20, 40, 6
 ([`validation/sky-night-2026-12-13.md`](validation/sky-night-2026-12-13.md)). Run on sky after the install, a 10 s live stack at stock 80 stacked 11 of 11
 frames and, against stock's stack of the same field (4 frames), gave a signal-to-noise ratio of 1.56, which is 0.94 of stock's per frame (0.65 at the old gain 2).
 The 2026-12-12 sky run (35 of 35 frames solved and stacked, a 40-frame soak, the stacking library at 1.03 of stock's on stock's own frames) was on 0.3.1-300.
-The dark masters made then were at sensor gain 2; remake them at 28. Installing and testing on the scope is standing practice, one release at a time.
+The two dark masters made then were at sensor gain 2: moved aside on the unit and remade at 28 on 2026-12-13 (one, at 41 C; cooler ones come from a cold-night dark run). Installing and testing on the scope is standing practice, one release at a time.
 
 ## Deferred items
 
