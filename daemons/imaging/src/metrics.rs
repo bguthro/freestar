@@ -24,6 +24,7 @@ pub struct StackMetrics {
     dark_stopped: Counter,
     dark_failed: Counter,
     soc: Gauge,
+    unsaved: Vec<(&'static str, Counter)>,
 }
 
 impl StackMetrics {
@@ -43,6 +44,7 @@ impl StackMetrics {
             dark_stopped: dark("stopped"),
             dark_failed: dark("failed"),
             soc: r.gauge("freestar_soc_temperature_celsius", "SoC temperature.", &[]),
+            unsaved: ["no_room", "write_failed"].iter().map(|x| (*x, r.counter("freestar_subframes_unsaved_total", "Sub-frames not saved to the album, by reason.", &[("reason", x)]))).collect(),
         }
     }
 
@@ -71,6 +73,12 @@ impl StackMetrics {
             "ok" => self.dark_ok.inc(),
             "stopped" => self.dark_stopped.inc(),
             _ => self.dark_failed.inc(),
+        }
+    }
+    /// A sub-frame was not saved: `no_room` (the partition is nearly full) or `write_failed`.
+    pub fn unsaved(&self, reason: &str) {
+        if let Some((_, c)) = self.unsaved.iter().find(|(l, _)| *l == reason) {
+            c.inc();
         }
     }
     pub fn soc(&self, celsius: f64) {

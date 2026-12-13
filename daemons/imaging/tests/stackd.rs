@@ -443,3 +443,20 @@ fn the_apps_coordinates_of_date_reach_the_solver_as_j2000() {
     assert!((0.3..0.7).contains(&(57.0 - ra)), "ra {ra}");
     assert!((0.03..0.15).contains(&(24.2 - dec)), "dec {dec}");
 }
+
+#[test]
+fn a_full_partition_stops_the_saving_but_not_the_stack() {
+    let dir = album("full");
+    let reg = Registry::new();
+    // The partition has 1 MiB left, under the reserve: no sub-frame may be written, and the stack goes on.
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_metrics(reg.clone()).with_free_space(|_| Some(1 << 20));
+    assert_eq!(svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Full", "exposure_ms": 10}), 1)["code"], 0);
+    wait_for(&svc, 3);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let subs = dir.join("MyWorks").join("Full_sub");
+    assert!(std::fs::read_dir(&subs).map(|d| d.count()).unwrap_or(0) == 0, "no sub-frame should have been written");
+    let text = reg.render();
+    let unsaved: f64 = line(&text, "freestar_subframes_unsaved_total{reason=\"no_room\"}");
+    assert!(unsaved >= 3.0, "{text}");
+    assert!(svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_u64().unwrap() >= 3);
+}

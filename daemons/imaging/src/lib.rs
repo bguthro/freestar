@@ -13,4 +13,5 @@ pub mod metrics;
 pub mod pipeline;
 pub mod register;
 pub mod stack;
+pub mod subframe;
 pub mod stackd;

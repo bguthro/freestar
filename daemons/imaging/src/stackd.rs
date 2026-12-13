@@ -17,7 +17,7 @@ use freestar_camera::fits::{to_bytes as sub_bytes, Meta as SubMeta};
 use freestar_camera::frame::{rotate_cw, RawFrame};
 use freestar_solver::fits::{Frame, Header};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -51,6 +51,9 @@ struct Shared {
     dark_name: Option<String>,
 }
 
+/// Bytes free on the partition holding a directory, or `None` when unknown.
+type FreeSpace = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
+
 pub struct StackService {
     album: PathBuf,
     open: Opener,
@@ -58,6 +61,7 @@ pub struct StackService {
     shared: Arc<Mutex<Shared>>,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
+    free_space: FreeSpace,
     metrics: Arc<StackMetrics>,
     tracer: Option<Arc<freestar_telemetry::Tracer>>,
 }
@@ -115,6 +119,12 @@ impl StackService {
         self
     }
 
+    /// Replaces how free space on the album's partition is read (the tests').
+    pub fn with_free_space(mut self, f: impl Fn(&Path) -> Option<u64> + Send + Sync + 'static) -> StackService {
+        self.free_space = Arc::new(f);
+        self
+    }
+
     /// Exports a trace per frame (and per dark run) through `tracer`.
     pub fn with_tracer(mut self, tracer: Arc<freestar_telemetry::Tracer>) -> StackService {
         self.tracer = Some(tracer);
@@ -139,7 +149,7 @@ impl StackService {
             failed: false,
             dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -247,7 +257,7 @@ impl StackService {
         }
         let sub_dir = self.album.join("MyWorks").join(format!("{target}_sub"));
         let (shared, solve) = (self.shared.clone(), self.solve.clone());
-        let (metrics, temperature, tracer) = (self.metrics.clone(), self.temperature.clone(), self.tracer.clone());
+        let (metrics, temperature, tracer, free_space) = (self.metrics.clone(), self.temperature.clone(), self.tracer.clone(), self.free_space.clone());
         let mut soc_read: Option<Instant> = None;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -285,13 +295,13 @@ impl StackService {
                 // The sub-frame goes to the album as the stock imager's does, whether or not it stacks.
                 if std::fs::create_dir_all(&sub_dir).is_ok() {
                     if let Ok(bytes) = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into() }) {
-                        // Two frames in one second (short exposures) get a counter on the name; a file is never overwritten.
-                        for k in 0..100 {
-                            let tail = if k == 0 { String::new() } else { format!("-{k}") };
-                            let name = format!("Light_{target}_{exposure_s:.1}s_{FILTER}_{when}{tail}.fit");
-                            if !matches!(freestar_camera::fits::write_new(&sub_dir.join(&name), &bytes), Err(CaptureError::Exists)) {
-                                break;
-                            }
+                        // Two frames in one second (short exposures) get a counter on the name; a file is never overwritten,
+                        // and a nearly full partition is left alone (the stack still goes on).
+                        let head = format!("Light_{target}_{exposure_s:.1}s_{FILTER}");
+                        match crate::subframe::save(&sub_dir, &head, &when, &bytes, &*free_space) {
+                            crate::subframe::Saved::Yes => {}
+                            crate::subframe::Saved::NoRoom => metrics.unsaved("no_room"),
+                            crate::subframe::Saved::Failed => metrics.unsaved("write_failed"),
                         }
                     }
                 }

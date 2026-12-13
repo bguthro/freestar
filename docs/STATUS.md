@@ -34,7 +34,7 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | 4a stacking library and `freestar-stack` | done; stacks stock's saved frames to within about 0.9 of stock's star signal-to-noise ([`validation/stack-on-unit.md`](validation/stack-on-unit.md)) |
 | 4b camera owner (`freestar-camerad`) | done, proven on the unit |
 | 4c live view (`freestar-viewd`, the 4800 frame protocol) | built, proven on the unit with a test client; the app run and some header words are open |
-| 4d live stack (`freestar-stackd`) | built; first sky run 2026-12-12: 35 of 35 frames solved and stacked on a tiled field, and the stacking library matches stock's on stock's own frames (signal-to-noise 1.03) ([`validation/sky-night-2026-12-13.md`](validation/sky-night-2026-12-13.md)); needs more tiles, |
+| 4d live stack (`freestar-stackd`) | built; sub-frames are skipped, and counted, when the album partition has under 64 MiB free (not yet released); first sky run 2026-12-12: 35 of 35 frames solved and stacked on a tiled field, and the stacking library matches stock's on stock's own frames (signal-to-noise 1.03) ([`validation/sky-night-2026-12-13.md`](validation/sky-night-2026-12-13.md)); needs more tiles, |
 | 4e dark library, single exposures | built, proven on the unit; bias, flats and calibration-frame methods deferred |
 | 4f recording and streams (AVI, RTSP) | documented cut; the switch-over must refuse those methods by name |
 | 4g auto-focus | focus measure and fit proven on real sky (2026-12-12, [`validation/sky-night-2026-12-13.md`](validation/sky-night-2026-12-13.md)); sweep host-tested; the focuser driver and a sweep on the unit are open |

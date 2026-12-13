@@ -34,6 +34,7 @@ Not yet: logs, the focus gauge, spans for `freestar-camerad` (see `docs/research
 | `freestar_stack_frames` | gauge | | stackd |
 | `freestar_stack_failed_total` | counter | | stackd |
 | `freestar_dark_runs_total` | counter | `result` (`ok`, `stopped`, `failed`) | stackd |
+| `freestar_subframes_unsaved_total` | counter | `reason` (`no_room`, `write_failed`) | stackd |
 | `freestar_camera_frames_total` | counter | `result` (`ok`, `failed`) | camerad |
 | `freestar_camera_capture_seconds` | histogram | | camerad |
 | `freestar_soc_temperature_celsius` | gauge | | stackd, camerad |
