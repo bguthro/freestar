@@ -14,6 +14,8 @@ const STOCK_TIMEOUT: Duration = Duration::from_secs(10);
 /// Seeding retries start here and double up to the cap.
 const SEED_FIRST: Duration = Duration::from_secs(1);
 const SEED_CAP: Duration = Duration::from_secs(10);
+/// The imaging daemons' loopback metrics ports, folded into this daemon's one port unless `--source` replaces them.
+const DEFAULT_SOURCES: [(&str, &str); 2] = [("stackd", "127.0.0.1:9477"), ("camerad", "127.0.0.1:9478")];
 /// How often the battery and charger files are read for `--metrics`.
 const POWER_EVERY: Duration = Duration::from_secs(10);
 
@@ -24,6 +26,7 @@ fn main() {
     let mut state_path = PathBuf::from("/home/pi/freestar/system.json");
     let mut metrics: Option<String> = None;
     let mut power_root = PathBuf::from("/sys/class/power_supply");
+    let mut sources: Vec<(String, String)> = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let v = args.next().unwrap_or_else(|| usage(&a));
@@ -34,6 +37,10 @@ fn main() {
             "--state" => state_path = PathBuf::from(v),
             "--metrics" => metrics = Some(v),
             "--power-root" => power_root = PathBuf::from(v),
+            "--source" => match v.split_once('=') {
+                Some((name, addr)) if !name.is_empty() => sources.push((name.to_string(), addr.to_string())),
+                _ => usage(&format!("--source {v}")),
+            },
             _ => usage(&a),
         }
     }
@@ -48,8 +55,14 @@ fn main() {
         }
     };
     // Started before seeding, which can wait minutes for the stock imager: the battery matters most when stock is down.
-    if let Some(registry) = metrics.as_deref().map(|_| freestar_telemetry::Registry::new()) {
-        if freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-system").is_some() {
+    // One port for the whole unit: our own series plus whatever the imaging daemons serve on loopback.
+    if metrics.is_some() {
+        if sources.is_empty() {
+            sources = DEFAULT_SOURCES.iter().map(|(n, a)| (n.to_string(), a.to_string())).collect();
+        }
+        let sources: Vec<(String, SocketAddr)> = sources.iter().map(|(n, a)| (n.clone(), loopback(a, "--source"))).collect();
+        let registry = freestar_telemetry::Registry::new();
+        if freestar_telemetry::aggregate::serve_aggregated_or_warn(registry.clone(), metrics.as_deref(), "freestar-system", "system", sources).is_some() {
             freestar_telemetry::power::spawn(registry, power_root, POWER_EVERY);
         }
     }
@@ -107,6 +120,6 @@ fn bind_retry(addr: SocketAddr) -> TcpListener {
 }
 
 fn usage(bad: &str) -> ! {
-    eprintln!("freestar-system: bad argument {bad}\nusage: freestar-system [--listen 127.0.0.1:PORT] [--stock 127.0.0.1:PORT] [--classification FILE] [--state FILE] [--metrics ADDR:PORT] [--power-root DIR]");
+    eprintln!("freestar-system: bad argument {bad}\nusage: freestar-system [--listen 127.0.0.1:PORT] [--stock 127.0.0.1:PORT] [--classification FILE] [--state FILE] [--metrics ADDR:PORT] [--power-root DIR] [--source NAME=127.0.0.1:PORT]...");
     std::process::exit(2);
 }

@@ -14,6 +14,11 @@ const REQUEST_DEADLINE: Duration = Duration::from_secs(2);
 /// Binds `addr` and answers `GET /metrics` on a thread of its own. Each client gets a short-lived thread, and a request has two seconds
 /// in all to arrive (a client that drips a byte at a time is cut off too), so no client holds a slot for long or holds up the next scrape.
 pub fn serve(registry: Arc<Registry>, addr: &str) -> std::io::Result<SocketAddr> {
+    serve_with(Arc::new(move || registry.render()), addr)
+}
+
+/// `serve`, with the body of each scrape made by `render`.
+pub(crate) fn serve_with(render: Arc<dyn Fn() -> String + Send + Sync>, addr: &str) -> std::io::Result<SocketAddr> {
     let listener = TcpListener::bind(addr)?;
     let bound = listener.local_addr()?;
     let active = Arc::new(AtomicUsize::new(0));
@@ -23,9 +28,9 @@ pub fn serve(registry: Arc<Registry>, addr: &str) -> std::io::Result<SocketAddr>
                 active.fetch_sub(1, SeqCst);
                 continue; // over the cap: drop the connection
             }
-            let (registry, active) = (registry.clone(), active.clone());
+            let (render, active) = (render.clone(), active.clone());
             std::thread::spawn(move || {
-                let _ = answer(stream, &registry);
+                let _ = answer(stream, &*render);
                 active.fetch_sub(1, SeqCst);
             });
         }
@@ -48,7 +53,7 @@ pub fn serve_or_warn(registry: Arc<Registry>, addr: Option<&str>, who: &str) -> 
     }
 }
 
-fn answer(mut s: TcpStream, registry: &Registry) -> std::io::Result<()> {
+fn answer(mut s: TcpStream, render: &dyn Fn() -> String) -> std::io::Result<()> {
     s.set_write_timeout(Some(TIMEOUT))?;
     let deadline = std::time::Instant::now() + REQUEST_DEADLINE;
     let mut buf = [0u8; MAX_REQUEST];
@@ -71,7 +76,7 @@ fn answer(mut s: TcpStream, registry: &Registry) -> std::io::Result<()> {
     let mut line = head.lines().next().unwrap_or("").split_whitespace();
     let (method, path) = (line.next().unwrap_or(""), line.next().unwrap_or(""));
     let (status, extra, body) = match (method, path) {
-        ("GET", "/metrics") => ("200 OK", "Content-Type: text/plain; version=0.0.4\r\n", registry.render()),
+        ("GET", "/metrics") => ("200 OK", "Content-Type: text/plain; version=0.0.4\r\n", render()),
         ("GET", _) => ("404 Not Found", "", String::new()),
         _ => ("405 Method Not Allowed", "Allow: GET\r\n", String::new()),
     };

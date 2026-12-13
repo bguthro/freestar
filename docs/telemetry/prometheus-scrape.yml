@@ -1,8 +1,8 @@
 # Add this job under `scrape_configs:` in your prometheus.yml, with UNIT_ADDRESS replaced by the unit's address.
-# The ports serve only when the daemons run with --metrics (freestar-stackd on 9477, freestar-camerad on 9478, freestar-system on 9479, which reads the battery and charger).
-# They are read-only and unauthenticated: keep them on your LAN.
+# One port serves the whole unit: freestar-system --metrics 0.0.0.0:9479 serves the battery and charger and folds in freestar-stackd and freestar-camerad, which listen on loopback only.
+# It is read-only and unauthenticated: keep it on your LAN.
 scrape_configs:
   - job_name: freestar
     scrape_interval: 10s
     static_configs:
-      - targets: ["UNIT_ADDRESS:9477", "UNIT_ADDRESS:9478", "UNIT_ADDRESS:9479"]
+      - targets: ["UNIT_ADDRESS:9479"]

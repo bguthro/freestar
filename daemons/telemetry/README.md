@@ -10,6 +10,7 @@ frames.inc();
 freestar_telemetry::serve_or_warn(registry.clone(), Some("0.0.0.0:9477"), "freestar-stackd"); // None: no listener
 ```
 
+- `aggregate::serve_aggregated_or_warn` serves one registry plus the `/metrics` of other daemons on loopback (500 ms each, a dead one is left out), adding a `daemon` label to every sample. `freestar-system` uses it so the unit has one scrape port.
 - `GET /metrics` only (404 for other paths, 405 for other methods). Read-only and unauthenticated: bind it on the owner's LAN, not wider.
 - Each client has 1 s read and write timeouts, 4 KiB of request, and at most 16 are served at once. A bind failure prints one line and
   the daemon carries on.

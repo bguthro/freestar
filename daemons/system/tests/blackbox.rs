@@ -98,6 +98,10 @@ impl Daemon {
         }
     }
 
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
     fn stop(&mut self) -> String {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -244,16 +248,59 @@ fn metrics_serve_the_battery_even_when_stock_never_answers() {
     let mut d = Daemon::spawn_args(free_port(), None, &["--metrics", &format!("127.0.0.1:{mport}"), "--power-root", power.to_str().unwrap()]);
     let t0 = Instant::now();
     let body = loop {
-        if let Some(b) = scrape(mport).filter(|b| b.contains("freestar_battery_percent 21")) {
+        if let Some(b) = scrape(mport).filter(|b| b.contains("freestar_battery_percent{daemon=\"system\"} 21")) {
             break b;
         }
         assert!(t0.elapsed() < Duration::from_secs(10), "no battery gauge served");
         std::thread::sleep(Duration::from_millis(100));
     };
-    for want in ["freestar_battery_volts 3.536", "freestar_charger_online 1", "freestar_charger_temperature_celsius 8"] {
+    for want in ["freestar_battery_volts{daemon=\"system\"} 3.536", "freestar_charger_online{daemon=\"system\"} 1", "freestar_charger_temperature_celsius{daemon=\"system\"} 8"] {
         assert!(body.contains(want), "{want} in {body}");
     }
     let err = d.stop();
     assert!(!err.contains("panicked"), "{err}");
     let _ = std::fs::remove_dir_all(&power);
+}
+
+#[test]
+fn one_port_serves_the_battery_and_the_imaging_daemons_that_are_up() {
+    let live = freestar_telemetry::Registry::new();
+    live.gauge("freestar_soc_temperature_celsius", "SoC.", &[]).set(41.0);
+    let live_addr = freestar_telemetry::serve(live, "127.0.0.1:0").unwrap();
+    let dead = free_port();
+    let power = tmpdir();
+    let p = power.join("battery/capacity");
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(p, "30\n").unwrap();
+    let mport = free_port();
+    let mut d = Daemon::spawn_args(
+        free_port(),
+        None,
+        &["--metrics", &format!("127.0.0.1:{mport}"), "--power-root", power.to_str().unwrap(), "--source", &format!("stackd={live_addr}"), "--source", &format!("camerad=127.0.0.1:{dead}")],
+    );
+    let t0 = Instant::now();
+    let body = loop {
+        if let Some(b) = scrape(mport).filter(|b| b.contains("freestar_battery_percent{daemon=\"system\"} 30")) {
+            break b;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(10), "no battery gauge served");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(body.contains("freestar_soc_temperature_celsius{daemon=\"stackd\"} 41"), "{body}");
+    assert!(!body.contains("camerad"), "a dead source is left out: {body}");
+    let err = d.stop();
+    assert!(!err.contains("panicked"), "{err}");
+    let _ = std::fs::remove_dir_all(&power);
+}
+
+#[test]
+fn a_source_that_is_not_loopback_is_refused() {
+    let mut d = Daemon::spawn_args(free_port(), None, &["--metrics", "127.0.0.1:0", "--source", "stackd=192.0.2.1:9477"]);
+    let t0 = Instant::now();
+    while d.alive() && t0.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!d.alive(), "a non-loopback source must stop the daemon");
+    let err = d.stop();
+    assert!(err.contains("--source") && err.contains("loopback"), "{err}");
 }
