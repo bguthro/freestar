@@ -5,7 +5,7 @@ use freestar_telemetry::{Counter, Gauge, Histogram, Registry};
 use std::time::Duration;
 
 static SECONDS: [f64; 13] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 600.0];
-const REASONS: [&str; 4] = ["not_grbg", "size_mismatch", "no_match", "other"];
+const REASONS: [&str; 6] = ["not_grbg", "size_mismatch", "no_match", "no_tile", "no_hint", "other"];
 
 /// The label for a drop reason: one of the fixed set, else `other`.
 pub fn reason_label(reason: &str) -> &'static str {
@@ -87,6 +87,8 @@ mod tests {
         assert_eq!(reason_label("no_match"), "no_match");
         assert_eq!(reason_label("not_grbg"), "not_grbg");
         assert_eq!(reason_label("size_mismatch"), "size_mismatch");
+        assert_eq!(reason_label("no_tile"), "no_tile");
+        assert_eq!(reason_label("no_hint"), "no_hint");
         assert_eq!(reason_label("anything else"), "other");
         assert_eq!(reason_label(""), "other");
     }
