@@ -36,7 +36,7 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | 4d live stack (`freestar-stackd`) | built; first sky run 2026-12-12: 35 of 35 frames solved and stacked on a tiled field, and the stacking library matches stock's on stock's own frames (signal-to-noise 1.03) ([`validation/sky-night-2026-12-13.md`](validation/sky-night-2026-12-13.md)); needs more tiles, |
 | 4e dark library, single exposures | built, proven on the unit; bias, flats and calibration-frame methods deferred |
 | 4f recording and streams (AVI, RTSP) | documented cut; the switch-over must refuse those methods by name |
-| 4g auto-focus | focus measure, fit and sweep built and host-tested; the focuser driver and the on-sky proof are open |
+| 4g auto-focus | focus measure and fit proven on real sky (2026-12-12, [`validation/sky-night-2026-12-13.md`](validation/sky-night-2026-12-13.md)); sweep host-tested; the focuser driver and a sweep on the unit are open |
 | 4h polar alignment, 4i goto centring and runs | not started; need clear nights |
 | 4z switch-over | not started; needs 4a to 4i proven and an evening of normal use through the app |
 
