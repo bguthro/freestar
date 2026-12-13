@@ -49,6 +49,13 @@ Tests: four unit tests in `daemons/telemetry/src/power.rs` (all four series, a f
 temperature) and a black-box test that starts the real binary with stock unreachable and scrapes it. Not yet seen: the owner's Prometheus scraping port 9479
 (the job in `docs/telemetry/prometheus-scrape.yml` now lists it) and the two new dashboard panels in Grafana.
 
+## One port (release 0.3.1-329-gddb84f9, 2026-12-13)
+
+`freestar-system --metrics` now also folds in stackd (127.0.0.1:9477) and camerad (127.0.0.1:9478) at each scrape, with a `daemon` label on every sample.
+OBSERVED 09:5x from the Mac, imaging daemons not running: port 9479 served the four battery and charger series, each labelled `daemon="system"` (32%, 3.688 V, online, 13 C).
+NOT YET SEEN on the unit: stackd and camerad series appearing through 9479. Black-box tests cover it with fake sources (one live, one dead); the on-unit run needs stock stopped, so it waits for the next test window.
+FOUND: the systemd drop-in that enables `--metrics` is lost on every release (the unit file ships in the root image and `/etc` is replaced), so it must be reapplied after each install until the flag has a persistent home (deferred).
+
 ## Still open
 
 - The kernel's `bq25890-charger/status` stays `Not charging` while the chip's own register says fast charging (150 mA): the driver refreshes its state only
