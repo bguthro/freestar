@@ -72,3 +72,13 @@ Release 0.3.1-338-g45f7825 (build caching and a Makefile, same image contents) w
 unchanged, `freestar-system` ran as `--metrics 0.0.0.0:9479`, and a scrape of 9479 returned
 `freestar_battery_percent{daemon="system"}` and `freestar_charger_online{daemon="system"}`. So the opt-in survives a release.
 Still not seen on the unit: stackd and camerad series through 9479.
+
+## The imaging daemons through the one port (release 0.3.1-338, 2026-12-13)
+
+Stock stopped, wheel closed, indoors, no slews. `freestar-camerad --metrics 127.0.0.1:9478` and `freestar-stackd --metrics 127.0.0.1:9477`
+(loopback only), then `night_run.py stack 2000 6 identity` (7 frames stacked). OBSERVED on `GET :9479/metrics` from the Mac, with
+`freestar-system --metrics 0.0.0.0:9479` running: series from all three daemons, each with its `daemon` label
+(`stackd`: frame, stack and dark series; `camerad`: frame and capture series; `system`: battery and charger). `freestar_soc_temperature_celsius`,
+which two daemons emit, appeared with one `# TYPE` line and two series. Then both daemons were killed by pid, stock was started and answered
+`test_connection`, the wheel was reopened, and the test directory was removed. So the single port carries the imaging daemons on the real unit.
+Not yet seen: this wired into the shipped units (they are still started by hand with `--metrics`).
