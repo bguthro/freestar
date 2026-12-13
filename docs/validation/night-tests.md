@@ -75,4 +75,5 @@ RA/Dec as the hint (and once more blind) with `--metrics` and `--otlp` on the da
 
 ## Done
 
+- Test 3, the header words, partly: read on sky 2026-12-12; `03e8 0001` constant, the last word looks like a frame index (`ffff` on alternate frames). Wheel conditions and the app run still open. Details in `docs/validation/sky-night-2026-12-13.md`.
 - Test 2, dense Milky Way field and a sparser one: 61 single 10 s frames solved 61 of 61, median RMS under 1 arcsec, 15 ms per solve, 2026-12-11. Details in `docs/validation/sky-night-2026-12-11.md`. Still open from test 2: 2 s frames from the stock path, and seeded versus blind timing.
