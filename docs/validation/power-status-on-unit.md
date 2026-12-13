@@ -64,3 +64,11 @@ FOUND earlier: the systemd drop-in that enables `--metrics` is lost on every rel
 - The conversion is exact at the four chip points and approximate between; whether it matches ZWO's driver away from them is unknown.
 - The battery gauge's missing device-tree properties (`fb_temperature`, `energy_mode`, `zero_reserve_dsoc`); the DTB is ZWO's.
 - Charging is refused below about 0 C and reduced below 10 C by the chip, correctly. A scope left outdoors in the cold on battery cannot recharge until it is warm.
+
+## A further release keeps the metrics opt-in (0.3.1-338, 2026-12-13)
+
+Release 0.3.1-338-g45f7825 (build caching and a Makefile, same image contents) was installed over 0.3.1-332 and confirmed
+(`freestar status`: current 338, previous 332, pending no, tries 0). OBSERVED afterwards: `/home/pi/freestar/system.env` was
+unchanged, `freestar-system` ran as `--metrics 0.0.0.0:9479`, and a scrape of 9479 returned
+`freestar_battery_percent{daemon="system"}` and `freestar_charger_online{daemon="system"}`. So the opt-in survives a release.
+Still not seen on the unit: stackd and camerad series through 9479.
