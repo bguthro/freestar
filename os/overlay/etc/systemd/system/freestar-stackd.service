@@ -1,0 +1,15 @@
+[Unit]
+Description=Freestar: the live stack (not started at boot: it needs the camera, which the stock imager holds)
+# Not enabled: it has no install section. Starting it starts freestar-camerad, which stops the stock world; starting
+# freestar-stock-world stops both again.
+# Metrics are on loopback only (served on port 9479 by freestar-system when that is switched on). For traces, put
+#   FREESTAR_STACKD_ARGS=--otlp http://HOST:4318
+# in /home/pi/freestar/stackd.env, which a release does not erase.
+Requires=freestar-camerad.service
+After=freestar-camerad.service
+
+[Service]
+EnvironmentFile=-/home/pi/freestar/stackd.env
+ExecStart=/usr/lib/freestar/freestar-stackd --metrics 127.0.0.1:9477 $FREESTAR_STACKD_ARGS
+Restart=on-failure
+RestartSec=2

@@ -1,0 +1,13 @@
+[Unit]
+Description=Freestar: the camera owner (not started at boot: it takes the camera from the stock imager)
+# Not enabled: it has no install section. `systemctl start freestar-stackd` (or this unit) stops the stock world, because the
+# stock imager holds the camera; `systemctl start freestar-stock-world` stops this unit again and gives it back.
+# Close the filter wheel first if the frames need to be dark (`set_wheel_position "[0]"` while stock still runs).
+# Its metrics are on loopback only: freestar-system serves them on its own port, 9479, when that is switched on.
+After=freestar-camera.service home-pi.mount
+Conflicts=freestar-stock-world.service
+
+[Service]
+ExecStart=/usr/lib/freestar/freestar-camerad --metrics 127.0.0.1:9478
+Restart=on-failure
+RestartSec=2

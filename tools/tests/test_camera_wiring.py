@@ -35,10 +35,11 @@ def test_the_camera_is_not_a_service():
     assert not list(units.glob("freestar-capture*"))
 
 
-def test_camerad_is_installed_as_a_command_with_no_unit():
+def test_camerad_is_installed_and_its_unit_is_never_enabled():
     assert re.search(r"install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-camerad\s*\\?\s*"
                      r"\"\$1\"/usr/lib/freestar/freestar-camerad\s", build_sh())
-    assert not list((OS / "overlay" / "etc" / "systemd" / "system").glob("freestar-camerad*"))
+    # A unit ships (test_imaging_units.py) but has no install section: the stock imager holds the camera at boot.
+    assert "[Install]" not in (OS / "overlay" / "etc" / "systemd" / "system" / "freestar-camerad.service").read_text()
 
 
 def test_viewd_is_installed_as_a_command_with_no_unit():

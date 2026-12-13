@@ -5,7 +5,7 @@ Metrics from `freestar-stackd`, `freestar-camerad` and `freestar-system` (the ba
 
 1. One port serves everything. On the unit, put one line in `/home/pi/freestar/system.env` (it survives updates) and restart the service:
    `FREESTAR_SYSTEM_ARGS=--metrics 0.0.0.0:9479`, then `sudo systemctl restart --no-block freestar-system`. The daemon serves the battery and charger itself, even while the stock imager is
-   down, and adds the series of the imaging daemons it can reach on loopback. Start those with `--metrics 127.0.0.1:9477` (stackd) and `--metrics 127.0.0.1:9478` (camerad);
+   down, and adds the series of the imaging daemons it can reach on loopback. Start them with `sudo systemctl start freestar-stackd`: the units pass `--metrics 127.0.0.1:9477` and `--metrics 127.0.0.1:9478`, are not enabled at boot, and take the camera from the stock imager (`sudo systemctl start freestar-stock-world` gives it back; for traces, put `FREESTAR_STACKD_ARGS=--otlp http://HOST:4318` in `/home/pi/freestar/stackd.env`);
    they are not reachable from the LAN. A daemon that is not running is simply absent from that scrape. Without `--metrics` nothing opens a port.
    Every series carries a `daemon` label (`system`, `stackd`, `camerad`), so the same name from two daemons does not clash. `--source NAME=127.0.0.1:PORT` (repeatable) replaces the two default sources.
 2. Add the job in [`prometheus-scrape.yml`](prometheus-scrape.yml) to your `prometheus.yml` (replace `UNIT_ADDRESS`) and reload Prometheus.
