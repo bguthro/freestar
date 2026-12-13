@@ -99,7 +99,12 @@ Kernel rebuilt with the initramfs of the previous `p3i` (48 bytes larger, `modul
 
 OBSERVED after the reboot: `status` Full, `online` 1, `health` Good, `temp` 15, capacity 100. All four read.
 
-INCIDENT: right after those reads I ran, over SSH, a recursive `grep -rl` of `/sys/kernel/debug/regmap` as root (looking for the chip's registers). That command
+INCIDENT (power-cycled by the owner; see below): right after those reads I ran, over SSH, a recursive `grep -rl` of `/sys/kernel/debug/regmap` as root (looking for the chip's registers). That command
 did not return, and the unit then stopped answering ping and SSH (checked for more than 10 minutes). The cause is NOT established: it may be that reading debugfs
 register files hangs the kernel (nothing in 0004 touches debugfs), or it may be the new driver code. The unit needed a power cycle (see below for what was seen after it).
 Lesson: never do a blind recursive read of debugfs on the unit.
+
+After the power cycle (up 1 minute, release 0.3.1-346 current, pending no): `status` Full, `online` 1, `health` Good, `temp` 15, no charger, oops or hung-task line in `dmesg`.
+Then 500 rounds of reading `status`, `online` and `health` back to back (1,500 chip refreshes through the new path): no failure, no kernel message, the unit stayed up.
+So the new read path survives heavy use, which points at the debugfs read as the cause of the hang. That is not proof: the hang was not reproduced, and debugfs was not read again.
+Still not seen: the original stuck case (status behind the chip) fixed, which needs the charge state to change while no interrupt arrives (the battery was full).
