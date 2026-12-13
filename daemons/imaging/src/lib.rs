@@ -7,6 +7,7 @@ pub mod debayer;
 pub mod epoch;
 pub mod error;
 pub mod focus;
+pub mod focuser;
 pub mod fits;
 pub mod live;
 pub mod metrics;
