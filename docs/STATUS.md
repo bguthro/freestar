@@ -44,12 +44,12 @@ Nothing in 4b to 4i reaches a user until 4z: those daemons are commands, not ser
 
 ## What is installed on the unit
 
-Release 0.3.1-300-gf72c8d5, installed and confirmed on 2026-12-12. On top of 0.3.1-288 (the black-level fix, `freestar-viewd`, the DMA-copy speedup,
-`freestar-stackd`, the dark library, the camera failure state) it adds stock gain in `freestar-stackd`'s file headers, and telemetry: `--metrics` on
-`freestar-stackd` and `freestar-camerad`, `--otlp` on `freestar-stackd`. Run on the unit with stock stopped and the wheel closed, a 57 s stack at
-2 s exposures stacked 25 frames, the owner's Prometheus scraped both ports and the owner's Tempo received the frame traces
-([`validation/telemetry-on-unit.md`](validation/telemetry-on-unit.md)). Stock came back and the wheel was reopened. The dark run and the viewd client were
-not re-run on this release. Installing and testing on the scope is standing practice, one release at a time.
+Release 0.3.1-311-g4e4a06f, installed and confirmed on 2026-12-13. On top of 0.3.1-300 (telemetry, stock gain in `freestar-stackd`'s headers) it fixes the
+stock gain table: stock gain 80 is sensor gain 28, not 2, and stock 0, 20, 40, 60, 80, 100, 120, 160 and 200 are mapped, measured on the sky
+([`validation/sky-night-2026-12-13.md`](validation/sky-night-2026-12-13.md)). Run on sky after the install, a 10 s live stack at stock 80 stacked 11 of 11
+frames and, against stock's stack of the same field (4 frames), gave a signal-to-noise ratio of 1.56, which is 0.94 of stock's per frame (0.65 at the old gain 2).
+The 2026-12-12 sky run (35 of 35 frames solved and stacked, a 40-frame soak, the stacking library at 1.03 of stock's on stock's own frames) was on 0.3.1-300.
+The dark masters made then were at sensor gain 2; remake them at 28. Installing and testing on the scope is standing practice, one release at a time.
 
 ## Deferred items
 
