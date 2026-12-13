@@ -82,3 +82,11 @@ Stock stopped, wheel closed, indoors, no slews. `freestar-camerad --metrics 127.
 which two daemons emit, appeared with one `# TYPE` line and two series. Then both daemons were killed by pid, stock was started and answered the
 `set_wheel_position` that reopened the wheel (my `test_connection` poll used a bad argument, so it was not the check); the test directory was removed. So the single port carries the imaging daemons on the real unit.
 Not yet seen: this wired into the shipped units (they are still started by hand with `--metrics`).
+
+## The camera and stack units (release 0.3.1-343, 2026-12-13)
+
+Installed over 0.3.1-338 and confirmed (pending no, tries 0). OBSERVED: `freestar-camerad` and `freestar-stackd` are `static` (not enabled)
+and inactive after boot, stock world active. With the wheel closed, one `sudo systemctl start freestar-stackd` stopped the stock world and
+started camerad and stackd; a scrape of 9479 then held `camerad` and `stackd` series beside `system`. `sudo systemctl start freestar-stock-world`
+stopped both again, and the wheel reopened through stock. No frames were taken this time. Not seen: a stack run through the units, and traces
+through `stackd.env`.
