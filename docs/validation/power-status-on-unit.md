@@ -79,6 +79,6 @@ Stock stopped, wheel closed, indoors, no slews. `freestar-camerad --metrics 127.
 (loopback only), then `night_run.py stack 2000 6 identity` (7 frames stacked). OBSERVED on `GET :9479/metrics` from the Mac, with
 `freestar-system --metrics 0.0.0.0:9479` running: series from all three daemons, each with its `daemon` label
 (`stackd`: frame, stack and dark series; `camerad`: frame and capture series; `system`: battery and charger). `freestar_soc_temperature_celsius`,
-which two daemons emit, appeared with one `# TYPE` line and two series. Then both daemons were killed by pid, stock was started and answered
-`test_connection`, the wheel was reopened, and the test directory was removed. So the single port carries the imaging daemons on the real unit.
+which two daemons emit, appeared with one `# TYPE` line and two series. Then both daemons were killed by pid, stock was started and answered the
+`set_wheel_position` that reopened the wheel (my `test_connection` poll used a bad argument, so it was not the check); the test directory was removed. So the single port carries the imaging daemons on the real unit.
 Not yet seen: this wired into the shipped units (they are still started by hand with `--metrics`).
