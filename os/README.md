@@ -250,3 +250,10 @@ commit. Releases already on units keep their old names
 (`YYYYMMDD-<sha7>`, for example `20261205-f299622`); the format check accepts
 both. The letters A, B, C in `docs/validation/` were shorthand for three such
 builds, not versions.
+
+## Build time
+
+`build.sh` prints `build-time: STAGE Ns` as each stage finishes. Cargo output is kept in the `freestar-rust-target` Docker volume (each `/build/rust-*` is a link into it), so a rebuild recompiles only the crates whose sources changed.
+Measured 2026-12-13: a cold build is about 8.5 minutes (Rust 195 s, Debian root 296 s, squashfs 9 s); a rebuild with nothing changed is about 5 minutes (Rust 3 s, Debian root 298 s).
+A cached build and a clean build produced the same image (sha256 7811cb82...), so the cache does not affect the signed release. To start from nothing: `docker volume rm freestar-rust-target`.
+
