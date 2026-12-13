@@ -14,12 +14,16 @@ const STOCK_TIMEOUT: Duration = Duration::from_secs(10);
 /// Seeding retries start here and double up to the cap.
 const SEED_FIRST: Duration = Duration::from_secs(1);
 const SEED_CAP: Duration = Duration::from_secs(10);
+/// How often the battery and charger files are read for `--metrics`.
+const POWER_EVERY: Duration = Duration::from_secs(10);
 
 fn main() {
     let mut listen = "127.0.0.1:4706".to_string();
     let mut stock = "127.0.0.1:4700".to_string();
     let mut cls_path = PathBuf::from("/usr/share/freestar/system-classification.json");
     let mut state_path = PathBuf::from("/home/pi/freestar/system.json");
+    let mut metrics: Option<String> = None;
+    let mut power_root = PathBuf::from("/sys/class/power_supply");
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let v = args.next().unwrap_or_else(|| usage(&a));
@@ -28,6 +32,8 @@ fn main() {
             "--stock" => stock = v,
             "--classification" => cls_path = PathBuf::from(v),
             "--state" => state_path = PathBuf::from(v),
+            "--metrics" => metrics = Some(v),
+            "--power-root" => power_root = PathBuf::from(v),
             _ => usage(&a),
         }
     }
@@ -41,6 +47,12 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // Started before seeding, which can wait minutes for the stock imager: the battery matters most when stock is down.
+    if let Some(registry) = metrics.as_deref().map(|_| freestar_telemetry::Registry::new()) {
+        if freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-system").is_some() {
+            freestar_telemetry::power::spawn(registry, power_root, POWER_EVERY);
+        }
+    }
     let state = Arc::new(Mutex::new(State::load(&state_path)));
     let client = StockClient::new(stock, STOCK_TIMEOUT);
     let ctx = Arc::new(Ctx { state: state.clone(), stock: client.clone(), events: Broadcaster::new() });
@@ -95,6 +107,6 @@ fn bind_retry(addr: SocketAddr) -> TcpListener {
 }
 
 fn usage(bad: &str) -> ! {
-    eprintln!("freestar-system: bad argument {bad}\nusage: freestar-system [--listen 127.0.0.1:PORT] [--stock 127.0.0.1:PORT] [--classification FILE] [--state FILE]");
+    eprintln!("freestar-system: bad argument {bad}\nusage: freestar-system [--listen 127.0.0.1:PORT] [--stock 127.0.0.1:PORT] [--classification FILE] [--state FILE] [--metrics ADDR:PORT] [--power-root DIR]");
     std::process::exit(2);
 }

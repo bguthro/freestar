@@ -1,9 +1,11 @@
 # Freestar telemetry
 
-Metrics from `freestar-stackd` and `freestar-camerad`, and traces from `freestar-stackd`, for a Prometheus, Tempo and Grafana you run. Design:
+Metrics from `freestar-stackd`, `freestar-camerad` and `freestar-system` (the battery), and traces from `freestar-stackd`, for a Prometheus, Tempo and Grafana you run. Design:
 [`../superpowers/specs/2026-12-12-telemetry-design.md`](../superpowers/specs/2026-12-12-telemetry-design.md).
 
 1. Start the daemons with `--metrics 0.0.0.0:9477` (stackd) and `--metrics 0.0.0.0:9478` (camerad). Without the flag they open no port.
+   For the battery, run `freestar-system --metrics 0.0.0.0:9479` (a systemd drop-in: `systemctl edit freestar-system`, then `[Service]`, an empty `ExecStart=` line and
+   `ExecStart=/usr/lib/freestar/freestar-system --metrics 0.0.0.0:9479`). It serves even while the stock imager is down.
 2. Add the job in [`prometheus-scrape.yml`](prometheus-scrape.yml) to your `prometheus.yml` (replace `UNIT_ADDRESS`) and reload Prometheus.
 3. Import [`freestar-dashboard.json`](freestar-dashboard.json) in Grafana and pick your Prometheus datasource.
 
@@ -33,3 +35,9 @@ Not yet: logs, the focus gauge, spans for `freestar-camerad` (see `docs/research
 | `freestar_camera_frames_total` | counter | `result` (`ok`, `failed`) | camerad |
 | `freestar_camera_capture_seconds` | histogram | | camerad |
 | `freestar_soc_temperature_celsius` | gauge | | stackd, camerad |
+| `freestar_battery_percent` | gauge | | system (kernel `battery/capacity`) |
+| `freestar_battery_volts` | gauge | | system (kernel `battery/voltage_now`) |
+| `freestar_charger_online` | gauge | | system (kernel `bq25890-charger/online`, 1 or 0) |
+| `freestar_charger_temperature_celsius` | gauge | | system (kernel `bq25890-charger/temp`, from release 0.3.1-319; whole degrees) |
+
+The system gauges are read every 10 s from the kernel's own files, not from the stock imager. A file that cannot be read shows as `NaN`, never as the last value; a file that has never been readable has no series.

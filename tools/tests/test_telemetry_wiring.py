@@ -13,7 +13,7 @@ DIR = REPO / "docs" / "telemetry"
 
 def emitted():
     names = set()
-    for src in [REPO / "daemons/imaging/src/metrics.rs", *sorted((REPO / "daemons/camera/src").glob("metrics.rs"))]:
+    for src in [REPO / "daemons/imaging/src/metrics.rs", REPO / "daemons/telemetry/src/power.rs", *sorted((REPO / "daemons/camera/src").glob("metrics.rs"))]:
         names |= set(re.findall(r'"(freestar_[a-z_]+)"', src.read_text()))
     return names
 
@@ -35,12 +35,12 @@ def test_the_dashboard_asks_only_for_metrics_the_daemons_emit():
     assert base <= known, base - known
 
 
-def test_the_scrape_job_is_named_freestar_and_has_both_ports():
+def test_the_scrape_job_is_named_freestar_and_has_all_three_ports():
     y = yaml.safe_load((DIR / "prometheus-scrape.yml").read_text())
     jobs = y["scrape_configs"]
     assert [j["job_name"] for j in jobs] == ["freestar"]
     targets = jobs[0]["static_configs"][0]["targets"]
-    assert targets == ["UNIT_ADDRESS:9477", "UNIT_ADDRESS:9478"]
+    assert targets == ["UNIT_ADDRESS:9477", "UNIT_ADDRESS:9478", "UNIT_ADDRESS:9479"]
 
 
 def test_no_site_position_is_in_the_telemetry_files():

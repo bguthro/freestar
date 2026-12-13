@@ -15,6 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 freestar-sdnotify = { path = "../sdnotify" }
+freestar-telemetry = { path = "../telemetry" }
 serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.release]

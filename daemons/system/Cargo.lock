@@ -23,6 +23,14 @@ name = "freestar-system"
 version = "0.1.0"
 dependencies = [
  "freestar-sdnotify",
+ "freestar-telemetry",
+ "serde_json",
+]
+
+[[package]]
+name = "freestar-telemetry"
+version = "0.1.0"
+dependencies = [
  "serde_json",
 ]
 

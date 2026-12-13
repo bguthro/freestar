@@ -1,4 +1,5 @@
 //! Metrics for Freestar's daemons: counters, gauges and histograms, rendered as Prometheus text and served on request.
+pub mod power;
 mod render;
 mod serve;
 mod trace;

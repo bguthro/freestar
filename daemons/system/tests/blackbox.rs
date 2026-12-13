@@ -63,10 +63,15 @@ struct Daemon {
 
 impl Daemon {
     fn spawn(stock: u16, extra_env: Option<(&str, &str)>) -> Daemon {
+        Daemon::spawn_args(stock, extra_env, &[])
+    }
+
+    fn spawn_args(stock: u16, extra_env: Option<(&str, &str)>, extra_args: &[&str]) -> Daemon {
         let (port, dir) = (free_port(), tmpdir());
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_freestar-system"));
         cmd.args(["--listen", &format!("127.0.0.1:{port}"), "--stock", &format!("127.0.0.1:{stock}")])
             .args(["--classification", CLASSIFICATION, "--state", dir.join("system.json").to_str().unwrap()])
+            .args(extra_args)
             .env_remove("NOTIFY_SOCKET")
             .stderr(Stdio::piped());
         if let Some((k, v)) = extra_env {
@@ -214,4 +219,41 @@ fn the_binary_answers_the_answer_methods_itself_and_stock_never_sees_them() {
     assert_eq!(*log.lock().unwrap(), ["get_setting"], "only the seed reached stock");
     let err = d.stop();
     assert!(!err.contains("panicked"), "{err}");
+}
+
+/// `GET /metrics` on `port`, or None while nothing answers.
+fn scrape(port: u16) -> Option<String> {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    s.write_all(b"GET /metrics HTTP/1.0\r\n\r\n").ok()?;
+    let mut out = String::new();
+    s.read_to_string(&mut out).ok()?;
+    Some(out)
+}
+
+#[test]
+fn metrics_serve_the_battery_even_when_stock_never_answers() {
+    let power = tmpdir();
+    for (rel, text) in [("battery/capacity", "21\n"), ("battery/voltage_now", "3536000\n"), ("bq25890-charger/online", "1\n"), ("bq25890-charger/temp", "8\n")] {
+        let p = power.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    let mport = free_port();
+    // Stock is never started: the port is free, so seeding never completes, and the metrics must not wait for it.
+    let mut d = Daemon::spawn_args(free_port(), None, &["--metrics", &format!("127.0.0.1:{mport}"), "--power-root", power.to_str().unwrap()]);
+    let t0 = Instant::now();
+    let body = loop {
+        if let Some(b) = scrape(mport).filter(|b| b.contains("freestar_battery_percent 21")) {
+            break b;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(10), "no battery gauge served");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    for want in ["freestar_battery_volts 3.536", "freestar_charger_online 1", "freestar_charger_temperature_celsius 8"] {
+        assert!(body.contains(want), "{want} in {body}");
+    }
+    let err = d.stop();
+    assert!(!err.contains("panicked"), "{err}");
+    let _ = std::fs::remove_dir_all(&power);
 }
