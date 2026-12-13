@@ -1,0 +1,41 @@
+# Power status on the unit (charger temperature)
+
+Date: 2026-12-13. Release 0.3.1-319-gb67a036 (kernel patch 0003). Design: [`../superpowers/specs/2026-12-13-charger-temp-design.md`](../superpowers/specs/2026-12-13-charger-temp-design.md).
+
+## Found
+
+- Stock's `battery_capacity` read 100 on every call, `charger_status` was empty and `battery_temp` was -2147483648, while the kernel's gauge read 11 percent.
+- Cause: stock's `BatteryChange` reads `battery/capacity`, `bq25890-charger/online` and `bq25890-charger/temp` in turn, and stops before it stores anything if the
+  last read fails. Our kernel's charger driver had no `temp` attribute. OBSERVED: with a `temp` file added to stock's view (a tmpfs over its power-supply
+  directory), stock immediately reported the kernel's capacity and the charger as online. That run used 188 (tenths of a degree), which stock reads as 188 degrees:
+  it reported "Hot", and the scope shut down within a minute. (Stock's high-temperature limit is 60 degrees for four reads in a row; it is not proven that this
+  was the cause, because the battery was also at 11 percent.)
+- What stock expects, from its own code: whole degrees C. 0 or below is Cold, 1 to 10 Cool, 11 to 44 normal, 45 to 49 Warm, 50 or above Hot. Low-voltage
+  shutdown on the S50 is below 3.1 V for three seconds.
+
+## Fix
+
+Kernel patch `0003` (`tools/kernel/patches/`): `bq25890-charger/temp` in whole degrees C from the chip's thermistor register, through the TI datasheet's
+0, 10, 45 and 60 C points; the read fails when the ADC is not free-running or the register holds its reset value. Host test:
+`tools/tests/test_kernel_bq25890_temp.py` (9 cases). The kernel was rebuilt with the initramfs extracted from the previous `p3i` kernel, so only the driver changed:
+the decompressed kernels have the same length, the initramfs is byte for byte identical, `modules.builtin` is identical, and the new image has one more of the
+instruction the patch adds. The previous kernel is kept as `out/p3i-before-0003` (not committed).
+
+## Observed on the unit after the install (up 7 minutes, release confirmed, pending no)
+
+| | kernel / chip | stock `pi_get_info` and `get_device_state` |
+|---|---|---|
+| capacity | 21 | 21 |
+| charger online | 1 | true |
+| temperature | thermistor 69.4 percent of REGN, so 8 C by the conversion | `battery_temp` 8, type normal |
+| charger status | chip's NTC fault: cool (charging at reduced current) | `Cool` |
+
+Before the install the same unit gave 100, empty, and -2147483648.
+
+## Still open
+
+- The kernel's `bq25890-charger/status` stays `Not charging` while the chip's own register says fast charging (150 mA): the driver refreshes its state only
+  on the chip's interrupt. Stock's text for the status comes from this file, so "Charging" and "Full" can lag.
+- The conversion is exact at the four chip points and approximate between; whether it matches ZWO's driver away from them is unknown.
+- The battery gauge's missing device-tree properties (`fb_temperature`, `energy_mode`, `zero_reserve_dsoc`); the DTB is ZWO's.
+- Charging is refused below about 0 C and reduced below 10 C by the chip, correctly. A scope left outdoors in the cold on battery cannot recharge until it is warm.

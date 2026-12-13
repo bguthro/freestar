@@ -5,8 +5,8 @@
   night_run.py stack EXPOSURE_MS FRAMES [RA,DEC|identity]   drive freestar-stackd's control socket until FRAMES are stacked, then stop
   night_run.py battery                  print the kernel battery gauge: percent, millivolts, status; exit 3 when at or below 20 percent
 
-`battery` reads /sys/class/power_supply/battery. Do not use stock's `pi_status.battery_capacity`: on 2026-12-13 it read 100 on every call while the kernel
-gauge read 11, and it carries an invalid temperature marker.
+`battery` reads /sys/class/power_supply/battery. Stock's `pi_status.battery_capacity` read 100 on every call on 2026-12-13 (the kernel had no charger
+`temp`); that is fixed from release 0.3.1-319, but this stays the cross-check.
 
 `headers` is read-only: it sends begin_streaming and drops the payloads. `stack` needs freestar-camerad and freestar-stackd running
 (stock stopped). The mount RA,DEC hint is public sky coordinates, never the observing site. Nothing here writes a site position.
