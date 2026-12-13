@@ -20,7 +20,7 @@ if [ ! -f /.dockerenv ]; then
   exec docker run --rm --privileged -e VERSION="$version" \
     -v "$here":/os:ro -v "$here/../daemons":/daemons:ro -v "$kout":/kout:ro -v "$out":/out \
     -v freestar-cargo-cache:/cargo-cache -e CARGO_HOME=/cargo-cache \
-    -v freestar-rust-target:/rust-target \
+    -v freestar-rust-target:/rust-target -v freestar-base-root:/base-cache \
     freestar-os-build /os/build.sh /kout /out
 fi
 
@@ -90,15 +90,34 @@ mark rust-camera
 mark rust-imaging
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
-mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
-  --aptopt='Acquire::Check-Valid-Until "false"' \
-  --essential-hook='. /os/lib.sh; reserve_gids "$1"' \
+# The Debian root before anything of ours goes in: the packages, the stock gids and the pi user. It depends only on the package list, the
+# snapshot date, lib.sh and the tool versions, and takes most of the build, so it is built once per set of those inputs and kept in a volume.
+build_base() {
+  mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
+    --aptopt='Acquire::Check-Valid-Until "false"' \
+    --essential-hook='. /os/lib.sh; reserve_gids "$1"' \
+    --customize-hook='chroot "$1" sh -c "
+        for g in spi i2c gpio; do getent group \$g >/dev/null || groupadd -r \$g; done
+        useradd -u 1000 -U -M -d /home/pi -s /bin/bash \
+          -G adm,dialout,cdrom,sudo,audio,video,plugdev,users,input,netdev,spi,i2c,gpio pi"' \
+    --customize-hook='. /os/lib.sh; align_gids "$1"' \
+    "$SUITE" "$1" \
+    "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
+    "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"
+}
+
+base_key=$({ declare -f build_base; echo "$pkgs $ARCH $SUITE $SNAPSHOT"; cat /os/lib.sh; dpkg-query -W -f='${Package}=${Version}\n' mmdebstrap qemu-user-static; } | sha256sum | cut -c1-16)
+base=/base-cache/base-$base_key.tar
+if [ ! -f "$base" ]; then
+  rm -f /base-cache/base-*.tar
+  build_base "$base.new.tar" && mv "$base.new.tar" "$base"
+fi
+mark base
+
+# The release pass: the base, then what changes from release to release (the overlay, the kernel modules, our binaries). No packages are installed.
+mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
+  --setup-hook="tar-in $base /" \
   --customize-hook='cp -a /os/overlay/. "$1"/ && chmod 0440 "$1"/etc/sudoers.d/010_pi-nopasswd' \
-  --customize-hook='chroot "$1" sh -c "
-      for g in spi i2c gpio; do getent group \$g >/dev/null || groupadd -r \$g; done
-      useradd -u 1000 -U -M -d /home/pi -s /bin/bash \
-        -G adm,dialout,cdrom,sudo,audio,video,plugdev,users,input,netdev,spi,i2c,gpio pi"' \
-  --customize-hook='. /os/lib.sh; align_gids "$1"' \
   --customize-hook='mkdir -p "$1"/home/pi "$1"/boot/Image "$1"/vendor/etc
       ln -s /run/freestar/wifi-firmware "$1"/vendor/etc/firmware' \
   --customize-hook=". /os/lib.sh; install_modules $kout \"\$1\" $krel
@@ -168,9 +187,7 @@ mmdebstrap --mode=root --variant=apt --architectures="$ARCH" --include="$pkgs" \
         freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer \
         freestar-wpa-writeback.path freestar-updater.service freestar-fileserver.service freestar-discovery.service \
         freestar-image-filer.service freestar-guider.service freestar-front.service freestar-system.service freestar-solved.service' \
-  "$SUITE" "$root" \
-  "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT/ $SUITE main" \
-  "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT/ $SUITE-security main"
+  "$SUITE" "$root"
 
 mark mmdebstrap
 

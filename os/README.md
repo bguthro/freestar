@@ -253,7 +253,13 @@ builds, not versions.
 
 ## Build time
 
-`build.sh` prints `build-time: STAGE Ns` as each stage finishes. Cargo output is kept in the `freestar-rust-target` Docker volume (each `/build/rust-*` is a link into it), so a rebuild recompiles only the crates whose sources changed.
-Measured 2026-12-13: a cold build is about 8.5 minutes (Rust 195 s, Debian root 296 s, squashfs 9 s); a rebuild with nothing changed is about 5 minutes (Rust 3 s, Debian root 298 s).
-A cached build and a clean build produced the same image (sha256 7811cb82...), so the cache does not affect the signed release. To start from nothing: `docker volume rm freestar-rust-target`.
+`build.sh` prints `build-time: STAGE Ns` as each stage finishes. Two things are kept between builds, in Docker volumes:
 
+- `freestar-rust-target`: cargo's output (each `/build/rust-*` is a link into it), so a rebuild recompiles only the crates whose sources changed.
+- `freestar-base-root`: the Debian root before anything of ours goes in (the packages, the stock gids, the pi user), as a tar named by a hash of the package list, the snapshot date, `lib.sh`,
+  the `build_base` function and the mmdebstrap version. Change any of those and the next build makes a new base (about 5 minutes) and drops the old one. The release pass starts from the base
+  and adds the overlay, the kernel modules and our binaries, and installs no packages.
+
+Measured 2026-12-13: cold, about 8.5 minutes (Rust 195 s, Debian root 296 s, squashfs 9 s). With both caches warm and nothing changed, 28 s (Rust 3 s, release pass 15 s, squashfs 7 s).
+The cached image is the same as a full build's: Rust cache, same sha256; split root, the same 9,243 files and the same contents, differing only in `/etc/freestar-version` (and the `/dev` directory
+timestamp, now clamped to the snapshot date). To start from nothing: `docker volume rm freestar-rust-target freestar-base-root`.
