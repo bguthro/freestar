@@ -32,6 +32,23 @@ instruction the patch adds. The previous kernel is kept as `out/p3i-before-0003`
 
 Before the install the same unit gave 100, empty, and -2147483648.
 
+## Metrics (release 0.3.1-326-gae07d20, 2026-12-13)
+
+`freestar-system --metrics 0.0.0.0:9479` serves the kernel's readings. Enabled on the unit with a systemd drop-in
+(`/etc/systemd/system/freestar-system.service.d/metrics.conf`: an empty `ExecStart=` then the same command with the flag); off by default, as for the other daemons.
+OBSERVED 09:24, scraped from the Mac, next to the kernel's own files read in the same second:
+
+| | `/metrics` | kernel file |
+|---|---|---|
+| `freestar_battery_percent` | 26 | `battery/capacity` 26 |
+| `freestar_battery_volts` | 3.6 | `battery/voltage_now` 3600000 |
+| `freestar_charger_online` | 1 | `bq25890-charger/online` 1 |
+| `freestar_charger_temperature_celsius` | 11 | `bq25890-charger/temp` 11 |
+
+Tests: four unit tests in `daemons/telemetry/src/power.rs` (all four series, a file never readable is absent, a file that stops being readable is `NaN`, a negative
+temperature) and a black-box test that starts the real binary with stock unreachable and scrapes it. Not yet seen: the owner's Prometheus scraping port 9479
+(the job in `docs/telemetry/prometheus-scrape.yml` now lists it) and the two new dashboard panels in Grafana.
+
 ## Still open
 
 - The kernel's `bq25890-charger/status` stays `Not charging` while the chip's own register says fast charging (150 mA): the driver refreshes its state only
