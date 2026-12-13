@@ -17,6 +17,10 @@ path = "src/main.rs"
 name = "freestar-stackd"
 path = "src/bin/stackd.rs"
 
+[[bin]]
+name = "freestar-focus"
+path = "src/bin/focus.rs"
+
 [dependencies]
 freestar-solver = { path = "../solver" }
 freestar-camera = { path = "../camera" }
