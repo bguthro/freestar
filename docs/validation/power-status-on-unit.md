@@ -90,3 +90,16 @@ and inactive after boot, stock world active. With the wheel closed, one `sudo sy
 started camerad and stackd; a scrape of 9479 then held `camerad` and `stackd` series beside `system`. `sudo systemctl start freestar-stock-world`
 stopped both again, and the wheel reopened through stock. No frames were taken this time. Not seen: a stack run through the units, and traces
 through `stackd.env`.
+
+## Kernel patch 0004: the charger state refreshes on a read (release 0.3.1-346, 2026-12-13)
+
+Patch `0004` (`tools/kernel/patches/`): a read of `status`, `online` or `health` re-reads the chip first; the interrupt handler's body is one helper both use.
+Kernel rebuilt with the initramfs of the previous `p3i` (48 bytes larger, `modules.builtin` and config identical); the old kernel is kept as `out/p3i-before-0004`
+(not committed). Installed over 0.3.1-343 on the charged unit (100 percent, on the charger): `CONFIRMED` after its reboot, kernel 4.19.111.
+
+OBSERVED after the reboot: `status` Full, `online` 1, `health` Good, `temp` 15, capacity 100. All four read.
+
+INCIDENT: right after those reads I ran, over SSH, a recursive `grep -rl` of `/sys/kernel/debug/regmap` as root (looking for the chip's registers). That command
+did not return, and the unit then stopped answering ping and SSH (checked for more than 10 minutes). The cause is NOT established: it may be that reading debugfs
+register files hangs the kernel (nothing in 0004 touches debugfs), or it may be the new driver code. The unit needed a power cycle (see below for what was seen after it).
+Lesson: never do a blind recursive read of debugfs on the unit.
