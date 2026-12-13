@@ -124,3 +124,10 @@ def test_the_readme_lists_the_system_daemon_and_its_rollback():
     # rollback across boots is to_stock; mask cannot work (the unit file is in /etc/systemd/system, checked on the unit)
     assert '"to_stock": ["group:info", "group:time", "group:settings"]' in d
     assert "systemctl mask freestar-system" not in d
+
+
+def test_the_metrics_opt_in_survives_a_release():
+    """A drop-in under /etc is replaced with every release, so the flags come from an optional file under /home/pi, which updates leave alone."""
+    t = active(UNIT.read_text())
+    assert "EnvironmentFile=-/home/pi/freestar/system.env" in t, "the leading dash makes the file optional"
+    assert re.search(r"^ExecStart=/usr/lib/freestar/freestar-system \$FREESTAR_SYSTEM_ARGS$", t, re.M)

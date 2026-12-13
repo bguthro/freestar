@@ -20,7 +20,11 @@ ProtectSystem=full
 # No PrivateTmp: need_reboot reads the stock imager's /tmp/zwo/mini_boot_updated, which lives in the real /tmp.
 # The classification is read from /usr/share/freestar/system-classification.json; Freestar-only values are written
 # to /home/pi/freestar/system.json (writable under ProtectSystem=full). Both are the daemon's defaults.
-ExecStart=/usr/lib/freestar/freestar-system
+# Optional flags, kept under /home/pi so a release does not erase them. To serve metrics, put one line in the file:
+#   FREESTAR_SYSTEM_ARGS=--metrics 0.0.0.0:9479
+# then restart this unit. Without the file the daemon opens no metrics port.
+EnvironmentFile=-/home/pi/freestar/system.env
+ExecStart=/usr/lib/freestar/freestar-system $FREESTAR_SYSTEM_ARGS
 # It must come back after a crash and never give up, but a crash loop must not flood the journal.
 Restart=always
 RestartSec=2

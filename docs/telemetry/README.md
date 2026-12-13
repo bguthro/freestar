@@ -3,8 +3,8 @@
 Metrics from `freestar-stackd`, `freestar-camerad` and `freestar-system` (the battery), and traces from `freestar-stackd`, for a Prometheus, Tempo and Grafana you run. Design:
 [`../superpowers/specs/2026-12-12-telemetry-design.md`](../superpowers/specs/2026-12-12-telemetry-design.md).
 
-1. One port serves everything. Run `freestar-system --metrics 0.0.0.0:9479` (a systemd drop-in: `systemctl edit freestar-system`, then `[Service]`, an empty
-   `ExecStart=` line and `ExecStart=/usr/lib/freestar/freestar-system --metrics 0.0.0.0:9479`). It serves the battery and charger itself, even while the stock imager is
+1. One port serves everything. On the unit, put one line in `/home/pi/freestar/system.env` (it survives updates) and restart the service:
+   `FREESTAR_SYSTEM_ARGS=--metrics 0.0.0.0:9479`, then `sudo systemctl restart --no-block freestar-system`. The daemon serves the battery and charger itself, even while the stock imager is
    down, and adds the series of the imaging daemons it can reach on loopback. Start those with `--metrics 127.0.0.1:9477` (stackd) and `--metrics 127.0.0.1:9478` (camerad);
    they are not reachable from the LAN. A daemon that is not running is simply absent from that scrape. Without `--metrics` nothing opens a port.
    Every series carries a `daemon` label (`system`, `stackd`, `camerad`), so the same name from two daemons does not clash. `--source NAME=127.0.0.1:PORT` (repeatable) replaces the two default sources.
