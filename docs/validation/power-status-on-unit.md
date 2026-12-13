@@ -108,3 +108,11 @@ After the power cycle (up 1 minute, release 0.3.1-346 current, pending no): `sta
 Then 500 rounds of reading `status`, `online` and `health` back to back (1,500 chip refreshes through the new path): no failure, no kernel message, the unit stayed up.
 So the new read path survives heavy use, which points at the debugfs read as the cause of the hang. That is not proof: the hang was not reproduced, and debugfs was not read again.
 Still not seen: the original stuck case (status behind the chip) fixed, which needs the charge state to change while no interrupt arrives (the battery was full).
+
+## A stack through the units, with traces (release 0.3.1-346, 2026-12-13)
+
+`/home/pi/freestar/stackd.env` held `FREESTAR_STACKD_ARGS=--otlp http://<the owner's Tempo>:4318` (kept out of the repo; removed afterwards). Wheel closed, indoors, no slews.
+One `sudo systemctl start freestar-stackd` stopped the stock world and started camerad and stackd; the process ran as
+`freestar-stackd --metrics 127.0.0.1:9477 --otlp ...`. `night_run.py stack 2000 8 identity` stacked 9 frames, 0 dropped. OBSERVED in the owner's Tempo
+(service `freestar-stackd`): a `frame` root per frame with its child spans, 1.8 to 3.2 s long. Then `systemctl start freestar-stock-world` stopped both units, the wheel was
+reopened, and the test directory and `stackd.env` were removed. So the unit files, the env file and the trace export all work on the unit.
