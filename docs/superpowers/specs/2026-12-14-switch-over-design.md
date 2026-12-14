@@ -37,6 +37,10 @@ skill's confirmation, or a standing permission given outside the repo); the plan
 
 ## The hinge, and how it is checked first
 
+**Result, 2026-12-14: approach A is possible.** With the camera nodes hidden from its `/dev`, stock's imager kept one PID for 140 s and answered the
+mount, wheel, focuser, status and settings methods ([`validation/camera-less-stock-on-unit.md`](../../validation/camera-less-stock-on-unit.md)). The
+text below is the question as it stood before the spike.
+
 The plan assumes stock's imager can keep running while Freestar owns the camera. Stock's world gets a `/dev` that Freestar filters
 (`stock-world.sh`), so the camera nodes can be left out of it. **Unknown:** whether the stock imager then stays up and keeps answering the mount,
 status and settings methods, or crash-loops looking for its camera. This is tested indoors first (a spike: start stock-world with the camera nodes
