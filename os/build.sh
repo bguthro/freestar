@@ -188,7 +188,7 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
       find "$1"/usr/lib/freestar/python -name __pycache__ -prune -exec rm -rf {} +
       chroot "$1" systemctl unmask hostapd.service
       chroot "$1" systemctl disable hostapd.service
-      chroot "$1" systemctl enable home-pi.mount boot-Image.mount freestar-stock-identity.service \
+      chroot "$1" systemctl enable home-pi.mount boot-Image.mount freestar-handover.service freestar-stock-identity.service \
         freestar-early-modules.service freestar-wifi.service freestar-camera.service \
         freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer \
         freestar-wpa-writeback.path freestar-updater.service freestar-fileserver.service freestar-discovery.service \

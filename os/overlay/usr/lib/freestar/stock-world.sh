@@ -28,8 +28,13 @@ ZLOG=${ZLOG:-/tmp/zwo/log}
 OTP=${OTP:-/sys/bus/nvmem/devices/rockchip-otp0/nvmem}
 IMAGES=/boot/Image
 
+# While the camera hand-over is on (its flag file exists) the world gets no camera nodes, so the stock imager runs without a camera
+# and Freestar owns it. Spiked 2026-12-14: stock keeps running and answers everything else (docs/validation/camera-less-stock-on-unit.md).
+HANDOVER_FLAG=${HANDOVER_FLAG:-/home/pi/freestar/camera-handover}
+
 excluded() {
   case $1 in
+    video*|media*|v4l|v4l-subdev*) [ -e "$HANDOVER_FLAG" ] && return 0;;
     mmcblk*|loop*|mem|kmem|port|mtd*|nvmem*|disk|block|char|mapper|pts|shm) return 0;;
     # The mount's serial line: freestar-guider owns it, so the world must not see it.
     ttyS3) return 0;;

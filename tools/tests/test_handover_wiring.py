@@ -102,3 +102,116 @@ def test_a_failed_add_or_a_bad_argument_never_fails_the_service(tmp_path):
 def test_the_4700_and_4800_redirects_do_not_touch_each_others_rules(tmp_path):
     front = REPO / "os/overlay/usr/lib/freestar/front-redirect.sh"
     assert "4800" not in front.read_text() and "4700" not in REDIRECT.read_text()
+
+
+# ---- the switch: freestar-handover and the stock world without camera nodes ----
+
+HANDOVER = LIB / "handover.sh"
+WORLD = LIB / "stock-world.sh"
+HANDOVER_UNIT = SYSTEMD / "freestar-handover.service"
+
+
+def test_the_stock_world_gets_no_camera_nodes_while_the_hand_over_flag_exists(tmp_path):
+    host = tmp_path / "dev"
+    host.mkdir()
+    for n in ("video0", "media1", "v4l-subdev3", "null"):
+        (host / n).write_text("")
+    (host / "v4l").mkdir()
+    flag = tmp_path / "flag"
+
+    def copied(dst):
+        dst.mkdir()
+        env = {"PATH": "/usr/bin:/bin", "HOSTDEV": str(host), "SYSFS": str(tmp_path / "sys"), "HANDOVER_FLAG": str(flag)}
+        p = subprocess.run(["sh", str(WORLD), "copy-dev", str(dst)], env=env, capture_output=True, text=True, timeout=10)
+        assert p.returncode == 0, p.stderr
+        return sorted(x.name for x in dst.iterdir())
+
+    assert copied(tmp_path / "off") == ["media1", "null", "v4l", "v4l-subdev3", "video0"]
+    flag.write_text("")
+    assert copied(tmp_path / "on") == ["null"]
+
+
+def sysctl_env(tmp_path, enabled=True, pending=False):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake = bin_dir / "systemctl"
+    fake.write_text('#!/bin/sh\necho "$*" >> "$CALLS"\n')
+    fake.chmod(0o755)
+    (tmp_path / "home").mkdir(exist_ok=True)
+    if enabled:
+        (tmp_path / "home" / "enabled").write_text("")
+    if pending:
+        (tmp_path / "pending").write_text("")
+    return {
+        "PATH": f"{bin_dir}:/usr/bin:/bin", "CALLS": str(tmp_path / "calls"),
+        "HANDOVER_FLAG": str(tmp_path / "home" / "camera-handover"), "ENABLED": str(tmp_path / "home" / "enabled"),
+        "PENDING": str(tmp_path / "pending"), "DROPIN_DIR": str(tmp_path / "dropin"),
+    }
+
+
+def handover(tmp_path, op, **kw):
+    env = sysctl_env(tmp_path, **kw)
+    p = subprocess.run(["sh", str(HANDOVER), op], env=env, capture_output=True, text=True, timeout=10)
+    calls = (tmp_path / "calls").read_text().splitlines() if (tmp_path / "calls").exists() else []
+    return p, calls
+
+
+def test_on_and_off_are_idempotent_and_leave_nothing_behind(tmp_path):
+    flag, dropin = tmp_path / "home" / "camera-handover", tmp_path / "dropin" / "handover.conf"
+    for _ in range(2):
+        p, _calls = handover(tmp_path, "on")
+        assert p.returncode == 0, p.stderr
+        assert flag.exists() and dropin.read_text() == "[Unit]\nConflicts=\n"
+    for _ in range(2):
+        p, _calls = handover(tmp_path, "off")
+        assert p.returncode == 0, p.stderr
+        assert not flag.exists() and not dropin.exists()
+
+
+def test_on_restarts_the_stock_world_without_the_camera_then_starts_the_daemons(tmp_path):
+    p, calls = handover(tmp_path, "on")
+    assert p.returncode == 0, p.stderr
+    assert calls == ["daemon-reload", "restart freestar-stock-world.service",
+                     "start freestar-camerad.service freestar-stackd.service freestar-viewd.service"], calls
+
+
+def test_off_stops_the_daemons_and_gives_the_stock_world_its_camera_back(tmp_path):
+    handover(tmp_path, "on")
+    (tmp_path / "calls").unlink()
+    p, calls = handover(tmp_path, "off")
+    assert p.returncode == 0, p.stderr
+    assert calls == ["daemon-reload", "stop freestar-viewd.service freestar-stackd.service freestar-camerad.service",
+                     "restart freestar-stock-world.service"], calls
+
+
+def test_on_is_refused_without_a_freestar_boot_or_with_an_unconfirmed_release(tmp_path):
+    p, calls = handover(tmp_path, "on", enabled=False)
+    assert p.returncode == 1 and "enabled" in p.stderr and calls == []
+    assert not (tmp_path / "home" / "camera-handover").exists()
+    p, calls = handover(tmp_path, "on", enabled=True, pending=True)
+    assert p.returncode == 1 and "confirm" in p.stderr and calls == []
+    assert not (tmp_path / "home" / "camera-handover").exists()
+
+
+def test_status_says_on_or_off(tmp_path):
+    p, _ = handover(tmp_path, "status")
+    assert p.stdout.splitlines()[0] == "off"
+    handover(tmp_path, "on")
+    p, _ = handover(tmp_path, "status")
+    assert p.stdout.splitlines()[0] == "on"
+
+
+def test_the_boot_service_recreates_the_switch_after_the_stock_world_and_never_before_it():
+    t = active(HANDOVER_UNIT.read_text())
+    assert re.search(r"^ConditionPathExists=/home/pi/freestar/camera-handover$", t, re.M)
+    assert re.search(r"^Type=oneshot$", t, re.M) and re.search(r"^RemainAfterExit=yes$", t, re.M)
+    assert re.search(r"^After=.*freestar-stock-world\.service", t, re.M)
+    assert not re.search(r"^Before=.*freestar-stock-world", t, re.M)
+    assert re.search(r"^ExecStart=/usr/lib/freestar/handover\.sh start$", t, re.M)
+    assert re.search(r"^WantedBy=multi-user\.target$", t, re.M)
+    assert os.access(HANDOVER, os.X_OK) and HANDOVER.read_text().startswith("#!/bin/sh\n")
+
+
+def test_the_image_enables_the_boot_service():
+    b = (OS / "build.sh").read_text()
+    assert "freestar-handover.service" in b.split("systemctl enable")[1].split("'")[0]

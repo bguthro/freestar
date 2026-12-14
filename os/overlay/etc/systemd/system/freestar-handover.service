@@ -1,0 +1,14 @@
+[Unit]
+Description=Freestar: the camera hand-over at boot (only while /home/pi/freestar/camera-handover exists)
+# `handover.sh on` makes the flag; this unit starts the camera, stack and view daemons at the next boot. The stock world starts first,
+# without the camera nodes (the flag), and is never ordered after this unit: stock must come up camera-less on its own.
+After=freestar-stock-world.service home-pi.mount
+ConditionPathExists=/home/pi/freestar/camera-handover
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/freestar/handover.sh start
+
+[Install]
+WantedBy=multi-user.target
