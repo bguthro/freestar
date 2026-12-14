@@ -75,6 +75,10 @@ identity registration, stock restored). `headers` has not yet run against live f
 Run order for a night: test 3 with stock up, then a stock 10 s stack as the reference, then stop stock and use `stack` with the mount
 RA/Dec as the hint (and once more blind) with `--metrics` and `--otlp` on the daemons; restore stock after each phase.
 
+## Camera hand-over on stars
+
+With `handover.sh on`: `app_session.py --steps connect,status,view,stack,events` on a star field (a real stack, the `Stack` events, `get_view_state` merged state), then auto-focus through the front (`start_auto_focuse`). Indoor part: `handover-on-unit.md`.
+
 ## Done
 
 - Test 3, the header words, partly: read on sky 2026-12-12; `03e8 0001` constant, the last word looks like a frame index (`ffff` on alternate frames). The word kept counting across wheel positions, so it does not depend on the wheel. Only the app run is open. Details in `docs/validation/sky-night-2026-12-13.md`.
