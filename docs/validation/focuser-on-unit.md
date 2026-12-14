@@ -53,3 +53,20 @@ Read from the stock imager (v3.5.0 decompile, names and constants only) and from
 - Not established: whether stock writes `focal_pos` back after each auto-focus (the file changed 2026-12-12, which fits). The
   reason stock moves the motor to 2600 at boot is still unknown.
 - For Freestar: `start_auto_focuse` now centres its sweep on `factory_focal_pos` from this file (host-tested; not run on the unit). If the key is missing, unreadable or outside 0-2600, it centres on where the focuser is. The focus still returns to where it started on cancel or failure.
+
+## First `start_auto_focuse` on the unit (2026-12-13, release 0.3.1-358, indoors, wheel closed, owner-approved)
+
+Run through `systemctl start freestar-stackd` (which stops stock), a script on the unit sending `start_auto_focuse` to the stack socket,
+and polling `eaf.xml` every 2 s; then the Freestar units were stopped and `freestar-stock-world` started again, the wheel reopened.
+
+OBSERVED:
+
+- With stock stopped for about 4 s, `eaf.xml` read 1563 (the factory value too).
+- `start_auto_focuse` answered code 0 with an `AutoFocus` `working` event at once.
+- The first sweep position was **1403** (1563 - 160, centred on `factory_focal_pos`), reached about 1.5 s after the call (position file read 1403).
+- No stars indoors: the first sample failed and the event was `fail` with `error: no_stars`, `position: 1403`, 2.8 s after the call.
+- The focuser was put back: the file read **1563** two seconds later and again after the Freestar units stopped and stock restarted.
+- Stock came back (`test_connection` answered), the wheel read 1 (open). No image files were written and nothing was left in `/tmp`.
+
+NOT seen: the lens physically moving (the camera sees nothing indoors); a full 9-position sweep and a fit (needs stars); the cancel path on
+the unit (host-tested only). The sweep stops at the first sample with no stars, so the later positions (up to 1723) were not visited.
