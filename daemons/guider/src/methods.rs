@@ -765,3 +765,7 @@ mod guiding_methods;
 #[cfg(test)]
 #[path = "methods_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "methods_guiding_tests.rs"]
+mod guiding_tests;
