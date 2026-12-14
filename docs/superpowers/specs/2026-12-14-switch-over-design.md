@@ -21,7 +21,8 @@ hardware behaviour only, not plumbing.
 
 - Recording and RTSP (4f is a documented cut; the front refuses those methods by name).
 - Bluetooth and the vendor ISP, GPU and Wi-Fi modules (stage 6, a separate programme).
-- Anything that needs a clear night to prove: it is built and host-tested, and listed in `validation/night-tests.md`.
+- Anything that needs a clear night to prove (stars in the frame): it is built and host-tested, and listed in `validation/night-tests.md`. Mount and
+  focus motion is not in that class: it can be exercised wherever the unit sits, with the unit owner's permission for that motion.
 
 ## Anti-goals
 
@@ -30,8 +31,9 @@ hardware behaviour only, not plumbing.
 
 ## Constraints
 
-CLAUDE.md hard limits apply: no slews indoors, no Sun, no camera module load or unload at runtime, never upload on port 4350 on a stock boot, the
-observing site never leaves the unit, clean room. The app is never run by me: the app run is the owner's, with the owner present.
+CLAUDE.md hard limits apply: never slew toward or near the Sun, no camera module load or unload at runtime, never upload on port 4350 on a stock
+boot, the observing site never leaves the unit, clean room. Slews, park, reboot and shutdown need the unit owner's permission (the `seestar` safety
+skill's confirmation, or a standing permission given outside the repo); the plan states which tests move the mount. The app is never run by me: the app run is the owner's, with the owner present.
 
 ## The hinge, and how it is checked first
 
@@ -78,16 +80,18 @@ camera-method shim inside stock's world (hold the camera node open but unused) o
 
 - Host tests: routing, framing, event merge, coverage table, refusals, switch on/off. A fake stack socket and the existing 4800 test client stand in
   for the daemons and the app.
-- Indoors on the unit (wheel closed): the spike; then the full path driven by a script that speaks the app's protocol (connect, status, start a
+- On the unit, wheel closed: the spike; then the full path driven by a script that speaks the app's protocol (connect, status, start a
   stack, poll events, read frames, stop), with stock-world still running camera-less.
 - With the owner, indoors: the Seestar app connects and shows live view and a stack on a dark field (no stars; frames and counters only). This is the
   first app run. It needs the owner and the updater refusal checked first.
-- Clear night, owner present: stars in the stack, auto-focus, dither, J2000 hints, goto centring if built; the items in `night-tests.md`.
+- Mount and motion, on the unit, without stars: goto, park, tracking and the guider path through the front, checked against stock's answers and the
+  mount's reported position (no pointing accuracy claim without a solve).
+- Clear night: stars in the stack, auto-focus, dither, J2000 hints, goto centring and pointing accuracy; the items in `night-tests.md`.
 
 ## Retirement order after the first app run
 
 By what the app needs and what is already built: (1) finish the camera and stacking groups; (2) focus and filter wheel (driver built; wheel and
-the AF flow around it); (3) mount and motion (goto logic over the Freestar guider); (4) network, power and system (the 64 methods stock still
+the AF flow around it); (3) mount and motion (goto logic over the Freestar guider; most of it testable without stars); (4) network, power and system (the 64 methods stock still
 answers); (5) mosaic, plans and the scheduler; (6) polar alignment; (7) album, time and location residue; then (8) stop starting stock-world.
 Each is its own spec and plan, written when the one before is proven.
 
@@ -95,7 +99,7 @@ Each is its own spec and plan, written when the one before is proven.
 
 - A first, B as the destination, C rejected.
 - The spike comes before any build, because it can invalidate A.
-- The app run is indoors first, with the owner, on a dark field; the night validates only what needs stars.
+- The app run is on a dark field first, with the owner; the night validates only what needs stars.
 
 ## Left to the builder
 
