@@ -17,6 +17,8 @@ test done by moving it to "Done" with the date and the document that holds the r
 
 ## 1. Star-mode camera trace
 
+**Partly done 2026-12-13, indoors** (arm and wheel closed, no stars; see `imager-camera-path.md`, last section): fd 16 is `video1`, 3 buffers, controls on the sensor subdev, view cadence, one frame per stream cycle for 10 s sub-frames. Still open, and needs stars: a running stack (the indoor stack stayed in `Initialise`), the private `'V'` 0xc6 payload, and how the frame period is set for a long exposure.
+
 Why: the live-view trace (`docs/validation/imager-camera-path.md`, Trace window) covered scenery mode with auto-exposure. Stacking uses
 star mode with manual exposure, which is the path a replacement imager must reproduce.
 

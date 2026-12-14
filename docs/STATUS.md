@@ -61,7 +61,7 @@ picked up. The ones that matter most now:
 - Sensor temperature for dark-library naming (stock's source is the IMU, confirmed 2026-12-12; reading it needs the IIO buffer off) and the stock gain table beyond 80.
 - Stock's non-linear bright-star stacking, and our mid-star flux about 20% below stock's.
 - Auto-focus's focuser driver; bias, flats and calibration-frame methods; special stacking modes, AVI and RTSP.
-- The app run and the wheel conditions of night test 3 (the header words read 2026-12-12: the last word looks like a frame index); the strace star-mode trace (night test 1).
+- The app run and the wheel conditions of night test 3 (the header words read 2026-12-12: the last word looks like a frame index); the strace star-mode trace (night test 1: run indoors on 2026-12-13, which settled the raw node as `video1`; a running stack and the private ioctl payload still need stars).
 - Bluetooth bypassing the front; the whole-sky solver tiles and a blind-solve fallback.
 
 ## What is blocked on what

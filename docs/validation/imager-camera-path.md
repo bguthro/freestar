@@ -107,7 +107,7 @@ auto-exposure; star modes were not traced.
 `kernel-source.md` say the imager held `/dev/video1` (`stream_cif_mipi_id1`). `docs/CAMERA_SPEC.md` (firmware 4.27) says the
 stock app streams from `video1` with 3 buffers, against 4 here. `video0` and `video1` are separate CIF channels (OBSERVED
 2026-12-10). The CIF node opened at start-up as fd 16 may be `video1`. Settling it takes one short trace with names, in an
-owner-approved window. **Update 2026-12-11:** Freestar's own capture streams from both `video0` and `video1`, with 3 buffers, so stage 3 does
+owner-approved window. **Settled 2026-12-13:** fd 16 is `/dev/video1` (see the last section). **Update 2026-12-11:** Freestar's own capture streams from both `video0` and `video1`, with 3 buffers, so stage 3 does
 not need the answer (`docs/validation/camera-on-unit.md`); the driver was in compact memory mode (stride 3072), not the 16-bit words of the
 4.27 spec.
 
@@ -123,3 +123,35 @@ OBSERVED: sysfs names above; both trace runs (idle, then scenery live view). REA
 Which of the nodes the imager streams from and in what pixel format; whether the stock imager bypasses the ISP for stacking frames; the
 real frame rate and buffer handling; whether sensor controls can be driven directly without RKAIQ on this driver (spec `imx462` shows the
 control surface); how the live view and the 4801 JPEG get their frames.
+
+## Star-mode trace, indoors, arm closed, wheel closed (2026-12-13, owner-approved)
+
+Third run. Same `strace` as before, adding `-v` (full structs), attached to `zwoair_imager` for 60 s while a verified loopback client ran
+`iscope_start_view {"mode":"star"}` (500 ms continuous) and then `iscope_start_stack` (10 s sub-frames). The arm stayed closed and the mount
+never moved (polled every 3 s). To keep the run from moving hardware, stock's `auto_af`, `stack_dither.enable` and `auto_3ppa_calib` were set
+false for the window and restored afterwards (read back); the filter wheel was closed and reopened. The imager was restarted through
+`freestar-stock-world` afterwards, and `sendSensorData` lines came back. No image files were written and no files remain on the unit.
+Raw trace: session scratchpad only.
+
+OBSERVED:
+
+1. **fd 16 is `/dev/video1`** (`stream_cif_mipi_id1`), fd 17 is the sensor subdev `/dev/v4l-subdev2`. This settles "which raw node": the imager
+   streams from `video1` only. `video0` is never touched in star mode. Other open nodes: `rga`, `dri/card0`, `pwm-gpio-misc` (twice),
+   `eaf-misc`, `i2c-0`, `iio:device1`, `input/event0`.
+2. **Buffers:** `REQBUFS` count 3, `V4L2_MEMORY_MMAP`, `VIDEO_CAPTURE_MPLANE`, one plane per buffer. Each stream cycle is `REQBUFS 3`, `QBUF` x3,
+   `STREAMON`; teardown is `STREAMOFF`, `REQBUFS 0`. `G_SELECTION` on `video1` before each `STREAMON` (a crop query).
+3. **Controls, all on the sensor subdev (fd 17), as `S_CTRL`:** `ANALOGUE_GAIN` was written as 0 each time (the unit's gain setting was left alone;
+   0 is what stock sent with the wheel closed). `EXPOSURE` values seen: 1 then 16666 at view start, 70500 and then 333333 at stack start. Before each
+   gain write there is one private ioctl `'V'` 0xc6 with a 4-byte write on the subdev (the payload is a pointer in strace and is not known). No `'V'`
+   0xc8 or 0xc9 appeared. No `VBLANK` write was seen in the window.
+4. **View cadence:** 500 ms continuous gave a DQBUF every 0.494 s (median over 32 frames), with `exposure` 16666. So the control value and the frame
+   interval are not the same quantity: the frame interval comes from elsewhere (the private ioctl or the sensor driver).
+5. **Stack start with no stars stayed in `Initialise`** for the whole 45 s: three cycles of `STREAMON`, one short frame about 0.12 s after
+   `STREAMON`, one long frame about 9.7 s later, then `STREAMOFF`. So a 10 s sub-frame is one DQBUF per stream cycle, taken by streaming for
+   about 10 s and then stopping the stream. No stacking began: the stack waits in `Initialise` and retries, which is consistent with a failed
+   first solve on a dark frame. Steady-state stacking, dither and tracking were therefore NOT traced.
+6. **Focuser:** `eaf-misc` was touched only with the read-only `GET_MODE` ioctl (`0x45`, command 1). The position did not change (1563).
+7. **PWM:** `pwm-gpio-misc` 'C' ioctls run at about 3 per second, as in the idle trace.
+
+NOT answered: the payload of the private `'V'` 0xc6 ioctl (strace prints a pointer); how a 10 s frame's frame period is set; behaviour of a running
+stack (needs stars). These need a clear night.
