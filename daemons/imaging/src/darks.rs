@@ -61,9 +61,19 @@ pub fn list(album: &Path) -> Vec<Entry> {
     out
 }
 
-/// The master dark for `exposure_s` nearest `temp_c` (any, when the temperature is unknown: the newest by name).
-pub fn pick(album: &Path, exposure_s: f64, temp_c: Option<f64>) -> Option<Entry> {
-    let mut same: Vec<Entry> = list(album).into_iter().filter(|e| (e.exposure_s - exposure_s).abs() < 0.0005).collect();
+/// The `GAIN` a master was made at, from its FITS header; None when the file or the key cannot be read.
+fn gain_of(path: &Path) -> Option<u32> {
+    freestar_solver::fits::read_frame(path).ok()?.header.gain
+}
+
+/// The master dark for `exposure_s` and `gain` nearest `temp_c` (any, when the temperature is unknown: the newest by name). A master whose
+/// header gain is readable and different is never picked, however close its temperature; one whose gain cannot be read stays eligible.
+pub fn pick(album: &Path, exposure_s: f64, temp_c: Option<f64>, gain: u32) -> Option<Entry> {
+    let mut same: Vec<Entry> = list(album)
+        .into_iter()
+        .filter(|e| (e.exposure_s - exposure_s).abs() < 0.0005)
+        .filter(|e| gain_of(&e.path).is_none_or(|g| g == gain))
+        .collect();
     match temp_c {
         Some(t) => same.into_iter().min_by(|a, b| (a.temp_c - t).abs().total_cmp(&(b.temp_c - t).abs())),
         None => {
@@ -163,13 +173,36 @@ mod tests {
         write_master(&a, &m, 5, 2.0, 2, 10.0, "20261212-000003").unwrap();
         let all = list(&a);
         assert_eq!(all.iter().map(|e| (e.exposure_s, e.temp_c)).collect::<Vec<_>>(), vec![(2.0, 10.0), (10.0, 5.0), (10.0, 20.0)]);
-        assert_eq!(pick(&a, 10.0, Some(17.0)).unwrap().temp_c, 20.0);
-        assert_eq!(pick(&a, 10.0, Some(8.0)).unwrap().temp_c, 5.0);
-        assert!(pick(&a, 10.0, None).is_some());
-        assert!(pick(&a, 3.0, Some(10.0)).is_none(), "no dark of that exposure");
-        let back = read(&pick(&a, 2.0, None).unwrap().path).unwrap();
+        assert_eq!(pick(&a, 10.0, Some(17.0), 2).unwrap().temp_c, 20.0);
+        assert_eq!(pick(&a, 10.0, Some(8.0), 2).unwrap().temp_c, 5.0);
+        assert!(pick(&a, 10.0, None, 2).is_some());
+        assert!(pick(&a, 3.0, Some(10.0), 2).is_none(), "no dark of that exposure");
+        let back = read(&pick(&a, 2.0, None, 2).unwrap().path).unwrap();
         assert_eq!((back.width, back.height, back.data), (4, 2, m.data.clone()));
         assert_eq!(write_master(&a, &m, 5, 10.0, 2, 5.0, "20261212-000001"), Err(StackError::Exists));
+        std::fs::remove_dir_all(&a).unwrap();
+    }
+
+    #[test]
+    fn a_master_at_another_gain_is_never_picked_even_when_its_temperature_is_nearer() {
+        let a = album("gain");
+        let m = Mosaic { width: 4, height: 2, data: vec![1, 2, 3, 4, 5, 6, 7, 8] };
+        write_master(&a, &m, 5, 10.0, 80, 5.0, "20261212-000001").unwrap();
+        write_master(&a, &m, 5, 10.0, 28, 20.0, "20261212-000002").unwrap();
+        assert_eq!(pick(&a, 10.0, Some(19.0), 80).unwrap().temp_c, 5.0, "the 20 C master is at gain 28");
+        assert_eq!(pick(&a, 10.0, Some(19.0), 28).unwrap().temp_c, 20.0);
+        assert!(pick(&a, 10.0, None, 80).is_some());
+        assert!(pick(&a, 10.0, Some(19.0), 120).is_none(), "no master at that gain: no dark, not a wrong one");
+        std::fs::remove_dir_all(&a).unwrap();
+    }
+
+    #[test]
+    fn a_master_whose_gain_cannot_be_read_stays_eligible() {
+        let a = album("nogain");
+        let dir = a.join(DIR).join("10s");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("MasterDark_5_10.0s_7.0C_20261212-000001.fit"), b"not a fits file").unwrap();
+        assert_eq!(pick(&a, 10.0, Some(7.0), 80).unwrap().temp_c, 7.0);
         std::fs::remove_dir_all(&a).unwrap();
     }
 

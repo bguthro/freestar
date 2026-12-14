@@ -266,7 +266,7 @@ impl StackService {
             }
             if restart || s.live.stacked() == 0 {
                 let dark = if params.get("use_dark").and_then(Value::as_bool).unwrap_or(true) {
-                    darks::pick(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)()).and_then(|e| darks::read(&e.path).map(|m| (e, m)))
+                    darks::pick(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), gain).and_then(|e| darks::read(&e.path).map(|m| (e, m)))
                 } else {
                     None
                 };
