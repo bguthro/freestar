@@ -44,6 +44,8 @@ fn fake_stock(l: TcpListener) -> Arc<Mutex<Vec<String>>> {
                     lg.lock().unwrap().push(m.clone());
                     let body = if m == "get_setting" {
                         "\"result\":{\"lang\":\"en\",\"beep_volume\":\"close\",\"auto_power_off\":false},\"code\":0".to_owned()
+                    } else if m == "scope_park" {
+                        "\"result\":0,\"code\":0".to_owned()
                     } else {
                         "\"error\":\"method not found\",\"code\":103".to_owned()
                     };
@@ -303,4 +305,62 @@ fn a_source_that_is_not_loopback_is_refused() {
     assert!(!d.alive(), "a non-loopback source must stop the daemon");
     let err = d.stop();
     assert!(err.contains("--source") && err.contains("loopback"), "{err}");
+}
+
+fn power_tree(capacity: &str, online: &str) -> PathBuf {
+    let power = tmpdir();
+    for (rel, text) in [("battery/capacity", capacity), ("bq25890-charger/online", online)] {
+        let p = power.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    power
+}
+
+fn parks(log: &Arc<Mutex<Vec<String>>>) -> usize {
+    log.lock().unwrap().iter().filter(|m| *m == "scope_park").count()
+}
+
+#[test]
+fn park_below_parks_a_flat_battery_once_and_ignores_the_other_cases() {
+    // A flat gauge, no charger: stock is sent one scope_park, and not a second on later reads.
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = l.local_addr().unwrap().port();
+    let log = fake_stock(l);
+    let flat = power_tree("4\n", "0\n");
+    let mut d = Daemon::spawn_args(port, None, &["--park-below", "5", "--power-root", flat.to_str().unwrap()]);
+    let t0 = Instant::now();
+    while parks(&log) == 0 {
+        assert!(t0.elapsed() < Duration::from_secs(10), "never parked");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(parks(&log), 1);
+    assert!(!d.stop().contains("panicked"));
+    // A charged battery, a charger online, and no flag at all: never parked.
+    for (cap, on, args) in [("50", "0", vec!["--park-below", "5"]), ("2", "1", vec!["--park-below", "5"]), ("2", "0", vec![])] {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let log = fake_stock(l);
+        let tree = power_tree(cap, on);
+        let mut a = args.clone();
+        a.extend(["--power-root", tree.to_str().unwrap()]);
+        let mut d = Daemon::spawn_args(port, None, &a);
+        d.ask_when_ready("{\"id\":1,\"method\":\"get_setting\"}\r\n");
+        std::thread::sleep(Duration::from_millis(1200));
+        assert_eq!(parks(&log), 0, "{cap} {on} {args:?}");
+        assert!(!d.stop().contains("panicked"));
+        let _ = std::fs::remove_dir_all(&tree);
+    }
+    let _ = std::fs::remove_dir_all(&flat);
+}
+
+#[test]
+fn a_park_below_outside_one_to_fifty_is_refused() {
+    for bad in ["0", "51", "five", "-3"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_freestar-system")).args(["--park-below", bad, "--classification", CLASSIFICATION]).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{bad}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(err.contains("--park-below"), "{err}");
+    }
 }

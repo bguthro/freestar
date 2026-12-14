@@ -3,13 +3,13 @@
 
   night_run.py headers LABEL [N]        read N image headers (default 10) from stock's 4800 on loopback; print bytes 24-29 and pixel stats
   night_run.py stack EXPOSURE_MS FRAMES [RA,DEC|identity]   drive freestar-stackd's control socket until FRAMES are stacked, then stop
-  night_run.py battery                  print the kernel battery gauge: percent, millivolts, status; exit 3 when at or below 20 percent
+  night_run.py battery                  print the kernel battery gauge: percent, millivolts, status; exit 3 when at or below 5 percent
   night_run.py park                     send scope_park to stock's 4700 (stock must be running); run it at the end of every unattended run
 
 `battery` reads /sys/class/power_supply/battery. Stock's `pi_status.battery_capacity` read 100 on every call on 2026-12-13 (the kernel had no charger
 `temp`); that is fixed from release 0.3.1-319, but this stays the cross-check.
 
-`stack` reads the gauge on every poll and stops the stack, exit 3, at or below 20 percent or when the gauge cannot be read. Stock is stopped
+`stack` reads the gauge on every poll and stops the stack, exit 3, at or below 5 percent (the owner's choice; `--low-percent N`, 1 to 50, before the command changes it) or when the gauge cannot be read. Stock is stopped
 while `stack` runs, so it cannot park: start stock again, then run `park`. Never use stock's own battery field for this decision.
 
 `headers` is read-only: it sends begin_streaming and drops the payloads. `stack` needs freestar-camerad and freestar-stackd running
@@ -23,7 +23,7 @@ import sys
 import time
 
 W, H = 1920, 1080
-LOW_PERCENT = 20
+LOW_PERCENT = 5
 POWER = "/sys/class/power_supply/battery/"
 
 
@@ -108,6 +108,22 @@ def is_low(percent):
     return percent is None or percent <= LOW_PERCENT
 
 
+def take_low_percent(a):
+    """Removes `--low-percent N` from the arguments and sets the limit (1 to 50); exits on a bad value."""
+    global LOW_PERCENT
+    if "--low-percent" not in a:
+        return a
+    i = a.index("--low-percent")
+    try:
+        n = int(a[i + 1])
+    except (IndexError, ValueError):
+        sys.exit("--low-percent needs a whole number, 1 to 50")
+    if not 1 <= n <= 50:
+        sys.exit("--low-percent needs a whole number, 1 to 50")
+    LOW_PERCENT = n
+    return a[:i] + a[i + 2:]
+
+
 def battery():
     b = read_battery()
     print(json.dumps(b))
@@ -132,7 +148,7 @@ def park():
 
 
 if __name__ == "__main__":
-    a = sys.argv[1:]
+    a = take_low_percent(sys.argv[1:])
     if a[:1] == ["headers"] and len(a) >= 2:
         headers(a[1], int(a[2]) if len(a) > 2 else 10)
     elif a[:1] == ["battery"]:

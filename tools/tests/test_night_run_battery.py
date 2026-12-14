@@ -26,7 +26,21 @@ def test_the_gauge_is_read_from_the_kernel_files(tmp_path):
 
 def test_low_means_at_or_below_the_limit(tmp_path):
     m = load()
-    assert m.is_low(20) and m.is_low(5) and not m.is_low(21)
+    assert m.LOW_PERCENT == 5
+    assert m.is_low(5) and m.is_low(0) and not m.is_low(6) and not m.is_low(20)
+
+
+def test_the_limit_can_be_set_on_the_command_line():
+    m = load()
+    assert m.take_low_percent(["battery"]) == ["battery"] and m.LOW_PERCENT == 5
+    assert m.take_low_percent(["--low-percent", "12", "battery"]) == ["battery"]
+    assert m.LOW_PERCENT == 12 and m.is_low(12) and not m.is_low(13)
+    for bad in (["--low-percent"], ["--low-percent", "0"], ["--low-percent", "51"], ["--low-percent", "x"]):
+        try:
+            m.take_low_percent(bad)
+        except SystemExit:
+            continue
+        raise AssertionError(f"accepted {bad}")
 
 
 def test_an_unreadable_gauge_counts_as_low(tmp_path):

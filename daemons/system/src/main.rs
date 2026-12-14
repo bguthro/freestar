@@ -2,7 +2,7 @@
 use freestar_system::server::{bind, serve, Options, Router};
 use freestar_system::state::State;
 use freestar_system::stock::StockClient;
-use freestar_system::{classification, handlers, seed, Broadcaster, Ctx};
+use freestar_system::{classification, handlers, lowbatt, seed, warn_once, Broadcaster, Ctx};
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -27,6 +27,7 @@ fn main() {
     let mut metrics: Option<String> = None;
     let mut power_root = PathBuf::from("/sys/class/power_supply");
     let mut sources: Vec<(String, String)> = Vec::new();
+    let mut park_below: Option<u8> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let v = args.next().unwrap_or_else(|| usage(&a));
@@ -37,6 +38,7 @@ fn main() {
             "--state" => state_path = PathBuf::from(v),
             "--metrics" => metrics = Some(v),
             "--power-root" => power_root = PathBuf::from(v),
+            "--park-below" => park_below = Some(lowbatt::parse_percent(&v).unwrap_or_else(|| usage(&format!("--park-below {v} (a whole number, 1 to 50)")))),
             "--source" => match v.split_once('=') {
                 Some((name, addr)) if !name.is_empty() => sources.push((name.to_string(), addr.to_string())),
                 _ => usage(&format!("--source {v}")),
@@ -63,11 +65,23 @@ fn main() {
         let sources: Vec<(String, SocketAddr)> = sources.iter().map(|(n, a)| (n.clone(), loopback(a, "--source"))).collect();
         let registry = freestar_telemetry::Registry::new();
         if freestar_telemetry::aggregate::serve_aggregated_or_warn(registry.clone(), metrics.as_deref(), "freestar-system", "system", sources).is_some() {
-            freestar_telemetry::power::spawn(registry, power_root, POWER_EVERY);
+            freestar_telemetry::power::spawn(registry, power_root.clone(), POWER_EVERY);
         }
     }
     let state = Arc::new(Mutex::new(State::load(&state_path)));
     let client = StockClient::new(stock, STOCK_TIMEOUT);
+    // Opt-in (--park-below): started before seeding like the metrics, because the battery matters most when stock is not answering.
+    if let Some(percent) = park_below {
+        let (client, root) = (client.clone(), power_root.clone());
+        std::thread::spawn(move || {
+            let mut guard = lowbatt::Guard::new(percent);
+            loop {
+                lowbatt::tick(&mut guard, &root, &mut || park(&client, percent));
+                std::thread::sleep(POWER_EVERY);
+            }
+        });
+        eprintln!("freestar-system: parking the scope once the battery is at or below {percent}% and not charging");
+    }
     let ctx = Arc::new(Ctx { state: state.clone(), stock: client.clone(), events: Broadcaster::new() });
     // The router copies the handler table once, so every handler is registered first.
     handlers::register_all(&handlers::Paths::default(), &cls);
@@ -85,6 +99,20 @@ fn main() {
     eprintln!("freestar-system: seeded; serving");
     loop {
         std::thread::park();
+    }
+}
+
+/// Stock's own park. True when stock accepted it. Nothing from the reply goes in the journal.
+fn park(client: &StockClient, percent: u8) -> bool {
+    match client.call("scope_park", Some(&serde_json::json!({}))) {
+        Ok(_) => {
+            eprintln!("freestar-system: battery at or below {percent}% and not charging: scope_park accepted");
+            true
+        }
+        Err(e) => {
+            warn_once("park", &format!("battery at or below {percent}% and not charging: scope_park failed ({e}); trying again every read"));
+            false
+        }
     }
 }
 
@@ -120,6 +148,6 @@ fn bind_retry(addr: SocketAddr) -> TcpListener {
 }
 
 fn usage(bad: &str) -> ! {
-    eprintln!("freestar-system: bad argument {bad}\nusage: freestar-system [--listen 127.0.0.1:PORT] [--stock 127.0.0.1:PORT] [--classification FILE] [--state FILE] [--metrics ADDR:PORT] [--power-root DIR] [--source NAME=127.0.0.1:PORT]...");
+    eprintln!("freestar-system: bad argument {bad}\nusage: freestar-system [--listen 127.0.0.1:PORT] [--stock 127.0.0.1:PORT] [--classification FILE] [--state FILE] [--metrics ADDR:PORT] [--park-below PERCENT] [--power-root DIR] [--source NAME=127.0.0.1:PORT]...");
     std::process::exit(2);
 }
