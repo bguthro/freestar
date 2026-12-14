@@ -25,3 +25,5 @@ testpaths = ["tests"]
 [tool.coverage.run]
 source = ["freestar_recovery", "freestar_kernel", "camera", "imaging", "solver", "kernel", "loader", "log", "research", "validation"]
 omit = ["tests/*"]
+parallel = true
+patch = ["subprocess"]

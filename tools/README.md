@@ -359,6 +359,8 @@ carry the `EFI PART` secondary header and match byte-for-byte.
 
 ## Coverage
 
-`uv run --extra dev pytest --cov --cov-report=term` prints line coverage (about 76% on 2026-12-14). Only code that runs inside the
-pytest process is counted: scripts the tests run as subprocesses (for example `research/method_owners.py`) show as 0% although
-they are tested. The lowest real gaps are the hardware-facing `validation/` drivers, which run on the unit.
+`uv run --extra dev pytest --cov --cov-report=term` prints line coverage: 85% on 2026-12-14 (1046 tests). Subprocesses are counted
+(`patch = ["subprocess"]` in `pyproject.toml`), so scripts the tests run as commands show their real figure. What is still low is
+hardware-facing: `validation/drivers/host/{long_exposure,focuser_move}.py`, the device conformance drivers (`pwrled_conf.py`,
+`eaf_conf.py`) and the `Scope` class, which need a unit or a seestar_alp checkout. Then `research/system_parity.py` (73%),
+`solver/compare.py` (78%) and `solver/build_tiles.py` (79%).

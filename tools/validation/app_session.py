@@ -143,22 +143,34 @@ class Rpc:
         from cryptography.hazmat.primitives.asymmetric import padding
 
         self.s = socket.create_connection((host, port), timeout=10)
-        self.r = self.s.makefile("rb")
+        self.buf = b""
         self.events, self.n = [], 100
         self.s.sendall(b'{"id":1,"method":"get_verify_str"}\r\n')
-        challenge = json.loads(self.r.readline())["result"]["str"]
+        challenge = json.loads(self._readline())["result"]["str"]
         key = serialization.load_pem_private_key(Path(key_pem).read_bytes(), password=None)
         sign = base64.b64encode(key.sign(challenge.encode(), padding.PKCS1v15(), hashes.SHA1())).decode()
         self.s.sendall((json.dumps({"id": 2, "method": "verify_client", "params": {"sign": sign, "data": challenge}}) + "\r\n").encode())
-        reply = json.loads(self.r.readline())
+        reply = json.loads(self._readline())
         if reply.get("code") != 0:
             raise ConnectionError(f"verify_client code {reply.get('code')}")
         self.session = rpc_crypto.RpcSession.from_envelope(Path(key_pem).read_bytes(), challenge, reply["result"]["key_envelope"])
 
+    def _readline(self):
+        """One line, newline included; b"" when the peer closed. Our own buffer, because a buffered file object from `makefile` refuses every
+        read after one timeout ("cannot read from timed out object"), and a timed-out call must not end the session."""
+        while b"\n" not in self.buf:
+            chunk = self.s.recv(65536)
+            if not chunk:
+                line, self.buf = self.buf, b""
+                return line
+            self.buf += chunk
+        line, _, self.buf = self.buf.partition(b"\n")
+        return line + b"\n"
+
     def _line(self, timeout):
         self.s.settimeout(timeout)
         try:
-            line = self.r.readline()
+            line = self._readline()
         except (socket.timeout, TimeoutError):
             return None
         return decode_line(self.session, line.decode()) if line else None
