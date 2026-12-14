@@ -61,3 +61,8 @@ def test_custom_options_replace_the_defaults(monkeypatch):
     monkeypatch.setattr(s.subprocess, "run", fake)
     s.SSHRunner("h", "u", ["-p", "2222"]).run(["x"])
     assert fake.calls[0][0][:4] == ["ssh", "-p", "2222", "u@h"]
+
+
+def test_binary_out_returns_the_remote_exit_status(monkeypatch, tmp_path):
+    r, _ = runner(monkeypatch, rc=3)
+    assert r.run(["dd"], binary_out=tmp_path / "d.bin").returncode == 3

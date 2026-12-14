@@ -78,3 +78,9 @@ def test_main_without_a_hint_and_frame_prints_the_usage():
     with pytest.raises(SystemExit) as e:
         pb.main(["only-a-hint"])
     assert "pin_bench.py HINT" in str(e.value)
+
+
+def test_summarize_reports_median_p95_and_max_of_the_samples():
+    out = pb.summarize(list(range(1, 101)))
+    assert out == {"n": 100, "median_ms": 50.5, "p95_ms": 95, "max_ms": 100}
+    assert pb.summarize([]) == {"n": 0}
