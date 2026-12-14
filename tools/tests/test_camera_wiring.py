@@ -42,7 +42,8 @@ def test_camerad_is_installed_and_its_unit_is_never_enabled():
     assert "[Install]" not in (OS / "overlay" / "etc" / "systemd" / "system" / "freestar-camerad.service").read_text()
 
 
-def test_viewd_is_installed_as_a_command_with_no_unit():
+def test_viewd_is_installed_and_its_unit_is_never_enabled():
     assert re.search(r"install -m 0755 /build/rust-camera/armv7-unknown-linux-gnueabihf/release/freestar-viewd\s*\\?\s*"
                      r"\"\$1\"/usr/lib/freestar/freestar-viewd\s", build_sh())
-    assert not list((OS / "overlay" / "etc" / "systemd" / "system").glob("freestar-viewd*"))
+    # The unit (test_handover_wiring.py) is started only by the camera hand-over, so it has no install section.
+    assert "[Install]" not in (OS / "overlay" / "etc" / "systemd" / "system" / "freestar-viewd.service").read_text()

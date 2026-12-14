@@ -1,0 +1,16 @@
+[Unit]
+Description=Freestar: the live view (not started at boot: only the camera hand-over starts it)
+# No install section: freestar-handover starts it with the camera service and the stack daemon, and stopping the camera service stops
+# it. It serves the image socket (TCP 4800) on 127.0.0.1:4810 from the frames of freestar-camerad; the redirect below sends outside
+# TCP 4800 there while it runs. Loopback 4800 stays the stock imager's.
+Requires=freestar-camerad.service
+After=freestar-camerad.service freestar-stackd.service
+
+[Service]
+ExecStart=/usr/lib/freestar/freestar-viewd --listen 127.0.0.1:4810
+# The iptables-legacy redirect lives in these root hooks, not in the daemon, so it exists only while the daemon runs (otherwise the
+# app would be sent to a closed port). ExecStopPost runs after every stop, crash or failed start.
+ExecStartPost=+/usr/lib/freestar/view-redirect.sh add
+ExecStopPost=+/usr/lib/freestar/view-redirect.sh del
+Restart=on-failure
+RestartSec=2

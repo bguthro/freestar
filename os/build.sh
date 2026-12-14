@@ -180,6 +180,9 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
       # The method classification, read by freestar-system and freestar-front alike.
       install -D -m 0644 /daemons/system/classification.json \
         "$1"/usr/share/freestar/system-classification.json
+      # The methods the camera hand-over sends to the stack and view daemons (off until freestar-handover on).
+      install -D -m 0644 /daemons/front/stack-routes.json \
+        "$1"/usr/share/freestar/stack-routes.json
       mkdir -p "$1"/usr/lib/freestar/python
       cp -a /os/update/freestar_update "$1"/usr/lib/freestar/python/
       find "$1"/usr/lib/freestar/python -name __pycache__ -prune -exec rm -rf {} +
