@@ -35,3 +35,15 @@ The two 1 s test masters the dark step made were removed (exact names), and the 
 
 The Seestar app itself (`app-run.md`); stars (auto-focus, a real stack); a reboot with the flag set (the boot service and its confirm
 guard have host tests only); the stock imager over hours camera-less; a daemon crashing mid-run with the app connected.
+
+## Follow-up on release 0.3.1-391-g63bd0b7 (same day)
+
+| Check | Result |
+|---|---|
+| Dark label | fixed: while the stock imager runs, stackd asks it for `get_sensor_temperature` on loopback (`stocktemp.rs`); a 1 s dark was named `MasterDark_1_1.0s_26.3C_...` (was 0.0C). Test master removed. |
+| stackd killed (exact PID, `kill -9`) with a client connected | the next camera call got 207, systemd restarted it, the call after 6 s got 0, and the client connection never closed. |
+| Reboot with the flag set | back up with the hand-over on: stock camera-less (0 camera nodes), camerad, stackd, viewd active, `freestar-handover` `Result=success`, release `CONFIRMED` by itself; the full session (connect, status, view 5 frames, stack working) passed again. |
+| Off again | flag removed, wheel read 1. |
+
+Still not proven: the app itself, stars, hours of stock camera-less. Known and left: the event hub holds its lock while writing to each client, so
+one stalled client could delay events to the others for up to the 30 s write limit (deferred.md).

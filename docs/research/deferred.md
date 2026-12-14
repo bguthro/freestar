@@ -5,8 +5,8 @@ entry only when the work is done, and say where it went.
 
 | item | deferred | why | picked up in |
 |---|---|---|---|
-| Dark master temperature label under the camera hand-over: the IMU read is skipped while the stock imager runs (now always, camera-less), so the master is named 0.0C | 2026-12-14 | seen in `docs/validation/handover-on-unit.md`; the read must also work with stock running camera-less | before the app run keeps the hand-over on |
-| Camera hand-over: reboot with the flag set, a daemon crash with the app connected, hours of stock camera-less, the app itself | 2026-12-14 | host tests only so far | `docs/validation/app-run.md` and the next night |
+| Camera hand-over: the app itself, hours of stock camera-less, stars (reboot and a stackd crash were proved 2026-12-14) | 2026-12-14 | needs the owner and a night | `docs/validation/app-run.md` and the next night |
+| Event hub holds its lock while writing to each client, so a stalled client can delay others up to 30 s | 2026-12-14 | review finding, minor | when the app run shows it matters |
 | Guest mode: the 8-client cap, the five-method guest table, `set_setting guest_mode` taking effect, closing guests when it goes off | 2026-12-10 (owner) | relayed clients are local to the stock imager, so its guest mode cannot apply behind the front; the owner does not need it yet | a front stage that owns `set_setting` and the client table; behaviour in `docs/validation/imager-request-surface.md` (Guest table, Guest mode) |
 | Master claim and release (`master_cli`), client identity (`cli_name`, `cli_uuid`), `Client` events, MAC-based master restore | 2026-12-10 (owner) | same as guest mode | same as guest mode |
 | Front for port 4800 (main camera image socket) | 2026-12-10 | plaintext and outside the encryption gate; clients reach it directly | imager stage 3 or 4 (camera, imaging) |
