@@ -6,7 +6,7 @@ entry only when the work is done, and say where it went.
 | item | deferred | why | picked up in |
 |---|---|---|---|
 | Camera hand-over: the app itself, hours of stock camera-less, stars (reboot and a stackd crash were proved 2026-12-14) | 2026-12-14 | needs the owner and a night | `docs/validation/app-run.md` and the next night |
-| Event hub holds its lock while writing to each client, so a stalled client can delay others up to 30 s | 2026-12-14 | review finding, minor | when the app run shows it matters |
+| Camera replies for requests with no id, an id above u64, or a 32-bit-truncated id differ from stock's echo (the app is not known to send them) | 2026-12-14 | whole-branch review minor | if the app run shows a difference |
 | Guest mode: the 8-client cap, the five-method guest table, `set_setting guest_mode` taking effect, closing guests when it goes off | 2026-12-10 (owner) | relayed clients are local to the stock imager, so its guest mode cannot apply behind the front; the owner does not need it yet | a front stage that owns `set_setting` and the client table; behaviour in `docs/validation/imager-request-surface.md` (Guest table, Guest mode) |
 | Master claim and release (`master_cli`), client identity (`cli_name`, `cli_uuid`), `Client` events, MAC-based master restore | 2026-12-10 (owner) | same as guest mode | same as guest mode |
 | Front for port 4800 (main camera image socket) | 2026-12-10 | plaintext and outside the encryption gate; clients reach it directly | imager stage 3 or 4 (camera, imaging) |

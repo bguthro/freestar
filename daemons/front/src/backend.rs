@@ -75,15 +75,25 @@ pub(crate) fn reply_parts(request: &Value, result: &Result<Value, BackendError>)
     (line, events)
 }
 
+/// The most elements of one batch that are sent to a daemon; the rest are answered "unavailable" without a call.
+pub const MAX_BATCH: usize = 64;
+
 /// The lines for one client request, in order: for one request, its reply then its events; for a batch, the array of replies (in the
-/// batch's order) then every event. Each item is a daemon's control socket and the request object.
-pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], timeout: Duration) -> Vec<String> {
+/// batch's order) then every event. Each item is a daemon's control socket and the request object. The whole thing has one deadline of
+/// `timeout`; once it passes, or `stop` says the client is gone, the remaining elements are answered "unavailable" without a call.
+pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], timeout: Duration, stop: &dyn Fn() -> bool) -> Vec<String> {
+    let end = std::time::Instant::now() + timeout;
     let mut replies = Vec::new();
     let mut events = Vec::new();
-    for (socket, request) in items {
-        let method = request.get("method").and_then(Value::as_str).unwrap_or("");
-        let params = request.get("params").cloned().unwrap_or(Value::Null);
-        let result = call(socket, method, &params, timeout);
+    for (i, (socket, request)) in items.iter().enumerate() {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        let result = if i >= MAX_BATCH || left.is_zero() || stop() {
+            Err(BackendError::Unreachable)
+        } else {
+            let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+            let params = request.get("params").cloned().unwrap_or(Value::Null);
+            call(socket, method, &params, left)
+        };
         let (line, ev) = reply_parts(request, &result);
         replies.push(line);
         events.extend(ev);

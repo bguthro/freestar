@@ -29,6 +29,8 @@ case "${1:-}" in
   on)
     [ -e "$ENABLED" ] || { echo "handover: this is not a Freestar boot ($ENABLED is missing); refused" >&2; exit 1; }
     [ ! -e "$PENDING" ] || { echo "handover: the release is not confirmed yet; wait for freestar status to say CONFIRMED; refused" >&2; exit 1; }
+    # already on and running: nothing to do (a second restart of the stock world would drop every connected client)
+    if [ -e "$FLAG" ] && active freestar-camerad.service && active freestar-stackd.service && active freestar-viewd.service; then exit 0; fi
     mkdir -p "$(dirname "$FLAG")" && : > "$FLAG" || exit 1
     systemctl restart "$STOCK"
     # shellcheck disable=SC2086

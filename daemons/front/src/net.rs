@@ -21,6 +21,12 @@ use std::time::{Duration, Instant};
 /// in base64). A longer line closes the connection.
 pub const MAX_LINE: usize = 5 + 4 * 2_097_204_usize.div_ceil(3);
 
+/// One client request for the camera daemons: whether it was a batch, and each element's daemon socket and request.
+type CameraJob = (bool, Vec<(std::path::PathBuf, serde_json::Value)>);
+
+/// The camera requests one client may have waiting for its worker; past this the connection is closed.
+const MAX_CAMERA_QUEUE: usize = 256;
+
 /// How long the imager may take to accept the loopback connection.
 const UPSTREAM_CONNECT: Duration = Duration::from_secs(2);
 /// A write that makes no progress for this long (a peer that stopped reading) closes the connection.
@@ -34,11 +40,13 @@ pub struct ServeOptions {
     pub write_through: Duration,
     /// How often, while the camera hand-over is on, the camera daemons are asked for their events.
     pub event_poll: Duration,
+    /// The most one camera request (or batch) may take at the daemons.
+    pub camera_timeout: Duration,
 }
 
 impl Default for ServeOptions {
     fn default() -> Self {
-        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10), event_poll: Duration::from_millis(500) }
+        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10), event_poll: Duration::from_millis(500), camera_timeout: crate::backend::CALL_TIMEOUT }
     }
 }
 
@@ -69,7 +77,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("events", &format!("no thread for camera events: {e}"));
         }
     }
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub };
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout };
     for conn in listener.incoming() {
         let client = match conn {
             Ok(c) => c,
@@ -152,6 +160,7 @@ struct Ctx {
     write_through: Duration,
     camera: CameraPaths,
     hub: Arc<Hub>,
+    camera_timeout: Duration,
 }
 
 /// What a client's threads share: the session and the client's writer, under one lock so sealed lines are written in
@@ -164,6 +173,11 @@ struct Shared {
     dispatch: Dispatch,
     /// The `freestar-system` reader and the write-through timer, joined before the slot is released.
     threads: Mutex<Vec<JoinHandle<()>>>,
+    /// The camera requests waiting for the one worker, in the order the client sent them.
+    camera_q: Mutex<std::collections::VecDeque<CameraJob>>,
+    camera_cv: std::sync::Condvar,
+    camera_worker: std::sync::atomic::AtomicBool,
+    camera_timeout: Duration,
 }
 
 impl Listener for Shared {
@@ -180,6 +194,7 @@ impl Shared {
         let _ = self.client.shutdown(Shutdown::Both);
         let _ = self.upstream.shutdown(Shutdown::Both);
         self.dispatch.shutdown();
+        self.camera_cv.notify_all();
     }
 
     /// Carries out dispatch acts; false once the connection is closing.
@@ -217,16 +232,27 @@ impl Shared {
                     }
                 }
                 Act::Camera { batch, items } => {
-                    let sh = self.clone();
-                    let spawned = std::thread::Builder::new().name("front-camera".into()).spawn(move || {
-                        let lines = crate::backend::answer(batch, &items, crate::backend::CALL_TIMEOUT);
-                        sh.run(lines.into_iter().map(Act::Deliver).collect());
-                    });
-                    match spawned {
-                        Ok(t) => self.threads.lock().unwrap_or_else(|e| e.into_inner()).push(t),
-                        Err(_) => {
-                            self.close("no thread for a camera request");
+                    if self.reason.get().is_some() {
+                        return false;
+                    }
+                    {
+                        let mut q = self.camera_q.lock().unwrap_or_else(|e| e.into_inner());
+                        if q.len() >= MAX_CAMERA_QUEUE {
+                            drop(q);
+                            self.close("too many camera requests waiting");
                             return false;
+                        }
+                        q.push_back((batch, items));
+                    }
+                    self.camera_cv.notify_one();
+                    if !self.camera_worker.swap(true, Ordering::SeqCst) {
+                        let sh = self.clone();
+                        match std::thread::Builder::new().name("front-camera".into()).spawn(move || sh.camera_worker()) {
+                            Ok(t) => self.threads.lock().unwrap_or_else(|e| e.into_inner()).push(t),
+                            Err(_) => {
+                                self.close("no thread for camera requests");
+                                return false;
+                            }
                         }
                     }
                 }
@@ -248,6 +274,29 @@ impl Shared {
             }
         }
         true
+    }
+
+    /// The camera worker: one per client, answering its camera requests one at a time in the order they came (a stop then a start must
+    /// stay in that order at the daemons), until the connection closes.
+    fn camera_worker(self: &Arc<Self>) {
+        loop {
+            let job = {
+                let mut q = self.camera_q.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    if self.reason.get().is_some() {
+                        return;
+                    }
+                    if let Some(j) = q.pop_front() {
+                        break j;
+                    }
+                    q = self.camera_cv.wait(q).unwrap_or_else(|e| e.into_inner());
+                }
+            };
+            let lines = crate::backend::answer(job.0, &job.1, self.camera_timeout, &|| self.reason.get().is_some());
+            if !self.run(lines.into_iter().map(Act::Deliver).collect()) {
+                return;
+            }
+        }
     }
 
     /// The `freestar-system` side: its lines go to the session as stock lines do. Losing it never closes the client.
@@ -332,6 +381,10 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         upstream: up,
         dispatch: Dispatch::new(up_w, ctx.routes.clone(), ctx.system, peer.to_owned(), ctx.write_through).with_camera(ctx.camera.clone()),
         threads: Mutex::new(Vec::new()),
+        camera_q: Mutex::new(Default::default()),
+        camera_cv: std::sync::Condvar::new(),
+        camera_worker: std::sync::atomic::AtomicBool::new(false),
+        camera_timeout: ctx.camera_timeout,
     });
 
     let listener: Arc<dyn Listener> = shared.clone();
