@@ -135,3 +135,10 @@ OBSERVED:
 
 No panic in the process output; the process was stopped by its exact pid and `/tmp` was cleaned. NOT seen: stock actually moving the arm (it was already folded),
 and a real discharge. The unreadable-gauge and unreadable-charger cases are host-tested only.
+
+### Enabled on the unit (2026-12-13, owner-approved)
+
+`/home/pi/freestar/system.env` is now `FREESTAR_SYSTEM_ARGS=--metrics 0.0.0.0:9479 --park-below 5` (the previous file is kept beside it as
+`system.env.before-park`; it survives releases, see the release 338 section). After `systemctl restart --no-block freestar-system` the journal showed the
+one-line notice that the park is armed, the daemon seeded within a second, the metrics still served (100 percent, charger online), and no park was sent
+(the real gauge is 100). To turn it off: remove the flag from that file and restart the service.
