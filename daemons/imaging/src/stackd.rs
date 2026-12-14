@@ -130,11 +130,12 @@ fn stock_imager_running() -> bool {
     std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "zwoair_imager"))
 }
 
-/// The sensor temperature, in C, from the IMU as stock reads it (what its dark masters are named by). None while the stock imager runs (reading
-/// switches the IIO buffer off for a moment, which that program does not expect) or when the IMU cannot be read: never a stand-in.
+/// The sensor temperature, in C, as stock reads it (what its dark masters are named by). While the stock imager runs (it owns the IMU, and
+/// switching the IIO buffer off under it is not safe) it is asked for `get_sensor_temperature` on its loopback port; otherwise it is read from
+/// the IMU. None when neither works: never a stand-in.
 fn sensor_temperature() -> Option<f64> {
     if stock_imager_running() {
-        return None;
+        return crate::stocktemp::ask(std::net::SocketAddr::from(([127, 0, 0, 1], 4700)), std::time::Duration::from_secs(2));
     }
     let dir = crate::imu::find(Path::new("/sys/bus/iio/devices"))?;
     crate::imu::temperature(&crate::imu::Dir(dir))
