@@ -119,10 +119,25 @@ fn solver_frame(raw: &RawFrame, exposure_s: f64, gain: u32, hint: Option<(f64, f
     }
 }
 
-/// The sensor temperature, in C. The unit has no reading of the sensor itself; the SoC's thermal zone stands in for it (see deferred).
-fn sensor_temperature() -> Option<f64> {
+/// The SoC's thermal zone, in C: a metric only. It runs about 15 C above the sensor and does not track it.
+fn soc_temperature() -> Option<f64> {
     let t = std::fs::read_to_string("/sys/class/thermal/thermal_zone0/temp").ok()?;
     Some(t.trim().parse::<f64>().ok()? / 1000.0)
+}
+
+/// True while the stock imager, which owns the IMU, is running.
+fn stock_imager_running() -> bool {
+    std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim() == "zwoair_imager"))
+}
+
+/// The sensor temperature, in C, from the IMU as stock reads it (what its dark masters are named by). None while the stock imager runs (reading
+/// switches the IIO buffer off for a moment, which that program does not expect) or when the IMU cannot be read: never a stand-in.
+fn sensor_temperature() -> Option<f64> {
+    if stock_imager_running() {
+        return None;
+    }
+    let dir = crate::imu::find(Path::new("/sys/bus/iio/devices"))?;
+    crate::imu::temperature(&crate::imu::Dir(dir))
 }
 
 impl StackService {
@@ -314,8 +329,11 @@ impl StackService {
                 drop(capture_span);
                 if soc_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
                     soc_read = Some(Instant::now());
-                    if let Some(c) = temperature() {
+                    if let Some(c) = soc_temperature() {
                         metrics.soc(c);
+                    }
+                    if let Some(c) = temperature() {
+                        metrics.sensor(c);
                     }
                 }
                 let when = stamp(SystemTime::now());

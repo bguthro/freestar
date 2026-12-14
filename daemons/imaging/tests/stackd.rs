@@ -139,6 +139,19 @@ fn wait_event(svc: &StackService, name: &str, state: &str) -> serde_json::Value 
 }
 
 #[test]
+fn the_sensor_temperature_is_a_metric_apart_from_the_soc_one() {
+    let reg = freestar_telemetry::Registry::new();
+    let svc = StackService::new(album("m-temp"), camera(), solved()).with_metrics(reg.clone()).with_temperature(|| Some(24.52));
+    svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10}), 1);
+    let t0 = Instant::now();
+    while !reg.render().contains("freestar_sensor_temperature_celsius 24.52") {
+        assert!(t0.elapsed() < Duration::from_secs(10), "no sensor temperature gauge: {}", reg.render());
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    svc.call("iscope_stop_stack", &json!({}), 2);
+}
+
+#[test]
 fn a_dark_run_writes_a_master_in_the_library_and_a_stack_uses_it() {
     let dir = album("dark");
     let svc = StackService::new(dir.clone(), camera(), solved()).with_temperature(|| Some(12.34));

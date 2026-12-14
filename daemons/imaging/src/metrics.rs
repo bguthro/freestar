@@ -24,6 +24,7 @@ pub struct StackMetrics {
     dark_stopped: Counter,
     dark_failed: Counter,
     soc: Gauge,
+    sensor: Gauge,
     unsaved: Vec<(&'static str, Counter)>,
 }
 
@@ -44,6 +45,7 @@ impl StackMetrics {
             dark_stopped: dark("stopped"),
             dark_failed: dark("failed"),
             soc: r.gauge("freestar_soc_temperature_celsius", "SoC temperature.", &[]),
+            sensor: r.gauge("freestar_sensor_temperature_celsius", "Sensor temperature from the IMU, C (what stock names its dark masters by).", &[]),
             unsaved: ["no_room", "write_failed"].iter().map(|x| (*x, r.counter("freestar_subframes_unsaved_total", "Sub-frames not saved to the album, by reason.", &[("reason", x)]))).collect(),
         }
     }
@@ -83,6 +85,9 @@ impl StackMetrics {
     }
     pub fn soc(&self, celsius: f64) {
         self.soc.set(celsius);
+    }
+    pub fn sensor(&self, celsius: f64) {
+        self.sensor.set(celsius);
     }
 }
 

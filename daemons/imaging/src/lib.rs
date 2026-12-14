@@ -9,6 +9,7 @@ pub mod error;
 pub mod focus;
 pub mod focuser;
 pub mod fits;
+pub mod imu;
 pub mod live;
 pub mod metrics;
 pub mod pipeline;

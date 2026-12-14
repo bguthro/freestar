@@ -43,6 +43,7 @@ Not yet: logs, the focus gauge, spans for `freestar-camerad` (see `docs/research
 | `freestar_camera_frames_total` | counter | `result` (`ok`, `failed`) | camerad |
 | `freestar_camera_capture_seconds` | histogram | | camerad |
 | `freestar_soc_temperature_celsius` | gauge | | stackd, camerad |
+| `freestar_sensor_temperature_celsius` | gauge | | stackd. The IMU's reading, as stock takes the sensor temperature (the SoC runs about 15 C higher). Absent while the stock imager runs: reading it switches the IIO buffer off for a moment, so only the Freestar imaging daemons do it, and never as a stand-in. |
 | `freestar_battery_percent` | gauge | | system (kernel `battery/capacity`) |
 | `freestar_battery_volts` | gauge | | system (kernel `battery/voltage_now`) |
 | `freestar_charger_online` | gauge | | system (kernel `bq25890-charger/online`, 1 or 0) |
