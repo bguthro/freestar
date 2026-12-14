@@ -33,3 +33,23 @@ OBSERVED once, during that reboot: a read of `/home/pi/.ZWO/eaf.xml` a few secon
 read 1563 from then on, and stock's `get_focuser_position` answered 1563. So stock rewrites its position file while it starts, passing through 2600 (a homing move at the end of the
 travel, mechanism not established). Consequence: read the position only once stock has finished starting, or has been stopped for a while. `EafFocuser` reads the file at the start of
 every move, which is after the stock world has been stopped in every procedure here.
+
+## Where the factory default focus comes from (2026-12-13)
+
+Read from the stock imager (v3.5.0 decompile, names and constants only) and from the unit's config, read-only.
+
+- The imager keeps two focus numbers, `g_focal_pos` (current) and `g_factory_focal_pos` (default). They are stored in
+  `/home/pi/.ZWO/ASIAIR_imager.xml` under `setting2/imager/focuser/` as `focal_pos` and `factory_focal_pos`
+  (`_wide` variants for a wide camera, which the S50 does not have).
+- `LoadHotSetting` reads `focal_pos` at startup. If the key is absent it uses a built-in default: 0x65c (1628) on an S50
+  and 0x4f8 (1272) on an S30 or S30P. For a wide camera the default is read from an I2C EEPROM instead
+  (bus 5, address 0x50, register 0x13C7). Not applicable to the S50.
+- `factory_focal_pos` is read the same way. If the key is missing, the model default above is used.
+  A value of zero or less is refused.
+- `reset_factory_focal_pos` (`Reset2FactoryFocalPos`) writes `factory_focal_pos` into `focal_pos`. Freestar refuses it (see system-classification).
+- Auto-focus uses it as its starting guide: `getDefaultFocusStep` returns the factory value, or the autofocus object's own field if it is zero.
+- On this unit: `focal_pos` and `factory_focal_pos` are both 1563. The factory entry carries the stamp 20240315_130303, so it was
+  written at the factory or during calibration, not by the built-in default (1628). `eaf.xml` (the motor position) also reads 1563.
+- Not established: whether stock writes `focal_pos` back after each auto-focus (the file changed 2026-12-12, which fits). The
+  reason stock moves the motor to 2600 at boot is still unknown.
+- For Freestar: use `factory_focal_pos` from this file as the sweep centre fallback and as the "reset" target if a reset is ever built.
