@@ -10,12 +10,21 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+/// Which camera-side daemon answers a method.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backend {
+    Stack,
+    View,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     /// The stock imager, as in stage 0.
     Stock,
     /// `freestar-system` answers (an `answer` or `refuse` method).
     System,
+    /// A Freestar daemon answers (camera hand-over only): the stack daemon or the view daemon.
+    Stack(Backend),
     /// The stock imager first; on its code 0, `freestar-system`, whose reply the client gets.
     WriteThrough,
 }
@@ -41,6 +50,8 @@ pub struct Routes {
     refusals: HashMap<String, (i64, String)>,
     /// The top-level `errors["103"]`: what the other elements of a refused batch get.
     not_found: (i64, String),
+    /// The methods the camera daemons answer while the hand-over is on (`stack-routes.json`); empty without a usable file.
+    stack: HashMap<String, Backend>,
 }
 
 struct Table {
@@ -57,24 +68,71 @@ impl Routes {
             .map_err(|e| format!("cannot read {}: {e}", path.display()))
             .and_then(|t| parse(&t, to_stock).map_err(|e| format!("{} {e}", path.display())));
         match parsed {
-            Ok(Table { rules, refusals, not_found }) => Routes { rules, refusals, not_found },
+            Ok(Table { rules, refusals, not_found }) => Routes { rules, refusals, not_found, stack: HashMap::new() },
             Err(e) => {
                 crate::warn_once("classification", &format!("classification {e}; routing every method to the stock imager"));
-                Routes { rules: HashMap::new(), refusals: HashMap::new(), not_found: (103, String::new()) }
+                Routes { rules: HashMap::new(), refusals: HashMap::new(), not_found: (103, String::new()), stack: HashMap::new() }
             }
         }
     }
 
-    /// The target of one request line (an object, or a batch whose elements all share a System target).
+    /// Adds the camera hand-over's route file. A missing or malformed file (or one that is not version 1, or names a backend other than
+    /// `stack` or `view`) adds nothing, with one warning: no method then goes to a daemon.
+    pub fn with_stack_routes(mut self, path: &Path) -> Routes {
+        let parsed = std::fs::read_to_string(path)
+            .map_err(|e| format!("cannot read {}: {e}", path.display()))
+            .and_then(|t| parse_stack_routes(&t).map_err(|e| format!("{} {e}", path.display())));
+        match parsed {
+            Ok(m) => self.stack = m,
+            Err(e) => crate::warn_once("stack-routes", &format!("stack routes {e}; camera methods stay with the stock imager")),
+        }
+        self
+    }
+
+    /// The target of one request line with the camera hand-over off (an object, or a batch whose elements all share a System target).
     pub fn target(&self, request_text: &str) -> Target {
+        self.target_with(request_text, false)
+    }
+
+    /// The target of one request line. With `handover` on, a method in the stack route file goes to its daemon (a refuse method never
+    /// does), and a batch whose elements all go to the same daemon goes there; any other mix is left to the caller.
+    pub fn target_with(&self, request_text: &str, handover: bool) -> Target {
+        let value = serde_json::from_str::<Value>(request_text);
+        if handover {
+            if let Ok(v) = &value {
+                match v {
+                    Value::Object(_) => {
+                        if let Some(b) = self.stack_backend(v) {
+                            return Target::Stack(b);
+                        }
+                    }
+                    Value::Array(a) if !a.is_empty() => {
+                        let first = self.stack_backend(&a[0]);
+                        if let Some(b) = first.filter(|_| a.iter().all(|e| self.stack_backend(e) == first)) {
+                            return Target::Stack(b);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
         if self.rules.is_empty() {
             return Target::Stock;
         }
-        match serde_json::from_str::<Value>(request_text) {
+        match value {
             Ok(Value::Array(a)) if !a.is_empty() && a.iter().all(|e| self.one(e) == Target::System) => Target::System,
             Ok(v @ Value::Object(_)) => self.one(&v),
             _ => Target::Stock,
         }
+    }
+
+    /// The daemon that answers this request while the hand-over is on: its method is in the route file and is not a refuse method.
+    fn stack_backend(&self, req: &Value) -> Option<Backend> {
+        let method = req.get("method").and_then(Value::as_str)?;
+        if self.refusals.contains_key(method) {
+            return None;
+        }
+        self.stack.get(method).copied()
     }
 
     /// The front's own reply to a request that names a refuse method, which must never reach stock: for an object, its
@@ -143,6 +201,22 @@ fn refusal_of(e: &Value) -> Result<(i64, String), &'static str> {
         .and_then(Value::as_str)
         .ok_or("has a refuse entry without the error text for its code")?;
     Ok((code, text.to_owned()))
+}
+
+fn parse_stack_routes(text: &str) -> Result<HashMap<String, Backend>, &'static str> {
+    let v: Value = serde_json::from_str(text).map_err(|_| "is not valid JSON")?;
+    if v.get("version").and_then(Value::as_u64) != Some(1) {
+        return Err("is not version 1");
+    }
+    let routes = v.get("routes").and_then(Value::as_object).ok_or("has no \"routes\" object")?;
+    routes
+        .iter()
+        .map(|(m, b)| match b.as_str() {
+            Some("stack") => Ok((m.clone(), Backend::Stack)),
+            Some("view") => Ok((m.clone(), Backend::View)),
+            _ => Err("names a backend other than stack or view"),
+        })
+        .collect()
 }
 
 fn parse(text: &str, to_stock: &[String]) -> Result<Table, &'static str> {

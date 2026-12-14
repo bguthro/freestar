@@ -21,6 +21,12 @@ pub struct Config {
     pub classification: PathBuf,
     /// Methods (`"name"`) and groups (`"group:<name>"`) sent to the stock imager whatever the classification says.
     pub to_stock: Vec<String>,
+    /// The camera hand-over: the route file naming the methods the stack and view daemons answer, their Unix control sockets, and the
+    /// flag file whose existence turns the hand-over on (`freestar-handover`). Off by default.
+    pub stack_routes: PathBuf,
+    pub stack: PathBuf,
+    pub view: PathBuf,
+    pub handover_flag: PathBuf,
 }
 
 impl Default for Config {
@@ -33,6 +39,10 @@ impl Default for Config {
             system: SocketAddr::from((Ipv4Addr::LOCALHOST, SYSTEM_PORT)),
             classification: PathBuf::from(CLASSIFICATION),
             to_stock: Vec::new(),
+            stack_routes: PathBuf::from(STACK_ROUTES),
+            stack: PathBuf::from(STACK_SOCKET),
+            view: PathBuf::from(VIEW_SOCKET),
+            handover_flag: PathBuf::from(HANDOVER_FLAG),
         }
     }
 }
@@ -45,6 +55,12 @@ pub const SYSTEM_PORT: u16 = 4706;
 
 /// Where the build installs the classification.
 pub const CLASSIFICATION: &str = "/usr/share/freestar/system-classification.json";
+
+/// The camera hand-over's installed route file, the daemons' control sockets, and the flag that turns it on.
+pub const STACK_ROUTES: &str = "/usr/share/freestar/stack-routes.json";
+pub const STACK_SOCKET: &str = "/run/freestar/stack.sock";
+pub const VIEW_SOCKET: &str = "/run/freestar/view.sock";
+pub const HANDOVER_FLAG: &str = "/home/pi/freestar/camera-handover";
 
 /// The most clients the front will serve at once, whatever the file says.
 pub const MAX_CLIENTS_LIMIT: usize = 8;
@@ -93,6 +109,18 @@ pub fn read(path: &Path) -> Config {
         }
         Some(_) => crate::warn_once("config-to-stock", "front.json \"to_stock\" must be an array of method or \"group:<name>\" strings; ignored"),
         None => {}
+    }
+    for (key, slot) in [
+        ("stack_routes", &mut c.stack_routes),
+        ("stack", &mut c.stack),
+        ("view", &mut c.view),
+        ("handover_flag", &mut c.handover_flag),
+    ] {
+        match v.get(key) {
+            Some(Value::String(p)) if p.starts_with('/') => *slot = PathBuf::from(p),
+            Some(_) => crate::warn_once(&format!("config-{key}"), &format!("front.json \"{key}\" must be an absolute path; using the default")),
+            None => {}
+        }
     }
     c
 }

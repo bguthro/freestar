@@ -198,7 +198,8 @@ impl Dispatch {
             target = Target::Stock;
         }
         match target {
-            Target::Stock => self.stock_bound(g, text, acts),
+            // The camera hand-over is not wired into dispatch yet: `target` never returns `Stack` while it is off.
+            Target::Stock | Target::Stack(_) => self.stock_bound(g, text, acts),
             Target::System => self.to_system(g, text, acts),
             Target::WriteThrough => {
                 let v = parse(text);

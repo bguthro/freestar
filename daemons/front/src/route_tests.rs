@@ -230,3 +230,65 @@ fn stack_routes_file_has_the_methods_the_daemons_answer() {
     assert_eq!(of("view"), vec!["iscope_start_view", "iscope_stop_view"]);
     assert_eq!(routes.len(), stack.len() + 2, "no other backend names");
 }
+
+const STACK_ROUTES: &str = r#"{"version":1,"routes":{"iscope_start_stack":"stack","get_stack_state":"stack","iscope_start_view":"view","format_emmc":"stack"}}"#;
+
+fn routes_with_stack(stack_file: &str) -> Routes {
+    let r = routes(SMALL, &[]);
+    let p = file(stack_file);
+    let r = r.with_stack_routes(&p);
+    let _ = std::fs::remove_file(&p);
+    r
+}
+
+#[test]
+fn with_handover_a_camera_method_routes_to_stack_and_a_view_method_to_view() {
+    let r = routes_with_stack(STACK_ROUTES);
+    assert_eq!(r.target_with(r#"{"id":1,"method":"iscope_start_stack","params":{}}"#, true), Stack(Backend::Stack));
+    assert_eq!(r.target_with(r#"{"id":"a","method":"get_stack_state"}"#, true), Stack(Backend::Stack));
+    assert_eq!(r.target_with(r#"{"id":1,"method":"iscope_start_view"}"#, true), Stack(Backend::View));
+    // other methods keep their targets
+    assert_eq!(r.target_with(r#"{"id":1,"method":"pi_get_time"}"#, true), System);
+    assert_eq!(r.target_with(r#"{"id":1,"method":"get_device_state"}"#, true), Stock);
+    // a batch of camera methods for one daemon goes there; anything mixed is not decided here
+    assert_eq!(r.target_with(r#"[{"id":1,"method":"iscope_start_stack"},{"id":2,"method":"get_stack_state"}]"#, true), Stack(Backend::Stack));
+}
+
+#[test]
+fn without_handover_every_method_routes_exactly_as_before() {
+    let with = routes_with_stack(STACK_ROUTES);
+    let without = routes(SMALL, &[]);
+    for text in [
+        r#"{"id":1,"method":"iscope_start_stack","params":{}}"#,
+        r#"{"id":1,"method":"get_stack_state"}"#,
+        r#"{"id":1,"method":"iscope_start_view"}"#,
+        r#"{"id":1,"method":"pi_get_time"}"#,
+        r#"{"id":1,"method":"get_device_state"}"#,
+        r#"{"id":1,"method":"format_emmc","params":{}}"#,
+        r#"{"id":1,"method":"set_setting","params":{"lang":"en"}}"#,
+        r#"[{"id":1,"method":"iscope_start_stack"},{"id":2,"method":"get_stack_state"}]"#,
+        r#"[{"id":1,"method":"pi_get_time"}]"#,
+        "not json",
+    ] {
+        assert_eq!(with.target_with(text, false), without.target(text), "{text}");
+        assert_eq!(with.target(text), without.target(text), "{text}");
+    }
+    assert_eq!(with.target(r#"{"id":1,"method":"iscope_start_stack"}"#), Stock);
+}
+
+#[test]
+fn a_refused_method_is_never_sent_to_a_daemon() {
+    // the route file wrongly names a refuse method; the refusal still wins
+    let r = routes_with_stack(STACK_ROUTES);
+    assert_eq!(r.target_with(r#"{"id":1,"method":"format_emmc","params":{}}"#, true), System);
+}
+
+#[test]
+fn a_missing_or_malformed_route_file_sends_nothing_to_stack() {
+    for bad in ["not json", r#"{"version":2,"routes":{"iscope_start_stack":"stack"}}"#, r#"{"version":1,"routes":{"iscope_start_stack":"other"}}"#, r#"{"version":1}"#] {
+        let r = routes_with_stack(bad);
+        assert_eq!(r.target_with(r#"{"id":1,"method":"iscope_start_stack"}"#, true), Stock, "{bad}");
+    }
+    let r = routes(SMALL, &[]).with_stack_routes(std::path::Path::new("/nonexistent/stack-routes.json"));
+    assert_eq!(r.target_with(r#"{"id":1,"method":"iscope_start_stack"}"#, true), Stock);
+}
