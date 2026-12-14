@@ -4,7 +4,7 @@
 //! move made here is seen by stock afterwards and the other way round (never both at once: the stock imager must be stopped).
 
 use crate::focus::Focuser;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const STEP: u32 = 3;
@@ -117,6 +117,14 @@ fn field<'a>(text: &'a str, tag: &str) -> Option<(usize, usize, &'a str)> {
     let start = open + text[open..].find('>')? + 1;
     let end = start + text[start..].find(&format!("</{tag}>"))?;
     Some((start, end, text[start..end].trim()))
+}
+
+/// Stock's factory focus position: `<factory_focal_pos>` in `~/.ZWO/ASIAIR_imager.xml`. None if absent, unreadable, or outside the travel
+/// (stock itself refuses a value of zero or less).
+pub fn factory_focal_pos(path: &Path) -> Option<i64> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let v: i64 = field(&text, "factory_focal_pos")?.2.parse().ok()?;
+    (v > 0 && (MIN_POSITION..=MAX_POSITION).contains(&v)).then_some(v)
 }
 
 impl PositionStore for EafXml {
@@ -373,6 +381,17 @@ mod tests {
         p
     }
     const STOCK: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<config date=\"20190214_181219\">\n    <position type=\"9\" date=\"20190214_181219\">1563</position>\n    <direction type=\"9\" date=\"20190214_181219\">1</direction>\n</config>\n";
+
+    const IMAGER: &str = "<config>\n    <focuser date=\"20190214_181218\">\n        <focal_pos type=\"9\" date=\"x\">1500</focal_pos>\n        <factory_focal_pos type=\"9\" date=\"20240315_130303\">1563</factory_focal_pos>\n    </focuser>\n</config>\n";
+
+    #[test]
+    fn the_factory_focus_is_read_from_stocks_imager_config_and_not_confused_with_the_current_one() {
+        assert_eq!(factory_focal_pos(&xml("factory", IMAGER)), Some(1563));
+        assert_eq!(factory_focal_pos(&xml("nokey", "<config><focal_pos type=\"9\">1500</focal_pos></config>")), None);
+        assert_eq!(factory_focal_pos(&xml("zero", &IMAGER.replace(">1563<", ">0<"))), None, "stock refuses a value of zero or less");
+        assert_eq!(factory_focal_pos(&xml("big", &IMAGER.replace(">1563<", ">9999<"))), None, "outside the travel");
+        assert_eq!(factory_focal_pos(Path::new("/nonexistent/freestar.xml")), None);
+    }
 
     #[test]
     fn the_position_is_read_from_stocks_file() {

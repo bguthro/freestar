@@ -52,4 +52,4 @@ Read from the stock imager (v3.5.0 decompile, names and constants only) and from
   written at the factory or during calibration, not by the built-in default (1628). `eaf.xml` (the motor position) also reads 1563.
 - Not established: whether stock writes `focal_pos` back after each auto-focus (the file changed 2026-12-12, which fits). The
   reason stock moves the motor to 2600 at boot is still unknown.
-- For Freestar: use `factory_focal_pos` from this file as the sweep centre fallback and as the "reset" target if a reset is ever built.
+- For Freestar: `start_auto_focuse` now centres its sweep on `factory_focal_pos` from this file (host-tested; not run on the unit). If the key is missing, unreadable or outside 0-2600, it centres on where the focuser is. The focus still returns to where it started on cancel or failure.

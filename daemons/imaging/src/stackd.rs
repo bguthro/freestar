@@ -55,9 +55,12 @@ struct Shared {
 type FreeSpace = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
 
 /// Opens the focuser for one auto-focus run.
+/// Where an auto-focus sweep is centred: stock's factory focus position, or None when it is not known.
+pub type FocusCentre = Arc<dyn Fn() -> Option<i64> + Send + Sync>;
+
 pub type FocuserOpener = Arc<dyn Fn() -> Result<Box<dyn crate::focus::Focuser + Send>, &'static str> + Send + Sync>;
 
-/// An auto-focus sweep: 9 positions, `FOCUS_STEP` apart, centred on where the focuser is (clipped to its travel), 500 ms frames as stock's focus uses.
+/// An auto-focus sweep: 9 positions, `FOCUS_STEP` apart, centred on the factory focus when it is known, else on where the focuser is (clipped to its travel), 500 ms frames as stock's focus uses.
 const FOCUS_RANGE: i64 = 160;
 const FOCUS_STEP: i64 = 40;
 const FOCUS_EXPOSURE_MS: u64 = 500;
@@ -71,6 +74,7 @@ pub struct StackService {
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
     free_space: FreeSpace,
     focuser: Option<FocuserOpener>,
+    focus_centre: Option<FocusCentre>,
     metrics: Arc<StackMetrics>,
     tracer: Option<Arc<freestar_telemetry::Tracer>>,
 }
@@ -128,6 +132,12 @@ impl StackService {
         self
     }
 
+    /// Centres auto-focus sweeps on this position (stock's factory focus); None from it means centre on where the focuser is.
+    pub fn with_focus_centre(mut self, centre: impl Fn() -> Option<i64> + Send + Sync + 'static) -> StackService {
+        self.focus_centre = Some(Arc::new(centre));
+        self
+    }
+
     /// Gives the service a focuser to drive for `start_auto_focuse` (without one, that method answers 207).
     pub fn with_focuser(mut self, open: impl Fn() -> Result<Box<dyn crate::focus::Focuser + Send>, &'static str> + Send + Sync + 'static) -> StackService {
         self.focuser = Some(Arc::new(open));
@@ -164,7 +174,7 @@ impl StackService {
             failed: false,
             dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -617,6 +627,7 @@ impl StackService {
                 return Err(207);
             }
         };
+        let centre_of = self.focus_centre.clone();
         let shared = self.shared.clone();
         Self::event(&shared, "AutoFocus", "working", json!({}));
         self.spawn_job(move |stop| {
@@ -625,12 +636,13 @@ impl StackService {
             let outcome = match focuser.position() {
                 Err(_) => Err(FocusError::Focuser("focuser")),
                 Ok(origin) => {
+                    let centre = centre_of.and_then(|f| f()).unwrap_or(origin);
                     // A frame already exposing when the focuser moved is stale: take one and discard it, then use the next.
                     let grab = || {
                         let _ = source();
                         source().map(|raw| solver_frame(&raw, FOCUS_EXPOSURE_MS as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
                     };
-                    sweep(&mut focuser, grab, (origin - FOCUS_RANGE).max(MIN_POSITION), (origin + FOCUS_RANGE).min(MAX_POSITION), FOCUS_STEP, || {
+                    sweep(&mut focuser, grab, (centre - FOCUS_RANGE).max(MIN_POSITION), (centre + FOCUS_RANGE).min(MAX_POSITION), FOCUS_STEP, || {
                         stop.load(Ordering::SeqCst)
                     })
                 }

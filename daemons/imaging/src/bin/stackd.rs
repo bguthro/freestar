@@ -100,7 +100,8 @@ fn main() -> ExitCode {
         let device = freestar_imaging::focuser::EafDevice::open("/dev/eaf-misc")?;
         let store = freestar_imaging::focuser::EafXml(PathBuf::from("/home/pi/.ZWO/eaf.xml"));
         Ok(Box::new(freestar_imaging::focuser::EafFocuser::new(device, store)) as Box<dyn freestar_imaging::focus::Focuser + Send>)
-    });
+    })
+    .with_focus_centre(|| freestar_imaging::focuser::factory_focal_pos(std::path::Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")));
     if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {
         service = service.with_tracer(tracer);
     }

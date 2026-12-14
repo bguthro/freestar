@@ -545,6 +545,29 @@ fn auto_focus_sweeps_and_leaves_the_focuser_at_the_sharpest_position() {
 }
 
 #[test]
+fn auto_focus_sweeps_around_the_factory_focus_when_there_is_one() {
+    // The focuser starts at 1500 but the factory focus is 1100: the nine positions run 940..1260, and the best is still found.
+    let (svc, at, moves) = focus_service("af-factory", 1500, 1100, true, Duration::ZERO);
+    let svc = svc.with_focus_centre(|| Some(1100));
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    let done = wait_event(&svc, "AutoFocus", "complete");
+    assert!((done["position"].as_i64().unwrap() - 1100).abs() <= 30, "{done}");
+    let m = moves.lock().unwrap().clone();
+    assert_eq!(m[0], 940, "{m:?}");
+    assert!(m[..9].iter().all(|p| (940..=1260).contains(p)), "{m:?}");
+    assert_eq!(at.load(Ordering::SeqCst), done["position"].as_i64().unwrap());
+}
+
+#[test]
+fn auto_focus_falls_back_to_where_it_is_when_the_factory_focus_is_unknown() {
+    let (svc, _at, moves) = focus_service("af-nofactory", 1500, 1460, true, Duration::ZERO);
+    let svc = svc.with_focus_centre(|| None);
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    wait_event(&svc, "AutoFocus", "complete");
+    assert_eq!(moves.lock().unwrap()[0], 1340);
+}
+
+#[test]
 fn auto_focus_with_no_focuser_or_no_stars_fails_and_leaves_the_focus_where_it_was() {
     let svc = StackService::new(album("af-none"), camera(), solved());
     assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 207, "no focuser configured");
