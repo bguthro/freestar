@@ -74,5 +74,5 @@ picked up. The ones that matter most now:
 
 ## Standing rules
 
-Clean room (no ZWO code, binaries or captures in the repo); the observing site is private and never recorded; no slews indoors or toward the
+Clean room (no ZWO code, binaries or captures in the repo); the observing site is private and never recorded; no slews toward the
 Sun; Freestar daemons run only under a Freestar boot. Hardware tests on the scope are done by the maintainer's agent under standing permission.

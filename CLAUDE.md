@@ -84,7 +84,7 @@ Sources, so you can read what a tool does or install it:
   Never suggest asking ZWO for source.
 - **Never use the Seestar app** to update the scope (it forces a firmware upgrade). **Never upload to port 4350 on a stock boot.**
 - **Freestar daemons run only under a Freestar boot.** No camera module load or unload at runtime (it hung the unit once).
-- **No slews indoors, and never toward or near the Sun.** Never send `popen` or `format_emmc`.
+- **Never slew toward or near the Sun.** (The owner lifted the indoor-slew rule on 2026-12-14; every slew still needs the seestar safety skill's confirmation.) Never send `popen` or `format_emmc`.
 - **strace and camera traces only in a window the owner has approved** (strace kills the stock imager's compass thread).
 - `~/dev/seestar_private_key.pem` is never committed. Nothing is sent to an external service without the owner's approval.
 - Hardware-in-the-loop: the owner has given standing permission to install a release on the scope and test it, one release at a time,
