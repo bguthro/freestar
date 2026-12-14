@@ -7,7 +7,10 @@ Requires=freestar-camerad.service
 After=freestar-camerad.service freestar-stackd.service
 
 [Service]
-ExecStart=/usr/lib/freestar/freestar-viewd --listen 127.0.0.1:4810
+# Root, in pi's group, so freestar-front (user pi) can open its control socket (mode 0660).
+Group=pi
+# All interfaces, as the front's 4705: the redirect below delivers to the address of the interface the packet came in on.
+ExecStart=/usr/lib/freestar/freestar-viewd --listen 0.0.0.0:4810
 # The iptables-legacy redirect lives in these root hooks, not in the daemon, so it exists only while the daemon runs (otherwise the
 # app would be sent to a closed port). ExecStopPost runs after every stop, crash or failed start.
 ExecStartPost=+/usr/lib/freestar/view-redirect.sh add

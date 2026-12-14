@@ -9,6 +9,8 @@ Requires=freestar-camerad.service
 After=freestar-camerad.service
 
 [Service]
+# Root, in pi's group, so freestar-front (user pi) can open its control socket (mode 0660).
+Group=pi
 EnvironmentFile=-/home/pi/freestar/stackd.env
 ExecStart=/usr/lib/freestar/freestar-stackd --metrics 127.0.0.1:9477 $FREESTAR_STACKD_ARGS
 Restart=on-failure

@@ -23,7 +23,8 @@ def test_the_view_service_follows_the_camera_and_is_started_only_by_the_hand_ove
     t = active(VIEWD.read_text())
     assert re.search(r"^Requires=freestar-camerad\.service$", t, re.M)
     assert re.search(r"^After=.*freestar-camerad\.service.*freestar-stackd\.service", t, re.M)
-    assert re.search(r"^ExecStart=/usr/lib/freestar/freestar-viewd --listen 127\.0\.0\.1:4810$", t, re.M)
+    # not 127.0.0.1: a PREROUTING redirect delivers to the address of the interface the packet came in on, as the front's 4705 does
+    assert re.search(r"^ExecStart=/usr/lib/freestar/freestar-viewd --listen 0\.0\.0\.0:4810$", t, re.M)
     assert re.search(r"^Restart=on-failure$", t, re.M)
     # no install section: only the hand-over starts it, as with the stack daemon
     assert "[Install]" not in t and "WantedBy" not in t
@@ -131,11 +132,13 @@ def test_the_stock_world_gets_no_camera_nodes_while_the_hand_over_flag_exists(tm
     assert copied(tmp_path / "on") == ["null"]
 
 
-def sysctl_env(tmp_path, enabled=True, pending=False):
+def sysctl_env(tmp_path, enabled=True, pending=False, active=()):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     fake = bin_dir / "systemctl"
-    fake.write_text('#!/bin/sh\necho "$*" >> "$CALLS"\n')
+    # is-active --quiet UNIT: exit 0 when the unit is in $ACTIVE; every other call is logged
+    fake.write_text('#!/bin/sh\nif [ "$1" = is-active ]; then for u in $ACTIVE; do [ "$u" = "$3" ] && exit 0; done; exit 3; fi\n'
+                    'echo "$*" >> "$CALLS"\n')
     fake.chmod(0o755)
     (tmp_path / "home").mkdir(exist_ok=True)
     if enabled:
@@ -143,9 +146,9 @@ def sysctl_env(tmp_path, enabled=True, pending=False):
     if pending:
         (tmp_path / "pending").write_text("")
     return {
-        "PATH": f"{bin_dir}:/usr/bin:/bin", "CALLS": str(tmp_path / "calls"),
+        "PATH": f"{bin_dir}:/usr/bin:/bin", "CALLS": str(tmp_path / "calls"), "ACTIVE": " ".join(active),
         "HANDOVER_FLAG": str(tmp_path / "home" / "camera-handover"), "ENABLED": str(tmp_path / "home" / "enabled"),
-        "PENDING": str(tmp_path / "pending"), "DROPIN_DIR": str(tmp_path / "dropin"),
+        "PENDING": str(tmp_path / "pending"),
     }
 
 
@@ -156,23 +159,26 @@ def handover(tmp_path, op, **kw):
     return p, calls
 
 
-def test_on_and_off_are_idempotent_and_leave_nothing_behind(tmp_path):
-    flag, dropin = tmp_path / "home" / "camera-handover", tmp_path / "dropin" / "handover.conf"
+STOCK, CAMERAD = "freestar-stock-world.service", "freestar-camerad.service"
+DAEMONS = "freestar-camerad.service freestar-stackd.service freestar-viewd.service"
+
+
+def test_on_and_off_are_idempotent_and_leave_no_flag(tmp_path):
+    flag = tmp_path / "home" / "camera-handover"
     for _ in range(2):
         p, _calls = handover(tmp_path, "on")
         assert p.returncode == 0, p.stderr
-        assert flag.exists() and dropin.read_text() == "[Unit]\nConflicts=\n"
+        assert flag.exists()
     for _ in range(2):
         p, _calls = handover(tmp_path, "off")
         assert p.returncode == 0, p.stderr
-        assert not flag.exists() and not dropin.exists()
+        assert not flag.exists()
 
 
 def test_on_restarts_the_stock_world_without_the_camera_then_starts_the_daemons(tmp_path):
     p, calls = handover(tmp_path, "on")
     assert p.returncode == 0, p.stderr
-    assert calls == ["daemon-reload", "restart freestar-stock-world.service",
-                     "start freestar-camerad.service freestar-stackd.service freestar-viewd.service"], calls
+    assert calls == [f"restart {STOCK}", f"start {DAEMONS}"], calls
 
 
 def test_off_stops_the_daemons_and_gives_the_stock_world_its_camera_back(tmp_path):
@@ -180,17 +186,71 @@ def test_off_stops_the_daemons_and_gives_the_stock_world_its_camera_back(tmp_pat
     (tmp_path / "calls").unlink()
     p, calls = handover(tmp_path, "off")
     assert p.returncode == 0, p.stderr
-    assert calls == ["daemon-reload", "stop freestar-viewd.service freestar-stackd.service freestar-camerad.service",
-                     "restart freestar-stock-world.service"], calls
+    assert calls == ["stop freestar-viewd.service freestar-stackd.service freestar-camerad.service", f"restart {STOCK}"], calls
 
 
 def test_on_is_refused_without_a_freestar_boot_or_with_an_unconfirmed_release(tmp_path):
     p, calls = handover(tmp_path, "on", enabled=False)
-    assert p.returncode == 1 and "enabled" in p.stderr and calls == []
+    assert p.returncode == 1 and "Freestar boot" in p.stderr and calls == []
     assert not (tmp_path / "home" / "camera-handover").exists()
     p, calls = handover(tmp_path, "on", enabled=True, pending=True)
-    assert p.returncode == 1 and "confirm" in p.stderr and calls == []
+    assert p.returncode == 1 and "confirmed" in p.stderr and calls == []
     assert not (tmp_path / "home" / "camera-handover").exists()
+
+
+def test_the_boot_start_starts_the_daemons_only_for_a_confirmed_freestar_boot(tmp_path):
+    flag = tmp_path / "home" / "camera-handover"
+    (tmp_path / "home").mkdir()
+    flag.write_text("")
+    p, calls = handover(tmp_path, "start")
+    assert p.returncode == 0 and calls == [f"start {DAEMONS}"], (p.stderr, calls)
+    (tmp_path / "calls").unlink()
+    # an unconfirmed release must not run the hand-over: the flag is dropped and the stock world gets its camera back
+    p, calls = handover(tmp_path, "start", pending=True)
+    assert p.returncode == 0 and not flag.exists() and calls == [f"restart {STOCK}"], (p.stderr, calls)
+    # no flag: nothing to do
+    (tmp_path / "calls").unlink()
+    p, calls = handover(tmp_path, "start")
+    assert p.returncode == 0 and calls == []
+
+
+def test_the_camera_owner_takes_the_camera_from_the_stock_world_unless_the_flag_is_set(tmp_path):
+    # camerad's start hook replaces the static Conflicts= (an empty Conflicts= in a drop-in does not clear it: checked on the unit)
+    p, calls = handover(tmp_path, "claim", active=(STOCK,))
+    assert p.returncode == 0 and calls == [f"stop {STOCK}"], (p.stderr, calls)
+    (tmp_path / "calls").unlink()
+    p, calls = handover(tmp_path, "claim", active=())
+    assert p.returncode == 0 and calls == [], "nothing to stop"
+    (tmp_path / "home").mkdir(exist_ok=True)
+    (tmp_path / "home" / "camera-handover").write_text("")
+    p, calls = handover(tmp_path, "claim", active=(STOCK,))
+    assert p.returncode == 0 and calls == [], "with the flag the stock world is camera-less and stays"
+
+
+def test_the_stock_world_takes_the_camera_back_unless_the_flag_is_set(tmp_path):
+    p, calls = handover(tmp_path, "release", active=(CAMERAD, "freestar-stackd.service"))
+    assert p.returncode == 0 and calls == ["stop freestar-viewd.service freestar-stackd.service freestar-camerad.service"], (p.stderr, calls)
+    (tmp_path / "calls").unlink()
+    p, calls = handover(tmp_path, "release", active=())
+    assert p.returncode == 0 and calls == []
+    (tmp_path / "home").mkdir(exist_ok=True)
+    (tmp_path / "home" / "camera-handover").write_text("")
+    p, calls = handover(tmp_path, "release", active=(CAMERAD,))
+    assert p.returncode == 0 and calls == [], "with the flag the daemons keep the camera"
+
+
+def test_the_units_use_the_hooks_not_a_static_conflict():
+    camerad = active((SYSTEMD / "freestar-camerad.service").read_text())
+    assert "Conflicts=" not in camerad
+    assert re.search(r"^ExecStartPre=\+/usr/lib/freestar/handover\.sh claim$", camerad, re.M)
+    world = active((SYSTEMD / "freestar-stock-world.service").read_text())
+    assert re.search(r"^ExecStartPre=\+/usr/lib/freestar/handover\.sh release$", world, re.M)
+
+
+def test_the_daemons_the_front_talks_to_run_in_pis_group_so_the_front_can_open_their_sockets():
+    # freestar-front runs as pi; stackd and viewd run as root and make their control sockets 0660
+    for n in ("freestar-stackd.service", "freestar-viewd.service"):
+        assert re.search(r"^Group=pi$", active((SYSTEMD / n).read_text()), re.M), n
 
 
 def test_status_says_on_or_off(tmp_path):
@@ -201,11 +261,12 @@ def test_status_says_on_or_off(tmp_path):
     assert p.stdout.splitlines()[0] == "on"
 
 
-def test_the_boot_service_recreates_the_switch_after_the_stock_world_and_never_before_it():
+def test_the_boot_service_recreates_the_switch_after_confirm_and_never_before_the_stock_world():
     t = active(HANDOVER_UNIT.read_text())
     assert re.search(r"^ConditionPathExists=/home/pi/freestar/camera-handover$", t, re.M)
     assert re.search(r"^Type=oneshot$", t, re.M) and re.search(r"^RemainAfterExit=yes$", t, re.M)
     assert re.search(r"^After=.*freestar-stock-world\.service", t, re.M)
+    assert re.search(r"^After=.*freestar-confirm\.service", t, re.M), "the release must be confirmed first"
     assert not re.search(r"^Before=.*freestar-stock-world", t, re.M)
     assert re.search(r"^ExecStart=/usr/lib/freestar/handover\.sh start$", t, re.M)
     assert re.search(r"^WantedBy=multi-user\.target$", t, re.M)

@@ -5,45 +5,65 @@
 #                        daemons start, and the front answers the camera methods (and the image socket) itself.
 #   handover.sh off      back to the stock imager owning the camera, as before.
 #   handover.sh status   "on" or "off", then the three daemons states.
-#   handover.sh start    what freestar-handover.service runs at boot while the flag exists (not run by hand).
-# Refused (exit 1) unless this is a Freestar boot and the release is confirmed: the switch must never be the first thing a bad
-# release does. The drop-in clears the camera units Conflicts= with the stock world, which would otherwise stop the daemons when the
-# stock world restarts.
+# Run by units, not by hand:
+#   handover.sh start    freestar-handover.service, at boot while the flag exists and the release is confirmed.
+#   handover.sh claim    freestar-camerad.service, before it starts: stop the stock world, which holds the camera, unless the flag
+#                        is set (then the stock world already runs without the camera nodes and stays).
+#   handover.sh release  freestar-stock-world.service, before it starts: stop the camera daemons, unless the flag is set.
+# claim and release replace a static Conflicts= between the two units, which would stop the stock world again whenever the camera
+# service started. (An empty Conflicts= in a drop-in does not clear it: checked on the unit, systemd 257.)
+# on is refused (exit 1) unless this is a Freestar boot and the release is confirmed: the switch must never be the first thing a
+# bad release does. At boot an unconfirmed release drops the flag instead and the stock world gets its camera back.
 set -u
 FLAG=${HANDOVER_FLAG:-/home/pi/freestar/camera-handover}
 ENABLED=${ENABLED:-/home/pi/freestar/enabled}
 PENDING=${PENDING:-/run/freestar/system/pending}
-DROPIN_DIR=${DROPIN_DIR:-/run/systemd/system/freestar-camerad.service.d}
+STOCK=freestar-stock-world.service
+OWNERS="freestar-viewd.service freestar-stackd.service freestar-camerad.service"
 DAEMONS="freestar-camerad.service freestar-stackd.service freestar-viewd.service"
 
-dropin() {
-  mkdir -p "$DROPIN_DIR" && printf '[Unit]\nConflicts=\n' > "$DROPIN_DIR/handover.conf"
-}
+# Only act on a unit that is running: systemctl from a start hook must not wait on a transaction that has nothing to do.
+active() { systemctl is-active --quiet "$1"; }
 
 case "${1:-}" in
   on)
     [ -e "$ENABLED" ] || { echo "handover: this is not a Freestar boot ($ENABLED is missing); refused" >&2; exit 1; }
     [ ! -e "$PENDING" ] || { echo "handover: the release is not confirmed yet; wait for freestar status to say CONFIRMED; refused" >&2; exit 1; }
-    mkdir -p "$(dirname "$FLAG")" && : > "$FLAG" && dropin || exit 1
-    systemctl daemon-reload
-    systemctl restart freestar-stock-world.service
+    mkdir -p "$(dirname "$FLAG")" && : > "$FLAG" || exit 1
+    systemctl restart "$STOCK"
     # shellcheck disable=SC2086
     systemctl start $DAEMONS
     ;;
   start)
-    # at boot: the drop-in lives in /run, so it is made again; the stock world has already started without the nodes
     [ -e "$FLAG" ] || exit 0
-    dropin || exit 1
-    systemctl daemon-reload
+    if [ ! -e "$ENABLED" ] || [ -e "$PENDING" ]; then
+      echo "handover: the release is not confirmed; the hand-over is switched off and the stock world gets its camera back" >&2
+      rm -f "$FLAG"
+      systemctl restart "$STOCK"
+      exit 0
+    fi
     # shellcheck disable=SC2086
     systemctl start $DAEMONS
     ;;
   off)
-    rm -f "$FLAG" "$DROPIN_DIR/handover.conf"
-    rmdir "$DROPIN_DIR" 2>/dev/null
-    systemctl daemon-reload
-    systemctl stop freestar-viewd.service freestar-stackd.service freestar-camerad.service
-    systemctl restart freestar-stock-world.service
+    rm -f "$FLAG"
+    # shellcheck disable=SC2086
+    systemctl stop $OWNERS
+    systemctl restart "$STOCK"
+    ;;
+  claim)
+    [ -e "$FLAG" ] && exit 0
+    active "$STOCK" && systemctl stop "$STOCK"
+    ;;
+  release)
+    [ -e "$FLAG" ] && exit 0
+    for u in $OWNERS; do
+      if active "$u"; then
+        # shellcheck disable=SC2086
+        systemctl stop $OWNERS
+        break
+      fi
+    done
     ;;
   status)
     if [ -e "$FLAG" ]; then echo on; else echo off; fi

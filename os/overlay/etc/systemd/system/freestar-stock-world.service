@@ -7,6 +7,8 @@ Wants=freestar-camera.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# Takes the camera back from the camera daemons unless the camera hand-over is on (handover.sh release).
+ExecStartPre=+/usr/lib/freestar/handover.sh release
 ExecStart=/usr/lib/freestar/stock-world.sh start
 ExecStop=/usr/lib/freestar/stock-world.sh stop
 ExecStopPost=/usr/lib/freestar/stock-world.sh stop

@@ -112,3 +112,16 @@ def test_no_step_sends_anything_physical():
 
 def test_selftest_passes():
     assert a.selftest() == 0
+
+
+class FakeSession:
+    def decrypt(self, line):
+        assert line.startswith("rpc1:")
+        return '{"id": 7, "code": 0}'
+
+
+def test_decode_line_reads_sealed_and_plain_lines_and_skips_junk():
+    assert a.decode_line(FakeSession(), "rpc1:abc") == {"id": 7, "code": 0}
+    assert a.decode_line(FakeSession(), '{"Event": "Alert", "code": 429}') == {"Event": "Alert", "code": 429}
+    assert a.decode_line(FakeSession(), "not json") is None
+    assert a.decode_line(FakeSession(), "") is None

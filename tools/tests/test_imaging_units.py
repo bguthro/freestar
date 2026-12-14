@@ -20,7 +20,9 @@ def test_neither_unit_can_start_at_boot():
 
 def test_camerad_takes_the_camera_from_the_stock_world_and_serves_metrics_on_loopback():
     u = unit("freestar-camerad.service")
-    assert "Conflicts=freestar-stock-world.service" in u
+    # not a static Conflicts= (the camera hand-over keeps the stock world running without the camera): a start hook stops it unless
+    # the hand-over flag is set (test_handover_wiring.py)
+    assert "Conflicts=" not in u and "ExecStartPre=+/usr/lib/freestar/handover.sh claim" in u
     assert "ExecStart=/usr/lib/freestar/freestar-camerad --metrics 127.0.0.1:9478" in u
 
 

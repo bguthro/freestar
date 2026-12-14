@@ -134,11 +134,11 @@
 - Create: `os/overlay/usr/lib/freestar/freestar-handover`, `os/overlay/etc/systemd/system/freestar-handover.service`; Modify: `os/overlay/usr/lib/freestar/stock-world.sh`; Test: `tools/tests/test_handover_wiring.py`
 
 **Interfaces:**
-- `freestar-handover on|off|status`: `on` creates `/home/pi/freestar/camera-handover` and writes `/run/systemd/system/freestar-camerad.service.d/handover.conf` containing `[Unit]` and an empty `Conflicts=` (which clears the list); `off` removes both and runs `systemctl daemon-reload`, then stops viewd, stackd and camerad. `status` prints `on` or `off` and the three units' states.
+- `handover.sh on|off|status` (at `/usr/lib/freestar/`): `on` creates `/home/pi/freestar/camera-handover` and writes `/run/systemd/system/freestar-camerad.service.d/handover.conf` containing `[Unit]` and an empty `Conflicts=` (which clears the list); `off` removes both and runs `systemctl daemon-reload`, then stops viewd, stackd and camerad. `status` prints `on` or `off` and the three units' states.
 - `stock-world.sh`: `copy_dev` and `refresh-dev` skip `video*`, `media*`, `v4l`, `v4l-subdev*` when the flag file exists (flag path overridable by `HANDOVER_FLAG` for tests).
 - `freestar-handover.service` (`WantedBy=multi-user.target`, `ConditionPathExists=` the flag, oneshot, `RemainAfterExit`): recreates the drop-in at boot, `After=freestar-stock-world.service`, then starts camerad, stackd and viewd. Never ordered before the stock world: stock starts camera-less first.
 
-- [ ] **Step 1: Tests (fail first):** `copy_dev` with a fake `HOSTDEV` holding `video0`, `media1`, `v4l-subdev3`, `null`: with the flag, only `null` is copied; without it, all four. `freestar-handover on` then `off` in a temp root leaves no flag and no drop-in (idempotent both ways); the drop-in text is exactly the two lines; `on` is refused (exit 1, message) when `/home/pi/freestar/enabled` is absent or the release is unconfirmed (`pending` present).
+- [ ] **Step 1: Tests (fail first):** `copy_dev` with a fake `HOSTDEV` holding `video0`, `media1`, `v4l-subdev3`, `null`: with the flag, only `null` is copied; without it, all four. `/usr/lib/freestar/handover.sh on` then `off` in a temp root leaves no flag and no drop-in (idempotent both ways); the drop-in text is exactly the two lines; `on` is refused (exit 1, message) when `/home/pi/freestar/enabled` is absent or the release is unconfirmed (`pending` present).
 - [ ] **Step 2-5:** run (FAIL), implement, run (PASS), commit.
 
 ### Task 8: A protocol client and the end-to-end host test
@@ -159,9 +159,9 @@
 
 - [ ] **Step 1: Release.** Regenerate the initramfs from `os/initramfs/init`, build the kernel only if a kernel patch changed (none here: reuse `out/p3i/zImage`), then `make root`, `make package`, `make verify`, `make install UNIT=...`; wait for `CONFIRMED`.
 - [ ] **Step 2: Off is unchanged.** With the flag off, run `app_session.py --steps connect,status` and a stock getter by hand; compare with the same on release 372's behaviour (the earlier captured replies' shapes).
-- [ ] **Step 3: On, camera-less.** `freestar-handover on`; check stock-world has no camera nodes, camerad/stackd/viewd are active, the stock imager PID is stable for 120 s, and `app_session.py --steps connect,status,view,stack,dark,events` passes with the wheel closed. Record frame counts, event names seen and the merged state's shape.
+- [ ] **Step 3: On, camera-less.** `/usr/lib/freestar/handover.sh on`; check stock-world has no camera nodes, camerad/stackd/viewd are active, the stock imager PID is stable for 120 s, and `app_session.py --steps connect,status,view,stack,dark,events` passes with the wheel closed. Record frame counts, event names seen and the merged state's shape.
 - [ ] **Step 4: Motion with stock camera-less (needs the owner's permission for the motion).** With the mount clear, one small `scope_move_to_horizon`-class move away from windows or one park via the front, and a wheel move 1 to 0 to 1, each checked by the position stock reports. Record whether stock refuses either without a camera.
-- [ ] **Step 5: Off again.** `freestar-handover off`; stock-world restarted with the camera nodes; `status` shows `off`; wheel open.
+- [ ] **Step 5: Off again.** `/usr/lib/freestar/handover.sh off`; stock-world restarted with the camera nodes; `status` shows `off`; wheel open.
 - [ ] **Step 6: Write the evidence, update STATUS (4z row, installed release), `deferred.md` (what stayed open), `night-tests.md` (what needs stars). Commit.**
 
 ### Task 10: The first app run checklist
@@ -169,7 +169,7 @@
 **Files:**
 - Create: `docs/validation/app-run.md`
 
-- [ ] **Step 1: Write the checklist** for the owner-present run: confirm the updater refuses a ZWO package on this boot (read the refusal test from `docs/validation/updates.md`; do not send one); `freestar-handover on`; the owner connects the app and starts live view and a stack on the dark field; what to read from the unit during it (event counts, frame counters, metrics on 9479); abort and rollback (`freestar-handover off`, then `sudo freestar stock` if anything looks wrong); what the app must never be asked to do (update firmware).
+- [ ] **Step 1: Write the checklist** for the owner-present run: confirm the updater refuses a ZWO package on this boot (read the refusal test from `docs/validation/updates.md`; do not send one); `/usr/lib/freestar/handover.sh on`; the owner connects the app and starts live view and a stack on the dark field; what to read from the unit during it (event counts, frame counters, metrics on 9479); abort and rollback (`/usr/lib/freestar/handover.sh off`, then `sudo freestar stock` if anything looks wrong); what the app must never be asked to do (update firmware).
 - [ ] **Step 2: Commit.** The run itself is the owner's; its record goes in `app-run.md` afterwards.
 
 ---

@@ -42,6 +42,15 @@ def parse_header(b):
     return Header(size, b[14], width, height)
 
 
+def decode_line(session, text):
+    """One line from the front as a dict: sealed (`rpc1:`) lines are opened, plain ones (a few events are) parsed; None if neither."""
+    text = text.strip()
+    try:
+        return json.loads(session.decrypt(text) if text.startswith("rpc1:") else text)
+    except Exception:  # a record that will not open, or a line that is not JSON: skipped, never a crash mid-run
+        return None
+
+
 def read_exact(images, n):
     out = b""
     while len(out) < n:
@@ -152,7 +161,7 @@ class Rpc:
             line = self.r.readline()
         except (socket.timeout, TimeoutError):
             return None
-        return json.loads(self.session.decrypt(line.decode().strip())) if line else None
+        return decode_line(self.session, line.decode()) if line else None
 
     def call(self, method, params=None, timeout=30):
         self.n += 1
