@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "routes": {
+    "iscope_start_stack": "stack",
+    "iscope_stop_stack": "stack",
+    "start_create_dark": "stack",
+    "stop_create_dark": "stack",
+    "stop_exposure": "stack",
+    "start_single_expose": "stack",
+    "start_exposure": "stack",
+    "start_auto_focuse": "stack",
+    "stop_auto_focuse": "stack",
+    "get_dark_files": "stack",
+    "get_stack_info": "stack",
+    "get_stack_state": "stack",
+    "save_stack": "stack",
+    "clear_stack": "stack",
+    "iscope_start_view": "view",
+    "iscope_stop_view": "view"
+  }
+}

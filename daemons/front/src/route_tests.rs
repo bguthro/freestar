@@ -206,3 +206,27 @@ fn the_repository_classification_refuses_popen() {
     let v = parsed(&r.refusal(r#"{"id":3,"method":"popen","params":{"cmd":"x"}}"#).unwrap());
     assert_eq!((v["code"].clone(), v["error"].clone(), v["id"].clone()), (json!(210), json!("not supported"), json!(3)));
 }
+
+/// The route file the front ships: the methods `StackService::call` and `ViewService::call` answer (apart from `poll_events`, which only the
+/// event pump sends, and `get_view_state`, which is merged), each with the daemon that answers it.
+#[test]
+fn stack_routes_file_has_the_methods_the_daemons_answer() {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/stack-routes.json")).expect("stack-routes.json");
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["version"], 1);
+    let routes = v["routes"].as_object().unwrap();
+    let of = |backend: &str| -> Vec<String> {
+        let mut m: Vec<String> = routes.iter().filter(|(_, b)| *b == backend).map(|(k, _)| k.clone()).collect();
+        m.sort();
+        m
+    };
+    let mut stack = vec![
+        "iscope_start_stack", "iscope_stop_stack", "start_create_dark", "stop_create_dark", "stop_exposure", "start_single_expose",
+        "start_exposure", "start_auto_focuse", "stop_auto_focuse", "get_dark_files", "get_stack_info", "get_stack_state", "save_stack",
+        "clear_stack",
+    ];
+    stack.sort();
+    assert_eq!(of("stack"), stack);
+    assert_eq!(of("view"), vec!["iscope_start_view", "iscope_stop_view"]);
+    assert_eq!(routes.len(), stack.len() + 2, "no other backend names");
+}
