@@ -49,3 +49,9 @@ Guider (4030, 4040, 4400): on the unit since release `0.3.1-94` (`docs/validatio
   catalog schemas (`tools/tests/test_updater_conformance.py`).
 - **Safety:** a daemon never touches p1, p3 or p6 itself; it calls Freestar's own tools.
 - **Image:** `os/build.sh` cross-builds each crate for armhf and `os/overlay` carries its unit.
+
+## Coverage
+
+`cargo llvm-cov --summary-only` in a crate (needs `cargo install cargo-llvm-cov`) prints line coverage. Measured 2026-12-14: every
+crate is at 85 to 99% of lines. `main.rs` files are mostly start-up glue that only runs on the unit; keep decisions (argument parsing,
+socket binding, report formatting) in functions the tests reach, as `freestar-stackd` and `freestar-focus` do.

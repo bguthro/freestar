@@ -19,3 +19,4 @@ backups/
 # rkdeveloptool drops a log/ dir in cwd
 log/
 tools/uv.lock
+.coverage

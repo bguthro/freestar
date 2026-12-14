@@ -356,3 +356,9 @@ The `gpt_s50.img` test fixture is a real GPT captured from an S50 (34 sectors).
 The `backup_gpt` offset (`AlternateLBA + 1 - 33`) is confirmed against a real
 capture: the SSH bundle's `backup_gpt.img` and a Maskrom `rl 122159071` read both
 carry the `EFI PART` secondary header and match byte-for-byte.
+
+## Coverage
+
+`uv run --extra dev pytest --cov --cov-report=term` prints line coverage (about 76% on 2026-12-14). Only code that runs inside the
+pytest process is counted: scripts the tests run as subprocesses (for example `research/method_owners.py`) show as 0% although
+they are tested. The lowest real gaps are the hardware-facing `validation/` drivers, which run on the unit.

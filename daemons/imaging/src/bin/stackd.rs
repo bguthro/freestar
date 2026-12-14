@@ -21,32 +21,75 @@ extern "C" fn on_signal(_: i32) {
     STOP.store(true, Ordering::SeqCst);
 }
 
-fn main() -> ExitCode {
-    let mut album = PathBuf::from("/boot/Image");
-    let mut tiles = RunOptions::default().tiles_dir;
-    let mut camera = PathBuf::from("/run/freestar/camera.sock");
-    let mut control = PathBuf::from("/run/freestar/stack.sock");
-    let mut metrics: Option<String> = None;
-    let mut otlp: Option<String> = None;
-    let args: Vec<String> = std::env::args().skip(1).collect();
+#[derive(Debug)]
+struct Args {
+    album: PathBuf,
+    tiles: PathBuf,
+    camera: PathBuf,
+    control: PathBuf,
+    metrics: Option<String>,
+    otlp: Option<String>,
+    help: bool,
+}
+
+/// Every option takes a value, except `-h` and `--help`. Any other argument is a usage error.
+fn parse(args: &[String]) -> Result<Args, String> {
+    let mut a = Args {
+        album: PathBuf::from("/boot/Image"),
+        tiles: RunOptions::default().tiles_dir,
+        camera: PathBuf::from("/run/freestar/camera.sock"),
+        control: PathBuf::from("/run/freestar/stack.sock"),
+        metrics: None,
+        otlp: None,
+        help: false,
+    };
     let mut it = args.iter();
-    while let Some(a) = it.next() {
-        match (a.as_str(), it.next()) {
-            ("--album", Some(v)) => album = PathBuf::from(v),
-            ("--tiles", Some(v)) => tiles = PathBuf::from(v),
-            ("--camera", Some(v)) => camera = PathBuf::from(v),
-            ("--control", Some(v)) => control = PathBuf::from(v),
-            ("--metrics", Some(v)) => metrics = Some(v.clone()),
-            ("--otlp", Some(v)) => otlp = Some(v.clone()),
+    while let Some(arg) = it.next() {
+        match (arg.as_str(), it.next()) {
+            ("--album", Some(v)) => a.album = PathBuf::from(v),
+            ("--tiles", Some(v)) => a.tiles = PathBuf::from(v),
+            ("--camera", Some(v)) => a.camera = PathBuf::from(v),
+            ("--control", Some(v)) => a.control = PathBuf::from(v),
+            ("--metrics", Some(v)) => a.metrics = Some(v.clone()),
+            ("--otlp", Some(v)) => a.otlp = Some(v.clone()),
             ("-h" | "--help", _) => {
-                eprintln!("{USAGE}");
-                return ExitCode::SUCCESS;
+                a.help = true;
+                return Ok(a);
             }
-            _ => {
-                eprintln!("{USAGE}");
-                return ExitCode::from(2);
-            }
+            _ => return Err(USAGE.to_string()),
         }
+    }
+    Ok(a)
+}
+
+/// Binds the control socket (mode 0660), replacing a stale socket but never any other kind of file.
+fn bind_control(control: &std::path::Path) -> Result<UnixListener, String> {
+    if let Some(dir) = control.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(m) = std::fs::symlink_metadata(control) {
+        if !m.file_type().is_socket() {
+            return Err(format!("{} exists and is not a socket", control.display()));
+        }
+        let _ = std::fs::remove_file(control);
+    }
+    let listener = UnixListener::bind(control).map_err(|e| format!("cannot bind {}: {e}", control.display()))?;
+    let _ = std::fs::set_permissions(control, std::fs::Permissions::from_mode(0o660));
+    Ok(listener)
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let Args { album, tiles, camera, control, metrics, otlp, help } = match parse(&args) {
+        Ok(a) => a,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    if help {
+        eprintln!("{USAGE}");
+        return ExitCode::SUCCESS;
     }
     let mut solver = match Solver::new(&tiles) {
         Ok(s) => s,
@@ -70,25 +113,13 @@ fn main() -> ExitCode {
         let source: Source = Box::new(move || s.next_frame());
         Ok(source)
     });
-    if let Some(dir) = control.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Ok(m) = std::fs::symlink_metadata(&control) {
-        if m.file_type().is_socket() {
-            let _ = std::fs::remove_file(&control);
-        } else {
-            eprintln!("freestar-stackd: {} exists and is not a socket", control.display());
-            return ExitCode::from(1);
-        }
-    }
-    let listener = match UnixListener::bind(&control) {
+    let listener = match bind_control(&control) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("freestar-stackd: cannot bind {}: {e}", control.display());
+            eprintln!("freestar-stackd: {e}");
             return ExitCode::from(1);
         }
     };
-    let _ = std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o660));
     unsafe {
         libc_signal(libc_sigint(), on_signal);
         libc_signal(libc_sigterm(), on_signal);
@@ -131,4 +162,79 @@ fn libc_sigint() -> i32 {
 }
 fn libc_sigterm() -> i32 {
     15
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(a: &[&str]) -> Result<Args, String> {
+        parse(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn no_arguments_gives_the_defaults() {
+        let a = p(&[]).unwrap();
+        assert_eq!(a.album, PathBuf::from("/boot/Image"));
+        assert_eq!(a.camera, PathBuf::from("/run/freestar/camera.sock"));
+        assert_eq!(a.control, PathBuf::from("/run/freestar/stack.sock"));
+        assert_eq!((a.metrics, a.otlp), (None, None));
+    }
+
+    #[test]
+    fn every_option_takes_its_value() {
+        let a = p(&["--album", "/a", "--tiles", "/t", "--camera", "/c", "--control", "/k", "--metrics", "127.0.0.1:9", "--otlp", "http://x"]).unwrap();
+        assert_eq!((a.album, a.tiles, a.camera, a.control), (PathBuf::from("/a"), PathBuf::from("/t"), PathBuf::from("/c"), PathBuf::from("/k")));
+        assert_eq!((a.metrics.as_deref(), a.otlp.as_deref()), (Some("127.0.0.1:9"), Some("http://x")));
+    }
+
+    #[test]
+    fn an_unknown_option_or_a_missing_value_is_a_usage_error() {
+        assert_eq!(p(&["--spin"]).unwrap_err(), USAGE);
+        assert_eq!(p(&["--album"]).unwrap_err(), USAGE);
+        assert_eq!(p(&["--control", "/k", "extra"]).unwrap_err(), USAGE);
+    }
+
+    #[test]
+    fn help_is_not_an_error() {
+        assert!(matches!(parse(&["--help".to_string()]), Ok(a) if a.help));
+    }
+
+    fn dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("freestar-stackd-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn binding_makes_the_directory_and_a_group_writable_socket() {
+        let d = dir("bind");
+        let path = d.join("sub/stack.sock");
+        let _l = bind_control(&path).unwrap();
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o660);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn binding_replaces_a_stale_socket() {
+        let d = dir("stale");
+        let path = d.join("stack.sock");
+        drop(bind_control(&path).unwrap());
+        assert!(path.exists(), "the first listener left its socket file behind");
+        let _l = bind_control(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn binding_refuses_to_replace_a_file_that_is_not_a_socket() {
+        let d = dir("file");
+        std::fs::create_dir_all(&d).unwrap();
+        let path = d.join("stack.sock");
+        std::fs::write(&path, "precious").unwrap();
+        let e = bind_control(&path).unwrap_err();
+        assert!(e.contains("is not a socket"), "{e}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "precious");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

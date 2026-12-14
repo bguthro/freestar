@@ -48,6 +48,11 @@ fn parse(args: &[String]) -> Result<Args, String> {
     Ok(Args { xml, device, command })
 }
 
+/// The one JSON line a move prints: where it was, where it was sent, where it is now, and whether the driver said ok.
+fn move_report(from: Option<i64>, to: i64, now: Option<i64>, ok: bool) -> String {
+    format!("{{\"from\": {from:?}, \"to\": {to}, \"now\": {now:?}, \"ok\": {ok}}}")
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a = match parse(&args) {
@@ -77,7 +82,7 @@ fn main() -> ExitCode {
         Command::Move(target) => {
             let r = f.move_to(target);
             let after = f.position();
-            println!("{{\"from\": {:?}, \"to\": {target}, \"now\": {:?}, \"ok\": {}}}", before.ok(), after.ok(), r.is_ok());
+            println!("{}", move_report(before.ok(), target, after.ok(), r.is_ok()));
             if let Err(e) = r {
                 eprintln!("freestar-focus: {e}");
                 return ExitCode::FAILURE;
@@ -110,6 +115,12 @@ mod tests {
         assert!(p(&["move", "abc"]).is_err());
         assert!(p(&["move"]).is_err());
         assert!(p(&["spin"]).is_err());
+    }
+
+    #[test]
+    fn a_move_report_shows_unreadable_positions_as_none() {
+        assert_eq!(move_report(Some(1000), 1663, Some(1663), true), r#"{"from": Some(1000), "to": 1663, "now": Some(1663), "ok": true}"#);
+        assert_eq!(move_report(None, 5, None, false), r#"{"from": None, "to": 5, "now": None, "ok": false}"#);
     }
 
     #[test]
