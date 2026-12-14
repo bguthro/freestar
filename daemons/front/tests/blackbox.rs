@@ -1168,3 +1168,27 @@ fn without_the_hand_over_get_view_state_is_stocks_alone() {
     assert_eq!((r["result"]["Stack"].clone(), r["result"]["View"].clone()), (json!({"state": "stock"}), json!({"state": "stock"})));
     assert_eq!(received(&up.log, "get_view_state"), ["stock:get_view_state"]);
 }
+
+#[test]
+fn the_app_session_end_to_end() {
+    // the steps tools/validation/app_session.py takes: status, view, stack with its events, the merged state, then stop
+    let up = FakeUpstream::start();
+    let (queue, polls) = (Queue::default(), Polls::default());
+    let stack = fake_camera_at("stack", up.log.clone(), camera_socket("stack"), queue.clone(), polls.clone());
+    let view = fake_camera("view", up.log.clone());
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    assert_eq!(c.call(&mut s, 1, "test_connection")["code"], 0);
+    assert_eq!(c.call(&mut s, 2, "iscope_start_view")["result"], "view:iscope_start_view");
+    assert_eq!(c.call(&mut s, 3, "iscope_start_stack")["result"], "stack:iscope_start_stack");
+    queue.lock().unwrap().push(json!({"Event": "Stack", "state": "working"}));
+    let ev = c.recv_sealed(&mut s);
+    assert_eq!((ev["Event"].clone(), ev["state"].clone()), (json!("Stack"), json!("working")));
+    let st = c.call(&mut s, 4, "get_view_state");
+    assert_eq!((st["result"]["Stack"].clone(), st["result"]["View"].clone()), (json!({"from": "stack"}), json!({"from": "view"})));
+    assert_eq!(c.call(&mut s, 5, "iscope_stop_stack")["result"], "stack:iscope_stop_stack");
+    assert_eq!(c.call(&mut s, 6, "iscope_stop_view")["result"], "view:iscope_stop_view");
+    // nothing a camera step sends reached the stock imager
+    let stock: Vec<String> = up.log.lock().unwrap().iter().filter(|e| e.starts_with("stock:")).cloned().collect();
+    assert!(stock.iter().all(|e| e == "stock:test_connection" || e == "stock:get_view_state"), "{stock:?}");
+}
