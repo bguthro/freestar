@@ -261,6 +261,18 @@ impl Client {
         self.recv_sealed(s)
     }
 
+    /// The next sealed line, opened, if one arrives within `wait`.
+    fn try_recv_sealed(&mut self, s: &mut Session, wait: Duration) -> Option<Value> {
+        self.w.set_read_timeout(Some(wait)).unwrap();
+        let mut line = String::new();
+        let got = match self.r.read_line(&mut line) {
+            Ok(n) if n > 0 => Some(serde_json::from_str(&s.open(line.trim_end_matches(['\r', '\n'])).unwrap()).unwrap()),
+            _ => None,
+        };
+        self.w.set_read_timeout(Some(WAIT)).unwrap();
+        got
+    }
+
     /// The next line, which must be sealed, opened.
     fn recv_sealed(&mut self, s: &mut Session) -> Value {
         let line = self.recv();
@@ -837,15 +849,26 @@ fn sealed_request_nested_ten_deep_reaches_stock() {
 /// `{"jsonrpc","method","id","code":0,"result":"<name>:<method>"}` (the id is whatever the front sent), logs `<name>:<method>`,
 /// sleeps 2 s first when `params.slow` is true, and attaches one `AutoFocus` event to the reply of `start_auto_focuse`.
 fn fake_camera(name: &'static str, log: Log) -> std::path::PathBuf {
+    fake_camera_at(name, log, camera_socket(name), Default::default(), Default::default())
+}
+
+fn camera_socket(name: &str) -> std::path::PathBuf {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("front-{name}-{}-{n}.sock", std::process::id()));
+    std::env::temp_dir().join(format!("front-{name}-{}-{n}.sock", std::process::id()))
+}
+
+/// The events a fake daemon returns, once, from its next `poll_events`; and how many times it was polled.
+type Queue = Arc<Mutex<Vec<Value>>>;
+type Polls = Arc<std::sync::atomic::AtomicUsize>;
+
+fn fake_camera_at(name: &'static str, log: Log, path: std::path::PathBuf, queue: Queue, polls: Polls) -> std::path::PathBuf {
     let _ = std::fs::remove_file(&path);
     let l = std::os::unix::net::UnixListener::bind(&path).unwrap();
     std::thread::spawn(move || {
         for s in l.incoming() {
             let Ok(s) = s else { break };
-            let log = log.clone();
+            let (log, queue, polls) = (log.clone(), queue.clone(), polls.clone());
             std::thread::spawn(move || {
                 let mut line = String::new();
                 if BufReader::new(s.try_clone().unwrap()).read_line(&mut line).is_err() {
@@ -853,6 +876,13 @@ fn fake_camera(name: &'static str, log: Log) -> std::path::PathBuf {
                 }
                 let v: Value = serde_json::from_str(line.trim()).unwrap();
                 let method = v["method"].as_str().unwrap_or_default().to_owned();
+                let mut w = s;
+                if method == "poll_events" {
+                    polls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let events = std::mem::take(&mut *queue.lock().unwrap());
+                    let _ = writeln!(w, "{}", json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": events, "events": []}));
+                    return;
+                }
                 log.lock().unwrap().push(format!("{name}:{method}"));
                 if v["params"]["slow"] == true {
                     std::thread::sleep(Duration::from_secs(2));
@@ -861,7 +891,6 @@ fn fake_camera(name: &'static str, log: Log) -> std::path::PathBuf {
                 if method == "start_auto_focuse" {
                     reply["events"] = json!([{"Event": "AutoFocus", "state": "working"}]);
                 }
-                let mut w = s;
                 let _ = writeln!(w, "{reply}");
             });
         }
@@ -871,6 +900,11 @@ fn fake_camera(name: &'static str, log: Log) -> std::path::PathBuf {
 
 /// The front with the camera hand-over on (its flag file exists) or off, the daemons at the given sockets.
 fn camera_front(upstream: SocketAddr, system: SocketAddr, stack: &std::path::Path, view: &std::path::Path, on: bool) -> SocketAddr {
+    camera_front_flag(upstream, system, stack, view, on).0
+}
+
+/// As `camera_front`, also giving the flag file, so a test can remove or create it.
+fn camera_front_flag(upstream: SocketAddr, system: SocketAddr, stack: &std::path::Path, view: &std::path::Path, on: bool) -> (SocketAddr, std::path::PathBuf) {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let flag = std::env::temp_dir().join(format!("front-flag-{}-{n}", std::process::id()));
@@ -889,12 +923,13 @@ fn camera_front(upstream: SocketAddr, system: SocketAddr, stack: &std::path::Pat
         stack_routes: here.join("stack-routes.json"),
         stack: stack.to_path_buf(),
         view: view.to_path_buf(),
-        handover_flag: flag,
+        handover_flag: flag.clone(),
         ..Default::default()
     };
     let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
-    std::thread::spawn(move || serve_with(l, cfg, key, ServeOptions::default()));
-    addr
+    let opts = ServeOptions { event_poll: Duration::from_millis(40), ..Default::default() };
+    std::thread::spawn(move || serve_with(l, cfg, key, opts));
+    (addr, flag)
 }
 
 #[test]
@@ -982,4 +1017,111 @@ fn events_attached_to_a_daemon_reply_follow_it() {
     let ev = c.recv_sealed(&mut s);
     assert_eq!((ev["Event"].clone(), ev["state"].clone()), (json!("AutoFocus"), json!("working")));
     assert!(ev["Timestamp"].is_string() && ev.get("id").is_none(), "{ev}");
+}
+
+fn event(name: &str, n: u64) -> Value {
+    json!({"Event": name, "state": "working", "n": n})
+}
+
+fn wait_polls(polls: &Polls, more: usize) {
+    let start = polls.load(std::sync::atomic::Ordering::SeqCst);
+    let t0 = Instant::now();
+    while polls.load(std::sync::atomic::Ordering::SeqCst) < start + more {
+        assert!(t0.elapsed() < WAIT, "the front is not polling");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn an_event_reaches_every_connected_client_once() {
+    let up = FakeUpstream::start();
+    let (queue, polls) = (Queue::default(), Polls::default());
+    let stack = fake_camera_at("stack", up.log.clone(), camera_socket("stack"), queue.clone(), polls.clone());
+    let view = fake_camera("view", up.log.clone());
+    let addr = camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true);
+    let (mut a, mut b) = (Client::connect(addr), Client::connect(addr));
+    let (mut sa, mut sb) = (a.handshake(), b.handshake());
+    queue.lock().unwrap().push(event("Stack", 1));
+    for (c, s) in [(&mut a, &mut sa), (&mut b, &mut sb)] {
+        let e = c.recv_sealed(s);
+        assert_eq!((e["Event"].clone(), e["n"].clone()), (json!("Stack"), json!(1)));
+        assert!(e["Timestamp"].is_string() && e.get("id").is_none(), "{e}");
+    }
+    // not again, and not duplicated
+    wait_polls(&polls, 3);
+    assert!(a.try_recv_sealed(&mut sa, Duration::from_millis(150)).is_none());
+    assert!(b.try_recv_sealed(&mut sb, Duration::from_millis(150)).is_none());
+}
+
+#[test]
+fn a_client_that_connects_later_gets_no_old_events() {
+    let up = FakeUpstream::start();
+    let (queue, polls) = (Queue::default(), Polls::default());
+    let stack = fake_camera_at("stack", up.log.clone(), camera_socket("stack"), queue.clone(), polls.clone());
+    let view = fake_camera("view", up.log.clone());
+    let addr = camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true);
+    // an event while nobody is connected is drained and dropped
+    queue.lock().unwrap().push(event("Stack", 1));
+    wait_polls(&polls, 4);
+    let mut c = Client::connect(addr);
+    let mut s = c.handshake();
+    assert!(c.try_recv_sealed(&mut s, Duration::from_millis(300)).is_none());
+    queue.lock().unwrap().push(event("Stack", 2));
+    assert_eq!(c.recv_sealed(&mut s)["n"], 2);
+}
+
+#[test]
+fn a_client_that_leaves_stops_receiving_and_the_pump_goes_on() {
+    let up = FakeUpstream::start();
+    let (queue, polls) = (Queue::default(), Polls::default());
+    let stack = fake_camera_at("stack", up.log.clone(), camera_socket("stack"), queue.clone(), polls.clone());
+    let view = fake_camera("view", up.log.clone());
+    let addr = camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true);
+    let mut a = Client::connect(addr);
+    let mut b = Client::connect(addr);
+    let (_sa, mut sb) = (a.handshake(), b.handshake());
+    drop(a);
+    std::thread::sleep(Duration::from_millis(150));
+    queue.lock().unwrap().push(event("Stack", 7));
+    assert_eq!(b.recv_sealed(&mut sb)["n"], 7);
+    queue.lock().unwrap().push(event("Stack", 8));
+    assert_eq!(b.recv_sealed(&mut sb)["n"], 8);
+}
+
+#[test]
+fn with_the_flag_removed_the_pump_does_not_poll() {
+    let up = FakeUpstream::start();
+    let (queue, polls) = (Queue::default(), Polls::default());
+    let stack = fake_camera_at("stack", up.log.clone(), camera_socket("stack"), queue.clone(), polls.clone());
+    let view = fake_camera("view", up.log.clone());
+    let (addr, flag) = camera_front_flag(up.addr, fake_system(up.log.clone()), &stack, &view, true);
+    let mut c = Client::connect(addr);
+    let mut s = c.handshake();
+    wait_polls(&polls, 2);
+    std::fs::remove_file(&flag).unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    let before = polls.load(std::sync::atomic::Ordering::SeqCst);
+    queue.lock().unwrap().push(event("Stack", 1));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(polls.load(std::sync::atomic::Ordering::SeqCst), before, "polled with the hand-over off");
+    assert!(c.try_recv_sealed(&mut s, Duration::from_millis(100)).is_none());
+    // and it starts again when the flag comes back
+    std::fs::write(&flag, "").unwrap();
+    assert_eq!(c.recv_sealed(&mut s)["n"], 1);
+}
+
+#[test]
+fn a_daemon_that_restarts_is_picked_up_again() {
+    let up = FakeUpstream::start();
+    let (queue, polls) = (Queue::default(), Polls::default());
+    let stack = camera_socket("stack");
+    let view = fake_camera("view", up.log.clone());
+    let addr = camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true);
+    let mut c = Client::connect(addr);
+    let mut s = c.handshake();
+    // the stack daemon is not there yet: nothing, and no trouble
+    assert!(c.try_recv_sealed(&mut s, Duration::from_millis(200)).is_none());
+    fake_camera_at("stack", up.log.clone(), stack, queue.clone(), polls.clone());
+    queue.lock().unwrap().push(event("Stack", 3));
+    assert_eq!(c.recv_sealed(&mut s)["n"], 3);
 }

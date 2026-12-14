@@ -4,6 +4,7 @@
 pub mod backend;
 pub mod config;
 mod dispatch;
+mod events;
 pub mod net;
 pub mod route;
 pub mod session;

@@ -6,6 +6,7 @@
 //! imager. Logs peer addresses and close reasons, never line contents.
 use crate::config::Config;
 use crate::dispatch::{Act, CameraPaths, Dispatch};
+use crate::events::{self, Hub, Listener};
 use crate::route::Routes;
 use crate::session::{ClientSession, Out};
 use rsa::RsaPublicKey;
@@ -31,11 +32,13 @@ pub struct ServeOptions {
     pub idle: Duration,
     /// How long a write-through waits for the stock imager's reply before the client gets the stock timeout error.
     pub write_through: Duration,
+    /// How often, while the camera hand-over is on, the camera daemons are asked for their events.
+    pub event_poll: Duration,
 }
 
 impl Default for ServeOptions {
     fn default() -> Self {
-        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10) }
+        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10), event_poll: Duration::from_millis(500) }
     }
 }
 
@@ -59,7 +62,14 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
     let drainers = Arc::new(AtomicUsize::new(0));
     let routes = Arc::new(Routes::load(&cfg.classification, &cfg.to_stock).with_stack_routes(&cfg.stack_routes));
     let camera = CameraPaths { flag: cfg.handover_flag.clone(), stack: cfg.stack.clone(), view: cfg.view.clone() };
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera };
+    let hub = Arc::new(Hub::default());
+    {
+        let (flag, sockets, hub, every) = (cfg.handover_flag.clone(), vec![cfg.stack.clone(), cfg.view.clone()], hub.clone(), opts.event_poll);
+        if let Err(e) = std::thread::Builder::new().name("front-events".into()).spawn(move || events::run(flag, sockets, hub, every)) {
+            crate::warn_once("events", &format!("no thread for camera events: {e}"));
+        }
+    }
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub };
     for conn in listener.incoming() {
         let client = match conn {
             Ok(c) => c,
@@ -141,6 +151,7 @@ struct Ctx {
     idle: Duration,
     write_through: Duration,
     camera: CameraPaths,
+    hub: Arc<Hub>,
 }
 
 /// What a client's threads share: the session and the client's writer, under one lock so sealed lines are written in
@@ -153,6 +164,13 @@ struct Shared {
     dispatch: Dispatch,
     /// The `freestar-system` reader and the write-through timer, joined before the slot is released.
     threads: Mutex<Vec<JoinHandle<()>>>,
+}
+
+impl Listener for Shared {
+    /// A camera event for this client, as a stock line from upstream; false once the connection is closing.
+    fn deliver(&self, line: &str) -> bool {
+        self.step(|s| s.from_upstream(line)).is_some()
+    }
 }
 
 impl Shared {
@@ -315,6 +333,10 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         dispatch: Dispatch::new(up_w, ctx.routes.clone(), ctx.system, peer.to_owned(), ctx.write_through).with_camera(ctx.camera.clone()),
         threads: Mutex::new(Vec::new()),
     });
+
+    let listener: Arc<dyn Listener> = shared.clone();
+    ctx.hub.add(Arc::downgrade(&listener));
+    drop(listener);
 
     let sh = shared.clone();
     let upstream_reader = std::thread::Builder::new().name("front-upstream".into()).spawn(move || {
