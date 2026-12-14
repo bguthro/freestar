@@ -178,6 +178,11 @@ impl Dispatch {
         }
     }
 
+    /// The camera hand-over's paths while its flag file exists, else None.
+    pub(crate) fn handover(&self) -> Option<&CameraPaths> {
+        self.camera.as_ref().filter(|c| c.flag.exists())
+    }
+
     /// Turns on the camera hand-over's routing, which applies only while `paths.flag` exists.
     pub(crate) fn with_camera(mut self, paths: CameraPaths) -> Self {
         self.camera = Some(paths);

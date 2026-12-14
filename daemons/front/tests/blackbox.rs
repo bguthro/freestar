@@ -84,6 +84,9 @@ fn echo(s: TcpStream, closed: Sender<()>, log: Log) {
             std::thread::sleep(Duration::from_secs(2));
         }
         let mut reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("echo:{method}")});
+        if method == "get_view_state" {
+            reply["result"] = json!({"Compass": {"x": 1}, "View": {"state": "stock"}, "Stack": {"state": "stock"}});
+        }
         let mode = v["params"].as_object().and_then(|p| p.values().find_map(Value::as_str)).unwrap_or_default();
         let reject = json!({"jsonrpc": "2.0", "method": method, "error": "invalid value", "code": 209, "id": v["id"]});
         let delay = match mode {
@@ -888,6 +891,9 @@ fn fake_camera_at(name: &'static str, log: Log, path: std::path::PathBuf, queue:
                     std::thread::sleep(Duration::from_secs(2));
                 }
                 let mut reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("{name}:{method}")});
+                if method == "get_stack_state" || method == "get_view_state" {
+                    reply["result"] = json!({"from": name});
+                }
                 if method == "start_auto_focuse" {
                     reply["events"] = json!([{"Event": "AutoFocus", "state": "working"}]);
                 }
@@ -998,7 +1004,7 @@ fn a_batch_of_camera_requests_is_answered_in_order_and_a_mixed_batch_goes_to_sto
     let ids: Vec<Value> = r.as_array().unwrap().iter().map(|e| e["id"].clone()).collect();
     let results: Vec<Value> = r.as_array().unwrap().iter().map(|e| e["result"].clone()).collect();
     assert_eq!(ids, [json!(1), json!(2), json!(3)]);
-    assert_eq!(results, [json!("stack:iscope_start_stack"), json!("stack:get_stack_state"), json!("view:iscope_start_view")]);
+    assert_eq!(results, [json!("stack:iscope_start_stack"), json!({"from": "stack"}), json!("view:iscope_start_view")]);
     // a batch mixing a camera method with another goes whole to stock, as any mixed batch does
     c.send(&s.seal(r#"[{"id":4,"method":"iscope_start_stack"},{"id":5,"method":"get_device_state"}]"#).unwrap());
     // (the fake stock answers any line as one request, so only that a reply came back, and from where the request went, is checked)
@@ -1124,4 +1130,41 @@ fn a_daemon_that_restarts_is_picked_up_again() {
     fake_camera_at("stack", up.log.clone(), stack, queue.clone(), polls.clone());
     queue.lock().unwrap().push(event("Stack", 3));
     assert_eq!(c.recv_sealed(&mut s)["n"], 3);
+}
+
+#[test]
+fn with_the_hand_over_on_get_view_state_has_the_daemons_stack_and_view() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 4, "get_view_state");
+    assert_eq!(r["id"], 4);
+    assert_eq!((r["result"]["Stack"].clone(), r["result"]["View"].clone()), (json!({"from": "stack"}), json!({"from": "view"})));
+    assert_eq!(r["result"]["Compass"], json!({"x": 1}), "the rest is stock's");
+    // stock was asked, and so was the view daemon (the stack daemon answers get_stack_state, not this)
+    let seen = received(&up.log, "get_view_state");
+    assert!(seen.contains(&"stock:get_view_state".to_owned()) && seen.contains(&"view:get_view_state".to_owned()), "{seen:?}");
+}
+
+#[test]
+fn with_a_daemon_down_get_view_state_is_stocks_member() {
+    let up = FakeUpstream::start();
+    let gone = std::env::temp_dir().join("front-no-such-daemon-2.sock");
+    let _ = std::fs::remove_file(&gone);
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &gone, &gone, true));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 4, "get_view_state");
+    assert_eq!((r["result"]["Stack"].clone(), r["result"]["View"].clone()), (json!({"state": "stock"}), json!({"state": "stock"})));
+}
+
+#[test]
+fn without_the_hand_over_get_view_state_is_stocks_alone() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, false));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 4, "get_view_state");
+    assert_eq!((r["result"]["Stack"].clone(), r["result"]["View"].clone()), (json!({"state": "stock"}), json!({"state": "stock"})));
+    assert_eq!(received(&up.log, "get_view_state"), ["stock:get_view_state"]);
 }

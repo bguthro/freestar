@@ -348,7 +348,11 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                     let text = String::from_utf8_lossy(&line);
                     let open = match sh.dispatch.stock_line(text.trim_end_matches(['\r', '\n'])) {
                         Some(acts) => sh.run(acts),
-                        None => sh.step(|s| s.from_upstream(&text)).is_some(),
+                        None => {
+                            // while the camera hand-over is on, the stack and view members of stock's view state are the daemons'
+                            let merged = sh.dispatch.handover().and_then(|c| crate::backend::merged_view_state_line(&text, &c.stack, &c.view));
+                            sh.step(|s| s.from_upstream(merged.as_deref().unwrap_or(&text))).is_some()
+                        }
                     };
                     if !open {
                         break;

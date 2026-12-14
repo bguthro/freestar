@@ -97,3 +97,39 @@ pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], timeout: Duration)
     out.extend(events);
     out
 }
+
+/// How long the merge waits for a daemon: it holds up only the stock replies behind it, so it is short.
+const MERGE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Stock's `get_view_state` reply with its `result.Stack` and `result.View` members taken from the stack and view daemons. A daemon
+/// that is down (`None`) or answers something other than an object leaves stock's member; an empty object removes the member (that
+/// daemon has nothing to show). Everything else, and the order of every key, is stock's. A reply with no object `result` is unchanged.
+pub fn merge_view_state(mut stock: Value, stack: Option<Value>, view: Option<Value>) -> Value {
+    let Some(result) = stock.get_mut("result").and_then(Value::as_object_mut) else { return stock };
+    for (member, daemon) in [("Stack", stack), ("View", view)] {
+        match daemon {
+            Some(Value::Object(o)) if o.is_empty() => {
+                result.shift_remove(member);
+            }
+            Some(o @ Value::Object(_)) => {
+                result.insert(member.to_owned(), o);
+            }
+            _ => {}
+        }
+    }
+    stock
+}
+
+/// The line to deliver in place of a stock reply to `get_view_state`, merged with the daemons' state; None if the line is not one.
+pub(crate) fn merged_view_state_line(line: &str, stack: &Path, view: &Path) -> Option<String> {
+    let v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
+    if v.get("method").and_then(Value::as_str) != Some("get_view_state")
+        || v.get("code").and_then(Value::as_i64) != Some(0)
+        || !v.get("result").is_some_and(Value::is_object)
+    {
+        return None;
+    }
+    let state = |socket: &Path, method: &str| call(socket, method, &json!({}), MERGE_TIMEOUT).ok().and_then(|r| r.get("result").cloned());
+    let merged = merge_view_state(v, state(stack, "get_stack_state"), state(view, "get_view_state"));
+    serde_json::to_string(&merged).ok()
+}
