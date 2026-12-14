@@ -1,0 +1,55 @@
+diff --git a/drivers/power/supply/bq25890_temp.h b/drivers/power/supply/bq25890_temp.h
+index fe89634..38aecf8 100644
+--- a/drivers/power/supply/bq25890_temp.h
++++ b/drivers/power/supply/bq25890_temp.h
+@@ -2,12 +2,9 @@
+ /*
+  * bq25890: convert the TS ADC reading (REG10, TSPCT) to whole degrees Celsius.
+  *
+- * TSPCT is the thermistor voltage as a percentage of REGN: 21 percent plus
+- * 0.465 percent per step. The chip's own JEITA points (TI datasheet SLUSC86D,
+- * typical values) are 73.25 percent = 0 C (T1), 68.25 = 10 C (T2),
+- * 44.75 = 45 C (T3) and 34.375 = 60 C (T5). The conversion is linear between
+- * them and continues on the nearest segment beyond 0 C and 60 C, so it is
+- * exact at those points and approximate elsewhere.
++ * The thermistor reading is a 7-bit value (21 percent of REGN plus 0.465 percent per step). The stock imager and the
++ * stock kernel report this in whole degrees from a 128-entry table, one entry per register value; the table below
++ * has the same entries, so the file reads as it does on stock. Value 1 is 83 C, value 112 is 2 C and value 127 is -18 C.
+  */
+ #ifndef BQ25890_TEMP_H
+ #define BQ25890_TEMP_H
+@@ -15,22 +12,21 @@
+ /* Returns 0 and sets *celsius, or -1 when the register holds no reading (its reset value, 0). */
+ static inline int bq25890_tspct_to_celsius(unsigned int reg, int *celsius)
+ {
+-	/* thousandths of a percent of REGN, and degrees C, at T1, T2, T3 and T5 */
+-	static const int pct[] = { 73250, 68250, 44750, 34375 };
+-	static const int deg[] = { 0, 10, 45, 60 };
+-	int p, i, t;
++	static const signed char celsius_of[128] = {
++	84, 83, 82, 81, 80, 79, 78, 77, 76, 75, 75, 74, 73, 72, 71, 70,
++	69, 69, 68, 67, 66, 65, 65, 64, 63, 62, 62, 61, 60, 59, 59, 58,
++	57, 57, 56, 55, 55, 54, 53, 53, 52, 51, 51, 50, 49, 49, 48, 47,
++	47, 46, 45, 45, 44, 44, 43, 42, 42, 41, 40, 40, 39, 39, 38, 37,
++	37, 36, 35, 35, 34, 33, 33, 32, 32, 31, 30, 30, 29, 28, 28, 27,
++	26, 26, 25, 24, 24, 23, 22, 22, 21, 20, 20, 19, 18, 17, 17, 16,
++	15, 15, 14, 13, 12, 11, 11, 10, 9, 8, 7, 6, 5, 5, 4, 3,
++	2, 1, 0, -1, -3, -4, -5, -6, -7, -9, -10, -11, -13, -14, -16, -18,
++	};
+ 
+-	if (!reg)
++	if (!reg || reg > 127)
+ 		return -1;
+ 
+-	p = 21000 + (int)reg * 465;
+-	i = p >= pct[1] ? 0 : (p >= pct[2] ? 1 : 2);
+-	/* thousandths of a degree */
+-	t = deg[i] * 1000 +
+-	    (pct[i] - p) * ((deg[i + 1] - deg[i]) * 1000) / (pct[i] - pct[i + 1]);
+-	t = t >= 0 ? (t + 500) / 1000 : -((-t + 500) / 1000);
+-
+-	*celsius = t < -40 ? -40 : (t > 125 ? 125 : t);
++	*celsius = celsius_of[reg];
+ 	return 0;
+ }
+ 
