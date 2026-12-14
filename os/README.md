@@ -39,7 +39,7 @@ The repo-root `Makefile` wraps the steps below: `make root`, `make package`, `ma
    - Two builds from the same commit give the same bytes (OBSERVED
      2026-12-05; `os/check-reproducible.sh` checks it). The version is
      `<commit date>-<sha7>`, with `-dirty` for an uncommitted tree.
-3. **Initramfs, then a kernel with it embedded:**
+3. **Initramfs, then a kernel with it embedded.** Always regenerate the initramfs from the current `os/initramfs/init` first: a stale `out/initramfs` (2026-12-14: the P2 one) builds a kernel that boots stock unless armed with a one-shot flag, so a release installed with it comes up on stock and needs a p3 flash to recover. Compare `diff out/initramfs/init os/initramfs/init` before building.
    ```sh
    os/initramfs/build.sh out/os/busybox out/initramfs
    docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
