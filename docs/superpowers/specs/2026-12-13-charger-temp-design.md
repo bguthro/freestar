@@ -55,3 +55,14 @@ Add `POWER_SUPPLY_PROP_TEMP` to `drivers/power/supply/bq25890_charger.c`, as pat
 - The wire strings of stock's `charger_status` beyond what the code shows, and the battery gauge's missing device-tree properties (`fb_temperature`,
   `energy_mode`, `zero_reserve_dsoc`; the DTB is ZWO's and stays).
 - Whether the charger refuses a cold pack: that is correct chip behaviour.
+
+## Checked against ZWO's driver (2026-12-13)
+
+Read from the stock kernel (4.19.111, armv7) for structure and constants only; nothing from it is in the repo. ZWO's `bq25890-charger` supply lists
+11 properties, including `TEMP` (46). Its `get_property` converts the raw TSPCT value (0 to 0x7f) with a **128-entry table in whole degrees C**
+(84 at value 0, 0 at value 111, -18 at value 127), not a formula; it also uses the reading in its own charge-state logic (bands around 10, 45 and 50 C).
+
+Our four-point formula (patch 0003) agrees with the table at the datasheet points and to within 1 C from 10 to 30 C. Between about 15 and 45 C it reads
+up to 2 C **low** (value 90: ZWO 20, ours 18.0), and above 60 C it differs by up to 5 C (an extrapolation). That is fine for a metric and for a
+warm-pack warning; do not use it for a threshold tighter than 2 C. Replacing the formula with the 128 values would match stock exactly; it needs a
+kernel rebuild, so it is deferred.
