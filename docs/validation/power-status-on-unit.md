@@ -116,3 +116,22 @@ One `sudo systemctl start freestar-stackd` stopped the stock world and started c
 `freestar-stackd --metrics 127.0.0.1:9477 --otlp ...`. `night_run.py stack 2000 8 identity` stacked 9 frames, 0 dropped. OBSERVED in the owner's Tempo
 (service `freestar-stackd`): a `frame` root per frame with its child spans, 1.8 to 3.2 s long. Then `systemctl start freestar-stock-world` stopped both units, the wheel was
 reopened, and the test directory and `stackd.env` were removed. So the unit files, the env file and the trace export all work on the unit.
+
+## Low-battery park on the unit (2026-12-13, release 0.3.1-362)
+
+Release 0.3.1-362-gaec68cf installed and confirmed (`pending: no`, `tries: 0`). The rule is off in the release (no `--park-below` in `system.env`).
+Tested with a second `freestar-system` started by hand on a spare loopback port (4799), its own state file, `--park-below 5` and `--power-root` on a
+fake power-supply tree in `/tmp`, against the real stock imager. The arm was folded (`close: true`) before and after; stock accepted each `scope_park`.
+The real service and the real gauge (100 percent) were not touched.
+
+OBSERVED:
+
+| fake gauge, charger | result |
+|---|---|
+| 4 percent, offline | `scope_park` accepted once, at the first read |
+| still 4 percent, 25 s (two more reads) | no second park (latched) |
+| back to 12, then 4 again | parked again (the gauge had risen 5 or more above the limit, so the episode ended): 2 parks |
+| charger online at 4, then offline at 4 | parked again after the charger went off: 3 parks |
+
+No panic in the process output; the process was stopped by its exact pid and `/tmp` was cleaned. NOT seen: stock actually moving the arm (it was already folded),
+and a real discharge. The unreadable-gauge and unreadable-charger cases are host-tested only.
