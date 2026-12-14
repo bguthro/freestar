@@ -23,8 +23,9 @@ ssh pi@UNIT sudo /usr/lib/freestar/handover.sh on
 ssh pi@UNIT /usr/lib/freestar/handover.sh status      # on, and camerad, stackd, viewd active
 ```
 
-The stock world restarts without the camera nodes (a few seconds), then the three daemons start. Wait for `freestar status` and the
-app's connection screen before touching the app.
+The stock world restarts without the camera nodes (a few seconds), then the three daemons start. Wait about 30 s, until a connection works,
+before touching the app: `on` returns before the restarted stock imager listens, and a connect in between is refused (the front logs
+"imager unreachable").
 
 ## The run (owner)
 

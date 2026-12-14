@@ -47,3 +47,10 @@ guard have host tests only); the stock imager over hours camera-less; a daemon c
 
 Still not proven: the app itself, stars, hours of stock camera-less. Known and left: the event hub holds its lock while writing to each client, so
 one stalled client could delay events to the others for up to the 30 s write limit (deferred.md).
+
+## After the whole-branch review fixes: release 0.3.1-393-g06c0ab5 (same day)
+
+Confirmed on the unit. `handover.sh on` run twice: the second was a no-op (the stock imager PID did not change). The full session (connect,
+status, view 5 frames, stack working, events) passed; a connect made a few seconds after `on` was refused while stock was still starting.
+Off again, hand-over off, wheel open. The fixes: one in-order camera worker per client, one deadline and a 64-element cap per batch, the event hub
+delivering outside its lock. Their tests are host tests (`blackbox.rs`, `events.rs`); the unit run shows no regression, not the failure cases.
