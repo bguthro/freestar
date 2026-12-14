@@ -20,7 +20,8 @@
 //! All upstream writes happen under one lock, so the lines to each target keep their order whichever thread sends them.
 //! Lines for the client are returned as `Act`s and carried out by the caller after the lock is released. Logs method
 //! names, counts and outcomes, never request or reply bodies.
-use crate::route::{Routes, Target};
+use crate::route::{Backend, Routes, Target};
+use std::path::PathBuf;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{self, Write};
@@ -44,6 +45,17 @@ pub(crate) enum Act {
     Complete(String, String),
     /// After the lines before it have reached the client: send on the held requests nothing waits on (`release`).
     Release,
+    /// The camera hand-over: ask the stack or view daemon (each item is its control socket and the request object) on a thread of
+    /// its own, then deliver the replies; `batch` says the client sent an array and gets one back.
+    Camera { batch: bool, items: Vec<(PathBuf, Value)> },
+}
+
+/// Where the camera daemons are, and the flag file that turns the hand-over on for requests made while it exists.
+#[derive(Debug, Clone)]
+pub(crate) struct CameraPaths {
+    pub flag: PathBuf,
+    pub stack: PathBuf,
+    pub view: PathBuf,
 }
 
 /// Write-throughs waiting on stock at once; one more closes the client.
@@ -104,6 +116,7 @@ pub(crate) struct Dispatch {
     closed: AtomicBool,
     /// The `freestar-system` connection, for `shutdown` without the lock.
     system_sock: Mutex<Option<TcpStream>>,
+    camera: Option<CameraPaths>,
 }
 
 fn write_line(w: &mut TcpStream, line: &str) -> io::Result<()> {
@@ -161,7 +174,14 @@ impl Dispatch {
             watching: AtomicUsize::new(0),
             closed: AtomicBool::new(false),
             system_sock: Mutex::new(None),
+            camera: None,
         }
+    }
+
+    /// Turns on the camera hand-over's routing, which applies only while `paths.flag` exists.
+    pub(crate) fn with_camera(mut self, paths: CameraPaths) -> Self {
+        self.camera = Some(paths);
+        self
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -193,12 +213,15 @@ impl Dispatch {
     }
 
     fn send(&self, g: &mut Inner, text: &str, acts: &mut Vec<Act>) {
-        let mut target = self.routes.target(text);
+        let handover = self.camera.as_ref().is_some_and(|c| c.flag.exists());
+        let mut target = self.routes.target_with(text, handover);
+        if let Target::Stack(_) = target {
+            return self.camera_bound(text, acts);
+        }
         if target != Target::Stock && !self.system_up(g, acts) {
             target = Target::Stock;
         }
         match target {
-            // The camera hand-over is not wired into dispatch yet: `target` never returns `Stack` while it is off.
             Target::Stock | Target::Stack(_) => self.stock_bound(g, text, acts),
             Target::System => self.to_system(g, text, acts),
             Target::WriteThrough => {
@@ -226,6 +249,26 @@ impl Dispatch {
                 to_stock(g, text, acts);
             }
         }
+    }
+
+    /// A request (or a batch of requests) the camera daemons answer: handed to the caller as one `Act::Camera`, which waits for them on a
+    /// thread of its own, so a slow daemon never holds this client's other traffic.
+    fn camera_bound(&self, text: &str, acts: &mut Vec<Act>) {
+        let Some(paths) = &self.camera else { return };
+        let path_of = |b: Backend| match b {
+            Backend::Stack => paths.stack.clone(),
+            Backend::View => paths.view.clone(),
+        };
+        let v = parse(text);
+        let (batch, requests) = match v {
+            Value::Array(a) => (true, a),
+            one => (false, vec![one]),
+        };
+        let items = requests
+            .into_iter()
+            .filter_map(|r| self.routes.stack_backend(&r).map(|b| (path_of(b), r)))
+            .collect();
+        acts.push(Act::Camera { batch, items });
     }
 
     /// True if the `freestar-system` connection is up, opening it on first use.

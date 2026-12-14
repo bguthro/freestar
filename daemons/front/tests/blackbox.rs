@@ -830,3 +830,156 @@ fn sealed_request_nested_ten_deep_reaches_stock() {
     assert_eq!((r["id"].clone(), r["result"].clone()), (json!(1), json!("echo:get_device_state")));
     assert_eq!(received(&up.log, "get_device_state"), ["stock:get_device_state"]);
 }
+
+// ---- the camera hand-over: Stack and View daemons behind the front ----
+
+/// A stand-in for the stack or view daemon on a Unix socket: one request per connection, as the real control sockets are. It answers
+/// `{"jsonrpc","method","id","code":0,"result":"<name>:<method>"}` (the id is whatever the front sent), logs `<name>:<method>`,
+/// sleeps 2 s first when `params.slow` is true, and attaches one `AutoFocus` event to the reply of `start_auto_focuse`.
+fn fake_camera(name: &'static str, log: Log) -> std::path::PathBuf {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let path = std::env::temp_dir().join(format!("front-{name}-{}-{n}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let l = std::os::unix::net::UnixListener::bind(&path).unwrap();
+    std::thread::spawn(move || {
+        for s in l.incoming() {
+            let Ok(s) = s else { break };
+            let log = log.clone();
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                if BufReader::new(s.try_clone().unwrap()).read_line(&mut line).is_err() {
+                    return;
+                }
+                let v: Value = serde_json::from_str(line.trim()).unwrap();
+                let method = v["method"].as_str().unwrap_or_default().to_owned();
+                log.lock().unwrap().push(format!("{name}:{method}"));
+                if v["params"]["slow"] == true {
+                    std::thread::sleep(Duration::from_secs(2));
+                }
+                let mut reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("{name}:{method}")});
+                if method == "start_auto_focuse" {
+                    reply["events"] = json!([{"Event": "AutoFocus", "state": "working"}]);
+                }
+                let mut w = s;
+                let _ = writeln!(w, "{reply}");
+            });
+        }
+    });
+    path
+}
+
+/// The front with the camera hand-over on (its flag file exists) or off, the daemons at the given sockets.
+fn camera_front(upstream: SocketAddr, system: SocketAddr, stack: &std::path::Path, view: &std::path::Path, on: bool) -> SocketAddr {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let flag = std::env::temp_dir().join(format!("front-flag-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_file(&flag);
+    if on {
+        std::fs::write(&flag, "").unwrap();
+    }
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = l.local_addr().unwrap();
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cfg = Config {
+        listen_port: addr.port(),
+        upstream,
+        system,
+        classification: here.join("../system/classification.json"),
+        stack_routes: here.join("stack-routes.json"),
+        stack: stack.to_path_buf(),
+        view: view.to_path_buf(),
+        handover_flag: flag,
+        ..Default::default()
+    };
+    let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
+    std::thread::spawn(move || serve_with(l, cfg, key, ServeOptions::default()));
+    addr
+}
+
+#[test]
+fn a_camera_request_is_answered_by_the_daemon_with_the_clients_id() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    for id in [json!(1), json!("abc"), json!(18446744073709551615u64), json!(4294967299u64)] {
+        let r = c.call_with(&mut s, json!({"id": id, "method": "iscope_start_stack", "params": {"restart": true}}));
+        assert_eq!((r["id"].clone(), r["result"].clone(), r["code"].clone()), (id, json!("stack:iscope_start_stack"), json!(0)));
+        assert!(r["Timestamp"].is_string(), "{r}");
+    }
+    let r = c.call(&mut s, 5, "iscope_start_view");
+    assert_eq!(r["result"], "view:iscope_start_view");
+    // nothing reached the stock imager
+    assert_eq!(received(&up.log, "iscope_start_stack"), ["stack:iscope_start_stack"; 4]);
+    assert!(received(&up.log, "iscope_start_view").iter().all(|e| e.starts_with("view:")));
+}
+
+#[test]
+fn with_the_hand_over_off_a_camera_request_goes_to_stock_as_before() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, false));
+    let mut s = c.handshake();
+    assert_eq!(c.call(&mut s, 1, "iscope_start_stack")["result"], "echo:iscope_start_stack");
+    assert_eq!(received(&up.log, "iscope_start_stack"), ["stock:iscope_start_stack"]);
+}
+
+#[test]
+fn a_daemon_that_is_down_gives_an_error_and_the_next_request_still_works() {
+    let up = FakeUpstream::start();
+    let gone = std::env::temp_dir().join("front-no-such-daemon.sock");
+    let _ = std::fs::remove_file(&gone);
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &gone, &gone, true));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 1, "iscope_start_stack");
+    assert_eq!((r["id"].clone(), r["code"].clone(), r["error"].clone()), (json!(1), json!(207), json!("camera service unavailable")));
+    assert_eq!(c.call(&mut s, 2, "get_device_state")["result"], "echo:get_device_state");
+}
+
+#[test]
+fn a_slow_daemon_does_not_block_another_request_on_the_same_client() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    c.send(&s.seal(&json!({"id": 1, "method": "iscope_start_stack", "params": {"slow": true}}).to_string()).unwrap());
+    let t0 = Instant::now();
+    let r = c.call(&mut s, 2, "get_device_state");
+    assert_eq!(r["result"], "echo:get_device_state");
+    assert!(t0.elapsed() < Duration::from_millis(1000), "blocked behind the slow daemon: {:?}", t0.elapsed());
+    let slow = c.recv_sealed(&mut s);
+    assert_eq!((slow["id"].clone(), slow["result"].clone()), (json!(1), json!("stack:iscope_start_stack")));
+}
+
+#[test]
+fn a_batch_of_camera_requests_is_answered_in_order_and_a_mixed_batch_goes_to_stock() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    c.send(&s.seal(r#"[{"id":1,"method":"iscope_start_stack"},{"id":2,"method":"get_stack_state"},{"id":3,"method":"iscope_start_view"}]"#).unwrap());
+    let r = c.recv_sealed(&mut s);
+    let ids: Vec<Value> = r.as_array().unwrap().iter().map(|e| e["id"].clone()).collect();
+    let results: Vec<Value> = r.as_array().unwrap().iter().map(|e| e["result"].clone()).collect();
+    assert_eq!(ids, [json!(1), json!(2), json!(3)]);
+    assert_eq!(results, [json!("stack:iscope_start_stack"), json!("stack:get_stack_state"), json!("view:iscope_start_view")]);
+    // a batch mixing a camera method with another goes whole to stock, as any mixed batch does
+    c.send(&s.seal(r#"[{"id":4,"method":"iscope_start_stack"},{"id":5,"method":"get_device_state"}]"#).unwrap());
+    // (the fake stock answers any line as one request, so only that a reply came back, and from where the request went, is checked)
+    let _ = c.recv_sealed(&mut s);
+    assert_eq!(received(&up.log, "iscope_start_stack"), ["stack:iscope_start_stack"], "the camera daemon saw only the first batch's request");
+}
+
+#[test]
+fn events_attached_to_a_daemon_reply_follow_it() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 1, "start_auto_focuse");
+    assert_eq!(r["result"], "stack:start_auto_focuse");
+    let ev = c.recv_sealed(&mut s);
+    assert_eq!((ev["Event"].clone(), ev["state"].clone()), (json!("AutoFocus"), json!("working")));
+    assert!(ev["Timestamp"].is_string() && ev.get("id").is_none(), "{ev}");
+}

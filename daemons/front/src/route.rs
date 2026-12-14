@@ -95,7 +95,7 @@ impl Routes {
     }
 
     /// The target of one request line. With `handover` on, a method in the stack route file goes to its daemon (a refuse method never
-    /// does), and a batch whose elements all go to the same daemon goes there; any other mix is left to the caller.
+    /// does), and a batch whose elements all go to a daemon goes to `Stack` (the caller splits it per element); any other mix is left to the caller.
     pub fn target_with(&self, request_text: &str, handover: bool) -> Target {
         let value = serde_json::from_str::<Value>(request_text);
         if handover {
@@ -107,8 +107,8 @@ impl Routes {
                         }
                     }
                     Value::Array(a) if !a.is_empty() => {
-                        let first = self.stack_backend(&a[0]);
-                        if let Some(b) = first.filter(|_| a.iter().all(|e| self.stack_backend(e) == first)) {
+                        // every element is a camera method (for either daemon): the caller splits the batch by element
+                        if let Some(b) = self.stack_backend(&a[0]).filter(|_| a.iter().all(|e| self.stack_backend(e).is_some())) {
                             return Target::Stack(b);
                         }
                     }
@@ -127,7 +127,7 @@ impl Routes {
     }
 
     /// The daemon that answers this request while the hand-over is on: its method is in the route file and is not a refuse method.
-    fn stack_backend(&self, req: &Value) -> Option<Backend> {
+    pub(crate) fn stack_backend(&self, req: &Value) -> Option<Backend> {
         let method = req.get("method").and_then(Value::as_str)?;
         if self.refusals.contains_key(method) {
             return None;

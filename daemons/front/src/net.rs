@@ -5,7 +5,7 @@
 //! client's slot is held until every reader has finished; losing `freestar-system` only routes the client to the
 //! imager. Logs peer addresses and close reasons, never line contents.
 use crate::config::Config;
-use crate::dispatch::{Act, Dispatch};
+use crate::dispatch::{Act, CameraPaths, Dispatch};
 use crate::route::Routes;
 use crate::session::{ClientSession, Out};
 use rsa::RsaPublicKey;
@@ -57,8 +57,9 @@ impl Drop for Slot {
 pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, opts: ServeOptions) -> io::Result<()> {
     let active = Arc::new(AtomicUsize::new(0));
     let drainers = Arc::new(AtomicUsize::new(0));
-    let routes = Arc::new(Routes::load(&cfg.classification, &cfg.to_stock));
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through };
+    let routes = Arc::new(Routes::load(&cfg.classification, &cfg.to_stock).with_stack_routes(&cfg.stack_routes));
+    let camera = CameraPaths { flag: cfg.handover_flag.clone(), stack: cfg.stack.clone(), view: cfg.view.clone() };
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera };
     for conn in listener.incoming() {
         let client = match conn {
             Ok(c) => c,
@@ -139,6 +140,7 @@ struct Ctx {
     routes: Arc<Routes>,
     idle: Duration,
     write_through: Duration,
+    camera: CameraPaths,
 }
 
 /// What a client's threads share: the session and the client's writer, under one lock so sealed lines are written in
@@ -194,6 +196,20 @@ impl Shared {
                 Act::Release => {
                     if !self.run(self.dispatch.release()) {
                         return false;
+                    }
+                }
+                Act::Camera { batch, items } => {
+                    let sh = self.clone();
+                    let spawned = std::thread::Builder::new().name("front-camera".into()).spawn(move || {
+                        let lines = crate::backend::answer(batch, &items, crate::backend::CALL_TIMEOUT);
+                        sh.run(lines.into_iter().map(Act::Deliver).collect());
+                    });
+                    match spawned {
+                        Ok(t) => self.threads.lock().unwrap_or_else(|e| e.into_inner()).push(t),
+                        Err(_) => {
+                            self.close("no thread for a camera request");
+                            return false;
+                        }
                     }
                 }
                 Act::StartTimer => {
@@ -296,7 +312,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         reason: OnceLock::new(),
         client,
         upstream: up,
-        dispatch: Dispatch::new(up_w, ctx.routes.clone(), ctx.system, peer.to_owned(), ctx.write_through),
+        dispatch: Dispatch::new(up_w, ctx.routes.clone(), ctx.system, peer.to_owned(), ctx.write_through).with_camera(ctx.camera.clone()),
         threads: Mutex::new(Vec::new()),
     });
 

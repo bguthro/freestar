@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The camera hand-over's daemons as the front sees them: `freestar-stackd` and `freestar-viewd`, each on a Unix control socket that
+//! answers one request per connection. `call` makes one request; `answer` turns the replies for one client request (or batch) into the
+//! lines the client gets, in stock's reply shape with the client's own id, followed by any events the daemon attached.
+//! A daemon that is down, slow or not answering in JSON gives stock's "fail to operate" error for that request and nothing else.
+//! Nothing here logs request or reply bodies.
+use crate::session::{error_body, timestamp};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How long a daemon may take: stackd reads a request for 5 s, and a camera method can wait on the worker.
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(8);
+/// The longest reply line read.
+const MAX_REPLY: u64 = 1 << 20;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum BackendError {
+    Unreachable,
+    Timeout,
+    Bad,
+}
+
+/// One request to a daemon: the control socket takes `{"id","method","params"}` and answers one line.
+pub fn call(socket: &Path, method: &str, params: &Value, timeout: Duration) -> Result<Value, BackendError> {
+    let mut s = UnixStream::connect(socket).map_err(|_| BackendError::Unreachable)?;
+    let _ = s.set_read_timeout(Some(timeout));
+    let _ = s.set_write_timeout(Some(timeout));
+    let request = json!({"id": 0, "method": method, "params": params});
+    writeln!(s, "{request}").map_err(|_| BackendError::Unreachable)?;
+    let mut line = String::new();
+    match BufReader::new(s.take(MAX_REPLY)).read_line(&mut line) {
+        Ok(0) => Err(BackendError::Bad),
+        Ok(_) => serde_json::from_str(line.trim()).map_err(|_| BackendError::Bad),
+        Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => Err(BackendError::Timeout),
+        Err(_) => Err(BackendError::Bad),
+    }
+}
+
+/// An event line in stock's shape: `Event` first, then a `Timestamp`, then the rest in order. None if it is not an event object.
+pub(crate) fn event_line(event: &Value) -> Option<String> {
+    let obj = event.as_object()?;
+    let name = obj.get("Event")?.as_str()?;
+    let mut s = format!("{{\"Event\":{},\"Timestamp\":\"{}\"", Value::from(name), timestamp());
+    for (k, v) in obj.iter().filter(|(k, _)| *k != "Event" && *k != "Timestamp") {
+        s.push_str(&format!(",{}:{}", Value::from(k.as_str()), v));
+    }
+    s.push('}');
+    Some(s)
+}
+
+/// The reply to one client request, and the event lines to send after it.
+pub(crate) fn reply_parts(request: &Value, result: &Result<Value, BackendError>) -> (String, Vec<String>) {
+    let method = request.get("method").and_then(Value::as_str);
+    let id = request.get("id").cloned().unwrap_or(Value::Null);
+    let unavailable = || error_body(method, &id, 207, "camera service unavailable");
+    let Ok(reply) = result else { return (unavailable(), vec![]) };
+    let events = reply.get("events").and_then(Value::as_array).map(|e| e.iter().filter_map(event_line).collect()).unwrap_or_default();
+    let code = reply.get("code").and_then(Value::as_i64);
+    let line = match code {
+        Some(0) => {
+            let method = method.map(|m| format!("\"method\":{},", Value::from(m))).unwrap_or_default();
+            format!(
+                "{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",{method}\"result\":{},\"code\":0,\"id\":{}}}",
+                timestamp(),
+                reply.get("result").unwrap_or(&Value::Null),
+                id
+            )
+        }
+        Some(c) => error_body(method, &id, c, reply.get("error").and_then(Value::as_str).unwrap_or("error")),
+        None => unavailable(),
+    };
+    (line, events)
+}
+
+/// The lines for one client request, in order: for one request, its reply then its events; for a batch, the array of replies (in the
+/// batch's order) then every event. Each item is a daemon's control socket and the request object.
+pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], timeout: Duration) -> Vec<String> {
+    let mut replies = Vec::new();
+    let mut events = Vec::new();
+    for (socket, request) in items {
+        let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = request.get("params").cloned().unwrap_or(Value::Null);
+        let result = call(socket, method, &params, timeout);
+        let (line, ev) = reply_parts(request, &result);
+        replies.push(line);
+        events.extend(ev);
+    }
+    let mut out = Vec::new();
+    if batch {
+        out.push(format!("[{}]", replies.join(",")));
+    } else {
+        out.extend(replies);
+    }
+    out.extend(events);
+    out
+}

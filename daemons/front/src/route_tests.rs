@@ -250,8 +250,10 @@ fn with_handover_a_camera_method_routes_to_stack_and_a_view_method_to_view() {
     // other methods keep their targets
     assert_eq!(r.target_with(r#"{"id":1,"method":"pi_get_time"}"#, true), System);
     assert_eq!(r.target_with(r#"{"id":1,"method":"get_device_state"}"#, true), Stock);
-    // a batch of camera methods for one daemon goes there; anything mixed is not decided here
+    // a batch of camera methods goes to the daemons (split by the caller); a batch with any other method is not decided here
     assert_eq!(r.target_with(r#"[{"id":1,"method":"iscope_start_stack"},{"id":2,"method":"get_stack_state"}]"#, true), Stack(Backend::Stack));
+    assert_eq!(r.target_with(r#"[{"id":1,"method":"iscope_start_stack"},{"id":2,"method":"iscope_start_view"}]"#, true), Stack(Backend::Stack));
+    assert_eq!(r.target_with(r#"[{"id":1,"method":"iscope_start_stack"},{"id":2,"method":"get_device_state"}]"#, true), Stock);
 }
 
 #[test]
