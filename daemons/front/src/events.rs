@@ -52,6 +52,9 @@ fn ends_continuous_capture(event: &Value) -> bool {
 /// event, and until it has, the view daemon answers 207.
 const RESTART_EVERY: Duration = Duration::from_millis(400);
 const RESTART_TRIES: usize = 10;
+/// Starting the view re-opens the camera, which can take longer than a normal call (release 424 on the unit: the start outlived the
+/// 8 s call timeout, the view was running by the next try and the reply with its events was lost).
+const RESTART_TIMEOUT: Duration = Duration::from_secs(40);
 
 /// Starts the live view on a thread of its own (the pump keeps polling) and broadcasts the events its start reply carries: the view
 /// daemon hands the new view's first events back in the reply, not in its queue.
@@ -59,7 +62,7 @@ fn restart_view(view: PathBuf, hub: Arc<Hub>) {
     let work = move || {
         let mut code = -1;
         for _ in 0..RESTART_TRIES {
-            let reply = call(&view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), CALL_TIMEOUT);
+            let reply = call(&view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), RESTART_TIMEOUT);
             code = reply.as_ref().ok().and_then(|r| r.get("code")?.as_i64()).unwrap_or(-1);
             if code == 0 {
                 for line in reply.iter().filter_map(|r| r.get("events")?.as_array()).flatten().filter_map(event_line) {
