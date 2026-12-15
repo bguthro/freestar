@@ -125,3 +125,32 @@ def test_a_batch_request_becomes_one_step_per_element_with_replies_matched_by_id
     recs = [rec(0, "app", [{"id": 1, "method": "a"}, {"id": 2, "method": "b"}]), rec(5, "imager", [{"id": 1, "code": 0, "result": {}}, {"id": 2, "code": 7, "result": {}}])]
     steps = r.plan(recs, allow_motion=False)
     assert [(s.method, s.expected_code) for s in steps] == [("a", 0), ("b", 7)]
+
+
+HEARTBEATS = [
+    app(0, 1, "iscope_start_stack", {"restart": True}),
+    reply(5, 1, 0, "ok"),
+    event(100, "Stack", "working"),
+    app(6000, 2, "test_connection"),
+    reply(6002, 2, 0, "server connected!"),
+    event(6100, "Exposure", "start"),
+    app(12000, 3, "test_connection"),
+    reply(12002, 3, 0, "server connected!"),
+    app(20000, 4, "get_setting"),
+    reply(20005, 4, 0, {"x": 1}),
+]
+
+
+def test_heartbeats_are_not_steps_and_do_not_split_the_event_window():
+    steps = r.plan(HEARTBEATS, allow_motion=False)
+    assert [s.method for s in steps] == ["iscope_start_stack", "get_setting"]
+    assert steps[0].expected_events == [("Stack", "working"), ("Exposure", "start")]
+    assert round(steps[1].gap_s, 3) == 20.0  # the gap still spans the whole wait
+
+
+def test_the_replay_sends_its_own_heartbeats_while_it_waits_so_the_front_does_not_close_it():
+    steps = r.plan(HEARTBEATS, allow_motion=False)
+    fake = FakeRpc({}, {})
+    r.replay(fake, steps, sleep=lambda s: None, max_gap=20.0, heartbeat_every=5.0)
+    methods = [c[0] for c in fake.calls]
+    assert methods.count("test_connection") >= 2 and methods[0] == "iscope_start_stack" and "get_setting" in methods, methods

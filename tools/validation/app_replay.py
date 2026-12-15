@@ -104,8 +104,13 @@ def _reply_for(records, start, q):
     return None
 
 
+HEARTBEAT = "test_connection"
+
+
 def plan(records, allow_motion):
-    app_idx = [i for i, rec in enumerate(records) if rec["d"] == "app" and _requests(rec["m"])]
+    # heartbeats keep the app connected; they are not part of what is compared, and must not cut an event window short
+    app_idx = [i for i, rec in enumerate(records) if rec["d"] == "app" and _requests(rec["m"])
+               and not all(q["method"] == HEARTBEAT for q in _requests(rec["m"]))]
     steps, prev_t = [], None
     for n, i in enumerate(app_idx):
         end = app_idx[n + 1] if n + 1 < len(app_idx) else len(records)
@@ -144,7 +149,7 @@ def _diff_events(method, want, got):
     return out
 
 
-def replay(rpc, steps, sleep=time.sleep, speed=1.0, max_gap=10.0, settle=1.0):
+def replay(rpc, steps, sleep=time.sleep, speed=1.0, max_gap=10.0, settle=1.0, heartbeat_every=5.0):
     """Sends the steps; returns the diff lines (empty when the shapes match). Skipped steps are not sent."""
     out = []
     for n, s in enumerate(steps):
@@ -152,7 +157,14 @@ def replay(rpc, steps, sleep=time.sleep, speed=1.0, max_gap=10.0, settle=1.0):
             continue
         rep = rpc.call(s.method, s.params)
         window = gap(steps[n + 1].gap_s, speed, max_gap) if n + 1 < len(steps) else settle
-        events = shape_events(_drain(rpc, window))  # the wait for the next request is spent collecting this one's events
+        got_events = []  # the wait for the next request is spent collecting this one's events, with a heartbeat now and then
+        while window > 0:
+            chunk = min(window, heartbeat_every)
+            got_events += _drain(rpc, chunk)
+            window -= chunk
+            if window > 0:
+                rpc.call(HEARTBEAT)
+        events = shape_events(got_events)
         got = shape_reply(rep)
         if got[0] != s.expected_code:
             out.append(f"{s.method}: reply code expected {s.expected_code} got {got[0]}")
