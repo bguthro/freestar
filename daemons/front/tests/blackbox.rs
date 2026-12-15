@@ -1256,7 +1256,9 @@ fn a_request_that_takes_the_camera_stops_the_live_view_first() {
         let mut s = c.handshake();
         let r = c.call(&mut s, 7, method);
         assert_eq!((r["id"].clone(), r["result"].clone()), (json!(7), json!(format!("stack:{method}"))), "the client gets the daemon's own reply, not the stop's");
-        assert_eq!(*up.log.lock().unwrap(), vec!["view:iscope_stop_view".to_string(), format!("stack:{method}")], "{method}: the view is stopped before the daemon is asked");
+        // (a stack start first asks whether the capture is continuous, which starts nothing)
+        let log: Vec<String> = up.log.lock().unwrap().iter().filter(|l| *l != "stack:prepare_stack").cloned().collect();
+        assert_eq!(log, vec!["view:iscope_stop_view".to_string(), format!("stack:{method}")], "{method}: the view is stopped before the daemon is asked");
     }
 }
 

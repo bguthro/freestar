@@ -234,6 +234,14 @@ impl StackService {
             "start_auto_focuse" => self.start_focus().map(|e| (json!(0), e)),
             "stop_auto_focuse" => Ok((json!(0), self.stop_job())),
             "get_dark_files" => Ok((self.dark_files(), vec![])),
+            // for the front's Initialise step: is this a continuous capture, and does the library hold a master for it
+            "prepare_stack" => {
+                let exposure_ms = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(DEFAULT_EXPOSURE_MS);
+                let continuous = self.capture_mode.as_ref().and_then(|f| f()).is_some_and(|n| n > 0);
+                let dark = darks::pick(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), STOCK_GAIN).is_some();
+                Ok((json!({"continuous": continuous, "dark": dark}), vec![]))
+            }
+            "get_job_state" => Ok((json!({"working": self.shared.lock().unwrap().working}), vec![])),
             "get_stack_info" => {
                 let s = self.shared.lock().unwrap();
                 Ok(match s.live.size() {
@@ -476,10 +484,8 @@ impl StackService {
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
         if cont.is_some() {
-            // stock initialises first (it also focuses and takes a dark, which this does not yet), then starts the frames
+            // the front initialises first (dark, focus, wheel), then asks for the frames
             return Ok(vec![
-                json!({"Event": "Initialise", "state": "working", "lapse_ms": 0, "route": ["View"]}),
-                json!({"Event": "Initialise", "state": "complete", "route": ["View"]}),
                 json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "cont_capt_frame": 0, "route": ["View"]}),
                 json!({"Event": "Stack", "state": "start"}),
             ]);
@@ -651,7 +657,8 @@ impl StackService {
                 drop(capture);
                 let t = rotate_cw(&raw);
                 frames.push(Mosaic { width: t.width as usize, height: t.height as usize, data: t.data });
-                Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": frames.len()}));
+                let percent = frames.len() as f64 * 100.0 / count as f64;
+                Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": frames.len(), "percent": percent}));
             }
             if frames.len() < count as usize {
                 let result = if stop.load(Ordering::SeqCst) { "stopped" } else { "failed" };

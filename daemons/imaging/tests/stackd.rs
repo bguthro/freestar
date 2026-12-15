@@ -725,14 +725,13 @@ fn tup(e: &str, s: &str, n: i64) -> (String, String, i64) {
 
 #[test]
 fn a_continuous_capture_of_n_frames_sends_stocks_events_and_stops_after_n() {
-    // Stock, indoors, 5 frames (docs/validation/continuous-capture-on-stock.md): Initialise, then per frame working n and frame_complete.
+    // Stock, indoors, 5 frames (docs/validation/continuous-capture-on-stock.md): per frame working n and frame_complete. Initialise
+    // (and the dark and focus before it) is the front's job, which is the only one that can move the wheel.
     let unsolved: Solve = Box::new(|_, _| Err("no_match"));
     let (seq, all, svc) = run_continuous(unsolved, 3, "cont-fail");
     // (the Exposure events have their own test)
     let seq: Vec<_> = seq.into_iter().filter(|(e, _, _)| e != "Exposure").collect();
     let want = vec![
-        tup("Initialise", "working", -1),
-        tup("Initialise", "complete", -1),
         tup("Stack", "working", 0),
         tup("Stack", "start", -1),
         tup("Stack", "working", 1),
@@ -834,4 +833,27 @@ fn the_camera_is_free_by_the_time_a_jobs_last_event_is_seen() {
     }
     svc.shutdown();
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_front_can_ask_whether_a_capture_is_continuous_and_has_a_dark() {
+    let dir = album("prepare");
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_capture_mode(|| Some(5));
+    let r = svc.call("prepare_stack", &json!({"exposure_ms": 10}), 1);
+    assert_eq!(r["result"], json!({"continuous": true, "dark": false}), "{r}");
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 2}), 2)["code"], 0);
+    assert_eq!(svc.call("get_job_state", &json!({}), 3)["result"]["working"], true);
+    let t = Instant::now();
+    let mut events = Vec::new();
+    while svc.call("get_job_state", &json!({}), 4)["result"]["working"] == true {
+        assert!(t.elapsed() < Duration::from_secs(60), "the dark never ended");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    events.extend(svc.call("poll_events", &json!({}), 5)["result"].as_array().unwrap().clone());
+    let percent: Vec<_> = events.iter().filter(|e| e["state"] == "working").filter_map(|e| e["percent"].as_f64()).collect();
+    assert_eq!(percent, vec![50.0, 100.0], "{events:?}");
+    assert_eq!(svc.call("prepare_stack", &json!({"exposure_ms": 10}), 6)["result"]["dark"], true);
+    assert_eq!(svc.call("prepare_stack", &json!({"exposure_ms": 20}), 7)["result"]["dark"], false, "another exposure has none");
+    let other = StackService::new(dir, camera(), solved()).with_capture_mode(|| None);
+    assert_eq!(other.call("prepare_stack", &json!({"exposure_ms": 10}), 8)["result"]["continuous"], false);
 }

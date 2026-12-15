@@ -22,6 +22,8 @@ pub(crate) struct Hub {
     restarting: AtomicBool,
     /// How many times a client has stopped the live view (a restart that began before the latest stop must not leave it running).
     stops: AtomicU64,
+    /// A continuous capture's initialise sequence is under way (one at a time).
+    pub(crate) initialising: AtomicBool,
 }
 
 impl Hub {
@@ -45,6 +47,11 @@ impl Hub {
     /// A request to stop the live view went to the view daemon (the app's, or the front's own before a stack).
     pub(crate) fn view_stopped(&self) {
         self.stops.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// How many times the live view has been stopped so far.
+    pub(crate) fn stops(&self) -> u64 {
+        self.stops.load(Ordering::SeqCst)
     }
 
     #[cfg(test)]

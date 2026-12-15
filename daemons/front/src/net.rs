@@ -312,7 +312,14 @@ impl Shared {
             if !job.2.is_empty() || job.1.iter().any(|(_, r)| r.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view")) {
                 self.hub.view_stopped();
             }
-            let lines = crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some());
+            // a continuous capture has a sequence of its own (wheel, dark or focus) before the frames
+            let initialised = match (job.0, job.1.as_slice(), self.upstream.peer_addr()) {
+                (false, [(stack, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_stack") => {
+                    crate::initialise::begin(request, stack, &job.2, stock, &self.hub)
+                }
+                _ => None,
+            };
+            let lines = initialised.unwrap_or_else(|| crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some()));
             if !self.run(lines.into_iter().map(Act::Deliver).collect()) {
                 return;
             }

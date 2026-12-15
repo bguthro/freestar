@@ -5,6 +5,7 @@ pub mod backend;
 pub mod config;
 mod dispatch;
 mod events;
+mod initialise;
 pub mod net;
 pub mod recorder;
 pub mod route;

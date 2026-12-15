@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A fake stock (the wheel) and a fake stack daemon that share one call log, so the order across both is what is checked.
+use super::*;
+use crate::events::Listener;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::os::unix::net::UnixListener;
+use std::sync::atomic::AtomicUsize;
+use std::sync::Mutex;
+
+#[derive(Clone, Default)]
+struct World {
+    log: Arc<Mutex<Vec<String>>>,
+    /// Is there a master; does the dark start fail; does the job never end by itself; does the wheel refuse to close.
+    dark: bool,
+    dark_fails: bool,
+    job_hangs: bool,
+    wheel_stuck: bool,
+    continuous: bool,
+}
+
+struct Lines(Mutex<Vec<String>>);
+impl Listener for Lines {
+    fn deliver(&self, line: &str) -> bool {
+        self.0.lock().unwrap().push(line.to_string());
+        true
+    }
+}
+
+impl World {
+    fn new() -> World {
+        World { continuous: true, ..World::default() }
+    }
+
+    fn start(&self, name: &str) -> (std::path::PathBuf, std::net::SocketAddr) {
+        let sock = std::env::temp_dir().join(format!("fs-init-{name}-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let stack = UnixListener::bind(&sock).unwrap();
+        let w = self.clone();
+        std::thread::spawn(move || {
+            for c in stack.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&c).read_line(&mut line).unwrap();
+                let q: Value = serde_json::from_str(&line).unwrap();
+                let m = q["method"].as_str().unwrap().to_string();
+                if m != "get_job_state" {
+                    let extra = if m == "start_create_dark" { format!(" {}x{}ms", q["params"]["count"], q["params"]["exposure_ms"]) } else { String::new() };
+                    w.log.lock().unwrap().push(format!("{m}{extra}"));
+                }
+                let r = match m.as_str() {
+                    "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
+                    "get_job_state" => json!({"code": 0, "result": {"working": w.job_hangs && !w.log.lock().unwrap().iter().any(|l| l == "stop_create_dark")}}),
+                    "start_create_dark" if w.dark_fails => json!({"code": 207, "error": "fail to operate"}),
+                    "iscope_start_stack" => json!({"code": 0, "result": 0, "events": [{"Event": "Stack", "state": "working", "cont_capt_frame": 0}]}),
+                    _ => json!({"code": 0, "result": 0, "events": []}),
+                };
+                writeln!(&c, "{r}").unwrap();
+            }
+        });
+        let stock = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = stock.local_addr().unwrap();
+        let w = self.clone();
+        std::thread::spawn(move || {
+            let position = Arc::new(AtomicUsize::new(1));
+            for c in stock.incoming().flatten() {
+                let (w, position) = (w.clone(), position.clone());
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(c.try_clone().unwrap());
+                    let mut c = c;
+                    let mut line = String::new();
+                    while r.read_line(&mut line).unwrap_or(0) > 0 {
+                        let q: Value = serde_json::from_str(line.trim()).unwrap();
+                        let id = q["id"].clone();
+                        let result = if q["method"] == "set_wheel_position" {
+                            let n = q["params"][0].as_u64().unwrap() as usize;
+                            w.log.lock().unwrap().push(format!("wheel {n}"));
+                            if !(w.wheel_stuck && n == 0) {
+                                position.store(n, Ordering::SeqCst);
+                            }
+                            json!(0)
+                        } else {
+                            json!(position.load(Ordering::SeqCst))
+                        };
+                        // an event first: the reply is picked by id, not by being the next line
+                        write!(c, "{{\"Event\":\"PiStatus\"}}\r\n{}\r\n", json!({"id": id, "code": 0, "result": result})).unwrap();
+                        line.clear();
+                    }
+                });
+            }
+        });
+        (sock, addr)
+    }
+
+    fn log(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+}
+
+fn request() -> Value {
+    json!({"id": 7, "method": "iscope_start_stack", "params": {"restart": true}})
+}
+
+fn hub() -> (Arc<Hub>, Arc<Lines>) {
+    let hub = Arc::new(Hub::default());
+    let lines = Arc::new(Lines(Mutex::new(Vec::new())));
+    let weak: std::sync::Weak<Lines> = Arc::downgrade(&lines);
+    hub.add(weak);
+    (hub, lines)
+}
+
+/// Waits for the sequence's thread to end.
+fn settle(hub: &Hub) {
+    let t = Instant::now();
+    while hub.initialising.load(Ordering::SeqCst) {
+        assert!(t.elapsed() < Duration::from_secs(20), "the sequence never ended");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The events as `Name state`.
+fn seen(lines: &Lines) -> Vec<String> {
+    lines.0.lock().unwrap().iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).map(|e| format!("{} {}", e["Event"].as_str().unwrap(), e["state"].as_str().unwrap())).collect()
+}
+
+fn run(w: &World, name: &str) -> (Arc<Hub>, Arc<Lines>, Vec<String>) {
+    let (sock, addr) = w.start(name);
+    let (hub, lines) = hub();
+    let reply = begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    let first: Value = serde_json::from_str(&reply[0]).unwrap();
+    assert_eq!((first["code"].clone(), first["id"].clone(), first["method"].clone()), (json!(0), json!(7), json!("iscope_start_stack")));
+    settle(&hub);
+    (hub, lines, w.log())
+}
+
+#[test]
+fn a_capture_that_is_not_continuous_is_left_to_the_ordinary_path() {
+    let w = World { continuous: false, ..World::new() };
+    let (sock, addr) = w.start("single");
+    let (hub, _lines) = hub();
+    assert!(begin(&request(), &sock, &[], addr, &hub).is_none());
+    assert_eq!(w.log(), vec!["prepare_stack"]);
+}
+
+#[test]
+fn with_no_master_the_wheel_closes_for_a_dark_and_reopens_before_the_stack() {
+    let w = World::new();
+    let (_, lines, log) = run(&w, "nodark");
+    assert_eq!(log, vec!["prepare_stack", "wheel 0", "start_create_dark 5x10000ms", "wheel 1", "iscope_start_stack"]);
+    assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "Stack working"], "stock sends no Initialise in this case");
+}
+
+#[test]
+fn with_a_master_the_wheel_moves_and_focuses_inside_initialise() {
+    let w = World { dark: true, ..World::new() };
+    let (_, lines, log) = run(&w, "dark");
+    assert_eq!(log, vec!["prepare_stack", "wheel 0", "wheel 1", "start_auto_focuse", "iscope_start_stack"]);
+    assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "Initialise working", "Initialise complete", "Stack working"]);
+}
+
+#[test]
+fn a_dark_that_will_not_start_still_reopens_the_wheel_and_stacks() {
+    let w = World { dark_fails: true, ..World::new() };
+    let (_, _, log) = run(&w, "darkfail");
+    assert_eq!(log, vec!["prepare_stack", "wheel 0", "start_create_dark 5x10000ms", "wheel 1", "iscope_start_stack"]);
+}
+
+#[test]
+fn a_wheel_that_will_not_close_ends_the_stack_with_a_failure() {
+    let w = World { wheel_stuck: true, ..World::new() };
+    let (_, lines, log) = run(&w, "stuck");
+    assert_eq!(log, vec!["prepare_stack", "wheel 0", "wheel 1"], "no dark, no stack, and the wheel is left open");
+    assert_eq!(seen(&lines).last().unwrap(), "Stack fail");
+}
+
+#[test]
+fn a_stop_during_the_dark_stops_the_job_reopens_the_wheel_and_starts_nothing() {
+    let w = World { job_hangs: true, ..World::new() };
+    let (sock, addr) = w.start("cancel");
+    let (hub, _lines) = hub();
+    begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    let t = Instant::now();
+    while !w.log().iter().any(|l| l.starts_with("start_create_dark")) {
+        assert!(t.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let again = begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    assert_eq!(serde_json::from_str::<Value>(&again[0]).unwrap()["code"], 203, "one at a time");
+    hub.view_stopped();
+    settle(&hub);
+    let log: Vec<_> = w.log().into_iter().filter(|l| l != "prepare_stack").collect();
+    assert_eq!(log, vec!["wheel 0", "start_create_dark 5x10000ms", "stop_create_dark", "wheel 1"]);
+}

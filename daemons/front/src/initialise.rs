@@ -1,0 +1,183 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! What stock does before the frames of a continuous capture (design `2026-12-15-stack-initialise-design.md`). The wheel is
+//! stock's and the camera jobs are the stack daemon's, and only the front reaches both, so it runs the sequence.
+use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
+use crate::events::Hub;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The exposure a stack takes when the request names none (stackd's default, stock's).
+const DEFAULT_EXPOSURE_MS: u64 = 10_000;
+/// Frames in a dark (stock's own masters: `STACKCNT` 5).
+const DARK_FRAMES: u32 = 5;
+/// How long the wheel may take to reach a position, and a dark or focus run to finish.
+const WHEEL_LIMIT: Duration = Duration::from_secs(15);
+const JOB_LIMIT: Duration = Duration::from_secs(300);
+const STEP: Duration = Duration::from_millis(200);
+const START_TIMEOUT: Duration = Duration::from_secs(40);
+/// Our request ids on the connection to stock; replies are picked by id, events are skipped.
+const STOCK_ID: u64 = 9_000_001;
+
+/// One request to stock on a connection of its own. The result of a code 0 reply.
+fn stock_call(stock: SocketAddr, method: &str, params: Value) -> Option<Value> {
+    let mut s = TcpStream::connect_timeout(&stock, CALL_TIMEOUT).ok()?;
+    s.set_read_timeout(Some(CALL_TIMEOUT)).ok()?;
+    s.set_write_timeout(Some(CALL_TIMEOUT)).ok()?;
+    let line = format!("{}\r\n", json!({"id": STOCK_ID, "method": method, "params": params}));
+    s.write_all(line.as_bytes()).ok()?;
+    let end = Instant::now() + CALL_TIMEOUT;
+    let mut r = BufReader::new(s.take(1 << 20));
+    let mut line = String::new();
+    while Instant::now() < end {
+        line.clear();
+        if r.read_line(&mut line).ok()? == 0 {
+            break;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(line.trim()) else { continue };
+        if v["id"] == STOCK_ID {
+            return (v["code"] == 0).then(|| v["result"].clone());
+        }
+    }
+    None
+}
+
+/// Move the filter wheel (0 closed, 1 open) and wait until it says it is there.
+fn wheel(stock: SocketAddr, position: u64) -> bool {
+    if stock_call(stock, "set_wheel_position", json!([position])).is_none() {
+        return false;
+    }
+    let end = Instant::now() + WHEEL_LIMIT;
+    loop {
+        if stock_call(stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()) == Some(position) {
+            return true;
+        }
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(STEP);
+    }
+}
+
+struct Sequence {
+    stack: PathBuf,
+    stock: SocketAddr,
+    hub: Arc<Hub>,
+    stops: u64,
+    params: Value,
+}
+
+impl Sequence {
+    /// A client stopped the view or the stack since the capture was asked for.
+    fn cancelled(&self) -> bool {
+        self.hub.stops() != self.stops
+    }
+
+    fn event(&self, event: Value) {
+        if let Some(line) = event_line(&event) {
+            self.hub.broadcast(&line);
+        }
+    }
+
+    /// A stack daemon method, with the events of its reply sent on. False unless it answered code 0.
+    fn stack(&self, method: &str, params: Value) -> bool {
+        let Ok(reply) = call(&self.stack, method, &params, START_TIMEOUT) else { return false };
+        for e in reply.get("events").and_then(Value::as_array).into_iter().flatten() {
+            self.event(e.clone());
+        }
+        reply["code"] == 0
+    }
+
+    /// Start a camera job and wait for it to end (its own events reach the clients through the pump). `stop` cancels it.
+    fn job(&self, method: &str, params: Value, stop: &str) {
+        if !self.stack(method, params) {
+            crate::warn_once("initialise-job", &format!("{method} did not start; the capture goes on without it"));
+            return;
+        }
+        let end = Instant::now() + JOB_LIMIT;
+        loop {
+            if self.cancelled() || Instant::now() >= end {
+                let _ = call(&self.stack, stop, &json!({}), CALL_TIMEOUT);
+                return;
+            }
+            match call(&self.stack, "get_job_state", &json!({}), CALL_TIMEOUT) {
+                Ok(r) if r["result"]["working"] == true => std::thread::sleep(STEP),
+                _ => return,
+            }
+        }
+    }
+
+    fn fail(&self, reason: &str) {
+        crate::warn_once("initialise", reason);
+        self.event(json!({"Event": "Stack", "state": "fail", "error": "fail to operate", "code": 207, "route": ["View"]}));
+    }
+
+    /// Stock's two cases: no master, a dark with the wheel closed and no Initialise; a master, an Initialise that moves the
+    /// wheel and focuses. The wheel is left open on every way out.
+    fn run(&self, dark_needed: bool) {
+        self.event(json!({"Event": "ContinuousExposure", "state": "cancel", "route": ["View"]}));
+        self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "route": []}));
+        if !dark_needed {
+            self.event(json!({"Event": "Initialise", "state": "working", "lapse_ms": 0, "route": ["View"]}));
+        }
+        let closed = wheel(self.stock, 0);
+        if closed && dark_needed && !self.cancelled() {
+            let exposure = self.params["exposure_ms"].as_u64().unwrap_or(DEFAULT_EXPOSURE_MS);
+            self.job("start_create_dark", json!({"exposure_ms": exposure, "count": DARK_FRAMES}), "stop_create_dark");
+        }
+        let open = wheel(self.stock, 1);
+        if self.cancelled() {
+            return;
+        }
+        if !closed || !open {
+            return self.fail("the filter wheel did not move; the capture is not started");
+        }
+        if !dark_needed {
+            self.job("start_auto_focuse", json!({}), "stop_auto_focuse");
+            if self.cancelled() {
+                return;
+            }
+            self.event(json!({"Event": "Initialise", "state": "complete", "route": ["View"]}));
+        }
+        if !self.stack("iscope_start_stack", self.params.clone()) {
+            self.fail("the stack did not start after the initialise steps");
+        }
+    }
+}
+
+/// For a continuous capture: answer at once, as stock does, and run the steps and the stack on a thread of their own.
+/// `None` leaves the request to the ordinary path (not continuous, or the stack daemon cannot say).
+pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)], stock: SocketAddr, hub: &Arc<Hub>) -> Option<Vec<String>> {
+    let params = request.get("params").cloned().unwrap_or(Value::Null);
+    let asked = call(stack, "prepare_stack", &params, CALL_TIMEOUT).ok()?;
+    if asked["result"]["continuous"] != true {
+        return None;
+    }
+    let dark_needed = asked["result"]["dark"] != true && params["use_dark"] != false;
+    if hub.initialising.swap(true, Ordering::SeqCst) {
+        let busy = json!({"code": 203, "error": "stack is already running"});
+        return Some(vec![reply_parts(request, &Ok(busy)).0]);
+    }
+    // stock ends the live view before it starts (silently here, as for any stack)
+    for (socket, q) in prelude {
+        let _ = call(socket, q["method"].as_str().unwrap_or(""), &q["params"], CALL_TIMEOUT);
+    }
+    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params };
+    let work = move || {
+        sequence.run(dark_needed);
+        sequence.hub.initialising.store(false, Ordering::SeqCst);
+    };
+    if std::thread::Builder::new().name("front-initialise".into()).spawn(work).is_err() {
+        hub.initialising.store(false, Ordering::SeqCst);
+        return None;
+    }
+    Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
+}
+
+#[cfg(test)]
+#[path = "initialise_tests.rs"]
+mod tests;
