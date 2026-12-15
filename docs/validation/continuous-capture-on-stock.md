@@ -22,7 +22,11 @@ camera handed over the stock imager answered 100, and the app went on regardless
 4. Per frame: `Stack` `working` `cont_capt_frame: n` (route `["View"]`), then `Stack` `frame_complete` `frame_type: "light"`,
    `stacked_frame`, `dropped_frame`, `total_frame`, and, with no stars, `error: "stack error, too few stars"`, `code: 263`.
    (With every frame unsolved, `stacked_frame` and `dropped_frame` both equalled `total_frame`.)
-5. After the 5th frame: `Stack` `fail` `error` 263 `cont_capt_frame: 5` (all five had too few stars), then `ContinuousExposure` `working`:
+   The app's countdown to each frame comes from the `Exposure` events around each exposure (route `["View","Stack"]`): `Exposure`
+   `working` (`exp_ms`, `port` 4700), `Exposure` page `stack` `start` (`exp_us`, `gain` 80), page `stack` `downloading`, page `stack`
+   `complete`, then `Exposure` `complete` (`lapse_ms`, about the exposure plus 1 s). They come before each `Stack working` frame event
+   (release 413 omitted them: the app showed "initialization complete" and never started its count-down).
+5. After the 5th frame (the 5th exposure was cut with `Exposure` page `stack` `fail` code 514 "interrupt", `Exposure` `cancel`): `Stack` `fail` `error` 263 `cont_capt_frame: 5` (all five had too few stars), then `ContinuousExposure` `working`:
    the live view resumes by itself. The success terminal event (with stars) was not seen.
 
 ## Not seen

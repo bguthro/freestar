@@ -339,8 +339,10 @@ impl StackService {
             let mut done_frames = 0u32;
             while !flag.load(Ordering::SeqCst) {
                 if cont.is_some() {
+                    // the app's countdown to the frame is these (stock's, seen on a stock boot)
                     let mut s = shared.lock().unwrap();
-                    s.events.push(json!({"Event": "Stack", "state": "working", "cont_capt_frame": done_frames + 1, "route": ["View"]}));
+                    s.events.push(json!({"Event": "Exposure", "state": "working", "lapse_ms": 0, "exp_ms": exposure_ms as f64, "port": 4700, "route": ["View", "Stack"]}));
+                    s.events.push(json!({"Event": "Exposure", "page": "stack", "state": "start", "exp_us": exposure_ms * 1000, "gain": STOCK_GAIN}));
                 }
                 let waited = Instant::now();
                 let mut frame_span = tracer.as_ref().map(|t| t.root("frame"));
@@ -369,6 +371,14 @@ impl StackService {
                 }
                 metrics.capture(waited.elapsed());
                 drop(capture_span);
+                if cont.is_some() {
+                    let mut s = shared.lock().unwrap();
+                    s.events.push(json!({"Event": "Exposure", "page": "stack", "state": "downloading"}));
+                    s.events.push(json!({"Event": "Exposure", "page": "stack", "state": "complete"}));
+                    s.events.push(json!({"Event": "Exposure", "state": "complete", "lapse_ms": waited.elapsed().as_millis() as u64, "exp_ms": exposure_ms as f64, "port": 4700,
+                        "route": ["View", "Stack"]}));
+                    s.events.push(json!({"Event": "Stack", "state": "working", "cont_capt_frame": done_frames + 1, "route": ["View"]}));
+                }
                 if soc_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
                     soc_read = Some(Instant::now());
                     if let Some(c) = soc_temperature() {

@@ -728,6 +728,8 @@ fn a_continuous_capture_of_n_frames_sends_stocks_events_and_stops_after_n() {
     // Stock, indoors, 5 frames (docs/validation/continuous-capture-on-stock.md): Initialise, then per frame working n and frame_complete.
     let unsolved: Solve = Box::new(|_, _| Err("no_match"));
     let (seq, all, svc) = run_continuous(unsolved, 3, "cont-fail");
+    // (the Exposure events have their own test)
+    let seq: Vec<_> = seq.into_iter().filter(|(e, _, _)| e != "Exposure").collect();
     let want = vec![
         tup("Initialise", "working", -1),
         tup("Initialise", "complete", -1),
@@ -766,4 +768,42 @@ fn without_the_capture_mode_a_stack_runs_until_stopped_as_before() {
     wait_for(&svc, 4);
     assert_eq!(svc.call("get_stack_state", &json!({}), 0)["result"]["state"], "working");
     svc.call("iscope_stop_stack", &json!({}), 2);
+}
+
+
+#[test]
+fn a_continuous_capture_frame_sends_stocks_exposure_events_before_its_stack_events() {
+    // The app's countdown to each frame comes from these (docs/validation/continuous-capture-on-stock.md).
+    let (_seq, all, _svc) = run_continuous(solved(), 2, "cont-exposure");
+    let names: Vec<String> = all
+        .iter()
+        .filter(|e| e["Event"] == "Exposure" || (e["Event"] == "Stack" && (e["state"] == "working" || e["state"] == "frame_complete")))
+        .map(|e| format!("{}:{}{}", e["Event"].as_str().unwrap(), e["page"].as_str().map(|p| format!("{p}/")).unwrap_or_default(), e["state"].as_str().unwrap()))
+        .collect();
+    let frame = |n: u32| {
+        vec![
+            "Exposure:working".to_string(),
+            "Exposure:stack/start".into(),
+            "Exposure:stack/downloading".into(),
+            "Exposure:stack/complete".into(),
+            "Exposure:complete".into(),
+            format!("Stack:working#{n}"),
+            "Stack:frame_complete".into(),
+        ]
+    };
+    let mut want = vec!["Stack:working#0".to_string()];
+    want.extend(frame(1));
+    want.extend(frame(2));
+    // number the Stack working events by their cont_capt_frame
+    let mut got = vec![];
+    let mut it = all.iter().filter(|e| e["Event"] == "Exposure" || (e["Event"] == "Stack" && (e["state"] == "working" || e["state"] == "frame_complete")));
+    for n in &names {
+        let e = it.next().unwrap();
+        got.push(if n == "Stack:working" { format!("Stack:working#{}", e["cont_capt_frame"]) } else { n.clone() });
+    }
+    assert_eq!(got, want, "{all:?}");
+    let start = all.iter().find(|e| e["page"] == "stack" && e["state"] == "start").unwrap();
+    assert_eq!((start["exp_us"].clone(), start["gain"].clone()), (json!(10_000), json!(80)));
+    let working = all.iter().find(|e| e["Event"] == "Exposure" && e["state"] == "working").unwrap();
+    assert_eq!((working["port"].clone(), working["route"].clone()), (json!(4700), json!(["View", "Stack"])));
 }
