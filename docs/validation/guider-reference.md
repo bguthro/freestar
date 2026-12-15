@@ -168,3 +168,28 @@ action was taken. Streaming on 4500 was not triggered.
 Capture B (an owner action: park, goto, dither), D (guider restart), 4500 streaming, and any guiding. Raw capture files
 were kept only in the scratchpad; the redacted excerpts above are the record. Next time: capture B with the owner moving
 the mount, and a `begin_streaming` trial on 4500 to see the frame source.
+
+## Joystick and open arm (stock boot, 2026-12-14, the owner driving the app)
+
+OBSERVED: the owner approved the window and used the app; strace on the stock guider only (`-e trace=read,write -P /dev/ttyS3`, so
+no network traffic and no site data), matched to the app's requests in stock's own `log_imager.txt`. 1332 trace lines, 85 joystick
+requests, one open-arm request. The raw trace was deleted from the unit and the host.
+
+**`scope_move_to_horizon` (the app's "open arm")**, request `{"id":121,"method":"scope_move_to_horizon"}`:
+- reply `"result":0` after about 20 ms; event `ScopeMoveToHorizon` `working` (`lapse_ms` 0, `close` true) right after;
+- serial: `:R9#`, `:Mn#`, then every 0.55 s `:GDd#` (the arm altitude in degrees, -90.0000 at home) and `:GU#`; on the poll that first read
+  an altitude of 0 or more (-2.6641, then 0.5863) it wrote `:Q#`; the arm coasted to 1.7707; `:GU#` three more times until the status
+  showed idle (`nhZ018401093#` while moving, `nNZ018400090#` idle);
+- event `ScopeMoveToHorizon` `complete` (`lapse_ms` 16176, `close` false) when the status showed idle; 15.7 s from `:Mn#` to `:Q#`;
+- the `:TQ#`, `:Te#`, `:GAT#` that followed 5 s later came from the app's next request (`iscope_start_view`), not from this method.
+Not seen: stock with the arm already open (the guider reads the altitude first and moves nothing, an unobserved choice).
+
+**`scope_speed_move` (the joystick)**, `{"dur_sec":3,"level":0,"angle":18,"percent":1}`, about 2 requests a second while the stick is held:
+- two axes, each its own commands, east/west first: rate `:Rvr<r>#` then `:MT<e|w><dur:02>#`, then rate `:Rvd<r>#` then `:MT<n|s><dur:02>#`;
+  an axis the stick has no part in gets a quick stop (`:Qe#` or `:Qn#`) instead;
+- rate = percent x scale x cosine (east positive) or sine (north positive) of the angle, written `{:.2}`; scale 0.64 at level 0 (64 at full
+  stick) and 14.4 at level 1 (1440); an axis under 0.005 counts as no part (angle 90 gave `:Qe#`, angle 180 gave `:Qn#`);
+- `percent` 0 is `:Qe#` `:Qn#` `:Qe#` `:Qn#`, as before. Levels 0 and 1 only were seen; the model matched all 85 requests
+  (`methods_tests.rs`, `joystick_requests_become_the_commands_the_stock_guider_wrote`).
+- After a long hold the app sent about 100 pairs of `:Qe#` `:Qn#` in one second: not understood, not reproduced.
+

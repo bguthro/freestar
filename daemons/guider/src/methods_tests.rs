@@ -255,17 +255,83 @@ fn speed_move_writes_the_observed_commands_and_the_stop_writes_four_aborts() {
     assert_eq!(*log.lock().unwrap(), vec![":Qe#", ":Qn#", ":Qe#", ":Qn#"]);
 }
 
+/// Joystick requests with the commands the stock guider wrote for them (strace of the serial line on a stock boot,
+/// 2026-12-14, the owner driving the app's joystick; docs/validation/guider-reference.md, "Joystick and open arm").
+/// Each axis is its own rate command and timed move, or a quick stop when the stick has no part on that axis.
 #[test]
-fn speed_move_outside_the_observed_case_is_refused_not_guessed() {
-    let (m, log) = scripted(&[]);
+fn joystick_requests_become_the_commands_the_stock_guider_wrote() {
+    for (percent, angle, level, want) in [
+        (1.0, 18, 0, &[":Rvr0.61#", ":MTe03#", ":Rvd0.20#", ":MTn03#"][..]),
+        (46.0, 13, 0, &[":Rvr28.69#", ":MTe03#", ":Rvd6.62#", ":MTn03#"]),
+        (100.0, 90, 0, &[":Qe#", ":Rvd64.00#", ":MTn03#"]),
+        (100.0, 181, 0, &[":Rvr63.99#", ":MTw03#", ":Rvd1.12#", ":MTs03#"]),
+        (1.0, 180, 0, &[":Rvr0.64#", ":MTw03#", ":Qn#"]),
+        (100.0, 270, 1, &[":Qe#", ":Rvd1440.00#", ":MTs03#"]),
+        (100.0, 136, 1, &[":Rvr1035.85#", ":MTw03#", ":Rvd1000.31#", ":MTn03#"]),
+        (100.0, 308, 1, &[":Rvr886.55#", ":MTe03#", ":Rvd1134.74#", ":MTs03#"]),
+        (11.0, 269, 1, &[":Rvr2.76#", ":MTw03#", ":Rvd158.38#", ":MTs03#"]),
+        (2.0, 0, 1, &[":Rvr28.80#", ":MTe03#", ":Qn#"]),
+        (10.0, 0, 1, &[":Rvr144.00#", ":MTe01#", ":Qn#"]),
+        (150.0, 90, 0, &[":Qe#", ":Rvd64.00#", ":MTn03#"]),
+        (150.0, 90, 1, &[":Qe#", ":Rvd1440.00#", ":MTn03#"]),
+    ] {
+        let dur = if want[1] == ":MTe01#" { 1 } else { 3 };
+        assert_eq!(super::joystick_commands(percent, angle as f64, level, dur).unwrap(), want, "{percent} {angle} {level}");
+    }
+    assert_eq!(super::joystick_commands(100.0, 0.0, 2, 3), None, "a level nobody has seen");
+}
+
+#[test]
+fn speed_move_drives_both_axes_and_refuses_what_was_never_observed() {
+    let (m, log) = scripted(&[(":GU#", &["nNHG010404000#"])]);
     let g = Guider::new(m, "Seestar S50");
-    for p in [json!({"percent":10,"angle":90,"level":1,"dur_sec":1}), json!({"percent":10,"angle":0,"level":3,"dur_sec":1}), json!({"percent":-10,"angle":0,"level":1,"dur_sec":1})] {
+    assert_eq!(call(&g, "scope_speed_move", json!({"percent":100,"angle":90,"level":0,"dur_sec":3})).unwrap().result, "0");
+    settle();
+    assert_eq!(*log.lock().unwrap(), vec![":Qe#", ":Rvd64.00#", ":MTn03#", ":GU#"]);
+    for p in [json!({"percent":10,"angle":0,"level":3,"dur_sec":1}), json!({"percent":-10,"angle":0,"level":1,"dur_sec":1}), json!({"percent":10,"angle":0,"level":1,"dur_sec":0}), json!({"percent":10,"angle":0,"level":1,"dur_sec":100})] {
         assert_eq!(call(&g, "scope_speed_move", p).unwrap_err().0, 210);
     }
     assert_eq!(call(&g, "scope_speed_move", json!({"percent":10,"angle":0,"level":"x","dur_sec":1})).unwrap_err().0, 104);
     assert_eq!(call(&g, "scope_speed_move", json!([1])).unwrap_err().0, 107);
     settle();
-    assert!(log.lock().unwrap().is_empty(), "nothing is written to the mount for a refused move");
+    assert_eq!(log.lock().unwrap().len(), 4, "nothing more is written to the mount for a refused move");
+}
+
+/// Open arm, as the stock guider did it (same strace): `:R9#`, `:Mn#`, then `:GDd#` (the altitude) and `:GU#` about every
+/// 550 ms, and `:Q#` on the poll that first read an altitude of 0 or more; complete once the status shows the mount idle.
+#[test]
+fn move_to_horizon_climbs_at_rate_9_stops_at_zero_altitude_and_reports_the_events() {
+    let (m, log) = scripted(&[
+        (":GDd#", &["-90.0000#", "-9.1406#", "-2.6641#", "0.5863#", "1.7707#"]),
+        (":GU#", &["nhZ018401093#", "nhZ018401093#", "nhZ018401093#", "nhZ018413093#", "nNZ018400090#"]),
+    ]);
+    let (hub, c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req("scope_move_to_horizon"), &hub).unwrap().result, "0");
+    assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap().result, "\"ScopeMoveToHorizon\"");
+    assert_eq!(g.call(&req("scope_move_to_horizon"), &hub).unwrap_err().0, 203, "not while it is moving");
+    let ev = event_lines(c, 2);
+    assert!(ev[0].contains("{\"Event\":\"ScopeMoveToHorizon\"") && ev[0].contains("\"state\":\"working\",\"lapse_ms\":0,\"close\":true}"), "{}", ev[0]);
+    assert!(ev[1].contains("\"state\":\"complete\"") && ev[1].contains("\"close\":false}"), "{}", ev[1]);
+    settle();
+    assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap().result, "\"none\"");
+    let l = log.lock().unwrap();
+    assert_eq!(&l[..3], &[":GDd#", ":R9#", ":Mn#"], "the altitude is read before anything moves");
+    assert_eq!(l.iter().filter(|c| *c == ":Q#").count(), 1);
+    let q = l.iter().position(|c| c == ":Q#").unwrap();
+    assert_eq!(l[..q].iter().filter(|c| *c == ":GDd#").count(), 4, "stopped on the poll that read 0.5863, not before");
+}
+
+#[test]
+fn move_to_horizon_with_the_arm_already_open_moves_nothing_and_still_completes() {
+    let (m, log) = scripted(&[(":GDd#", &["10.3953#"]), (":GU#", &["nNZ018400090#"])]);
+    let (hub, c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req("scope_move_to_horizon"), &hub).unwrap().result, "0");
+    let ev = event_lines(c, 2);
+    assert!(ev[1].contains("\"state\":\"complete\""), "{}", ev[1]);
+    let l = log.lock().unwrap();
+    assert!(!l.iter().any(|c| c == ":R9#" || c == ":Mn#" || c == ":Q#"), "{l:?}");
 }
 
 #[test]

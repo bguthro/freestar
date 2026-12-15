@@ -73,6 +73,33 @@ struct Watch {
     working_close: bool,
     complete_close: bool,
     tracking_on: bool,
+    /// Open arm: `Some(moved)` reads the altitude (`:GDd#`) every poll and is done only after it reads 0 or more (stopping the
+    /// motion with `:Q#` if `moved`), and then the status shows the mount idle.
+    climb: Option<bool>,
+}
+
+/// The serial commands for one joystick request: per axis (east/west from the cosine of the angle, north/south from the sine) a
+/// rate `:Rvr`/`:Rvd` and a timed move `:MT<dir><dur>`, or a quick stop `:Qe`/`:Qn` when the stick has no part in that axis.
+/// Level 0 scales 0.64 per percent (64 at full), level 1 scales 14.4 (1440). Fitted to 85 requests of the stock guider
+/// (docs/validation/guider-reference.md); None for a level that was not seen.
+fn joystick_commands(percent: f64, angle_deg: f64, level: i64, dur: i64) -> Option<Vec<String>> {
+    let (scale, cap) = match level {
+        0 => (0.64, 64.0),
+        1 => (14.4, 1440.0),
+        _ => return None,
+    };
+    let (sin, cos) = angle_deg.to_radians().sin_cos();
+    let mut out = Vec::new();
+    for (rate_cmd, stop, plus, minus, part) in [("Rvr", ":Qe#", 'e', 'w', cos), ("Rvd", ":Qn#", 'n', 's', sin)] {
+        let rate = (percent * scale * part).clamp(-cap, cap);
+        if rate.abs() < 0.005 {
+            out.push(stop.to_string());
+        } else {
+            out.push(format!(":{rate_cmd}{:.2}#", rate.abs()));
+            out.push(format!(":MT{}{dur:02}#", if rate > 0.0 { plus } else { minus }));
+        }
+    }
+    Some(out)
 }
 
 /// `+DD*MM'SS` with the sign, degrees zero-padded to `width` digits (the serial form of :St :Sg :Sd).
@@ -178,10 +205,20 @@ impl Guider {
         let spawned = std::thread::Builder::new().spawn(move || {
             let t0 = Instant::now();
             let mut state = "fail";
+            let mut level = w.climb.is_none();
             while t0.elapsed() < Duration::from_secs(120) {
                 std::thread::sleep(poll);
+                if let (Some(moved), false) = (w.climb, level) {
+                    let alt = mount.exchange(":GDd#", 1).ok().and_then(|r| r.first().and_then(|r| r.trim_end_matches('#').trim().parse::<f64>().ok()));
+                    if alt.is_some_and(|a| a >= 0.0) {
+                        if moved {
+                            let _ = mount.send_only(":Q#");
+                        }
+                        level = true;
+                    }
+                }
                 if let Ok(s) = mount.status() {
-                    if (w.done)(&s) {
+                    if level && (w.done)(&s) {
                         state = "complete";
                         break;
                     }
@@ -364,14 +401,15 @@ impl Handler for Guider {
                     }
                     return Ok(Success::new("0"));
                 }
-                // Only the observed case: percent at level 1 on the RA axis eastward (angle 0), a timed move of
-                // dur_sec, and the other axis stopped. The rate scale (14.4 per percent) is one observation.
-                if level != 1 || angle != 0 || !(1..=99).contains(&dur) || percent < 0.0 {
+                // Each axis is its own rate and timed move, or a stop when the stick has no part in it (observed for angles and
+                // both levels seen, 2026-12-14); a level, a negative percent or a duration nobody has seen is refused, not guessed.
+                if percent < 0.0 || !(1..=99).contains(&dur) {
                     return Err((210, "not supported".into()));
                 }
-                m.send_only(&format!(":Rvr{:.2}#", (percent * 14.4).min(1440.0))).map_err(fail)?; // spec R17: at most 1440
-                m.send_only(&format!(":MTe{dur:02}#")).map_err(fail)?;
-                m.send_only(":Qn#").map_err(fail)?;
+                let cmds = joystick_commands(percent, angle as f64, level, dur).ok_or((210, "not supported".to_string()))?;
+                for c in cmds {
+                    m.send_only(&c).map_err(fail)?;
+                }
                 let _ = m.status();
                 Ok(Success::new("0"))
             }
@@ -516,7 +554,23 @@ impl Handler for Guider {
                 }
                 m.send_only(":hC#").map_err(fail)?;
                 let _ = m.exchange(":GDd#", 1);
-                self.watch(Watch { name: "ScopeHome", equ_mode, done: |s| s.contains('H'), working_close: true, complete_close: true, tracking_on: false });
+                self.watch(Watch { name: "ScopeHome", equ_mode, done: |s| s.contains('H'), working_close: true, complete_close: true, tracking_on: false, climb: None });
+                Ok(Success::new("0"))
+            }
+            "scope_move_to_horizon" => {
+                // The app's "open arm", as the stock guider did it (strace of the serial line, 2026-12-14): `:R9#` `:Mn#`, then the
+                // altitude and status every poll, `:Q#` on the first altitude of 0 or more. With the arm already open stock was not
+                // seen; this reads the altitude first and moves nothing then (an unobserved choice, see the design notes).
+                let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
+                if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+                    return Err((203, "equipment is moving".into()));
+                }
+                let alt = m.exchange(":GDd#", 1).map_err(fail)?.first().and_then(|r| r.trim_end_matches('#').trim().parse::<f64>().ok()).ok_or((207, "fail to operate".to_string()))?;
+                if alt < 0.0 {
+                    m.send_only(":R9#").map_err(fail)?;
+                    m.send_only(":Mn#").map_err(fail)?;
+                }
+                self.watch(Watch { name: "ScopeMoveToHorizon", equ_mode: None, done: |s| s.ends_with('0'), working_close: true, complete_close: false, tracking_on: false, climb: Some(alt < 0.0) });
                 Ok(Success::new("0"))
             }
             "scope_set_location" => {
@@ -589,7 +643,7 @@ impl Handler for Guider {
                     Err(e) => return Err(fail(e)),
                 }
                 let _ = m.exchange(":GDd#", 1);
-                self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| !s.ends_with('2'), working_close: true, complete_close: false, tracking_on: true });
+                self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| !s.ends_with('2'), working_close: true, complete_close: false, tracking_on: true, climb: None });
                 Ok(Success::new("0"))
             }
             "scope_get_time" => {
