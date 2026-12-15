@@ -154,3 +154,25 @@ pub(crate) fn merged_view_state_line(line: &str, stack: &Path, view: &Path) -> O
     let merged = merge_view_state(v, state(stack, "get_stack_state"), state(view, "get_view_state"));
     serde_json::to_string(&merged).ok()
 }
+
+/// The ranges stock reports in `get_setting` only while its camera is open: the gain and exposure limits of this sensor, which the app
+/// reads. While the camera is handed over stock has none, so the front supplies them (the values stock reports on this unit).
+const CAMERA_RANGES: [(&str, [u64; 2]); 2] = [("isp_range_exp_us", [30, 1_000_000]), ("isp_range_gain", [0, 400])];
+
+/// The line to deliver in place of stock's `get_setting` reply with the camera ranges it lacks added; None if the line is not a
+/// successful `get_setting` reply with an object result, or has nothing missing. Members stock did report are never changed.
+pub fn fill_camera_settings_line(line: &str) -> Option<String> {
+    let mut v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
+    if v.get("method").and_then(Value::as_str) != Some("get_setting") || v.get("code").and_then(Value::as_i64) != Some(0) {
+        return None;
+    }
+    let result = v.get_mut("result")?.as_object_mut()?;
+    let mut added = false;
+    for (name, range) in CAMERA_RANGES {
+        if !result.contains_key(name) {
+            result.insert(name.to_owned(), json!(range));
+            added = true;
+        }
+    }
+    if added { serde_json::to_string(&v).ok() } else { None }
+}

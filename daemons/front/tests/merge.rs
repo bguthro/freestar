@@ -46,3 +46,43 @@ fn an_empty_daemon_state_drops_a_member_and_adds_none() {
     let err = json!({"jsonrpc": "2.0", "method": "get_view_state", "error": "x", "code": 207, "id": 1});
     assert_eq!(merge_view_state(err.clone(), Some(json!({"a": 1})), Some(json!({"b": 1}))), err);
 }
+
+// The camera ranges stock leaves out of `get_setting` while it has no camera (the hand-over).
+use freestar_front::backend::fill_camera_settings_line;
+
+fn setting(extra: serde_json::Value) -> String {
+    let mut result = json!({"lang": "en", "isp_range_exp_us_scenery": [30, 1000000]});
+    result.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    json!({"jsonrpc": "2.0", "method": "get_setting", "result": result, "code": 0, "id": 5}).to_string()
+}
+
+#[test]
+fn the_missing_camera_ranges_are_added_to_get_setting() {
+    let out: serde_json::Value = serde_json::from_str(&fill_camera_settings_line(&setting(json!({}))).unwrap()).unwrap();
+    assert_eq!(out["result"]["isp_range_exp_us"], json!([30, 1000000]));
+    assert_eq!(out["result"]["isp_range_gain"], json!([0, 400]));
+    assert_eq!(out["result"]["lang"], "en");
+    assert_eq!(out["id"], 5);
+}
+
+#[test]
+fn ranges_stock_did_report_are_left_alone() {
+    let line = setting(json!({"isp_range_exp_us": [1, 2], "isp_range_gain": [3, 4]}));
+    assert_eq!(fill_camera_settings_line(&line), None, "nothing to add");
+    let part = setting(json!({"isp_range_gain": [3, 4]}));
+    let out: serde_json::Value = serde_json::from_str(&fill_camera_settings_line(&part).unwrap()).unwrap();
+    assert_eq!((out["result"]["isp_range_gain"].clone(), out["result"]["isp_range_exp_us"].clone()), (json!([3, 4]), json!([30, 1000000])));
+}
+
+#[test]
+fn other_lines_pass_through_unchanged() {
+    for line in [
+        r#"{"method":"get_view_state","result":{"a":1},"code":0,"id":1}"#.to_string(),
+        r#"{"method":"get_setting","error":"x","code":103,"id":1}"#.to_string(),
+        r#"{"method":"get_setting","result":"not an object","code":0,"id":1}"#.to_string(),
+        r#"{"Event":"Setting","stack":{}}"#.to_string(),
+        "not json".to_string(),
+    ] {
+        assert_eq!(fill_camera_settings_line(&line), None, "{line}");
+    }
+}

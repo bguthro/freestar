@@ -87,6 +87,9 @@ fn echo(s: TcpStream, closed: Sender<()>, log: Log) {
         if method == "get_view_state" {
             reply["result"] = json!({"Compass": {"x": 1}, "View": {"state": "stock"}, "Stack": {"state": "stock"}});
         }
+        if method == "get_setting" {
+            reply["result"] = json!({"lang": "en", "isp_range_exp_us_scenery": [30, 1000000]});
+        }
         let mode = v["params"].as_object().and_then(|p| p.values().find_map(Value::as_str)).unwrap_or_default();
         let reject = json!({"jsonrpc": "2.0", "method": method, "error": "invalid value", "code": 209, "id": v["id"]});
         let delay = match mode {
@@ -1444,4 +1447,26 @@ fn camera_events_delivered_by_the_hand_over_are_recorded_as_imager_lines() {
     assert_eq!(got["Event"], "Exposure");
     let recs = records(&dir, 1);
     assert!(has(&recs, "imager", |m| m["marker"] == 77), "{recs:?}");
+}
+
+#[test]
+fn with_the_hand_over_on_get_setting_has_the_camera_ranges_stock_lacks() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 4, "get_setting");
+    assert_eq!(r["id"], 4);
+    assert_eq!((r["result"]["isp_range_exp_us"].clone(), r["result"]["isp_range_gain"].clone()), (json!([30, 1000000]), json!([0, 400])));
+    assert_eq!(r["result"]["lang"], "en", "the rest is stock's");
+}
+
+#[test]
+fn without_the_hand_over_get_setting_is_stocks_alone() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, false));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 4, "get_setting");
+    assert!(r["result"].get("isp_range_exp_us").is_none() && r["result"].get("isp_range_gain").is_none(), "{r}");
 }
