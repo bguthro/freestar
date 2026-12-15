@@ -50,7 +50,7 @@ fn ends_continuous_capture(event: &Value) -> bool {
 
 /// One pass: drain both daemons and broadcast what they had. Returns the number of events sent.
 /// When the stack daemon reports the end of a continuous capture, the live view is started again, as stock does (its
-/// `ContinuousExposure working` follows the terminal `Stack` event); the reply is dropped and the view's own events reach the clients.
+/// `ContinuousExposure working` follows the terminal `Stack` event); the events in its reply are broadcast after the terminal one.
 pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Hub) -> usize {
     let mut sent = 0;
     for socket in [stack, view] {
@@ -61,7 +61,12 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Hub) -> usize {
             hub.broadcast(&line);
             sent += 1;
             if socket == stack && ends_continuous_capture(event) {
-                let _ = call(view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), CALL_TIMEOUT);
+                // The view daemon hands the new view's first events back in the reply, not in its queue.
+                let started = call(view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), CALL_TIMEOUT);
+                for line in started.iter().filter_map(|r| r.get("events")?.as_array()).flatten().filter_map(event_line) {
+                    hub.broadcast(&line);
+                    sent += 1;
+                }
             }
         }
     }
@@ -143,24 +148,49 @@ mod tests {
                 let _ = BufReader::new(&conn).read_line(&mut line);
                 let req: Value = serde_json::from_str(line.trim()).unwrap();
                 let method = req["method"].as_str().unwrap().to_string();
+                let method_is_start = method == "iscope_start_view";
                 let result = if method == "poll_events" { once.take().unwrap_or(json!([])) } else { s2.lock().unwrap().push(method); json!(0) };
-                let _ = writeln!(&conn, "{}", json!({"id": 0, "result": result, "code": 0}));
+                let _ = writeln!(&conn, "{}", json!({"id": 0, "result": result, "code": 0, "events": if method_is_start { json!([{"Event": "ContinuousExposure", "state": "working", "route": ["View"]}]) } else { json!([]) }}));
             }
         });
         seen
     }
 
+    struct Collect(Mutex<Vec<String>>);
+    impl Listener for Collect {
+        fn deliver(&self, line: &str) -> bool {
+            self.0.lock().unwrap().push(line.to_string());
+            true
+        }
+    }
+
     fn pump_with_stack_events(events: Value) -> Vec<String> {
+        pump_collecting(events).0
+    }
+
+    /// The view daemon's methods asked of it, and the lines the clients were given.
+    fn pump_collecting(events: Value) -> (Vec<String>, Vec<String>) {
         let dir = std::env::temp_dir().join(format!("front-ev-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (stack, view) = (dir.join("stack.sock"), dir.join("view.sock"));
         let _stack_seen = fake_daemon(&stack, events);
         let view_seen = fake_daemon(&view, json!([]));
-        pump_once(&stack, &view, &Hub::default());
+        let (hub, client) = (Hub::default(), Arc::new(Collect(Mutex::new(Vec::new()))));
+        let listener: Arc<dyn Listener> = client.clone();
+        hub.add(Arc::downgrade(&listener));
+        pump_once(&stack, &view, &hub);
         let seen = view_seen.lock().unwrap().clone();
         let _ = std::fs::remove_dir_all(&dir);
-        seen
+        let lines = client.0.lock().unwrap().clone();
+        (seen, lines)
+    }
+
+    #[test]
+    fn the_restarted_views_events_reach_the_clients_after_the_terminal_stack_event() {
+        let (_, lines) = pump_collecting(json!([{"Event": "Stack", "state": "fail", "cont_capt_frame": 5, "route": ["View"]}]));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].contains("\"Stack\"") && lines[1].contains("ContinuousExposure"), "{lines:?}");
     }
 
     #[test]
