@@ -10,6 +10,20 @@ has no matching master (about 45 s, `DarkLibrary` events), reopens the wheel and
 (`docs/validation/continuous-capture-on-stock.md`). So frames are stacked uncalibrated when no master exists, and the app sees none
 of the wheel, dark or focus progress.
 
+## What stock does (recorded on the unit 2026-12-15, stock mode, recorder on, arm open)
+
+Two cases, from two continuous captures of 5 frames at 10 s:
+
+| Case | Events before `Stack working` |
+|---|---|
+| A matching master exists | `ContinuousExposure` cancel, `View` working, `Initialise` working, `WheelMove` (close, open), `AutoFocus` (a sweep of `FocuserMove` and `Exposure`, ending `fail` with no stars), `Initialise` complete |
+| No matching master (the 10 s folder moved aside) | `ContinuousExposure` cancel, `View` working, `DarkLibrary` working, `WheelMove` close, `DarkLibrary` working with `percent` 1 to 100 (about 100 events, `lapse_ms` to about 57 s), `WheelMove` open, `DarkLibrary` complete (`lapse_ms` about 59.5 s). **No `Initialise` and no auto-focus.** |
+
+The new master stock wrote: `MasterDark_5_10.0s_20.4C_<stamp>.fit`, `STACKCNT` 5, `EXPTIME` 10, `GAIN` 80. So stock's dark is 5 frames
+at the stack's exposure, gain 80 (what the earlier version of this note inferred from older masters). The `DarkLibrary` events carry
+`lapse_ms` and `percent`, route `["View"]`. The old note in `continuous-capture-on-stock.md` (a `DarkLibrary` run inside `Initialise`)
+was one observation; this is the second, and shows the two cases above. The library was restored afterwards with stock's new master kept.
+
 ## Goals
 
 - A continuous capture with no matching master takes one, with the wheel closed, then reopens the wheel, then focuses, then stacks.
@@ -29,9 +43,9 @@ The wheel is stock's (4700), the camera jobs are stackd's. Only the front sees b
 
 1. Ask stackd whether a master matches (`get_dark_files` already reads the library; add a `dark_match {exposure_ms}` query that
    uses `darks::pick`).
-2. No match: `set_wheel_position [0]` to stock, `start_create_dark` on stackd (same exposure, count 5, as the app's own dark run),
+2. No match (stock: this replaces `Initialise` and the auto-focus, see above): `set_wheel_position [0]` to stock, `start_create_dark` on stackd (same exposure, count 5, as the app's own dark run),
    relay its `DarkLibrary` events, wait for `complete`, `set_wheel_position [1]`.
-3. `start_auto_focuse` on stackd (the focus job exists); relay its events; a `fail` (stock: 279 no star) does not stop the stack.
+3. A match: stock runs `Initialise` with the wheel close and open and an auto-focus; run `start_auto_focuse` on stackd (the focus job exists), relay its events; a `fail` (stock: 279 no star) does not stop the stack.
 4. Then the existing stack start.
 
 A cancel (`iscope_stop_view`) at any point stops the running job and reopens the wheel. The wheel is always reopened on every exit
@@ -49,14 +63,14 @@ C. Skip the dark, only fix the events: keeps frames uncalibrated. Rejected.
   `STACKCNT` 5, `EXPTIME` 10, `GAIN` 80, and the first run's `DarkLibrary` events lasted about 45 s, which is five 10 s frames. The
   masters do not say whether stock's `Initialise` or the app's dark button made them, so the on-unit test confirms it by counting the
   `DarkLibrary` frames of a real stock `Initialise` (no master present).
-- Always run auto-focus (stock does).
+- Auto-focus only in the master-present case (that is what stock does).
 - A failure of the dark (not the wheel) logs a warning and the stack goes on uncalibrated; a failed wheel close or reopen stops
   with `Stack` fail and the wheel reopened.
 
-## Open facts to settle on the unit first
+## Open facts
 
-Stock's event sequence with a matching master present (wheel moves or not, `AutoFocus` always?). To be read from a recorded stock
-run (recorder on, stock mode), not guessed.
+None that block the build. Not recorded: the `Initialise` and `AutoFocus` event fields in full (names and states are in the table; the
+build reads the field values from the stock `AutoFocus` events it already mirrors in `start_auto_focuse`).
 
 ## Tests
 
