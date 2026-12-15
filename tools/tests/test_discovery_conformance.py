@@ -12,6 +12,8 @@ import time
 from pathlib import Path
 
 import pytest
+
+from tests.udp_ready import wait_until_bound
 import yaml
 from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
@@ -64,7 +66,7 @@ def run_and_scan(binary, tmp, payload, xml="<setting2><imager></imager></setting
                           "--tcp", str(tmp / "tcp"), "--tcp6", str(tmp / "tcp6"), "--device-tree", str(tmp / "dt"),
                           "--models", str(tmp / "models.json")], stderr=subprocess.DEVNULL)
     try:
-        time.sleep(0.4)
+        wait_until_bound(port)
         c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         c.settimeout(1.0)
         c.sendto(payload, ("127.0.0.1", port))

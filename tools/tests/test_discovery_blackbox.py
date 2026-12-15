@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.udp_ready import wait_until_bound
+
 REPO = Path(__file__).resolve().parent.parent.parent
 CRATE = REPO / "daemons" / "discovery"
 MODELS = REPO / "os" / "overlay" / "usr" / "lib" / "freestar" / "models.json"
@@ -53,7 +55,11 @@ def start(binary, tmp, board="ZWO SeeStar Board V0.1 (Rockchip-RV1126-Linux)\0",
          "--bssid", str(tmp / "mac"), "--settings", str(tmp / "xml"), "--tcp", str(tmp / "tcp"),
          "--tcp6", str(tmp / "tcp6"), "--device-tree", str(tmp / "dt"), "--models", str(tmp / "models.json")],
         stderr=subprocess.DEVNULL)
-    time.sleep(0.4)
+    try:
+        wait_until_bound(port)
+    except TimeoutError:
+        stop(p)
+        raise
     return p, port
 
 

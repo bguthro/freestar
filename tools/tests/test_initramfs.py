@@ -124,7 +124,12 @@ def make_tree(tmp_path, *, armed=False, p5=True, freestar=True, current="v1", sq
     return s
 
 
-def run(tmp_path, sysroot, fail="", rebooted=False):
+# The limit only catches a hung script: init and shutdown start many processes, so how long a run takes depends on how busy the machine
+# is (20 s failed 14 of 40 tests on a loaded one).
+RUN_LIMIT = 120
+
+
+def run(tmp_path, sysroot, fail="", rebooted=False, timeout=RUN_LIMIT):
     bin_ = tmp_path / "bin"
     bin_.mkdir(exist_ok=True)
     for name, body in FAKES.items():
@@ -133,7 +138,7 @@ def run(tmp_path, sysroot, fail="", rebooted=False):
     calls = tmp_path / "calls"
     env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", SYSROOT=str(sysroot),
                CALLS=str(calls), FAKE_FAIL=fail)
-    r = subprocess.run(["sh", str(INIT)], env=env, capture_output=True, text=True, timeout=20)
+    r = subprocess.run(["sh", str(INIT)], env=env, capture_output=True, text=True, timeout=timeout)
     if rebooted:
         assert r.returncode != 0, "init did not stop at reboot"
     else:
@@ -454,7 +459,7 @@ def test_shutdown_unmounts_p6_then_acts(tmp_path, verb, act):
         os.chmod(bin_ / n, 0o755)
     calls_f = tmp_path / "calls"
     env = dict(os.environ, PATH=f"{bin_}:{os.environ['PATH']}", SYSROOT=str(s), CALLS=str(calls_f))
-    r = subprocess.run(["sh", str(SHUTDOWN), verb], env=env, capture_output=True, text=True, timeout=20)
+    r = subprocess.run(["sh", str(SHUTDOWN), verb], env=env, capture_output=True, text=True, timeout=RUN_LIMIT)
     assert r.returncode == 0, r.stderr
     calls = calls_f.read_text().splitlines()
     um = [c for c in calls if c.startswith("umount ") and not c.startswith("umount -l")]
@@ -475,6 +480,7 @@ def test_init_gives_up_waiting_for_rootfs(tmp_path):
     s = make_tree(tmp_path, enabled=True)
     (s / "sys" / "class" / "block" / "mmcblk0p6").joinpath("uevent").write_text(
         "DEVNAME=mmcblk0p6\nPARTNAME=other\n")
-    calls, log = run(tmp_path, s)
+    # 600 passes of a loop that starts a process each: the slowest test here by far
+    calls, log = run(tmp_path, s, timeout=300)
     assert "FATAL no rootfs partition" in log
     assert not any(c.startswith("switch_root") for c in calls)
