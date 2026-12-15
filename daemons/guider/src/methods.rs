@@ -444,6 +444,8 @@ impl Handler for Guider {
                 let on = match &req.params {
                     Value::Array(a) => a.first().and_then(|v| v.as_bool()),
                     Value::Bool(b) => Some(*b),
+                    // the app's own form
+                    Value::Object(o) => o.get("tracking").and_then(|v| v.as_bool()),
                     _ => None,
                 }
                 .ok_or((106, "expected bool param".to_string()))?;

@@ -193,3 +193,4 @@ Not seen: stock with the arm already open (the guider reads the altitude first a
   (`methods_tests.rs`, `joystick_requests_become_the_commands_the_stock_guider_wrote`).
 - After a long hold the app sent about 100 pairs of `:Qe#` `:Qn#` in one second: not understood, not reproduced.
 
+`scope_set_track_state` also arrives from the app (release 407 run, 2026-12-14) as an object, `{"tracking": true}`, not the `[true]` the stock imager sends the guider. The guider took only the array form and answered 106, and the app's continuous-capture start gave up. Both forms are accepted now; the answer to the object form on a stock boot was not observed.

@@ -360,6 +360,18 @@ fn track_off_sends_td_and_a_manual_scopetrack_event_before_the_reply() {
     assert_eq!(*log.lock().unwrap(), vec![":Td#"]);
 }
 
+#[test]
+fn track_state_also_takes_the_apps_object_form() {
+    // Seen on the unit (release 407): the app sends {"tracking": true}; the guider answered 106 and the app gave up.
+    let (m, log) = scripted(&[(":Td#", &["1"])]);
+    let g = Guider::new(m, "Seestar S50");
+    let (hub, _c) = hub_with_listener();
+    assert_eq!(g.call(&req_p("scope_set_track_state", json!({"tracking": false})), &hub).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":Td#"]);
+    assert_eq!(call(&g, "scope_set_track_state", json!({"tracking": "yes"})).unwrap_err().0, 106);
+    assert_eq!(call(&g, "scope_set_track_state", json!({"other": true})).unwrap_err().0, 106);
+}
+
 fn req_p(method: &str, params: serde_json::Value) -> Request {
     Request { method: method.into(), id: json!(1), params }
 }
