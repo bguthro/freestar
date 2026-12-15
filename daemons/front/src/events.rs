@@ -5,6 +5,7 @@
 use crate::backend::{call, event_line, CALL_TIMEOUT};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -15,12 +16,18 @@ pub(crate) trait Listener: Send + Sync {
 
 /// The clients to tell. Holds them weakly, so a closed client is dropped from the list by the next event.
 #[derive(Default)]
-pub(crate) struct Hub(Mutex<Vec<Weak<dyn Listener>>>);
+pub(crate) struct Hub {
+    clients: Mutex<Vec<Weak<dyn Listener>>>,
+    /// A live view restart is under way (one at a time).
+    restarting: AtomicBool,
+    /// How many times a client has stopped the live view (a restart that began before the latest stop must not leave it running).
+    stops: AtomicU64,
+}
 
 impl Hub {
     /// Adds a client, dropping the ones that are gone: with the hand-over off nothing is broadcast, and reconnecting clients must not pile up.
     pub(crate) fn add(&self, l: Weak<dyn Listener>) {
-        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         g.retain(|w| w.strong_count() > 0);
         g.push(l);
     }
@@ -28,16 +35,21 @@ impl Hub {
     /// Sends the line to every live client; the count of clients left. The delivery happens outside the lock, so a client that has stopped
     /// reading (a write can wait up to 30 s) holds up neither another client joining nor the next event for the others.
     pub(crate) fn broadcast(&self, line: &str) -> usize {
-        let snapshot: Vec<Weak<dyn Listener>> = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let snapshot: Vec<Weak<dyn Listener>> = self.clients.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let dead: Vec<Weak<dyn Listener>> = snapshot.into_iter().filter(|w| !w.upgrade().is_some_and(|l| l.deliver(line))).collect();
-        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         g.retain(|w| w.strong_count() > 0 && !dead.iter().any(|d| d.ptr_eq(w)));
         g.len()
     }
 
+    /// A request to stop the live view went to the view daemon (the app's, or the front's own before a stack).
+    pub(crate) fn view_stopped(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+    }
+
     #[cfg(test)]
     pub(crate) fn len(&self) -> usize {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).len()
+        self.clients.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 }
 
@@ -57,24 +69,49 @@ const RESTART_TRIES: usize = 10;
 const RESTART_TIMEOUT: Duration = Duration::from_secs(40);
 
 /// Starts the live view on a thread of its own (the pump keeps polling) and broadcasts the events its start reply carries: the view
-/// daemon hands the new view's first events back in the reply, not in its queue.
+/// daemon hands the new view's first events back in the reply, not in its queue. One restart at a time. Ends when the view started,
+/// when it is found already running (203: someone else started it), after `RESTART_TRIES` refusals, or when a client stopped the view
+/// since it began: a start that was in flight then is stopped again and its events are not sent.
 fn restart_view(view: PathBuf, hub: Arc<Hub>) {
+    if hub.restarting.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let h = hub.clone();
     let work = move || {
+        let stops = h.stops.load(Ordering::SeqCst);
+        let cancelled = || h.stops.load(Ordering::SeqCst) != stops;
         let mut code = -1;
         for _ in 0..RESTART_TRIES {
+            if cancelled() {
+                break;
+            }
             let reply = call(&view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), RESTART_TIMEOUT);
             code = reply.as_ref().ok().and_then(|r| r.get("code")?.as_i64()).unwrap_or(-1);
             if code == 0 {
-                for line in reply.iter().filter_map(|r| r.get("events")?.as_array()).flatten().filter_map(event_line) {
-                    hub.broadcast(&line);
+                if cancelled() {
+                    let _ = call(&view, "iscope_stop_view", &json!({}), CALL_TIMEOUT);
+                } else {
+                    for line in reply.iter().filter_map(|r| r.get("events")?.as_array()).flatten().filter_map(event_line) {
+                        h.broadcast(&line);
+                    }
                 }
-                return;
+                break;
+            }
+            if code == 203 {
+                break;
             }
             std::thread::sleep(RESTART_EVERY);
+            if cancelled() {
+                break;
+            }
         }
-        crate::warn_once("view-restart", &format!("the live view did not start again after a continuous capture (last code {code})"));
+        if code != 0 && code != 203 && !cancelled() {
+            crate::warn_once("view-restart", &format!("the live view did not start again after a continuous capture (last code {code})"));
+        }
+        h.restarting.store(false, Ordering::SeqCst);
     };
     if let Err(e) = std::thread::Builder::new().name("front-view-restart".into()).spawn(work) {
+        hub.restarting.store(false, Ordering::SeqCst);
         crate::warn_once("view-restart", &format!("no thread to start the live view again: {e}"));
     }
 }
@@ -162,31 +199,39 @@ mod tests {
         assert_eq!(hub.len(), 1);
     }
 
-    /// A fake daemon on a Unix socket: answers `poll_events` with `events` once (then none) and records each other method it is asked.
-    fn fake_daemon(path: &Path, events: Value) -> Arc<Mutex<Vec<String>>> {
-        fake_daemon_refusing(path, events, 0)
+    /// How the fake view daemon answers `iscope_start_view`: 207 (no events) `refusals` times, or `always` as the code every time (with
+    /// no events), then it starts; each answer waits `delay` first.
+    #[derive(Clone, Default)]
+    struct ViewBehaviour {
+        refusals: usize,
+        always: Option<i64>,
+        delay: Duration,
     }
 
-    /// As `fake_daemon`, but `iscope_start_view` answers 207 (no events) that many times before it starts.
-    fn fake_daemon_refusing(path: &Path, events: Value, refusals: usize) -> Arc<Mutex<Vec<String>>> {
+    /// A fake daemon on a Unix socket: answers `poll_events` with `events` once (then none) and records each other method it is asked.
+    fn fake_daemon(path: &Path, events: Value, b: ViewBehaviour) -> Arc<Mutex<Vec<String>>> {
         use std::io::{BufRead, BufReader, Write};
         let l = std::os::unix::net::UnixListener::bind(path).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let (s2, mut once, mut refusals) = (seen.clone(), Some(events), refusals);
+        let (s2, mut once, mut refusals) = (seen.clone(), Some(events), b.refusals);
         std::thread::spawn(move || {
             for conn in l.incoming().flatten() {
                 let mut line = String::new();
                 let _ = BufReader::new(&conn).read_line(&mut line);
                 let req: Value = serde_json::from_str(line.trim()).unwrap();
                 let method = req["method"].as_str().unwrap().to_string();
-                let method_is_start = method == "iscope_start_view";
+                let is_start = method == "iscope_start_view";
                 let result = if method == "poll_events" { once.take().unwrap_or(json!([])) } else { s2.lock().unwrap().push(method); json!(0) };
-                if method_is_start && refusals > 0 {
-                    refusals -= 1;
-                    let _ = writeln!(&conn, "{}", json!({"id": 0, "code": 207, "events": []}));
-                    continue;
+                if is_start {
+                    std::thread::sleep(b.delay);
+                    let code = if let Some(c) = b.always { c } else if refusals > 0 { refusals -= 1; 207 } else { 0 };
+                    if code != 0 {
+                        let _ = writeln!(&conn, "{}", json!({"id": 0, "code": code, "events": []}));
+                        continue;
+                    }
                 }
-                let _ = writeln!(&conn, "{}", json!({"id": 0, "result": result, "code": 0, "events": if method_is_start { json!([{"Event": "ContinuousExposure", "state": "working", "route": ["View"]}]) } else { json!([]) }}));
+                let events = if is_start { json!([{"Event": "ContinuousExposure", "state": "working", "route": ["View"]}]) } else { json!([]) };
+                let _ = writeln!(&conn, "{}", json!({"id": 0, "result": result, "code": 0, "events": events}));
             }
         });
         seen
@@ -200,39 +245,47 @@ mod tests {
         }
     }
 
-    fn pump_with_stack_events(events: Value) -> Vec<String> {
-        // lines the clients get: the events themselves, plus one for each restart that works
-        let n = events.as_array().map_or(0, |a| a.len());
-        let restarts = events.as_array().map_or(0, |a| a.iter().filter(|e| ends_continuous_capture(e)).count());
-        pump_collecting(events, 0, n + restarts).0
+    const FAIL: &str = r#"{"Event": "Stack", "state": "fail", "cont_capt_frame": 5, "route": ["View"]}"#;
+
+    fn fail_event() -> Value {
+        serde_json::from_str(FAIL).unwrap()
     }
 
-    /// The view daemon's methods asked of it, and the lines the clients were given.
-    fn pump_collecting(events: Value, refusals: usize, expect_lines: usize) -> (Vec<String>, Vec<String>) {
+    /// Pumps once with the stack daemon reporting `events`; `after` runs right after the pump returns (the restart is on its own thread);
+    /// then waits for `expect_lines` lines to reach the client (or 6 s) and `settle` more. Returns the view daemon's asks and the lines.
+    fn pump_collecting(events: Value, b: ViewBehaviour, expect_lines: usize, settle: Duration, after: impl FnOnce(&Hub)) -> (Vec<String>, Vec<String>) {
         let dir = std::env::temp_dir().join(format!("front-ev-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (stack, view) = (dir.join("stack.sock"), dir.join("view.sock"));
-        let _stack_seen = fake_daemon(&stack, events);
-        let view_seen = fake_daemon_refusing(&view, json!([]), refusals);
+        let _stack_seen = fake_daemon(&stack, events, ViewBehaviour::default());
+        let view_seen = fake_daemon(&view, json!([]), b);
         let (hub, client) = (Arc::new(Hub::default()), Arc::new(Collect(Mutex::new(Vec::new()))));
         let listener: Arc<dyn Listener> = client.clone();
         hub.add(Arc::downgrade(&listener));
         pump_once(&stack, &view, &hub);
-        // the restart runs on its own thread: wait for the view to have been asked and the clients told, or give up
+        after(&hub);
         let t0 = Instant::now();
         while t0.elapsed() < Duration::from_secs(6) && client.0.lock().unwrap().len() < expect_lines {
             std::thread::sleep(Duration::from_millis(50));
         }
+        std::thread::sleep(settle);
         let seen = view_seen.lock().unwrap().clone();
         let _ = std::fs::remove_dir_all(&dir);
         let lines = client.0.lock().unwrap().clone();
         (seen, lines)
     }
 
+    fn pump_with_stack_events(events: Value) -> Vec<String> {
+        // lines the clients get: the events themselves, plus one for each restart that works
+        let n = events.as_array().map_or(0, |a| a.len());
+        let restarts = events.as_array().map_or(0, |a| a.iter().filter(|e| ends_continuous_capture(e)).count());
+        pump_collecting(events, ViewBehaviour::default(), n + restarts.min(1), Duration::ZERO, |_| {}).0
+    }
+
     #[test]
     fn the_restarted_views_events_reach_the_clients_after_the_terminal_stack_event() {
-        let (_, lines) = pump_collecting(json!([{"Event": "Stack", "state": "fail", "cont_capt_frame": 5, "route": ["View"]}]), 0, 2);
+        let (_, lines) = pump_collecting(json!([fail_event()]), ViewBehaviour::default(), 2, Duration::ZERO, |_| {});
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(lines[0].contains("\"Stack\"") && lines[1].contains("ContinuousExposure"), "{lines:?}");
     }
@@ -258,9 +311,33 @@ mod tests {
 
     #[test]
     fn the_view_restart_is_retried_while_the_camera_is_still_closing() {
-        let (asked, lines) = pump_collecting(json!([{"Event": "Stack", "state": "fail", "cont_capt_frame": 5, "route": ["View"]}]), 2, 2);
+        let b = ViewBehaviour { refusals: 2, ..Default::default() };
+        let (asked, lines) = pump_collecting(json!([fail_event()]), b, 2, Duration::ZERO, |_| {});
         assert_eq!(asked, vec!["iscope_start_view"; 3], "two refused asks, then the one that started it");
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(lines[1].contains("ContinuousExposure"), "{lines:?}");
+    }
+
+    #[test]
+    fn a_view_that_is_already_running_ends_the_restart_at_once() {
+        let b = ViewBehaviour { always: Some(203), ..Default::default() };
+        let (asked, lines) = pump_collecting(json!([fail_event()]), b, 99, Duration::from_millis(1500), |_| {});
+        assert_eq!(asked, vec!["iscope_start_view"], "203 is not retried");
+        assert_eq!(lines.len(), 1, "only the Stack event: {lines:?}");
+    }
+
+    #[test]
+    fn two_terminal_events_in_one_pass_start_the_view_once() {
+        let b = ViewBehaviour { delay: Duration::from_millis(300), ..Default::default() };
+        let (asked, _) = pump_collecting(json!([fail_event(), fail_event()]), b, 3, Duration::from_millis(1000), |_| {});
+        assert_eq!(asked, vec!["iscope_start_view"], "{asked:?}");
+    }
+
+    #[test]
+    fn a_stop_of_the_view_while_the_restart_is_in_flight_stops_it_again_and_tells_no_one() {
+        let b = ViewBehaviour { delay: Duration::from_millis(400), ..Default::default() };
+        let (asked, lines) = pump_collecting(json!([fail_event()]), b, 99, Duration::from_millis(1500), |hub| hub.view_stopped());
+        assert_eq!(asked, vec!["iscope_start_view", "iscope_stop_view"], "{asked:?}");
+        assert_eq!(lines.len(), 1, "only the Stack event: {lines:?}");
     }
 }

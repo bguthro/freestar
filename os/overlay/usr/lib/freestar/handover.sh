@@ -8,7 +8,7 @@
 #   handover.sh record on|off|status
 #                        Debug only: the front records the decrypted app session, bodies included, to a private file under
 #                        /home/pi/freestar/recordings while the flag exists at its start. on and off restart the front (connected
-#                        clients are dropped); a Freestar boot only. docs/superpowers/specs/2026-12-15-app-session-recorder-design.md
+#                        clients are dropped); a Freestar boot only. The flag is under /run, so a reboot ends the recording. docs/superpowers/specs/2026-12-15-app-session-recorder-design.md
 # Run by units, not by hand:
 #   handover.sh start    freestar-handover.service, at boot while the flag exists and the release is confirmed.
 #   handover.sh claim    freestar-camerad.service, before it starts: stop the stock world, which holds the camera, unless the flag
@@ -20,7 +20,7 @@
 # bad release does. At boot an unconfirmed release drops the flag instead and the stock world gets its camera back.
 set -u
 FLAG=${HANDOVER_FLAG:-/home/pi/freestar/camera-handover}
-RECORD_FLAG=${RECORD_FLAG:-/home/pi/freestar/record-session}
+RECORD_FLAG=${RECORD_FLAG:-/run/freestar/record-session}
 ENABLED=${ENABLED:-/home/pi/freestar/enabled}
 PENDING=${PENDING:-/run/freestar/system/pending}
 STOCK=freestar-stock-world.service

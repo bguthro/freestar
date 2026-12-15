@@ -183,6 +183,7 @@ struct Shared {
     camera_cv: std::sync::Condvar,
     camera_worker: std::sync::atomic::AtomicBool,
     camera_timeout: Duration,
+    hub: Arc<Hub>,
     recorder: Option<Arc<crate::recorder::Recorder>>,
     client_no: u64,
 }
@@ -307,6 +308,10 @@ impl Shared {
                     q = self.camera_cv.wait(q).unwrap_or_else(|e| e.into_inner());
                 }
             };
+            // a stop of the live view, the app's or the front's own before a stack, cancels a restart of it that is still under way
+            if !job.2.is_empty() || job.1.iter().any(|(_, r)| r.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view")) {
+                self.hub.view_stopped();
+            }
             let lines = crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some());
             if !self.run(lines.into_iter().map(Act::Deliver).collect()) {
                 return;
@@ -400,6 +405,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         camera_cv: std::sync::Condvar::new(),
         camera_worker: std::sync::atomic::AtomicBool::new(false),
         camera_timeout: ctx.camera_timeout,
+        hub: ctx.hub.clone(),
         recorder: ctx.recorder.clone(),
         client_no: CLIENTS.fetch_add(1, Ordering::Relaxed) as u64,
     });

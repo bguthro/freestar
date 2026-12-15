@@ -68,7 +68,7 @@ pub const VIEW_SOCKET: &str = "/run/freestar/view.sock";
 pub const HANDOVER_FLAG: &str = "/home/pi/freestar/camera-handover";
 
 /// The debug recording of the session: its flag file and its directory (`handover.sh record`).
-pub const RECORD_FLAG: &str = "/home/pi/freestar/record-session";
+pub const RECORD_FLAG: &str = "/run/freestar/record-session";
 pub const RECORD_DIR: &str = "/home/pi/freestar/recordings";
 
 /// The most clients the front will serve at once, whatever the file says.

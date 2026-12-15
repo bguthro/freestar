@@ -100,7 +100,7 @@ fn the_camera_hand_over_paths_have_defaults_and_can_be_set() {
 #[test]
 fn the_recording_flag_and_directory_default_and_can_be_set() {
     let d = Config::default();
-    assert_eq!((d.record_flag.clone(), d.record_dir.clone()), (PathBuf::from("/home/pi/freestar/record-session"), PathBuf::from("/home/pi/freestar/recordings")));
+    assert_eq!((d.record_flag.clone(), d.record_dir.clone()), (PathBuf::from("/run/freestar/record-session"), PathBuf::from("/home/pi/freestar/recordings")));
     let c = with(r#"{"record_flag":"/x/f","record_dir":"/x/d"}"#);
     assert_eq!((c.record_flag, c.record_dir), (PathBuf::from("/x/f"), PathBuf::from("/x/d")));
     assert_eq!(with(r#"{"record_flag":"f","record_dir":"d"}"#), d);

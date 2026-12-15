@@ -23,7 +23,7 @@ then validates a release without the owner at the app.
 
 ## Constraints (this is a carve-out from "don't log request or reply bodies")
 - Bodies contain the owner's site (`set_user_location`, `pi_set_time`). So: the recording is written only while the flag file
-  `/home/pi/freestar/record-session` exists, to one file per front run under `/home/pi/freestar/recordings/`, mode 0600. Never to
+  `/run/freestar/record-session` exists (a tmpfs: a reboot clears it, so recording never outlives a boot; owner's decision 2026-12-15), to one file per front run under `/home/pi/freestar/recordings/`, mode 0600. Never to
   journald or the front's log. Copies to the Mac go in the session scratchpad or a private folder outside the repo, and are deleted after.
 - Nothing recorded is committed. A fixture for a repo test is scrubbed first (site fields and long decimals masked), a separate step.
 - The front's log still carries no bodies; the recorder is a separate file sink.
