@@ -66,6 +66,9 @@ const FOCUS_STEP: i64 = 40;
 const FOCUS_EXPOSURE_MS: u64 = 500;
 
 /// Where the mount points, degrees of date, if it can say.
+/// The frame count of a continuous capture, if the app has asked for one.
+type CaptureMode = Arc<dyn Fn() -> Option<u32> + Send + Sync>;
+
 type MountHint = Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>;
 
 pub struct StackService {
@@ -78,6 +81,8 @@ pub struct StackService {
     busy: Arc<Mutex<()>>,
     /// Where the mount points (degrees, of date), for a start that carries no `ra_dec`.
     mount_hint: Option<MountHint>,
+    /// The frame count of the app's continuous capture (stock's `stack.capt_num` while `stack.cont_capt` is on); None: stack until stopped.
+    capture_mode: Option<CaptureMode>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
     free_space: FreeSpace,
     focuser: Option<FocuserOpener>,
@@ -149,6 +154,12 @@ fn sensor_temperature() -> Option<f64> {
 }
 
 impl StackService {
+    /// Reads the app's continuous-capture setting at each start: Some(n) stacks n frames and stops, in stock's events; None stacks until stopped.
+    pub fn with_capture_mode(mut self, f: impl Fn() -> Option<u32> + Send + Sync + 'static) -> StackService {
+        self.capture_mode = Some(Arc::new(f));
+        self
+    }
+
     /// Gives a start with no `ra_dec` the position the mount reports (degrees of date), as the hint; None from it means no hint.
     pub fn with_mount_hint(mut self, f: impl Fn() -> Option<(f64, f64)> + Send + Sync + 'static) -> StackService {
         self.mount_hint = Some(Arc::new(f));
@@ -203,7 +214,7 @@ impl StackService {
             failed: false,
             dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -278,6 +289,7 @@ impl StackService {
             // the app sent none: where the mount points (the app's stack start carries no coordinates)
             .or_else(|| self.mount_hint.as_ref().and_then(|f| f()))
             .map(|(ra, dec)| crate::epoch::to_j2000(ra, dec, now));
+        let cont: Option<u32> = self.capture_mode.as_ref().and_then(|f| f()).filter(|n| *n > 0);
         let identity = params.get("register").and_then(Value::as_str) == Some("identity");
         {
             let s = self.shared.lock().unwrap();
@@ -311,7 +323,9 @@ impl StackService {
             s.started = Some(Instant::now());
             let ev = json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "frame_errcode": 0, "stacked_frame": s.live.stacked(),
                             "dropped_frame": s.live.dropped(), "can_annotate": false});
-            s.events.push(ev);
+            if cont.is_none() {
+                s.events.push(ev);
+            }
         }
         let sub_dir = self.album.join("MyWorks").join(format!("{target}_sub"));
         let (shared, solve) = (self.shared.clone(), self.solve.clone());
@@ -322,7 +336,12 @@ impl StackService {
         let busy = self.busy.clone();
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
+            let mut done_frames = 0u32;
             while !flag.load(Ordering::SeqCst) {
+                if cont.is_some() {
+                    let mut s = shared.lock().unwrap();
+                    s.events.push(json!({"Event": "Stack", "state": "working", "cont_capt_frame": done_frames + 1, "route": ["View"]}));
+                }
                 let waited = Instant::now();
                 let mut frame_span = tracer.as_ref().map(|t| t.root("frame"));
                 let mut capture_span = frame_span.as_ref().map(|f| f.child("capture"));
@@ -418,10 +437,43 @@ impl StackService {
                 let ev = json!({"Event": "Stack", "state": state, "lapse_ms": s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
                     "frame_errcode": 0, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
                     "dropped_reason": dropped_reason});
-                s.events.push(ev);
+                if cont.is_none() {
+                    s.events.push(ev);
+                }
+                if let Some(n) = cont {
+                    // Stock's continuous capture: a frame_complete per frame, and the run ends after the nth.
+                    done_frames += 1;
+                    let mut ev = json!({"Event": "Stack", "state": "frame_complete", "frame_type": "light", "stacked_frame": s.live.stacked(),
+                        "dropped_frame": s.live.dropped(), "total_frame": done_frames, "route": ["View"]});
+                    if dropped_reason.is_some() {
+                        ev["error"] = json!("stack error, too few stars");
+                        ev["code"] = json!(263);
+                    }
+                    s.events.push(ev);
+                    if done_frames >= n {
+                        let end = if s.live.stacked() == 0 {
+                            json!({"Event": "Stack", "state": "fail", "error": "stack error, too few stars", "code": 263, "cont_capt_frame": done_frames, "route": ["View"]})
+                        } else {
+                            json!({"Event": "Stack", "state": "complete", "cont_capt_frame": done_frames, "stacked_frame": s.live.stacked(),
+                                "dropped_frame": s.live.dropped(), "route": ["View"]})
+                        };
+                        s.events.push(end);
+                        s.working = false;
+                        break;
+                    }
+                }
             }
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
+        if cont.is_some() {
+            // stock initialises first (it also focuses and takes a dark, which this does not yet), then starts the frames
+            return Ok(vec![
+                json!({"Event": "Initialise", "state": "working", "lapse_ms": 0, "route": ["View"]}),
+                json!({"Event": "Initialise", "state": "complete", "route": ["View"]}),
+                json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "cont_capt_frame": 0, "route": ["View"]}),
+                json!({"Event": "Stack", "state": "start"}),
+            ]);
+        }
         Ok(vec![json!({"Event": "Stack", "state": "working", "lapse_ms": 0})])
     }
 

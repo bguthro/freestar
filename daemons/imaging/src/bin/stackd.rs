@@ -78,15 +78,15 @@ fn bind_control(control: &std::path::Path) -> Result<UnixListener, String> {
     Ok(listener)
 }
 
-/// Where the mount points, degrees of date, asked of the stock imager (its guider is the one that knows): RA comes in hours. None when
-/// the imager is not there, does not answer within `timeout`, or answers with an error. Never logs the reply.
-fn mount_position(addr: &str, timeout: Duration) -> Option<(f64, f64)> {
+/// Asks the stock imager one parameterless request and gives the `result` of its reply, skipping events that come first. None when the
+/// imager is not there, does not answer within `timeout`, or answers with a nonzero code. Never logs the reply.
+fn stock_result(addr: &str, method: &str, timeout: Duration) -> Option<serde_json::Value> {
     use std::io::{BufRead, BufReader, Write};
     let sock = addr.parse::<std::net::SocketAddr>().ok()?;
     let mut s = std::net::TcpStream::connect_timeout(&sock, timeout).ok()?;
     let end = std::time::Instant::now() + timeout;
     s.set_write_timeout(Some(timeout)).ok()?;
-    s.write_all(b"{\"id\":1,\"method\":\"scope_get_equ_coord\"}\r\n").ok()?;
+    s.write_all(format!("{{\"id\":1,\"method\":\"{method}\"}}\r\n").as_bytes()).ok()?;
     let mut r = BufReader::new(s);
     let mut line = String::new();
     loop {
@@ -100,14 +100,24 @@ fn mount_position(addr: &str, timeout: Duration) -> Option<(f64, f64)> {
             return None;
         }
         let v: serde_json::Value = serde_json::from_str(line.trim()).ok().unwrap_or_default();
-        if v.get("method").and_then(|m| m.as_str()) == Some("scope_get_equ_coord") {
-            if v.get("code").and_then(|c| c.as_i64()) != Some(0) {
-                return None;
-            }
-            let (ra, dec) = (v["result"]["ra"].as_f64()?, v["result"]["dec"].as_f64()?);
-            return Some((ra * 15.0, dec));
+        if v.get("method").and_then(|m| m.as_str()) == Some(method) {
+            return (v.get("code").and_then(|c| c.as_i64()) == Some(0)).then(|| v["result"].clone());
         }
     }
+}
+
+/// Where the mount points, degrees of date, asked of the stock imager (its guider is the one that knows): RA comes in hours.
+fn mount_position(addr: &str, timeout: Duration) -> Option<(f64, f64)> {
+    let v = stock_result(addr, "scope_get_equ_coord", timeout)?;
+    Some((v["ra"].as_f64()? * 15.0, v["dec"].as_f64()?))
+}
+
+/// The frame count of the app's continuous capture: stock's `stack.capt_num`, only while `stack.cont_capt` is on and the count is above 0.
+fn capture_mode(addr: &str, timeout: Duration) -> Option<u32> {
+    let v = stock_result(addr, "get_setting", timeout)?;
+    let stack = &v["stack"];
+    let n = stack["capt_num"].as_u64().filter(|n| *n > 0)?;
+    (stack["cont_capt"].as_bool() == Some(true)).then(|| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
 fn main() -> ExitCode {
@@ -166,7 +176,9 @@ fn main() -> ExitCode {
     })
     .with_focus_centre(|| freestar_imaging::focuser::factory_focal_pos(std::path::Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")))
     // The app's stack start carries no coordinates: the hint is where the mount points, asked of the stock imager.
-    .with_mount_hint(|| mount_position("127.0.0.1:4700", Duration::from_secs(2)));
+    .with_mount_hint(|| mount_position("127.0.0.1:4700", Duration::from_secs(2)))
+    // the app's continuous capture (a frame count) is a stock setting, read at each start
+    .with_capture_mode(|| capture_mode("127.0.0.1:4700", Duration::from_secs(2)));
     if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {
         service = service.with_tracer(tracer);
     }
@@ -310,5 +322,20 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(1));
         let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         assert_eq!(mount_position(&gone.to_string(), Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn the_capture_mode_is_the_frame_count_only_while_continuous_capture_is_on() {
+        let reply = |stack: &str| format!(r#"{{"jsonrpc":"2.0","method":"get_setting","result":{{"lang":"en","stack":{stack}}},"code":0,"id":1}}"#);
+        let on = fake_stock(vec![reply(r#"{"cont_capt":true,"capt_type":"cont_capt","capt_num":5}"#)]);
+        assert_eq!(capture_mode(&on.to_string(), Duration::from_secs(2)), Some(5));
+        let off = fake_stock(vec![reply(r#"{"cont_capt":false,"capt_type":"stack","capt_num":5}"#)]);
+        assert_eq!(capture_mode(&off.to_string(), Duration::from_secs(2)), None);
+        let unset = fake_stock(vec![reply(r#"{"capt_num":5}"#)]);
+        assert_eq!(capture_mode(&unset.to_string(), Duration::from_secs(2)), None, "no cont_capt key: not continuous");
+        let zero = fake_stock(vec![reply(r#"{"cont_capt":true,"capt_num":0}"#)]);
+        assert_eq!(capture_mode(&zero.to_string(), Duration::from_secs(2)), None);
+        let none = fake_stock(vec![r#"{"jsonrpc":"2.0","method":"get_setting","error":"fail","code":207,"id":1}"#.into()]);
+        assert_eq!(capture_mode(&none.to_string(), Duration::from_millis(300)), None);
     }
 }

@@ -697,3 +697,73 @@ fn the_apps_own_coordinates_win_over_the_mount_and_a_mount_that_cannot_say_gives
     assert!((0.3..0.7).contains(&(57.0 - ra)), "the request's ra_dec is used, not the mount's: {ra}");
     assert_eq!(hint_seen(None, json!({"restart": true, "target_name": "None", "exposure_ms": 10}), "no-hint"), None);
 }
+
+
+/// Every Stack/Initialise event the service sent until it stopped working, as (Event, state, cont_capt_frame or -1).
+fn run_continuous(solve: Solve, frames: u32, name: &str) -> (Vec<(String, String, i64)>, Vec<serde_json::Value>, StackService) {
+    let svc = StackService::new(album(name), camera(), solve).with_capture_mode(move || Some(frames));
+    let r = svc.call("iscope_start_stack", &json!({"restart": true, "exposure_ms": 10}), 1);
+    assert_eq!(r["code"], 0, "{r}");
+    let mut all: Vec<serde_json::Value> = r["events"].as_array().cloned().unwrap_or_default();
+    let t = Instant::now();
+    loop {
+        all.extend(svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone());
+        if svc.call("get_stack_state", &json!({}), 0)["result"]["state"] != "working" {
+            all.extend(svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone());
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "never finished: {all:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let seq = all.iter().map(|e| (e["Event"].as_str().unwrap_or("").to_string(), e["state"].as_str().unwrap_or("").to_string(), e["cont_capt_frame"].as_i64().unwrap_or(-1))).collect();
+    (seq, all, svc)
+}
+
+fn tup(e: &str, s: &str, n: i64) -> (String, String, i64) {
+    (e.to_string(), s.to_string(), n)
+}
+
+#[test]
+fn a_continuous_capture_of_n_frames_sends_stocks_events_and_stops_after_n() {
+    // Stock, indoors, 5 frames (docs/validation/continuous-capture-on-stock.md): Initialise, then per frame working n and frame_complete.
+    let unsolved: Solve = Box::new(|_, _| Err("no_match"));
+    let (seq, all, svc) = run_continuous(unsolved, 3, "cont-fail");
+    let want = vec![
+        tup("Initialise", "working", -1),
+        tup("Initialise", "complete", -1),
+        tup("Stack", "working", 0),
+        tup("Stack", "start", -1),
+        tup("Stack", "working", 1),
+        tup("Stack", "frame_complete", -1),
+        tup("Stack", "working", 2),
+        tup("Stack", "frame_complete", -1),
+        tup("Stack", "working", 3),
+        tup("Stack", "frame_complete", -1),
+        tup("Stack", "fail", 3),
+    ];
+    assert_eq!(seq, want, "{all:?}");
+    let done = all.iter().rfind(|e| e["state"] == "frame_complete").unwrap();
+    assert_eq!((done["frame_type"].clone(), done["total_frame"].clone(), done["code"].clone()), (json!("light"), json!(3), json!(263)));
+    assert_eq!(all.last().unwrap()["code"], 263, "all frames dropped: stock failed with 263");
+    assert_eq!(all[0]["route"], json!(["View"]));
+    assert_eq!(svc.call("get_stack_state", &json!({}), 0)["result"]["dropped_frame"], 3);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().is_empty(), "no frame after the nth");
+}
+
+#[test]
+fn a_continuous_capture_that_stacked_frames_ends_complete_not_fail() {
+    // (The success end is not observed on stock yet: complete is the guess, recorded in the validation note.)
+    let (seq, all, _svc) = run_continuous(solved(), 2, "cont-ok");
+    assert_eq!(seq.last().unwrap(), &tup("Stack", "complete", 2), "{all:?}");
+    assert_eq!(all.iter().filter(|e| e["state"] == "frame_complete").count(), 2);
+}
+
+#[test]
+fn without_the_capture_mode_a_stack_runs_until_stopped_as_before() {
+    let svc = StackService::new(album("cont-off"), camera(), solved()).with_capture_mode(|| None);
+    svc.call("iscope_start_stack", &json!({"restart": true, "exposure_ms": 10}), 1);
+    wait_for(&svc, 4);
+    assert_eq!(svc.call("get_stack_state", &json!({}), 0)["result"]["state"], "working");
+    svc.call("iscope_stop_stack", &json!({}), 2);
+}
