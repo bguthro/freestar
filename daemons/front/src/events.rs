@@ -24,6 +24,8 @@ pub(crate) struct Hub {
     stops: AtomicU64,
     /// A continuous capture's initialise sequence is under way (one at a time).
     pub(crate) initialising: AtomicBool,
+    /// Held from asking a daemon for its events to sending the last of them.
+    relaying: Mutex<()>,
 }
 
 impl Hub {
@@ -123,21 +125,26 @@ fn restart_view(view: PathBuf, hub: Arc<Hub>) {
     }
 }
 
+/// Drain one daemon's queue and broadcast it, returning what it held. One drain at a time, so that a caller who drains after a
+/// job has ended knows the job's last event is out, even if the pump was the one that took it.
+pub(crate) fn relay(socket: &Path, hub: &Hub) -> Vec<Value> {
+    let _one = hub.relaying.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(reply) = call(socket, "poll_events", &json!({}), CALL_TIMEOUT) else { return vec![] };
+    let mut events = reply.get("result").and_then(Value::as_array).cloned().unwrap_or_default();
+    events.retain(|event| event_line(event).map(|line| hub.broadcast(&line)).is_some());
+    events
+}
+
 /// One pass: drain both daemons and broadcast what they had. Returns the number of events sent.
 /// When the stack daemon reports the end of a continuous capture, the live view is started again, as stock does (its
 /// `ContinuousExposure working` follows the terminal `Stack` event); the events in its reply are broadcast after the terminal one.
 pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
     let mut sent = 0;
     for socket in [stack, view] {
-        let Ok(reply) = call(socket, "poll_events", &json!({}), CALL_TIMEOUT) else { continue };
-        let Some(events) = reply.get("result").and_then(Value::as_array) else { continue };
-        for event in events {
-            let Some(line) = event_line(event) else { continue };
-            hub.broadcast(&line);
-            sent += 1;
-            if socket == stack && ends_continuous_capture(event) {
-                restart_view(view.to_path_buf(), hub.clone());
-            }
+        let events = relay(socket, hub);
+        sent += events.len();
+        if socket == stack && events.iter().any(ends_continuous_capture) {
+            restart_view(view.to_path_buf(), hub.clone());
         }
     }
     sent

@@ -2,7 +2,7 @@
 //! What stock does before the frames of a continuous capture (design `2026-12-15-stack-initialise-design.md`). The wheel is
 //! stock's and the camera jobs are the stack daemon's, and only the front reaches both, so it runs the sequence.
 use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
-use crate::events::Hub;
+use crate::events::{relay, Hub};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -106,9 +106,11 @@ impl Sequence {
             }
             match call(&self.stack, "get_job_state", &json!({}), CALL_TIMEOUT) {
                 Ok(r) if r["result"]["working"] == true => std::thread::sleep(STEP),
-                _ => return,
+                _ => break,
             }
         }
+        // the job's last event goes out before whatever follows it
+        relay(&self.stack, &self.hub);
     }
 
     fn fail(&self, reason: &str) {

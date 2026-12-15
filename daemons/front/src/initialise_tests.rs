@@ -17,6 +17,8 @@ struct World {
     job_hangs: bool,
     wheel_stuck: bool,
     continuous: bool,
+    /// Events waiting in the daemon's queue, handed out by the first `poll_events`.
+    queued: Arc<Mutex<Vec<Value>>>,
 }
 
 struct Lines(Mutex<Vec<String>>);
@@ -43,12 +45,13 @@ impl World {
                 BufReader::new(&c).read_line(&mut line).unwrap();
                 let q: Value = serde_json::from_str(&line).unwrap();
                 let m = q["method"].as_str().unwrap().to_string();
-                if m != "get_job_state" {
+                if m != "get_job_state" && m != "poll_events" {
                     let extra = if m == "start_create_dark" { format!(" {}x{}ms", q["params"]["count"], q["params"]["exposure_ms"]) } else { String::new() };
                     w.log.lock().unwrap().push(format!("{m}{extra}"));
                 }
                 let r = match m.as_str() {
                     "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
+                    "poll_events" => json!({"code": 0, "result": std::mem::take(&mut *w.queued.lock().unwrap())}),
                     "get_job_state" => json!({"code": 0, "result": {"working": w.job_hangs && !w.log.lock().unwrap().iter().any(|l| l == "stop_create_dark")}}),
                     "start_create_dark" if w.dark_fails => json!({"code": 207, "error": "fail to operate"}),
                     "iscope_start_stack" => json!({"code": 0, "result": 0, "events": [{"Event": "Stack", "state": "working", "cont_capt_frame": 0}]}),
@@ -189,4 +192,13 @@ fn a_stop_during_the_dark_stops_the_job_reopens_the_wheel_and_starts_nothing() {
     settle(&hub);
     let log: Vec<_> = w.log().into_iter().filter(|l| l != "prepare_stack").collect();
     assert_eq!(log, vec!["wheel 0", "start_create_dark 5x10000ms", "stop_create_dark", "wheel 1"]);
+}
+
+#[test]
+fn a_jobs_last_event_is_sent_before_what_follows_it() {
+    // Seen on the unit (release 443): "AutoFocus fail" arrived after "Initialise complete" and "Stack start".
+    let w = World { dark: true, ..World::new() };
+    w.queued.lock().unwrap().push(json!({"Event": "AutoFocus", "state": "fail"}));
+    let (_, lines, _) = run(&w, "lastevent");
+    assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "Initialise working", "AutoFocus fail", "Initialise complete", "Stack working"]);
 }
