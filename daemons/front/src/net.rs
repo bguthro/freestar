@@ -54,6 +54,9 @@ pub fn serve(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>) -> io::
     serve_with(listener, cfg, key, ServeOptions::default())
 }
 
+/// Numbers the clients of this process, for the debug recording.
+static CLIENTS: AtomicUsize = AtomicUsize::new(1);
+
 /// A counted slot (a client, or a refused client being drained), released when dropped.
 struct Slot(Arc<AtomicUsize>);
 
@@ -77,7 +80,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("events", &format!("no thread for camera events: {e}"));
         }
     }
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout };
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new) };
     for conn in listener.incoming() {
         let client = match conn {
             Ok(c) => c,
@@ -161,6 +164,8 @@ struct Ctx {
     camera: CameraPaths,
     hub: Arc<Hub>,
     camera_timeout: Duration,
+    /// The debug session recording, when its flag existed at start.
+    recorder: Option<Arc<crate::recorder::Recorder>>,
 }
 
 /// What a client's threads share: the session and the client's writer, under one lock so sealed lines are written in
@@ -178,16 +183,26 @@ struct Shared {
     camera_cv: std::sync::Condvar,
     camera_worker: std::sync::atomic::AtomicBool,
     camera_timeout: Duration,
+    recorder: Option<Arc<crate::recorder::Recorder>>,
+    client_no: u64,
 }
 
 impl Listener for Shared {
     /// A camera event for this client, as a stock line from upstream; false once the connection is closing.
     fn deliver(&self, line: &str) -> bool {
-        self.step(|s| s.from_upstream(line)).is_some()
+        self.to_client(line).is_some()
     }
 }
 
 impl Shared {
+    /// A stock-format line for the client, sealed and written (the one place every line the app receives passes), recorded first when recording.
+    fn to_client(&self, line: &str) -> Option<Vec<String>> {
+        if let Some(r) = &self.recorder {
+            r.record(self.client_no, false, line);
+        }
+        self.step(|s| s.from_upstream(line))
+    }
+
     /// Records why and shuts every connection down, which ends every reader.
     fn close(&self, reason: impl Into<String>) {
         let _ = self.reason.set(reason.into());
@@ -202,7 +217,7 @@ impl Shared {
         for act in acts {
             match act {
                 Act::Deliver(line) => {
-                    if self.step(|s| s.from_upstream(&line)).is_none() {
+                    if self.to_client(&line).is_none() {
                         return false;
                     }
                 }
@@ -385,6 +400,8 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         camera_cv: std::sync::Condvar::new(),
         camera_worker: std::sync::atomic::AtomicBool::new(false),
         camera_timeout: ctx.camera_timeout,
+        recorder: ctx.recorder.clone(),
+        client_no: CLIENTS.fetch_add(1, Ordering::Relaxed) as u64,
     });
 
     let listener: Arc<dyn Listener> = shared.clone();
@@ -404,7 +421,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                         None => {
                             // while the camera hand-over is on, the stack and view members of stock's view state are the daemons'
                             let merged = sh.dispatch.handover().and_then(|c| crate::backend::merged_view_state_line(&text, &c.stack, &c.view));
-                            sh.step(|s| s.from_upstream(merged.as_deref().unwrap_or(&text))).is_some()
+                            sh.to_client(merged.as_deref().unwrap_or(&text)).is_some()
                         }
                     };
                     if !open {
@@ -434,6 +451,11 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                 // upstream writes happen outside the session lock (dispatch orders them under its own), so a stalled
                 // imager cannot hold up lines sealed toward the client
                 let Some(up) = shared.step(|s| s.from_client(&text)) else { break };
+                if let Some(r) = &shared.recorder {
+                    for l in &up {
+                        r.record(shared.client_no, true, l);
+                    }
+                }
                 if !up.iter().all(|l| shared.run(shared.dispatch.request(l))) {
                     break;
                 }

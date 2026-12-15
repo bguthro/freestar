@@ -27,6 +27,9 @@ pub struct Config {
     pub stack: PathBuf,
     pub view: PathBuf,
     pub handover_flag: PathBuf,
+    /// Debug only: while this file exists when the front starts, the decrypted session is recorded (bodies included) under `record_dir`.
+    pub record_flag: PathBuf,
+    pub record_dir: PathBuf,
 }
 
 impl Default for Config {
@@ -43,6 +46,8 @@ impl Default for Config {
             stack: PathBuf::from(STACK_SOCKET),
             view: PathBuf::from(VIEW_SOCKET),
             handover_flag: PathBuf::from(HANDOVER_FLAG),
+            record_flag: PathBuf::from(RECORD_FLAG),
+            record_dir: PathBuf::from(RECORD_DIR),
         }
     }
 }
@@ -61,6 +66,10 @@ pub const STACK_ROUTES: &str = "/usr/share/freestar/stack-routes.json";
 pub const STACK_SOCKET: &str = "/run/freestar/stack.sock";
 pub const VIEW_SOCKET: &str = "/run/freestar/view.sock";
 pub const HANDOVER_FLAG: &str = "/home/pi/freestar/camera-handover";
+
+/// The debug recording of the session: its flag file and its directory (`handover.sh record`).
+pub const RECORD_FLAG: &str = "/home/pi/freestar/record-session";
+pub const RECORD_DIR: &str = "/home/pi/freestar/recordings";
 
 /// The most clients the front will serve at once, whatever the file says.
 pub const MAX_CLIENTS_LIMIT: usize = 8;
@@ -115,6 +124,8 @@ pub fn read(path: &Path) -> Config {
         ("stack", &mut c.stack),
         ("view", &mut c.view),
         ("handover_flag", &mut c.handover_flag),
+        ("record_flag", &mut c.record_flag),
+        ("record_dir", &mut c.record_dir),
     ] {
         match v.get(key) {
             Some(Value::String(p)) if p.starts_with('/') => *slot = PathBuf::from(p),

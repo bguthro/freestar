@@ -1310,3 +1310,138 @@ fn the_views_stop_before_a_camera_request_is_not_shown_to_the_app() {
         }
     }
 }
+
+// ---- the session recorder (debug only) ----
+
+/// A scratch directory and a flag path in it; the flag exists when `on`.
+fn rec_dirs(on: bool) -> (std::path::PathBuf, std::path::PathBuf, std::path::PathBuf) {
+    static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let base = std::env::temp_dir().join(format!("front-rec-bb-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let flag = base.join("record-session");
+    if on {
+        std::fs::write(&flag, "").unwrap();
+    }
+    (base.join("rec"), flag, base)
+}
+
+fn recording_front(upstream: SocketAddr, flag: &std::path::Path, dir: &std::path::Path) -> SocketAddr {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = l.local_addr().unwrap();
+    let cfg = Config { listen_port: addr.port(), upstream, record_flag: flag.to_path_buf(), record_dir: dir.to_path_buf(), ..Default::default() };
+    let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
+    std::thread::spawn(move || serve_with(l, cfg, key, ServeOptions::default()));
+    addr
+}
+
+/// The records of the one recording file in `dir`, once at least `want` lines are there.
+fn records(dir: &std::path::Path, want: usize) -> Vec<Value> {
+    let end = Instant::now() + Duration::from_secs(5);
+    loop {
+        let all: Vec<Value> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .flat_map(|e| std::fs::read_to_string(e.path()).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect::<Vec<Value>>())
+            .collect();
+        if all.len() >= want || Instant::now() > end {
+            return all;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn has(recs: &[Value], dir: &str, pred: impl Fn(&Value) -> bool) -> bool {
+    recs.iter().any(|r| r["d"] == dir && pred(&r["m"]))
+}
+
+#[test]
+fn with_the_flag_a_session_is_recorded_both_ways() {
+    let up = FakeUpstream::start();
+    let (dir, flag, _base) = rec_dirs(true);
+    let mut c = Client::connect(recording_front(up.addr, &flag, &dir));
+    let mut s = c.handshake();
+    assert_eq!(c.call(&mut s, 10, "get_device_state")["result"], "echo:get_device_state");
+    let recs = records(&dir, 2);
+    assert!(has(&recs, "app", |m| m["method"] == "get_device_state"), "{recs:?}");
+    assert!(has(&recs, "imager", |m| m["id"] == 10 && m["result"] == "echo:get_device_state"), "{recs:?}");
+    assert!(!has(&recs, "app", |m| m["method"] == "verify_client" || m["method"] == "get_verify_str"), "the handshake was recorded");
+}
+
+#[test]
+fn without_the_flag_nothing_is_recorded_and_no_directory_is_made() {
+    let up = FakeUpstream::start();
+    let (dir, flag, _base) = rec_dirs(false);
+    let mut c = Client::connect(recording_front(up.addr, &flag, &dir));
+    let mut s = c.handshake();
+    assert_eq!(c.call(&mut s, 10, "get_device_state")["result"], "echo:get_device_state");
+    assert!(!dir.exists());
+}
+
+#[test]
+fn two_clients_record_under_their_own_numbers() {
+    let up = FakeUpstream::start();
+    let (dir, flag, _base) = rec_dirs(true);
+    let addr = recording_front(up.addr, &flag, &dir);
+    let (mut a, mut b) = (Client::connect(addr), Client::connect(addr));
+    let (mut sa, mut sb) = (a.handshake(), b.handshake());
+    a.call(&mut sa, 1, "get_device_state");
+    b.call(&mut sb, 2, "scope_get_equ_coord");
+    let recs = records(&dir, 4);
+    let client_of = |method: &str| recs.iter().find(|r| r["d"] == "app" && r["m"]["method"] == method).map(|r| r["c"].clone());
+    let (ca, cb) = (client_of("get_device_state"), client_of("scope_get_equ_coord"));
+    assert!(ca.is_some() && cb.is_some() && ca != cb, "{recs:?}");
+}
+
+#[test]
+fn the_front_still_relays_when_the_recording_directory_is_unwritable() {
+    let up = FakeUpstream::start();
+    let (dir, flag, base) = rec_dirs(true);
+    std::fs::write(&dir, "a file where the directory should be").unwrap_or_else(|_| {
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(&dir, "x").unwrap();
+    });
+    let mut c = Client::connect(recording_front(up.addr, &flag, &dir));
+    let mut s = c.handshake();
+    assert_eq!(c.call(&mut s, 10, "get_device_state")["result"], "echo:get_device_state");
+}
+
+#[test]
+fn camera_events_delivered_by_the_hand_over_are_recorded_as_imager_lines() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (camera_socket("stack"), camera_socket("view"));
+    let queue = Queue::default();
+    fake_camera_at("stack", up.log.clone(), stack.clone(), queue.clone(), Default::default());
+    let view = fake_camera_at("view", up.log.clone(), view, Default::default(), Default::default());
+    let (dir, rflag, base) = rec_dirs(true);
+    let hflag = base.join("camera-handover");
+    std::fs::write(&hflag, "").unwrap();
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = l.local_addr().unwrap();
+    let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let cfg = Config {
+        listen_port: addr.port(),
+        upstream: up.addr,
+        system: fake_system(up.log.clone()),
+        classification: here.join("../system/classification.json"),
+        stack_routes: here.join("stack-routes.json"),
+        stack,
+        view,
+        handover_flag: hflag,
+        record_flag: rflag,
+        record_dir: dir.clone(),
+        ..Default::default()
+    };
+    let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
+    let opts = ServeOptions { event_poll: Duration::from_millis(40), ..Default::default() };
+    std::thread::spawn(move || serve_with(l, cfg, key, opts));
+    let mut c = Client::connect(addr);
+    let mut s = c.handshake();
+    queue.lock().unwrap().push(json!({"Event": "Exposure", "state": "start", "marker": 77}));
+    let got = c.recv_sealed(&mut s);
+    assert_eq!(got["Event"], "Exposure");
+    let recs = records(&dir, 1);
+    assert!(has(&recs, "imager", |m| m["marker"] == 77), "{recs:?}");
+}
