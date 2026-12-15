@@ -73,16 +73,23 @@ Record the same run twice, with the hand-over off and on, then replay the off re
 Take the three outputs above again, switch the hand-over off (or leave it on if the run was good and the owner wants to keep it), and
 fill in the Record.
 
-## Record (to be written by whoever does the run)
+## Record
+
+### 2026-12-15, release 0.3.1-433-g5fdb525 (owner, with the app; recorded by the front's session recorder, recording deleted after)
 
 | Item | Result |
 |---|---|
-| Date, release | |
-| App version | |
-| Connected | |
-| Live view | |
-| Stack | |
-| Anything the app complained about | |
-| Stock imager PID stable | |
-| Frame/stack/event counts | |
-| Switched off cleanly | |
+| Date, release | 2026-12-15, 0.3.1-433-g5fdb525, hand-over on |
+| App version | not noted |
+| Connected | yes; at each connect the app sent `get_device_state`, `set_setting`, `pi_set_time`, `set_user_location`, `iscope_get_app_state`, `pi_get_ap_channel`; all answered 0 except `pi_set_time` and `set_user_location`, which answered 103 (not seen to matter; both are on the deferred list as guider methods, and whether stock itself answers 103 on 4700 is not known) |
+| Open arm | yes: `scope_move_to_horizon` code 0, `ScopeMoveToHorizon` working then complete after about 16 s |
+| Live view | yes: `iscope_start_view` code 0, `View working`, `ContinuousExposure working` |
+| Continuous capture (5 frames) | yes, owner: it worked and the app left the capture screen. The recording: `iscope_match_target_name` code 100 (known), `iscope_start_stack` code 0, `Initialise` working and complete, five frames of `Exposure` start, downloading, complete and `Stack frame_complete` (every one with 263 too few stars, indoors), `Stack fail` 263, then `View working` and `ContinuousExposure working` about 10 s later (the front's view restart; stock sends it at once) |
+| Close the arm | yes: `iscope_stop_view` code 0, `scope_park` code 0, `ScopeHome` working then complete after about 18 s |
+| Anything the app complained about | nothing the owner reported |
+| Stock imager PID stable | yes (one process) |
+| Logs | no restart loop, no `unavailable`; the only front line was an idle client closing at the end |
+| Switched off cleanly | recorder off and its file deleted; the hand-over left on |
+
+This run settles the two open app questions from 2026-12-14: the app leaves the capture screen (the live-view restart, releases 422 to 433) and
+`get_setting` has all 48 members (release 433).
