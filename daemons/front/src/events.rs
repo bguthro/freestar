@@ -4,7 +4,7 @@
 //! until it is back. Events with no client connected are drained and dropped. Event bodies are never logged.
 use crate::backend::{call, event_line, CALL_TIMEOUT};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -41,26 +41,39 @@ impl Hub {
     }
 }
 
+/// True for the terminal event of the app's continuous capture (`Stack` `fail` or `complete` carrying `cont_capt_frame`).
+fn ends_continuous_capture(event: &Value) -> bool {
+    event.get("Event").and_then(Value::as_str) == Some("Stack")
+        && matches!(event.get("state").and_then(Value::as_str), Some("fail" | "complete"))
+        && event.get("cont_capt_frame").is_some()
+}
+
 /// One pass: drain both daemons and broadcast what they had. Returns the number of events sent.
-pub(crate) fn pump_once(sockets: &[PathBuf], hub: &Hub) -> usize {
+/// When the stack daemon reports the end of a continuous capture, the live view is started again, as stock does (its
+/// `ContinuousExposure working` follows the terminal `Stack` event); the reply is dropped and the view's own events reach the clients.
+pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Hub) -> usize {
     let mut sent = 0;
-    for socket in sockets {
+    for socket in [stack, view] {
         let Ok(reply) = call(socket, "poll_events", &json!({}), CALL_TIMEOUT) else { continue };
         let Some(events) = reply.get("result").and_then(Value::as_array) else { continue };
-        for line in events.iter().filter_map(event_line) {
+        for event in events {
+            let Some(line) = event_line(event) else { continue };
             hub.broadcast(&line);
             sent += 1;
+            if socket == stack && ends_continuous_capture(event) {
+                let _ = call(view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), CALL_TIMEOUT);
+            }
         }
     }
     sent
 }
 
 /// The pump thread's body: every `every`, if the hand-over flag exists, one pass. Never returns.
-pub(crate) fn run(flag: PathBuf, sockets: Vec<PathBuf>, hub: Arc<Hub>, every: Duration) {
+pub(crate) fn run(flag: PathBuf, stack: PathBuf, view: PathBuf, hub: Arc<Hub>, every: Duration) {
     loop {
         std::thread::sleep(every);
         if flag.exists() {
-            pump_once(&sockets, &hub);
+            pump_once(&stack, &view, &hub);
         }
     }
 }
@@ -116,5 +129,56 @@ mod tests {
         let keep: Arc<dyn Listener> = Arc::new(Counter(AtomicUsize::new(0)));
         hub.add(Arc::downgrade(&keep));
         assert_eq!(hub.len(), 1);
+    }
+
+    /// A fake daemon on a Unix socket: answers `poll_events` with `events` once (then none) and records each other method it is asked.
+    fn fake_daemon(path: &Path, events: Value) -> Arc<Mutex<Vec<String>>> {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::os::unix::net::UnixListener::bind(path).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let (s2, mut once) = (seen.clone(), Some(events));
+        std::thread::spawn(move || {
+            for conn in l.incoming().flatten() {
+                let mut line = String::new();
+                let _ = BufReader::new(&conn).read_line(&mut line);
+                let req: Value = serde_json::from_str(line.trim()).unwrap();
+                let method = req["method"].as_str().unwrap().to_string();
+                let result = if method == "poll_events" { once.take().unwrap_or(json!([])) } else { s2.lock().unwrap().push(method); json!(0) };
+                let _ = writeln!(&conn, "{}", json!({"id": 0, "result": result, "code": 0}));
+            }
+        });
+        seen
+    }
+
+    fn pump_with_stack_events(events: Value) -> Vec<String> {
+        let dir = std::env::temp_dir().join(format!("front-ev-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (stack, view) = (dir.join("stack.sock"), dir.join("view.sock"));
+        let _stack_seen = fake_daemon(&stack, events);
+        let view_seen = fake_daemon(&view, json!([]));
+        pump_once(&stack, &view, &Hub::default());
+        let seen = view_seen.lock().unwrap().clone();
+        let _ = std::fs::remove_dir_all(&dir);
+        seen
+    }
+
+    #[test]
+    fn the_end_of_a_continuous_capture_starts_the_live_view_again() {
+        for state in ["fail", "complete"] {
+            let seen = pump_with_stack_events(json!([{"Event": "Stack", "state": state, "cont_capt_frame": 5, "route": ["View"]}]));
+            assert_eq!(seen, vec!["iscope_start_view"], "state {state}");
+        }
+    }
+
+    #[test]
+    fn other_stack_events_do_not_start_the_view() {
+        let seen = pump_with_stack_events(json!([
+            {"Event": "Stack", "state": "frame_complete", "cont_capt_frame": 2},
+            {"Event": "Stack", "state": "working", "cont_capt_frame": 3},
+            {"Event": "Stack", "state": "fail", "error": "x", "code": 263},
+            {"Event": "Exposure", "state": "fail", "cont_capt_frame": 5}
+        ]));
+        assert!(seen.is_empty(), "{seen:?}");
     }
 }
