@@ -154,7 +154,7 @@ fn with_no_master_the_wheel_closes_for_a_dark_and_reopens_before_the_stack() {
     let (_, lines, log) = run(&w, "nodark");
     assert_eq!(log, vec!["prepare_stack", "wheel 0", "start_create_dark 5x10000ms", "wheel 1", "iscope_start_stack"]);
     // stock: no Initialise in this case, and the dark's `complete` only after the wheel is open again
-    assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "DarkLibrary complete", "Stack working"]);
+    assert_eq!(seen(&lines), vec!["DarkLibrary complete", "Stack working"]);
 }
 
 #[test]
@@ -162,7 +162,7 @@ fn with_a_master_the_wheel_moves_and_focuses_inside_initialise() {
     let w = World { dark: true, ..World::new() };
     let (_, lines, log) = run(&w, "dark");
     assert_eq!(log, vec!["prepare_stack", "wheel 0", "wheel 1", "start_auto_focuse", "iscope_start_stack"]);
-    assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "Initialise working", "Initialise complete", "Stack working"]);
+    assert_eq!(seen(&lines), vec!["Initialise working", "Initialise complete", "Stack working"]);
 }
 
 #[test]
@@ -205,7 +205,7 @@ fn a_jobs_last_event_is_sent_before_what_follows_it() {
     let w = World { dark: true, ..World::new() };
     w.queued.lock().unwrap().push(json!({"Event": "AutoFocus", "state": "fail"}));
     let (_, lines, _) = run(&w, "lastevent");
-    assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "Initialise working", "AutoFocus fail", "Initialise complete", "Stack working"]);
+    assert_eq!(seen(&lines), vec!["Initialise working", "AutoFocus fail", "Initialise complete", "Stack working"]);
 }
 
 #[test]
@@ -229,4 +229,12 @@ fn the_darks_complete_waits_for_the_wheel_to_reopen() {
     begin(&request(), &sock, &[], addr, &hub).expect("handled");
     settle(&hub);
     assert!(at.1.lock().unwrap().iter().any(|l| l == "wheel 1"), "{:?}", at.1.lock().unwrap());
+}
+
+#[test]
+fn no_view_events_are_made_up() {
+    // Seen with the app (release 446): a "View working" with no mode or cam_id threw it out of the view.
+    let w = World { dark: true, ..World::new() };
+    let (_, lines, _) = run(&w, "noview");
+    assert!(!seen(&lines).iter().any(|e| e.starts_with("View ") || e.starts_with("ContinuousExposure ")), "{:?}", seen(&lines));
 }
