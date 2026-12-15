@@ -1,0 +1,8 @@
+[Unit]
+Description=Freestar: apply the time zone the guider asked for
+Requires=home-pi.mount
+After=home-pi.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/freestar/apply-timezone.sh

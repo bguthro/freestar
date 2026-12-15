@@ -1,0 +1,8 @@
+[Unit]
+Description=Freestar: watch for a time zone request from the guider (pi_set_time)
+
+[Path]
+PathChanged=/home/pi/freestar/timezone-request
+
+[Install]
+WantedBy=multi-user.target

@@ -39,9 +39,11 @@ def test_a_crash_loop_cannot_flood_the_journal():
 
 def test_unit_is_unprivileged_and_asks_for_no_extra_access():
     t = active(UNIT.read_text())
-    for forbidden in ("AmbientCapabilities", "CapabilityBoundingSet", "ExecStartPre", "PrivateTmp", "ReadWritePaths",
-                      "User=root", "DeviceAllow"):
+    for forbidden in ("ExecStartPre", "PrivateTmp", "ReadWritePaths", "User=root", "DeviceAllow"):
         assert forbidden not in t, forbidden
+    # the one privilege: setting the clock for pi_set_time (the zone goes through freestar-timezone, a root helper)
+    assert re.search(r"^AmbientCapabilities=CAP_SYS_TIME$", t, re.M)
+    assert re.search(r"^CapabilityBoundingSet=CAP_SYS_TIME$", t, re.M)
 
 
 def test_the_stock_world_unit_waits_for_nothing_of_ours_but_is_ordered_after_it():

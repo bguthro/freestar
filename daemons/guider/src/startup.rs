@@ -47,6 +47,21 @@ fn mount_err(e: MountError) -> StartupError {
     StartupError::Mount(format!("{e:?}"))
 }
 
+/// Give the mount the time zone, date and time of `clock` (`:SH0#`, `:SG`, `:SC`, `:SL`).
+pub fn set_mount_time(mount: &Mount, clock: &Clock) -> Result<(), StartupError> {
+    for cmd in [
+        ":SH0#".to_string(),
+        format!(":SG{}#", offset_text(clock.west_minutes)),
+        format!(":SC{:02}/{:02}/{:02}#", clock.month, clock.day, clock.year.rem_euclid(100)),
+        format!(":SL{:02}:{:02}:{:02}#", clock.hour, clock.minute, clock.second),
+    ] {
+        if mount.ack(&cmd).map_err(mount_err)? != b'1' {
+            return Err(StartupError::Refused);
+        }
+    }
+    Ok(())
+}
+
 /// Wait for the mount (`:GV#`, up to `attempts` times, `pause` apart), identify it, then set the time and, if given,
 /// the site (latitude, longitude east-positive).
 pub fn run(mount: &Mount, site: Option<(f64, f64)>, clock: impl Fn() -> Clock, attempts: u32, pause: Duration) -> Result<(), StartupError> {
@@ -74,10 +89,7 @@ pub fn run(mount: &Mount, site: Option<(f64, f64)>, clock: impl Fn() -> Clock, a
             Err(StartupError::Refused)
         }
     };
-    one(":SH0#")?;
-    one(&format!(":SG{}#", offset_text(clock.west_minutes)))?;
-    one(&format!(":SC{:02}/{:02}/{:02}#", clock.month, clock.day, clock.year.rem_euclid(100)))?;
-    one(&format!(":SL{:02}:{:02}:{:02}#", clock.hour, clock.minute, clock.second))?;
+    set_mount_time(mount, &clock)?;
     if let Some((lat, lon)) = site {
         let (st, sg) = site_commands(lat, lon);
         one(&st)?;

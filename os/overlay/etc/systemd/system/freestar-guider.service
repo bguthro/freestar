@@ -14,6 +14,9 @@ TimeoutStartSec=30
 # pi, as ZWO's guider ran: its groups include dialout, which owns /dev/ttyS3. Ports are above 1024.
 User=pi
 NoNewPrivileges=yes
+# the one privilege: pi_set_time sets the clock (the zone goes through freestar-timezone.path, a root helper)
+AmbientCapabilities=CAP_SYS_TIME
+CapabilityBoundingSet=CAP_SYS_TIME
 ProtectSystem=full
 # Its optional config is read from /home/pi/freestar/guider.json; nothing is written.
 ExecStart=/usr/lib/freestar/freestar-guider

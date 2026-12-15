@@ -21,6 +21,10 @@ pub struct Guider {
     /// Where the park watcher's events go (it outlives the request that started it).
     hub: Option<Arc<Hub>>,
     last_location: Mutex<Option<(String, String)>>,
+    /// What `pi_set_time` acts on and where `set_user_location` saves the site (`guider.json`); without it those are 103.
+    host: Option<(Arc<dyn crate::host::Host>, std::path::PathBuf)>,
+    /// The site (latitude, longitude east-positive): from `guider.json`, then from `set_user_location`.
+    site: Mutex<Option<(f64, f64)>>,
     /// Held from the check for a running goto or park to the start of its watcher, so two clients cannot interleave
     /// `:Sr`/`:Sd` or start two motions.
     motion: Mutex<()>,
@@ -152,7 +156,19 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Mutex::new(None), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
+    }
+
+    /// Register `pi_set_time`, `set_user_location` and `get_user_location`, saving the site in `config_file`.
+    pub fn with_host(mut self, host: Arc<dyn crate::host::Host>, config_file: std::path::PathBuf) -> Guider {
+        self.host = Some((host, config_file));
+        self
+    }
+
+    /// The site read from `guider.json` at start.
+    pub fn with_site(self, site: Option<(f64, f64)>) -> Guider {
+        *self.site.lock().unwrap_or_else(|e| e.into_inner()) = site;
+        self
     }
 
     pub fn with_engine(mut self, engine: Arc<Engine>) -> Guider {
@@ -810,13 +826,15 @@ impl Handler for Guider {
             "scope_get_cap" => Ok(Success::new(
                 "[\"position\",\"park\",\"sync\",\"time\",\"location\",\"move\",\"move_timed\",\"ctrl_track\",\"goto\",\"track_mode\",\"horiz_coord\"]",
             )),
-            _ => self.guiding_call(req).unwrap_or_else(|| Err((103, "method not found".into()))),
+            _ => self.host_call(req).or_else(|| self.guiding_call(req)).unwrap_or_else(|| Err((103, "method not found".into()))),
         }
     }
 }
 
 #[path = "methods_guiding.rs"]
 mod guiding_methods;
+#[path = "methods_host.rs"]
+mod host_methods;
 
 #[cfg(test)]
 #[path = "methods_tests.rs"]
@@ -825,3 +843,7 @@ mod tests;
 #[cfg(test)]
 #[path = "methods_guiding_tests.rs"]
 mod guiding_tests;
+
+#[cfg(test)]
+#[path = "methods_host_tests.rs"]
+mod host_tests;
