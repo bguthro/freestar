@@ -807,3 +807,31 @@ fn a_continuous_capture_frame_sends_stocks_exposure_events_before_its_stack_even
     let working = all.iter().find(|e| e["Event"] == "Exposure" && e["state"] == "working").unwrap();
     assert_eq!((working["port"].clone(), working["route"].clone()), (json!(4700), json!(["View", "Stack"])));
 }
+
+/// Polls without sleeping, as a client that reacts to the event at once does; returns at the job's last event, whichever it is
+/// (two dark runs in the same second would write the same master name, so a later run can end in `fail`).
+fn wait_last_event_tight(svc: &StackService, name: &str) {
+    let t = Instant::now();
+    loop {
+        for e in svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone() {
+            if e["Event"] == name && matches!(e["state"].as_str(), Some("complete" | "fail" | "cancel")) {
+                return;
+            }
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "no last {name} event");
+    }
+}
+
+#[test]
+fn the_camera_is_free_by_the_time_a_jobs_last_event_is_seen() {
+    let dir = album("free");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    // each run starts the instant the last one's final event is seen, as a client reacting to it would
+    for round in 0..30 {
+        let r = svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 1}), 1);
+        assert_eq!(r["code"], 0, "round {round}: refused right after the previous run's last event: {r}");
+        wait_last_event_tight(&svc, "DarkLibrary");
+    }
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}

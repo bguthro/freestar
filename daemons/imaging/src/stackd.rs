@@ -585,16 +585,27 @@ impl StackService {
     fn spawn_job(&self, work: impl FnOnce(&AtomicBool) + Send + 'static) {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
-        let shared = self.shared.clone();
         let handle = std::thread::spawn(move || {
+            // every job ends by `finish`, which frees the camera in the same step as its last event
             work(&flag);
-            shared.lock().unwrap().working = false;
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
     }
 
+    /// A job's last event (`complete`, `fail` or `cancel`): the camera is free by the time anyone can see it, so a client that starts the
+    /// next job on seeing it is never refused with 203.
+    fn finish(shared: &Mutex<Shared>, name: &str, state: &str, extra: Value) {
+        let mut s = shared.lock().unwrap();
+        s.working = false;
+        Self::push_event(&mut s, name, state, extra);
+    }
+
     fn event(shared: &Mutex<Shared>, name: &str, state: &str, extra: Value) {
         let mut s = shared.lock().unwrap();
+        Self::push_event(&mut s, name, state, extra);
+    }
+
+    fn push_event(s: &mut Shared, name: &str, state: &str, extra: Value) {
         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
         let mut ev = json!({"Event": name, "state": state, "lapse_ms": lapse});
         if let (Some(o), Some(x)) = (ev.as_object_mut(), extra.as_object()) {
@@ -648,7 +659,7 @@ impl StackService {
                     r.attr_str("result", result);
                 }
                 metrics.dark_run(result);
-                Self::event(&shared, "DarkLibrary", "cancel", json!({"frames": frames.len()}));
+                Self::finish(&shared, "DarkLibrary", "cancel", json!({"frames": frames.len()}));
                 return;
             }
             let done = master(&frames).map_err(|e| e.reason()).and_then(|m| {
@@ -661,14 +672,14 @@ impl StackService {
                         r.attr_str("result", "ok");
                     }
                     metrics.dark_run("ok");
-                    Self::event(&shared, "DarkLibrary", "complete", json!({"file_name": name}))
+                    Self::finish(&shared, "DarkLibrary", "complete", json!({"file_name": name}))
                 }
                 Err(reason) => {
                     if let Some(r) = run.as_mut() {
                         r.attr_str("result", "failed");
                     }
                     metrics.dark_run("failed");
-                    Self::event(&shared, "DarkLibrary", "fail", json!({"error": reason}))
+                    Self::finish(&shared, "DarkLibrary", "fail", json!({"error": reason}))
                 }
             }
         });
@@ -702,8 +713,8 @@ impl StackService {
                 Some(format!("MyWorks/SingleExposure/{name}"))
             });
             match saved {
-                Some(name) => Self::event(&shared, "Exposure", "complete", json!({"file_name": name})),
-                None => Self::event(&shared, "Exposure", "cancel", json!({})),
+                Some(name) => Self::finish(&shared, "Exposure", "complete", json!({"file_name": name})),
+                None => Self::finish(&shared, "Exposure", "cancel", json!({})),
             }
         });
         Ok(vec![json!({"Event": "Exposure", "state": "working"})])
@@ -752,13 +763,13 @@ impl StackService {
                 }
             };
             match outcome {
-                Ok(r) => Self::event(&shared, "AutoFocus", "complete", json!({"position": r.best, "samples": r.samples})),
-                Err(FocusError::Stopped) => Self::event(&shared, "AutoFocus", "cancel", json!({})),
-                Err(FocusError::NoStars(p)) => Self::event(&shared, "AutoFocus", "fail", json!({"error": "no_stars", "position": p})),
-                Err(FocusError::NoMinimum) => Self::event(&shared, "AutoFocus", "fail", json!({"error": "no_minimum"})),
+                Ok(r) => Self::finish(&shared, "AutoFocus", "complete", json!({"position": r.best, "samples": r.samples})),
+                Err(FocusError::Stopped) => Self::finish(&shared, "AutoFocus", "cancel", json!({})),
+                Err(FocusError::NoStars(p)) => Self::finish(&shared, "AutoFocus", "fail", json!({"error": "no_stars", "position": p})),
+                Err(FocusError::NoMinimum) => Self::finish(&shared, "AutoFocus", "fail", json!({"error": "no_minimum"})),
                 Err(FocusError::Focuser(e)) => {
                     let error = if e == "camera" { "camera" } else { "focuser" };
-                    Self::event(&shared, "AutoFocus", "fail", json!({"error": error, "detail": e}));
+                    Self::finish(&shared, "AutoFocus", "fail", json!({"error": error, "detail": e}));
                 }
             }
         });
