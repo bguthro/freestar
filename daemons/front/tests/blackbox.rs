@@ -1458,6 +1458,7 @@ fn with_the_hand_over_on_get_setting_has_the_camera_ranges_stock_lacks() {
     let r = c.call(&mut s, 4, "get_setting");
     assert_eq!(r["id"], 4);
     assert_eq!((r["result"]["isp_range_exp_us"].clone(), r["result"]["isp_range_gain"].clone()), (json!([30, 1000000]), json!([0, 400])));
+    assert_eq!(r["result"]["wide_cam"], json!(false));
     assert_eq!(r["result"]["lang"], "en", "the rest is stock's");
 }
 

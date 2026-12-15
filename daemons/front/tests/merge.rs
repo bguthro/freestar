@@ -61,13 +61,14 @@ fn the_missing_camera_ranges_are_added_to_get_setting() {
     let out: serde_json::Value = serde_json::from_str(&fill_camera_settings_line(&setting(json!({}))).unwrap()).unwrap();
     assert_eq!(out["result"]["isp_range_exp_us"], json!([30, 1000000]));
     assert_eq!(out["result"]["isp_range_gain"], json!([0, 400]));
+    assert_eq!(out["result"]["wide_cam"], json!(false), "this unit has no wide camera; stock says so once its camera is open");
     assert_eq!(out["result"]["lang"], "en");
     assert_eq!(out["id"], 5);
 }
 
 #[test]
 fn ranges_stock_did_report_are_left_alone() {
-    let line = setting(json!({"isp_range_exp_us": [1, 2], "isp_range_gain": [3, 4]}));
+    let line = setting(json!({"isp_range_exp_us": [1, 2], "isp_range_gain": [3, 4], "wide_cam": true}));
     assert_eq!(fill_camera_settings_line(&line), None, "nothing to add");
     let part = setting(json!({"isp_range_gain": [3, 4]}));
     let out: serde_json::Value = serde_json::from_str(&fill_camera_settings_line(&part).unwrap()).unwrap();
@@ -85,4 +86,14 @@ fn other_lines_pass_through_unchanged() {
     ] {
         assert_eq!(fill_camera_settings_line(&line), None, "{line}");
     }
+}
+
+#[test]
+fn the_camera_less_scenery_range_placeholder_is_corrected_and_any_other_value_is_left() {
+    let placeholder = json!({"jsonrpc": "2.0", "method": "get_setting", "result": {"isp_range_exp_us_scenery": [0, 1000000]}, "code": 0, "id": 1}).to_string();
+    let out: serde_json::Value = serde_json::from_str(&fill_camera_settings_line(&placeholder).unwrap()).unwrap();
+    assert_eq!(out["result"]["isp_range_exp_us_scenery"], json!([30, 1000000]));
+    let other = json!({"jsonrpc": "2.0", "method": "get_setting", "result": {"isp_range_exp_us_scenery": [5, 9]}, "code": 0, "id": 1}).to_string();
+    let out: serde_json::Value = serde_json::from_str(&fill_camera_settings_line(&other).unwrap()).unwrap();
+    assert_eq!(out["result"]["isp_range_exp_us_scenery"], json!([5, 9]));
 }

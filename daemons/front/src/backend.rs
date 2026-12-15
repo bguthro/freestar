@@ -155,11 +155,13 @@ pub(crate) fn merged_view_state_line(line: &str, stack: &Path, view: &Path) -> O
     serde_json::to_string(&merged).ok()
 }
 
-/// The ranges stock reports in `get_setting` only while its camera is open: the gain and exposure limits of this sensor, which the app
-/// reads. While the camera is handed over stock has none, so the front supplies them (the values stock reports on this unit).
-const CAMERA_RANGES: [(&str, [u64; 2]); 2] = [("isp_range_exp_us", [30, 1_000_000]), ("isp_range_gain", [0, 400])];
+/// The members stock reports in `get_setting` only while its camera is open: the gain and exposure limits of this sensor, and that this
+/// unit has no wide camera. While the camera is handed over stock has none, so the front supplies them (the values stock reports here).
+fn camera_settings() -> [(&'static str, Value); 3] {
+    [("isp_range_exp_us", json!([30, 1_000_000])), ("isp_range_gain", json!([0, 400])), ("wide_cam", json!(false))]
+}
 
-/// The line to deliver in place of stock's `get_setting` reply with the camera ranges it lacks added; None if the line is not a
+/// The line to deliver in place of stock's `get_setting` reply with the camera members it lacks added; None if the line is not a
 /// successful `get_setting` reply with an object result, or has nothing missing. Members stock did report are never changed.
 pub fn fill_camera_settings_line(line: &str) -> Option<String> {
     let mut v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
@@ -168,11 +170,16 @@ pub fn fill_camera_settings_line(line: &str) -> Option<String> {
     }
     let result = v.get_mut("result")?.as_object_mut()?;
     let mut added = false;
-    for (name, range) in CAMERA_RANGES {
+    for (name, value) in camera_settings() {
         if !result.contains_key(name) {
-            result.insert(name.to_owned(), json!(range));
+            result.insert(name.to_owned(), value);
             added = true;
         }
+    }
+    // without a camera stock reports this range as [0, 1000000]; with one it is [30, 1000000]
+    if let Some(r) = result.get_mut("isp_range_exp_us_scenery").filter(|r| **r == json!([0, 1_000_000])) {
+        *r = json!([30, 1_000_000]);
+        added = true;
     }
     if added { serde_json::to_string(&v).ok() } else { None }
 }
