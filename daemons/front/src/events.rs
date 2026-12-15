@@ -48,10 +48,38 @@ fn ends_continuous_capture(event: &Value) -> bool {
         && event.get("cont_capt_frame").is_some()
 }
 
+/// How often, and how many times, the view's start is asked again: the stack daemon's camera stream closes a moment after its terminal
+/// event, and until it has, the view daemon answers 207.
+const RESTART_EVERY: Duration = Duration::from_millis(400);
+const RESTART_TRIES: usize = 10;
+
+/// Starts the live view on a thread of its own (the pump keeps polling) and broadcasts the events its start reply carries: the view
+/// daemon hands the new view's first events back in the reply, not in its queue.
+fn restart_view(view: PathBuf, hub: Arc<Hub>) {
+    let work = move || {
+        let mut code = -1;
+        for _ in 0..RESTART_TRIES {
+            let reply = call(&view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), CALL_TIMEOUT);
+            code = reply.as_ref().ok().and_then(|r| r.get("code")?.as_i64()).unwrap_or(-1);
+            if code == 0 {
+                for line in reply.iter().filter_map(|r| r.get("events")?.as_array()).flatten().filter_map(event_line) {
+                    hub.broadcast(&line);
+                }
+                return;
+            }
+            std::thread::sleep(RESTART_EVERY);
+        }
+        crate::warn_once("view-restart", &format!("the live view did not start again after a continuous capture (last code {code})"));
+    };
+    if let Err(e) = std::thread::Builder::new().name("front-view-restart".into()).spawn(work) {
+        crate::warn_once("view-restart", &format!("no thread to start the live view again: {e}"));
+    }
+}
+
 /// One pass: drain both daemons and broadcast what they had. Returns the number of events sent.
 /// When the stack daemon reports the end of a continuous capture, the live view is started again, as stock does (its
 /// `ContinuousExposure working` follows the terminal `Stack` event); the events in its reply are broadcast after the terminal one.
-pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Hub) -> usize {
+pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
     let mut sent = 0;
     for socket in [stack, view] {
         let Ok(reply) = call(socket, "poll_events", &json!({}), CALL_TIMEOUT) else { continue };
@@ -61,12 +89,7 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Hub) -> usize {
             hub.broadcast(&line);
             sent += 1;
             if socket == stack && ends_continuous_capture(event) {
-                // The view daemon hands the new view's first events back in the reply, not in its queue.
-                let started = call(view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), CALL_TIMEOUT);
-                for line in started.iter().filter_map(|r| r.get("events")?.as_array()).flatten().filter_map(event_line) {
-                    hub.broadcast(&line);
-                    sent += 1;
-                }
+                restart_view(view.to_path_buf(), hub.clone());
             }
         }
     }
@@ -138,10 +161,15 @@ mod tests {
 
     /// A fake daemon on a Unix socket: answers `poll_events` with `events` once (then none) and records each other method it is asked.
     fn fake_daemon(path: &Path, events: Value) -> Arc<Mutex<Vec<String>>> {
+        fake_daemon_refusing(path, events, 0)
+    }
+
+    /// As `fake_daemon`, but `iscope_start_view` answers 207 (no events) that many times before it starts.
+    fn fake_daemon_refusing(path: &Path, events: Value, refusals: usize) -> Arc<Mutex<Vec<String>>> {
         use std::io::{BufRead, BufReader, Write};
         let l = std::os::unix::net::UnixListener::bind(path).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let (s2, mut once) = (seen.clone(), Some(events));
+        let (s2, mut once, mut refusals) = (seen.clone(), Some(events), refusals);
         std::thread::spawn(move || {
             for conn in l.incoming().flatten() {
                 let mut line = String::new();
@@ -150,6 +178,11 @@ mod tests {
                 let method = req["method"].as_str().unwrap().to_string();
                 let method_is_start = method == "iscope_start_view";
                 let result = if method == "poll_events" { once.take().unwrap_or(json!([])) } else { s2.lock().unwrap().push(method); json!(0) };
+                if method_is_start && refusals > 0 {
+                    refusals -= 1;
+                    let _ = writeln!(&conn, "{}", json!({"id": 0, "code": 207, "events": []}));
+                    continue;
+                }
                 let _ = writeln!(&conn, "{}", json!({"id": 0, "result": result, "code": 0, "events": if method_is_start { json!([{"Event": "ContinuousExposure", "state": "working", "route": ["View"]}]) } else { json!([]) }}));
             }
         });
@@ -165,21 +198,29 @@ mod tests {
     }
 
     fn pump_with_stack_events(events: Value) -> Vec<String> {
-        pump_collecting(events).0
+        // lines the clients get: the events themselves, plus one for each restart that works
+        let n = events.as_array().map_or(0, |a| a.len());
+        let restarts = events.as_array().map_or(0, |a| a.iter().filter(|e| ends_continuous_capture(e)).count());
+        pump_collecting(events, 0, n + restarts).0
     }
 
     /// The view daemon's methods asked of it, and the lines the clients were given.
-    fn pump_collecting(events: Value) -> (Vec<String>, Vec<String>) {
+    fn pump_collecting(events: Value, refusals: usize, expect_lines: usize) -> (Vec<String>, Vec<String>) {
         let dir = std::env::temp_dir().join(format!("front-ev-{}-{:?}", std::process::id(), std::thread::current().id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let (stack, view) = (dir.join("stack.sock"), dir.join("view.sock"));
         let _stack_seen = fake_daemon(&stack, events);
-        let view_seen = fake_daemon(&view, json!([]));
-        let (hub, client) = (Hub::default(), Arc::new(Collect(Mutex::new(Vec::new()))));
+        let view_seen = fake_daemon_refusing(&view, json!([]), refusals);
+        let (hub, client) = (Arc::new(Hub::default()), Arc::new(Collect(Mutex::new(Vec::new()))));
         let listener: Arc<dyn Listener> = client.clone();
         hub.add(Arc::downgrade(&listener));
         pump_once(&stack, &view, &hub);
+        // the restart runs on its own thread: wait for the view to have been asked and the clients told, or give up
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_secs(6) && client.0.lock().unwrap().len() < expect_lines {
+            std::thread::sleep(Duration::from_millis(50));
+        }
         let seen = view_seen.lock().unwrap().clone();
         let _ = std::fs::remove_dir_all(&dir);
         let lines = client.0.lock().unwrap().clone();
@@ -188,7 +229,7 @@ mod tests {
 
     #[test]
     fn the_restarted_views_events_reach_the_clients_after_the_terminal_stack_event() {
-        let (_, lines) = pump_collecting(json!([{"Event": "Stack", "state": "fail", "cont_capt_frame": 5, "route": ["View"]}]));
+        let (_, lines) = pump_collecting(json!([{"Event": "Stack", "state": "fail", "cont_capt_frame": 5, "route": ["View"]}]), 0, 2);
         assert_eq!(lines.len(), 2, "{lines:?}");
         assert!(lines[0].contains("\"Stack\"") && lines[1].contains("ContinuousExposure"), "{lines:?}");
     }
@@ -210,5 +251,13 @@ mod tests {
             {"Event": "Exposure", "state": "fail", "cont_capt_frame": 5}
         ]));
         assert!(seen.is_empty(), "{seen:?}");
+    }
+
+    #[test]
+    fn the_view_restart_is_retried_while_the_camera_is_still_closing() {
+        let (asked, lines) = pump_collecting(json!([{"Event": "Stack", "state": "fail", "cont_capt_frame": 5, "route": ["View"]}]), 2, 2);
+        assert_eq!(asked, vec!["iscope_start_view"; 3], "two refused asks, then the one that started it");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].contains("ContinuousExposure"), "{lines:?}");
     }
 }
