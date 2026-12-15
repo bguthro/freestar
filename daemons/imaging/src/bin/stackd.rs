@@ -78,6 +78,38 @@ fn bind_control(control: &std::path::Path) -> Result<UnixListener, String> {
     Ok(listener)
 }
 
+/// Where the mount points, degrees of date, asked of the stock imager (its guider is the one that knows): RA comes in hours. None when
+/// the imager is not there, does not answer within `timeout`, or answers with an error. Never logs the reply.
+fn mount_position(addr: &str, timeout: Duration) -> Option<(f64, f64)> {
+    use std::io::{BufRead, BufReader, Write};
+    let sock = addr.parse::<std::net::SocketAddr>().ok()?;
+    let mut s = std::net::TcpStream::connect_timeout(&sock, timeout).ok()?;
+    let end = std::time::Instant::now() + timeout;
+    s.set_write_timeout(Some(timeout)).ok()?;
+    s.write_all(b"{\"id\":1,\"method\":\"scope_get_equ_coord\"}\r\n").ok()?;
+    let mut r = BufReader::new(s);
+    let mut line = String::new();
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        r.get_ref().set_read_timeout(Some(left)).ok()?;
+        line.clear();
+        if r.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        let v: serde_json::Value = serde_json::from_str(line.trim()).ok().unwrap_or_default();
+        if v.get("method").and_then(|m| m.as_str()) == Some("scope_get_equ_coord") {
+            if v.get("code").and_then(|c| c.as_i64()) != Some(0) {
+                return None;
+            }
+            let (ra, dec) = (v["result"]["ra"].as_f64()?, v["result"]["dec"].as_f64()?);
+            return Some((ra * 15.0, dec));
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Args { album, tiles, camera, control, metrics, otlp, help } = match parse(&args) {
@@ -132,7 +164,9 @@ fn main() -> ExitCode {
         let store = freestar_imaging::focuser::EafXml(PathBuf::from("/home/pi/.ZWO/eaf.xml"));
         Ok(Box::new(freestar_imaging::focuser::EafFocuser::new(device, store)) as Box<dyn freestar_imaging::focus::Focuser + Send>)
     })
-    .with_focus_centre(|| freestar_imaging::focuser::factory_focal_pos(std::path::Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")));
+    .with_focus_centre(|| freestar_imaging::focuser::factory_focal_pos(std::path::Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")))
+    // The app's stack start carries no coordinates: the hint is where the mount points, asked of the stock imager.
+    .with_mount_hint(|| mount_position("127.0.0.1:4700", Duration::from_secs(2)));
     if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {
         service = service.with_tracer(tracer);
     }
@@ -236,5 +270,45 @@ mod tests {
         assert!(e.contains("is not a socket"), "{e}");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "precious");
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A fake stock imager on a loopback port: it answers every request line with `lines` (each sent as one line, in order).
+    fn fake_stock(lines: Vec<String>) -> std::net::SocketAddr {
+        use std::io::{BufRead, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            if let Ok((mut s, _)) = l.accept() {
+                let mut line = String::new();
+                let _ = std::io::BufReader::new(s.try_clone().unwrap()).read_line(&mut line);
+                for l in lines {
+                    let _ = s.write_all(format!("{l}\r\n").as_bytes());
+                }
+                std::thread::sleep(Duration::from_millis(300));
+            }
+        });
+        addr
+    }
+
+    #[test]
+    fn the_mount_position_is_read_past_an_event_and_ra_hours_become_degrees() {
+        let addr = fake_stock(vec![
+            r#"{"Event":"ScopeTrack","state":"off","tracking":false,"error":"below horizon","code":270}"#.into(),
+            r#"{"jsonrpc":"2.0","method":"scope_get_equ_coord","result":{"ra":3.8,"dec":24.1},"code":0,"id":1}"#.into(),
+        ]);
+        let (ra, dec) = mount_position(&addr.to_string(), Duration::from_secs(2)).unwrap();
+        assert!((ra - 57.0).abs() < 1e-9 && (dec - 24.1).abs() < 1e-9, "{ra} {dec}");
+    }
+
+    #[test]
+    fn a_mount_that_errors_stays_silent_or_is_not_there_gives_no_position() {
+        let err = fake_stock(vec![r#"{"jsonrpc":"2.0","method":"scope_get_equ_coord","error":"fail to operate","code":207,"id":1}"#.into()]);
+        assert_eq!(mount_position(&err.to_string(), Duration::from_secs(2)), None);
+        let silent = fake_stock(vec![]);
+        let t = std::time::Instant::now();
+        assert_eq!(mount_position(&silent.to_string(), Duration::from_millis(150)), None);
+        assert!(t.elapsed() < Duration::from_secs(1));
+        let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        assert_eq!(mount_position(&gone.to_string(), Duration::from_secs(1)), None);
     }
 }

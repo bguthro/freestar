@@ -1231,3 +1231,49 @@ fn a_batch_to_a_daemon_that_never_answers_ends_by_one_deadline_and_long_batches_
     assert!(r.as_array().unwrap().iter().all(|e| e["code"] == 207), "{r}");
     assert!(t0.elapsed() < Duration::from_millis(1100), "six calls took their timeouts one after another: {:?}", t0.elapsed());
 }
+
+
+#[test]
+fn a_request_that_takes_the_camera_stops_the_live_view_first() {
+    // Seen on the unit (release 401): the view holds the camera, so a stack start queued behind it and stackd stopped answering.
+    for method in ["iscope_start_stack", "start_create_dark", "start_single_expose", "start_exposure", "start_auto_focuse"] {
+        let up = FakeUpstream::start();
+        let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+        let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+        let mut s = c.handshake();
+        let r = c.call(&mut s, 7, method);
+        assert_eq!((r["id"].clone(), r["result"].clone()), (json!(7), json!(format!("stack:{method}"))), "the client gets the daemon's own reply, not the stop's");
+        assert_eq!(*up.log.lock().unwrap(), vec!["view:iscope_stop_view".to_string(), format!("stack:{method}")], "{method}: the view is stopped before the daemon is asked");
+    }
+}
+
+#[test]
+fn only_camera_users_stop_the_view_and_a_batch_stops_it_once() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    for method in ["get_stack_state", "iscope_stop_stack", "iscope_start_view", "get_view_state"] {
+        c.call(&mut s, 1, method);
+    }
+    let seen = received(&up.log, "iscope_stop_view");
+    assert!(seen.is_empty(), "{seen:?}");
+    up.log.lock().unwrap().clear();
+    c.send(&s.seal(r#"[{"id":1,"method":"iscope_start_stack"},{"id":2,"method":"start_create_dark"}]"#).unwrap());
+    let r = c.recv_sealed(&mut s);
+    assert_eq!(r.as_array().unwrap().len(), 2);
+    let log = up.log.lock().unwrap().clone();
+    assert_eq!(log.iter().filter(|e| *e == "view:iscope_stop_view").count(), 1, "{log:?}");
+}
+
+#[test]
+fn a_view_daemon_that_is_down_does_not_stop_a_stack_start() {
+    let up = FakeUpstream::start();
+    let stack = fake_camera("stack", up.log.clone());
+    let gone = std::env::temp_dir().join("front-no-view-daemon.sock");
+    let _ = std::fs::remove_file(&gone);
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &gone, true));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 3, "iscope_start_stack");
+    assert_eq!((r["id"].clone(), r["result"].clone(), r["code"].clone()), (json!(3), json!("stack:iscope_start_stack"), json!(0)));
+}

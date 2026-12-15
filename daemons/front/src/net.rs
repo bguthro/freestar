@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 pub const MAX_LINE: usize = 5 + 4 * 2_097_204_usize.div_ceil(3);
 
 /// One client request for the camera daemons: whether it was a batch, and each element's daemon socket and request.
-type CameraJob = (bool, Vec<(std::path::PathBuf, serde_json::Value)>);
+type CameraJob = (bool, Vec<(std::path::PathBuf, serde_json::Value)>, Vec<(std::path::PathBuf, serde_json::Value)>);
 
 /// The camera requests one client may have waiting for its worker; past this the connection is closed.
 const MAX_CAMERA_QUEUE: usize = 256;
@@ -231,7 +231,7 @@ impl Shared {
                         return false;
                     }
                 }
-                Act::Camera { batch, items } => {
+                Act::Camera { batch, items, prelude } => {
                     if self.reason.get().is_some() {
                         return false;
                     }
@@ -242,7 +242,7 @@ impl Shared {
                             self.close("too many camera requests waiting");
                             return false;
                         }
-                        q.push_back((batch, items));
+                        q.push_back((batch, items, prelude));
                     }
                     self.camera_cv.notify_one();
                     if !self.camera_worker.swap(true, Ordering::SeqCst) {
@@ -292,7 +292,7 @@ impl Shared {
                     q = self.camera_cv.wait(q).unwrap_or_else(|e| e.into_inner());
                 }
             };
-            let lines = crate::backend::answer(job.0, &job.1, self.camera_timeout, &|| self.reason.get().is_some());
+            let lines = crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some());
             if !self.run(lines.into_iter().map(Act::Deliver).collect()) {
                 return;
             }

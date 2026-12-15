@@ -65,12 +65,19 @@ const FOCUS_RANGE: i64 = 160;
 const FOCUS_STEP: i64 = 40;
 const FOCUS_EXPOSURE_MS: u64 = 500;
 
+/// Where the mount points, degrees of date, if it can say.
+type MountHint = Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>;
+
 pub struct StackService {
     album: PathBuf,
     open: Opener,
     solve: Arc<Mutex<Solve>>,
     shared: Arc<Mutex<Shared>>,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
+    /// Held by a stack worker while it processes a frame: a stop waits for that, never for the exposure in flight.
+    busy: Arc<Mutex<()>>,
+    /// Where the mount points (degrees, of date), for a start that carries no `ra_dec`.
+    mount_hint: Option<MountHint>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
     free_space: FreeSpace,
     focuser: Option<FocuserOpener>,
@@ -142,6 +149,12 @@ fn sensor_temperature() -> Option<f64> {
 }
 
 impl StackService {
+    /// Gives a start with no `ra_dec` the position the mount reports (degrees of date), as the hint; None from it means no hint.
+    pub fn with_mount_hint(mut self, f: impl Fn() -> Option<(f64, f64)> + Send + Sync + 'static) -> StackService {
+        self.mount_hint = Some(Arc::new(f));
+        self
+    }
+
     /// Replaces where the temperature comes from (the tests').
     pub fn with_temperature(mut self, f: impl Fn() -> Option<f64> + Send + Sync + 'static) -> StackService {
         self.temperature = Arc::new(f);
@@ -190,7 +203,7 @@ impl StackService {
             failed: false,
             dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -262,6 +275,8 @@ impl StackService {
             .get("ra_dec")
             .and_then(Value::as_array)
             .and_then(|a| Some((a.first()?.as_f64()?, a.get(1)?.as_f64()?)))
+            // the app sent none: where the mount points (the app's stack start carries no coordinates)
+            .or_else(|| self.mount_hint.as_ref().and_then(|f| f()))
             .map(|(ra, dec)| crate::epoch::to_j2000(ra, dec, now));
         let identity = params.get("register").and_then(Value::as_str) == Some("identity");
         {
@@ -304,6 +319,7 @@ impl StackService {
         let mut soc_read: Option<Instant> = None;
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
+        let busy = self.busy.clone();
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
@@ -326,6 +342,12 @@ impl StackService {
                     }
                     break;
                 };
+                // A stop while the exposure ran: its frame is dropped, not stacked. The lock is held while this frame is processed,
+                // so a stop waits for that (a moment) and never for the exposure.
+                let _frame = busy.lock().unwrap_or_else(|e| e.into_inner());
+                if flag.load(Ordering::SeqCst) {
+                    break;
+                }
                 metrics.capture(waited.elapsed());
                 drop(capture_span);
                 if soc_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
@@ -408,9 +430,10 @@ impl StackService {
             return vec![];
         }
         let worker = self.worker.lock().unwrap().take();
-        if let Some((flag, handle)) = worker {
+        if let Some((flag, _handle)) = worker {
+            // Not joined: the exposure in flight may take seconds. The worker sees the flag when it returns and drops its frame.
             flag.store(true, Ordering::SeqCst);
-            let _ = handle.join();
+            drop(self.busy.lock().unwrap_or_else(|e| e.into_inner()));
         }
         let was_working = {
             let mut s = self.shared.lock().unwrap();

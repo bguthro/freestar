@@ -633,3 +633,67 @@ fn auto_focus_discards_the_frame_that_was_exposing_while_the_focuser_moved() {
     let sharpest = done["samples"].as_array().unwrap().iter().min_by(|a, b| a[1].as_f64().unwrap().total_cmp(&b[1].as_f64().unwrap())).unwrap();
     assert_eq!(sharpest[0], 1460, "{done}");
 }
+
+
+/// A camera whose every exposure takes `ms` (the first included), counting the frames it hands back.
+fn slow_camera(ms: u64, delivered: std::sync::Arc<std::sync::atomic::AtomicU32>) -> Opener {
+    Box::new(move |_, _| {
+        let delivered = delivered.clone();
+        let source: Source = Box::new(move || {
+            std::thread::sleep(Duration::from_millis(ms));
+            delivered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        });
+        Ok(source)
+    })
+}
+
+#[test]
+fn a_stop_does_not_wait_for_the_exposure_in_flight_and_the_late_frame_is_dropped() {
+    // Seen on the unit (release 401): the app could not stop a stack because stop waited out the 5 s exposure.
+    let delivered = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let svc = StackService::new(album("fast-stop"), slow_camera(1500, delivered.clone()), solved());
+    assert_eq!(svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Fast", "exposure_ms": 10}), 1)["code"], 0);
+    std::thread::sleep(Duration::from_millis(200));
+    let t = Instant::now();
+    let stop = svc.call("iscope_stop_stack", &json!({}), 2);
+    assert!(t.elapsed() < Duration::from_millis(500), "stop took {:?}", t.elapsed());
+    assert_eq!(stop["code"], 0);
+    assert_eq!(svc.call("get_stack_state", &json!({}), 3)["result"]["state"], "cancel");
+    std::thread::sleep(Duration::from_millis(2000));
+    assert_eq!(delivered.load(std::sync::atomic::Ordering::SeqCst), 1, "the exposure in flight finished");
+    let st = svc.call("get_stack_state", &json!({}), 4)["result"].clone();
+    assert_eq!((st["stacked_frame"].clone(), st["dropped_frame"].clone(), st["state"].clone()), (json!(0), json!(0), json!("cancel")), "that frame is not stacked or counted after the stop");
+    assert_eq!(svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Again", "exposure_ms": 10}), 5)["code"], 0, "and a new start is allowed");
+    svc.shutdown();
+}
+
+fn hint_seen(svc_hint: Option<(f64, f64)>, params: serde_json::Value, name: &str) -> Option<(f64, f64)> {
+    let seen = std::sync::Arc::new(Mutex::new(Vec::<Option<(f64, f64)>>::new()));
+    let log = seen.clone();
+    let solve: Solve = Box::new(move |_, hint| {
+        log.lock().unwrap().push(hint);
+        Ok(Pose { ra_deg: 1.0, dec_deg: 2.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 })
+    });
+    let svc = StackService::new(album(name), camera(), solve).with_mount_hint(move || svc_hint);
+    assert_eq!(svc.call("iscope_start_stack", &params, 1)["code"], 0);
+    wait_for(&svc, 1);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let first = seen.lock().unwrap()[0];
+    first
+}
+
+#[test]
+fn a_start_without_a_hint_uses_where_the_mount_points_in_j2000() {
+    // Seen on the unit (release 401): the app's start carries no ra_dec, so every frame dropped as no_hint.
+    let (ra, dec) = hint_seen(Some((57.0, 24.2)), json!({"restart": true, "target_name": "Mount", "exposure_ms": 10}), "mount-hint").expect("the mount's position is the hint");
+    assert!((0.3..0.7).contains(&(57.0 - ra)), "ra {ra}: of date to J2000 like the app's own coordinates");
+    assert!((0.03..0.15).contains(&(24.2 - dec)), "dec {dec}");
+}
+
+#[test]
+fn the_apps_own_coordinates_win_over_the_mount_and_a_mount_that_cannot_say_gives_no_hint() {
+    let (ra, _) = hint_seen(Some((200.0, -10.0)), json!({"restart": true, "target_name": "Own", "exposure_ms": 10, "ra_dec": [57.0, 24.2]}), "own-hint").unwrap();
+    assert!((0.3..0.7).contains(&(57.0 - ra)), "the request's ra_dec is used, not the mount's: {ra}");
+    assert_eq!(hint_seen(None, json!({"restart": true, "target_name": "None", "exposure_ms": 10}), "no-hint"), None);
+}

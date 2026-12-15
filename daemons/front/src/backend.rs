@@ -81,10 +81,22 @@ pub const MAX_BATCH: usize = 64;
 /// The lines for one client request, in order: for one request, its reply then its events; for a batch, the array of replies (in the
 /// batch's order) then every event. Each item is a daemon's control socket and the request object. The whole thing has one deadline of
 /// `timeout`; once it passes, or `stop` says the client is gone, the remaining elements are answered "unavailable" without a call.
-pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], timeout: Duration, stop: &dyn Fn() -> bool) -> Vec<String> {
+pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], prelude: &[(PathBuf, Value)], timeout: Duration, stop: &dyn Fn() -> bool) -> Vec<String> {
     let end = std::time::Instant::now() + timeout;
     let mut replies = Vec::new();
     let mut events = Vec::new();
+    // asked first and silently: a daemon that is down or slow costs nothing but its turn, and only its events reach the client
+    for (socket, request) in prelude {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() || stop() {
+            break;
+        }
+        let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+        let params = request.get("params").cloned().unwrap_or(Value::Null);
+        if let Ok(reply) = call(socket, method, &params, left) {
+            events.extend(reply.get("events").and_then(Value::as_array).map(|e| e.iter().filter_map(event_line).collect::<Vec<_>>()).unwrap_or_default());
+        }
+    }
     for (i, (socket, request)) in items.iter().enumerate() {
         let left = end.saturating_duration_since(std::time::Instant::now());
         let result = if i >= MAX_BATCH || left.is_zero() || stop() {

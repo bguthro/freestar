@@ -47,7 +47,9 @@ pub(crate) enum Act {
     Release,
     /// The camera hand-over: ask the stack or view daemon (each item is its control socket and the request object) on a thread of
     /// its own, then deliver the replies; `batch` says the client sent an array and gets one back.
-    Camera { batch: bool, items: Vec<(PathBuf, Value)> },
+    /// `prelude` is asked first and silently (its replies are dropped, its events are sent): the live view is stopped before a request that
+    /// takes the camera, because the view holds the camera and would keep the stack daemon waiting.
+    Camera { batch: bool, items: Vec<(PathBuf, Value)>, prelude: Vec<(PathBuf, Value)> },
 }
 
 /// Where the camera daemons are, and the flag file that turns the hand-over on for requests made while it exists.
@@ -57,6 +59,9 @@ pub(crate) struct CameraPaths {
     pub stack: PathBuf,
     pub view: PathBuf,
 }
+
+/// The stack-routed methods that take the camera from the live view (a stack, a dark library run, an exposure, an auto-focus).
+const CAMERA_USERS: [&str; 5] = ["iscope_start_stack", "start_create_dark", "start_single_expose", "start_exposure", "start_auto_focuse"];
 
 /// Write-throughs waiting on stock at once; one more closes the client.
 const MAX_WRITE_THROUGH: usize = 8;
@@ -272,8 +277,10 @@ impl Dispatch {
         let items = requests
             .into_iter()
             .filter_map(|r| self.routes.stack_backend(&r).map(|b| (path_of(b), r)))
-            .collect();
-        acts.push(Act::Camera { batch, items });
+            .collect::<Vec<_>>();
+        let takes_camera = items.iter().any(|(_, r)| r.get("method").and_then(Value::as_str).is_some_and(|m| CAMERA_USERS.contains(&m)));
+        let prelude = if takes_camera { vec![(paths.view.clone(), serde_json::json!({"id": 0, "method": "iscope_stop_view"}))] } else { vec![] };
+        acts.push(Act::Camera { batch, items, prelude });
     }
 
     /// True if the `freestar-system` connection is up, opening it on first use.
