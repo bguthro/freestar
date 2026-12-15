@@ -154,7 +154,7 @@ fn with_no_master_the_wheel_closes_for_a_dark_and_reopens_before_the_stack() {
     let (_, lines, log) = run(&w, "nodark");
     assert_eq!(log, vec!["prepare_stack", "wheel 0", "start_create_dark 5x10000ms", "wheel 1", "iscope_start_stack"]);
     // stock: no Initialise in this case, and the dark's `complete` only after the wheel is open again
-    assert_eq!(seen(&lines), vec!["DarkLibrary complete", "Stack working"]);
+    assert_eq!(seen(&lines), vec!["DarkLibrary working", "DarkLibrary complete", "Stack working"]);
 }
 
 #[test]
@@ -237,4 +237,30 @@ fn no_view_events_are_made_up() {
     let w = World { dark: true, ..World::new() };
     let (_, lines, _) = run(&w, "noview");
     assert!(!seen(&lines).iter().any(|e| e.starts_with("View ") || e.starts_with("ContinuousExposure ")), "{:?}", seen(&lines));
+}
+
+#[test]
+fn the_dark_is_announced_before_the_wheel_closes_as_stock_does() {
+    let w = World::new();
+    let (sock, addr) = w.start("announce");
+    let (hub, _lines) = hub();
+    // the first event about the dark, with what had happened by then
+    struct First(World, Mutex<Option<(String, Vec<String>)>>);
+    impl Listener for First {
+        fn deliver(&self, line: &str) -> bool {
+            if line.contains("DarkLibrary") {
+                self.1.lock().unwrap().get_or_insert_with(|| (line.to_string(), self.0.log()));
+            }
+            true
+        }
+    }
+    let first = Arc::new(First(w.clone(), Mutex::new(None)));
+    let weak: std::sync::Weak<First> = Arc::downgrade(&first);
+    hub.add(weak);
+    begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    settle(&hub);
+    let (line, log) = first.1.lock().unwrap().clone().expect("an event about the dark");
+    let e: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!((e["state"].clone(), e["percent"].as_f64(), e["route"].clone()), (json!("working"), Some(0.0), json!(["View"])));
+    assert!(!log.iter().any(|l| l.starts_with("wheel")), "{log:?}");
 }

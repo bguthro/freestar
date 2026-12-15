@@ -564,7 +564,7 @@ impl Progress<'_> {
         if percent > *last {
             *last = percent;
             let lapse = self.began.elapsed().as_millis() as u64;
-            StackService::event(self.shared, "DarkLibrary", "working", json!({"count": self.count, "frames": frames, "percent": percent as f64, "lapse_ms": lapse}));
+            StackService::event(self.shared, "DarkLibrary", "working", json!({"count": self.count, "frames": frames, "percent": percent as f64, "lapse_ms": lapse, "route": ["View"]}));
         }
     }
 }
@@ -702,7 +702,7 @@ impl StackService {
                     r.attr_str("result", result);
                 }
                 metrics.dark_run(result);
-                Self::finish(&shared, "DarkLibrary", "cancel", json!({"frames": frames.len()}));
+                Self::finish(&shared, "DarkLibrary", "cancel", json!({"frames": frames.len(), "route": ["View"]}));
                 return;
             }
             let done = master(&frames).map_err(|e| e.reason()).and_then(|m| {
@@ -715,18 +715,18 @@ impl StackService {
                         r.attr_str("result", "ok");
                     }
                     metrics.dark_run("ok");
-                    Self::finish(&shared, "DarkLibrary", "complete", json!({"file_name": name, "percent": 100.0, "lapse_ms": began.elapsed().as_millis() as u64}))
+                    Self::finish(&shared, "DarkLibrary", "complete", json!({"file_name": name, "percent": 100.0, "lapse_ms": began.elapsed().as_millis() as u64, "route": ["View"]}))
                 }
                 Err(reason) => {
                     if let Some(r) = run.as_mut() {
                         r.attr_str("result", "failed");
                     }
                     metrics.dark_run("failed");
-                    Self::finish(&shared, "DarkLibrary", "fail", json!({"error": reason}))
+                    Self::finish(&shared, "DarkLibrary", "fail", json!({"error": reason, "route": ["View"]}))
                 }
             }
         });
-        Ok(vec![json!({"Event": "DarkLibrary", "state": "working", "count": count, "frames": 0, "percent": 0.0, "lapse_ms": 0})])
+        Ok(vec![json!({"Event": "DarkLibrary", "state": "working", "count": count, "frames": 0, "percent": 0.0, "lapse_ms": 0, "route": ["View"]})])
     }
 
     /// `start_single_expose {exposure_ms (10000)}`: one frame into `MyWorks/SingleExposure`.

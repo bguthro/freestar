@@ -884,4 +884,6 @@ fn a_dark_reports_fine_progress_while_it_exposes_as_stocks_does() {
     let lapse: Vec<u64> = working.iter().map(|e| e["lapse_ms"].as_u64().unwrap()).collect();
     assert!(lapse.windows(2).all(|w| w[0] <= w[1]) && *lapse.last().unwrap() >= 1200, "{lapse:?}");
     assert!(events.iter().find(|e| e["state"] == "complete").unwrap()["lapse_ms"].as_u64().unwrap() >= 1200);
+    // the app finds the dark's progress by its route, as stock sends it
+    assert!(events.iter().all(|e| e["route"] == json!(["View"])), "{events:?}");
 }

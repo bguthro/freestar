@@ -126,6 +126,10 @@ impl Sequence {
         if !dark_needed {
             self.event(json!({"Event": "Initialise", "state": "working", "lapse_ms": 0, "route": ["View"]}));
         }
+        if dark_needed {
+            // stock announces the dark before it closes the wheel, and the app shows its progress from that
+            self.event(json!({"Event": "DarkLibrary", "state": "working", "lapse_ms": 0, "percent": 0.0, "route": ["View"]}));
+        }
         let closed = wheel(self.stock, 0);
         if closed && dark_needed && !self.cancelled() {
             let exposure = self.params["exposure_ms"].as_u64().unwrap_or(DEFAULT_EXPOSURE_MS);
