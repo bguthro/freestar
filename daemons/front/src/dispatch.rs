@@ -47,7 +47,7 @@ pub(crate) enum Act {
     Release,
     /// The camera hand-over: ask the stack or view daemon (each item is its control socket and the request object) on a thread of
     /// its own, then deliver the replies; `batch` says the client sent an array and gets one back.
-    /// `prelude` is asked first and silently (its replies are dropped, its events are sent): the live view is stopped before a request that
+    /// `prelude` is asked first and silently (its replies and events are both dropped): the live view is stopped before a request that
     /// takes the camera, because the view holds the camera and would keep the stack daemon waiting.
     Camera { batch: bool, items: Vec<(PathBuf, Value)>, prelude: Vec<(PathBuf, Value)> },
 }

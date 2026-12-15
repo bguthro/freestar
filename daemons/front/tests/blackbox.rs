@@ -897,6 +897,9 @@ fn fake_camera_at(name: &'static str, log: Log, path: std::path::PathBuf, queue:
                 if method == "start_auto_focuse" {
                     reply["events"] = json!([{"Event": "AutoFocus", "state": "working"}]);
                 }
+                if method == "iscope_stop_view" {
+                    reply["events"] = json!([{"Event": "View", "state": "cancel"}]);
+                }
                 let _ = writeln!(w, "{reply}");
             });
         }
@@ -1202,8 +1205,15 @@ fn camera_requests_on_one_client_reach_the_daemon_and_are_answered_in_the_order_
     // the first is slow at the daemon; the second must not overtake it (stop then start must stay stop then start)
     c.send(&s.seal(&json!({"id": 1, "method": "iscope_stop_view", "params": {"slow": true}}).to_string()).unwrap());
     c.send(&s.seal(&json!({"id": 2, "method": "iscope_start_view"}).to_string()).unwrap());
-    let (a, b) = (c.recv_sealed(&mut s), c.recv_sealed(&mut s));
-    assert_eq!((a["id"].clone(), b["id"].clone()), (json!(1), json!(2)));
+    // (the app's own stop of the view does send its View event; only the replies are looked at)
+    let mut ids = Vec::new();
+    while ids.len() < 2 {
+        let m = c.recv_sealed(&mut s);
+        if m.get("Event").is_none() {
+            ids.push(m["id"].clone());
+        }
+    }
+    assert_eq!(ids, [json!(1), json!(2)]);
     let seen: Vec<String> = up.log.lock().unwrap().iter().filter(|e| e.starts_with("view:")).cloned().collect();
     assert_eq!(seen, ["view:iscope_stop_view", "view:iscope_start_view"]);
 }
@@ -1276,4 +1286,27 @@ fn a_view_daemon_that_is_down_does_not_stop_a_stack_start() {
     let mut s = c.handshake();
     let r = c.call(&mut s, 3, "iscope_start_stack");
     assert_eq!((r["id"].clone(), r["result"].clone(), r["code"].clone()), (json!(3), json!("stack:iscope_start_stack"), json!(0)));
+}
+
+
+#[test]
+fn the_views_stop_before_a_camera_request_is_not_shown_to_the_app() {
+    // Seen on the unit (release 409): the app saw the view cancel, took the capture session as over and left it. On stock the stack
+    // starts inside the view, so the app never sees the view end.
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 9, "iscope_start_stack");
+    assert_eq!(r["result"], "stack:iscope_start_stack");
+    assert!(received(&up.log, "iscope_stop_view").len() == 1, "the view was stopped");
+    // no event follows: a poll of the front's event stream would carry the View cancel if it were kept
+    c.send(&s.seal(&json!({"id": 10, "method": "get_stack_state"}).to_string()).unwrap());
+    for _ in 0..4 {
+        let m = c.recv_sealed(&mut s);
+        assert!(m.get("Event").is_none_or(|e| e != "View"), "the app was told the view ended: {m}");
+        if m["id"] == 10 {
+            break;
+        }
+    }
 }

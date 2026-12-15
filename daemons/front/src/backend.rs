@@ -85,7 +85,8 @@ pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], prelude: &[(PathBu
     let end = std::time::Instant::now() + timeout;
     let mut replies = Vec::new();
     let mut events = Vec::new();
-    // asked first and silently: a daemon that is down or slow costs nothing but its turn, and only its events reach the client
+    // asked first and silently: replies and events both dropped (the app must not see the view end; on stock a stack starts inside the
+    // view), and a daemon that is down or slow costs nothing but its turn
     for (socket, request) in prelude {
         let left = end.saturating_duration_since(std::time::Instant::now());
         if left.is_zero() || stop() {
@@ -93,9 +94,7 @@ pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], prelude: &[(PathBu
         }
         let method = request.get("method").and_then(Value::as_str).unwrap_or("");
         let params = request.get("params").cloned().unwrap_or(Value::Null);
-        if let Ok(reply) = call(socket, method, &params, left) {
-            events.extend(reply.get("events").and_then(Value::as_array).map(|e| e.iter().filter_map(event_line).collect::<Vec<_>>()).unwrap_or_default());
-        }
+        let _ = call(socket, method, &params, left);
     }
     for (i, (socket, request)) in items.iter().enumerate() {
         let left = end.saturating_duration_since(std::time::Instant::now());
