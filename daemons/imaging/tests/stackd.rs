@@ -851,9 +851,37 @@ fn the_front_can_ask_whether_a_capture_is_continuous_and_has_a_dark() {
     }
     events.extend(svc.call("poll_events", &json!({}), 5)["result"].as_array().unwrap().clone());
     let percent: Vec<_> = events.iter().filter(|e| e["state"] == "working").filter_map(|e| e["percent"].as_f64()).collect();
-    assert_eq!(percent, vec![50.0, 100.0], "{events:?}");
+    assert_eq!(percent.last(), Some(&100.0), "{events:?}");
     assert_eq!(svc.call("prepare_stack", &json!({"exposure_ms": 10}), 6)["result"]["dark"], true);
     assert_eq!(svc.call("prepare_stack", &json!({"exposure_ms": 20}), 7)["result"]["dark"], false, "another exposure has none");
     let other = StackService::new(dir, camera(), solved()).with_capture_mode(|| None);
     assert_eq!(other.call("prepare_stack", &json!({"exposure_ms": 10}), 8)["result"]["continuous"], false);
+}
+
+#[test]
+fn a_dark_reports_fine_progress_while_it_exposes_as_stocks_does() {
+    // Stock sent about 100 `DarkLibrary working` events over its 57 s, each with `percent` and `lapse_ms`.
+    let slow: Opener = Box::new(|_, _| {
+        let source: Source = Box::new(|| {
+            std::thread::sleep(Duration::from_millis(600));
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![480; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        });
+        Ok(source)
+    });
+    let svc = StackService::new(album("finedark"), slow, solved());
+    let r = svc.call("start_create_dark", &json!({"exposure_ms": 600, "count": 2}), 1);
+    let mut events: Vec<serde_json::Value> = r["events"].as_array().unwrap().clone();
+    let t = Instant::now();
+    while !events.iter().any(|e| e["state"] == "complete") {
+        assert!(t.elapsed() < Duration::from_secs(60), "the dark never ended");
+        std::thread::sleep(Duration::from_millis(10));
+        events.extend(svc.call("poll_events", &json!({}), 2)["result"].as_array().unwrap().clone());
+    }
+    let working: Vec<_> = events.iter().filter(|e| e["state"] == "working").collect();
+    let percent: Vec<f64> = working.iter().map(|e| e["percent"].as_f64().unwrap_or(-1.0)).collect();
+    assert!(percent.len() > 10, "{percent:?}");
+    assert!(percent.windows(2).all(|w| w[0] < w[1]) && percent[0] == 0.0 && percent.last() == Some(&100.0), "{percent:?}");
+    let lapse: Vec<u64> = working.iter().map(|e| e["lapse_ms"].as_u64().unwrap()).collect();
+    assert!(lapse.windows(2).all(|w| w[0] <= w[1]) && *lapse.last().unwrap() >= 1200, "{lapse:?}");
+    assert!(events.iter().find(|e| e["state"] == "complete").unwrap()["lapse_ms"].as_u64().unwrap() >= 1200);
 }

@@ -53,6 +53,10 @@ impl World {
                     "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
                     "poll_events" => json!({"code": 0, "result": std::mem::take(&mut *w.queued.lock().unwrap())}),
                     "get_job_state" => json!({"code": 0, "result": {"working": w.job_hangs && !w.log.lock().unwrap().iter().any(|l| l == "stop_create_dark")}}),
+                    "start_create_dark" if !w.dark_fails => {
+                        w.queued.lock().unwrap().push(json!({"Event": "DarkLibrary", "state": "complete"}));
+                        json!({"code": 0, "result": 0, "events": []})
+                    }
                     "start_create_dark" if w.dark_fails => json!({"code": 207, "error": "fail to operate"}),
                     "iscope_start_stack" => json!({"code": 0, "result": 0, "events": [{"Event": "Stack", "state": "working", "cont_capt_frame": 0}]}),
                     _ => json!({"code": 0, "result": 0, "events": []}),
@@ -149,7 +153,8 @@ fn with_no_master_the_wheel_closes_for_a_dark_and_reopens_before_the_stack() {
     let w = World::new();
     let (_, lines, log) = run(&w, "nodark");
     assert_eq!(log, vec!["prepare_stack", "wheel 0", "start_create_dark 5x10000ms", "wheel 1", "iscope_start_stack"]);
-    assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "Stack working"], "stock sends no Initialise in this case");
+    // stock: no Initialise in this case, and the dark's `complete` only after the wheel is open again
+    assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "DarkLibrary complete", "Stack working"]);
 }
 
 #[test]
@@ -201,4 +206,27 @@ fn a_jobs_last_event_is_sent_before_what_follows_it() {
     w.queued.lock().unwrap().push(json!({"Event": "AutoFocus", "state": "fail"}));
     let (_, lines, _) = run(&w, "lastevent");
     assert_eq!(seen(&lines), vec!["ContinuousExposure cancel", "View working", "Initialise working", "AutoFocus fail", "Initialise complete", "Stack working"]);
+}
+
+#[test]
+fn the_darks_complete_waits_for_the_wheel_to_reopen() {
+    let w = World::new();
+    let (sock, addr) = w.start("held");
+    let (hub, _lines) = hub();
+    // what the log already holds when the client is told the dark is complete
+    struct At(World, Mutex<Vec<String>>);
+    impl Listener for At {
+        fn deliver(&self, line: &str) -> bool {
+            if line.contains("DarkLibrary") {
+                *self.1.lock().unwrap() = self.0.log();
+            }
+            true
+        }
+    }
+    let at = Arc::new(At(w.clone(), Mutex::new(Vec::new())));
+    let weak: std::sync::Weak<At> = Arc::downgrade(&at);
+    hub.add(weak);
+    begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    settle(&hub);
+    assert!(at.1.lock().unwrap().iter().any(|l| l == "wheel 1"), "{:?}", at.1.lock().unwrap());
 }

@@ -129,9 +129,11 @@ impl Sequence {
         let closed = wheel(self.stock, 0);
         if closed && dark_needed && !self.cancelled() {
             let exposure = self.params["exposure_ms"].as_u64().unwrap_or(DEFAULT_EXPOSURE_MS);
+            self.hub.hold_dark_complete();
             self.job("start_create_dark", json!({"exposure_ms": exposure, "count": DARK_FRAMES}), "stop_create_dark");
         }
         let open = wheel(self.stock, 1);
+        self.hub.release();
         if self.cancelled() {
             return;
         }

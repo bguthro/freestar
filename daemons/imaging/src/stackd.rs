@@ -18,7 +18,7 @@ use freestar_camera::frame::{rotate_cw, RawFrame};
 use freestar_solver::fits::{Frame, Header};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -550,6 +550,25 @@ impl StackService {
 
 /// Serves the control socket: one JSON request line per connection (`{"id","method","params"}`), one JSON reply line.
 #[cfg(unix)]
+/// A dark run's progress: a `DarkLibrary working` event each time the whole percent goes up.
+struct Progress<'a> {
+    shared: &'a Mutex<Shared>,
+    count: u64,
+    began: Instant,
+    last: Mutex<u64>,
+}
+
+impl Progress<'_> {
+    fn report(&self, percent: u64, frames: u64) {
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        if percent > *last {
+            *last = percent;
+            let lapse = self.began.elapsed().as_millis() as u64;
+            StackService::event(self.shared, "DarkLibrary", "working", json!({"count": self.count, "frames": frames, "percent": percent as f64, "lapse_ms": lapse}));
+        }
+    }
+}
+
 pub fn serve_control(listener: &std::os::unix::net::UnixListener, svc: &StackService, stop: &AtomicBool) {
     use std::io::{BufRead, BufReader, Read, Write};
     let _ = listener.set_nonblocking(true);
@@ -638,7 +657,7 @@ impl StackService {
         let (shared, album, temp) = (self.shared.clone(), self.album.clone(), (self.temperature)());
         let (metrics, tracer) = (self.metrics.clone(), self.tracer.clone());
         let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
-        Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": 0}));
+        // the first progress event goes in the reply only, so a client is told of it once
         self.spawn_job(move |stop| {
             let mut frames: Vec<Mosaic> = Vec::new();
             let mut run = tracer.as_ref().map(|t| t.root("dark_run"));
@@ -646,6 +665,21 @@ impl StackService {
                 r.attr_int("count", count as i64);
                 r.attr_int("exposure_ms", exposure_ms as i64);
             }
+            let began = Instant::now();
+            let progress = Progress { shared: &shared, count, began, last: Mutex::new(0) };
+            // stock reports a percent at a time through the exposures; between frames it is estimated from the clock
+            let (taken, over) = (AtomicUsize::new(0), AtomicBool::new(false));
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let total = (count * exposure_ms).max(1) as u128;
+                    while !over.load(Ordering::SeqCst) && !stop.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(50));
+                        let frames = taken.load(Ordering::SeqCst) as u64;
+                        // never as far as the next frame's own mark, and never 100 before it is there
+                        let below_next = ((frames + 1) * 100 / count).saturating_sub(1).min(99);
+                        progress.report((began.elapsed().as_millis() * 100 / total).min(below_next as u128) as u64, frames);
+                    }
+                });
             while frames.len() < count as usize && !stop.load(Ordering::SeqCst) {
                 let mut capture = run.as_ref().map(|r| r.child("capture"));
                 let Ok(raw) = source() else {
@@ -657,9 +691,11 @@ impl StackService {
                 drop(capture);
                 let t = rotate_cw(&raw);
                 frames.push(Mosaic { width: t.width as usize, height: t.height as usize, data: t.data });
-                let percent = frames.len() as f64 * 100.0 / count as f64;
-                Self::event(&shared, "DarkLibrary", "working", json!({"count": count, "frames": frames.len(), "percent": percent}));
+                taken.store(frames.len(), Ordering::SeqCst);
+                progress.report(frames.len() as u64 * 100 / count, frames.len() as u64);
             }
+                over.store(true, Ordering::SeqCst);
+            });
             if frames.len() < count as usize {
                 let result = if stop.load(Ordering::SeqCst) { "stopped" } else { "failed" };
                 if let Some(r) = run.as_mut() {
@@ -679,7 +715,7 @@ impl StackService {
                         r.attr_str("result", "ok");
                     }
                     metrics.dark_run("ok");
-                    Self::finish(&shared, "DarkLibrary", "complete", json!({"file_name": name}))
+                    Self::finish(&shared, "DarkLibrary", "complete", json!({"file_name": name, "percent": 100.0, "lapse_ms": began.elapsed().as_millis() as u64}))
                 }
                 Err(reason) => {
                     if let Some(r) = run.as_mut() {
@@ -690,7 +726,7 @@ impl StackService {
                 }
             }
         });
-        Ok(vec![json!({"Event": "DarkLibrary", "state": "working"})])
+        Ok(vec![json!({"Event": "DarkLibrary", "state": "working", "count": count, "frames": 0, "percent": 0.0, "lapse_ms": 0})])
     }
 
     /// `start_single_expose {exposure_ms (10000)}`: one frame into `MyWorks/SingleExposure`.

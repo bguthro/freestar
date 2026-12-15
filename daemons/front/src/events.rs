@@ -26,6 +26,8 @@ pub(crate) struct Hub {
     pub(crate) initialising: AtomicBool,
     /// Held from asking a daemon for its events to sending the last of them.
     relaying: Mutex<()>,
+    /// `Some` while a dark's `complete` event is being kept back (stock sends it once the wheel is open again).
+    held: Mutex<Option<Vec<String>>>,
 }
 
 impl Hub {
@@ -49,6 +51,30 @@ impl Hub {
     /// A request to stop the live view went to the view daemon (the app's, or the front's own before a stack).
     pub(crate) fn view_stopped(&self) {
         self.stops.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Keep the dark's `complete` back until `release`.
+    pub(crate) fn hold_dark_complete(&self) {
+        *self.held.lock().unwrap_or_else(|e| e.into_inner()) = Some(Vec::new());
+    }
+
+    /// Send what was kept back, and keep nothing back from now on.
+    pub(crate) fn release(&self) {
+        let held = self.held.lock().unwrap_or_else(|e| e.into_inner()).take();
+        for line in held.unwrap_or_default() {
+            self.broadcast(&line);
+        }
+    }
+
+    /// A daemon's event line on its way to the clients.
+    fn send(&self, event: &Value, line: String) {
+        if event["Event"] == "DarkLibrary" && event["state"] == "complete" {
+            if let Some(held) = self.held.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                held.push(line);
+                return;
+            }
+        }
+        self.broadcast(&line);
     }
 
     /// How many times the live view has been stopped so far.
@@ -131,7 +157,7 @@ pub(crate) fn relay(socket: &Path, hub: &Hub) -> Vec<Value> {
     let _one = hub.relaying.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(reply) = call(socket, "poll_events", &json!({}), CALL_TIMEOUT) else { return vec![] };
     let mut events = reply.get("result").and_then(Value::as_array).cloned().unwrap_or_default();
-    events.retain(|event| event_line(event).map(|line| hub.broadcast(&line)).is_some());
+    events.retain(|event| event_line(event).map(|line| hub.send(event, line)).is_some());
     events
 }
 
