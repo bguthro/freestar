@@ -70,7 +70,7 @@ Sources, so you can read what a tool does or install it:
   `os/update/freestar-upload <unit> <pkg>.iscope.sign`. Always package with `out/p3i/zImage` (p2i boots to stock and defeats rollback).
 - **No apostrophes in `os/build.sh` comments.** The script is passed quoted to mmdebstrap, and one apostrophe breaks the build.
 - Rust: `cargo test` and `cargo clippy --all-targets -- -D warnings` clean per crate before committing. Python: `uv run pytest` in `tools/`.
-- Don't log request or reply bodies. Don't commit build output (`out/`), keys or captured frames.
+- Don't log request or reply bodies. The one exception is the front's debug session recorder (`handover.sh record on`): it writes bodies to a private 0600 file on the unit, only while its flag file exists, never to the log; recordings are never committed (a repo fixture is made up or scrubbed). Don't commit build output (`out/`), keys or captured frames.
 - macOS shell: `sed -i ''`; use Python for multi-line edits; use `/bin/ls` or `find` when ls output is parsed (ls is aliased with colour).
   zsh aborts a `&&` chain on an unmatched glob, so quote remote globs and never put destructive cleanup after a chain that may have failed.
 - Never `pkill -f` with a self-matching pattern; stop only processes you started, by exact pid.

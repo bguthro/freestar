@@ -45,6 +45,21 @@ Write down anything the app says that looks wrong: an error toast, a spinner tha
 - `/usr/lib/freestar/handover.sh status`.
 - Event names the app sees: from `app_session.py --steps connect,events` run from the Mac in a second connection (the front allows two clients).
 
+## Recording a run (debug only)
+
+The front can record the decrypted session, bodies included (your site is in some of them), for `tools/validation/app_replay.py`:
+
+```
+ssh pi@UNIT sudo /usr/lib/freestar/handover.sh record on      # restarts the front: connected clients are dropped
+(the run)
+ssh pi@UNIT sudo /usr/lib/freestar/handover.sh record off     # restarts the front again
+scp pi@UNIT:/home/pi/freestar/recordings/session-*.jsonl <the session scratchpad or a private folder, never the repo>
+ssh pi@UNIT sudo rm /home/pi/freestar/recordings/session-*.jsonl      # after the copy; quote the glob
+```
+
+Record the same run twice, with the hand-over off and on, then replay the off recording against the on front:
+`uv run tools/validation/app_replay.py UNIT recording.jsonl --key <the app key>`. Delete the Mac copies afterwards.
+
 ## Abort and roll back
 
 1. `ssh pi@UNIT sudo /usr/lib/freestar/handover.sh off`: stops the daemons and restarts the stock world with its camera.
