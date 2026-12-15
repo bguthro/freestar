@@ -45,7 +45,10 @@ C. Skip the dark, only fix the events: keeps frames uncalibrated. Rejected.
 
 ## My calls (the owner can override)
 
-- Dark parameters: the stack's exposure, count 5 (what our dark run and the app's use). Stock's own count is not known.
+- Dark parameters: the stack's exposure, count 5, gain 80. Read from stock's own masters on the unit (2026-12-08, 6.3 C and 2.4 C):
+  `STACKCNT` 5, `EXPTIME` 10, `GAIN` 80, and the first run's `DarkLibrary` events lasted about 45 s, which is five 10 s frames. The
+  masters do not say whether stock's `Initialise` or the app's dark button made them, so the on-unit test confirms it by counting the
+  `DarkLibrary` frames of a real stock `Initialise` (no master present).
 - Always run auto-focus (stock does).
 - A failure of the dark (not the wheel) logs a warning and the stack goes on uncalibrated; a failed wheel close or reopen stops
   with `Stack` fail and the wheel reopened.
