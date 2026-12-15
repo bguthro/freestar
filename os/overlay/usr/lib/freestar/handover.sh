@@ -5,6 +5,10 @@
 #                        daemons start, and the front answers the camera methods (and the image socket) itself.
 #   handover.sh off      back to the stock imager owning the camera, as before.
 #   handover.sh status   "on" or "off", then the three daemons states.
+#   handover.sh record on|off|status
+#                        Debug only: the front records the decrypted app session, bodies included, to a private file under
+#                        /home/pi/freestar/recordings while the flag exists at its start. on and off restart the front (connected
+#                        clients are dropped); a Freestar boot only. docs/superpowers/specs/2026-12-15-app-session-recorder-design.md
 # Run by units, not by hand:
 #   handover.sh start    freestar-handover.service, at boot while the flag exists and the release is confirmed.
 #   handover.sh claim    freestar-camerad.service, before it starts: stop the stock world, which holds the camera, unless the flag
@@ -16,6 +20,7 @@
 # bad release does. At boot an unconfirmed release drops the flag instead and the stock world gets its camera back.
 set -u
 FLAG=${HANDOVER_FLAG:-/home/pi/freestar/camera-handover}
+RECORD_FLAG=${RECORD_FLAG:-/home/pi/freestar/record-session}
 ENABLED=${ENABLED:-/home/pi/freestar/enabled}
 PENDING=${PENDING:-/run/freestar/system/pending}
 STOCK=freestar-stock-world.service
@@ -71,8 +76,27 @@ case "${1:-}" in
     if [ -e "$FLAG" ]; then echo on; else echo off; fi
     for u in $DAEMONS; do echo "$u: $(systemctl is-active "$u" 2>/dev/null || true)"; done
     ;;
+  record)
+    case "${2:-}" in
+      on|off)
+        [ -e "$ENABLED" ] || { echo "handover: this is not a Freestar boot ($ENABLED is missing); refused" >&2; exit 1; }
+        if [ "$2" = on ]; then
+          mkdir -p "$(dirname "$RECORD_FLAG")" && : > "$RECORD_FLAG" || exit 1
+        else
+          rm -f "$RECORD_FLAG"
+        fi
+        # the front reads the flag once, at start; restarting it drops every connected client
+        if active freestar-front.service; then
+          echo "handover: restarting the front so the recording is $2; connected clients are dropped"
+          systemctl restart freestar-front.service
+        fi
+        ;;
+      status) if [ -e "$RECORD_FLAG" ]; then echo on; else echo off; fi ;;
+      *) echo "usage: handover.sh record on|off|status" >&2; exit 2 ;;
+    esac
+    ;;
   *)
-    echo "usage: handover.sh on|off|status" >&2
+    echo "usage: handover.sh on|off|status|record" >&2
     exit 2
     ;;
 esac

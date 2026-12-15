@@ -148,7 +148,7 @@ def sysctl_env(tmp_path, enabled=True, pending=False, active=()):
     return {
         "PATH": f"{bin_dir}:/usr/bin:/bin", "CALLS": str(tmp_path / "calls"), "ACTIVE": " ".join(active),
         "HANDOVER_FLAG": str(tmp_path / "home" / "camera-handover"), "ENABLED": str(tmp_path / "home" / "enabled"),
-        "PENDING": str(tmp_path / "pending"),
+        "PENDING": str(tmp_path / "pending"), "RECORD_FLAG": str(tmp_path / "home" / "record-session"),
     }
 
 
@@ -283,3 +283,45 @@ def test_the_boot_service_recreates_the_switch_after_confirm_and_never_before_th
 def test_the_image_enables_the_boot_service():
     b = (OS / "build.sh").read_text()
     assert "freestar-handover.service" in b.split("systemctl enable")[1].split("'")[0]
+
+
+FRONT = "freestar-front.service"
+
+
+def test_record_on_creates_the_flag_and_off_removes_it(tmp_path):
+    flag = tmp_path / "home" / "record-session"
+    for op, want in (("on", True), ("on", True), ("off", False), ("off", False)):
+        env = sysctl_env(tmp_path)
+        p = subprocess.run(["sh", str(HANDOVER), "record", op], env=env, capture_output=True, text=True, timeout=10)
+        assert p.returncode == 0, p.stderr
+        assert flag.exists() == want
+    p = subprocess.run(["sh", str(HANDOVER), "record", "status"], env=sysctl_env(tmp_path), capture_output=True, text=True, timeout=10)
+    assert p.stdout.strip() == "off"
+    flag.write_text("")
+    p = subprocess.run(["sh", str(HANDOVER), "record", "status"], env=sysctl_env(tmp_path), capture_output=True, text=True, timeout=10)
+    assert p.stdout.strip() == "on"
+
+
+def record(tmp_path, op, **kw):
+    env = sysctl_env(tmp_path, **kw)
+    p = subprocess.run(["sh", str(HANDOVER), "record", op], env=env, capture_output=True, text=True, timeout=10)
+    calls = (tmp_path / "calls").read_text().splitlines() if (tmp_path / "calls").exists() else []
+    return p, calls
+
+
+def test_record_is_refused_off_a_freestar_boot(tmp_path):
+    p, calls = record(tmp_path, "on", enabled=False)
+    assert p.returncode == 1 and calls == [] and not (tmp_path / "home" / "record-session").exists()
+
+
+def test_record_restarts_the_front_only_while_it_runs_and_says_so(tmp_path):
+    p, calls = record(tmp_path, "on")
+    assert p.returncode == 0 and calls == [] , calls
+    p, calls = record(tmp_path, "off", active=[FRONT])
+    assert p.returncode == 0 and calls == [f"restart {FRONT}"], calls
+    assert "connected clients" in p.stdout + p.stderr
+
+
+def test_a_bad_record_word_is_a_usage_error(tmp_path):
+    p, _ = record(tmp_path, "bogus")
+    assert p.returncode == 2 and "usage" in p.stderr
