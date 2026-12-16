@@ -4,7 +4,7 @@
 
 ## Why
 
-With the hand-over on, the app's Scenery mode answers 207. The owner wants every screen to work under Freestar, with stock not used as a fallback. Scenery is the first video mode; video recording and the planet view build on the stream made here.
+With the hand-over on, the app's Scenery mode answers 207. The owner wants every screen to work under Freestar, with stock not used as a fallback. Scenery is the first video mode, with its video recording; the planet view builds on the stream made here.
 
 ## Goals
 
@@ -12,10 +12,11 @@ With the hand-over on, the app's Scenery mode answers 207. The owner wants every
 - Auto exposure good enough from a dim room to daylight.
 - The zoom setting (`rtsp_roi_index` 0 and 1) works.
 - `save_image` saves a photo the app can open.
+- `start_record_avi {"raw": false}` and `stop_record_avi` save an MP4 the app can play.
 
 ## Not in this piece
 
-Video recording and time-lapse (next piece, and its methods stay refused by name), planet and Moon modes, manual exposure and gain, matching stock's picture quality, audio.
+Time-lapse, raw AVI (`raw: true`, answered with an error), planet and Moon modes, manual exposure and gain, matching stock's picture quality, audio.
 
 ## What stock does (seen on the unit, 2026-12-16)
 
@@ -27,6 +28,7 @@ Video recording and time-lapse (next piece, and its methods stay refused by name
 | Events on start | `ScopeTrack off`, `View working` (mode `scenery`), wheel to 1, then `RTSP working` (`port` 4554, `roi_index`) |
 | New zoom | `RTSP cancel`, `View working`, wheel, `Setting`, `RTSP working` |
 | Photo | `SaveImage working`, then `complete` with `MyWorks/Scenery_photo/<YYYY-MM-DD-HHMMSS>-Scenery.jpg`, at the stream's size, with a `_thn.jpg` beside it |
+| Recording | `DiskSpace`, `AviRecord working` (`note` "mp4 record", `saved_frames` 0); on stop `AviRecord cancel` with `saved_frames`, `file_saved`, `duration_sec`, `name`. The file is `MyWorks/Scenery_video/<stamp>-Scenery.mp4` (the stream's H.264 and size, 10 fps) with a `_thn.jpg`. The app then sends `clear_app_state {"name": "AviRecord"}` |
 | State query | `View` with `mode`, `exp_ms`, `manual_exp`, `timelapse`, `RTSP {state, lapse_ms, roi_index, port}`, `stage: "RTSP"` |
 
 Not yet known: whether zoom 1 crops the centre or shrinks the whole frame; whether the app pulls RTP over TCP or UDP; whether it accepts another size.
@@ -58,6 +60,7 @@ camerad --raw frames--> viewd --colour, scale--> x264 --> RTSP :4555  <-- redire
 - **Rate and size:** 10 fps, taking the newest frame and dropping the rest. 1080x1920 if the unit sustains it with encode, colour and exposure together; otherwise 720x1280. Decided by measurement before the app sees it. Zoom 1 is 536x960.
 - **Auto exposure:** hold the mean brightness at a target, moving exposure first and gain only after exposure reaches 100 ms. Small steps each few frames so it does not pump.
 - **Camera service:** a stream takes a new exposure and gain while running, as a line from its client read between frames. Restarting the stream on each change would stutter and exercises the camera driver for nothing.
+- **Recording:** the access units already encoded for the stream are written into an MP4 (the `mp4` crate), starting at a key frame. A zoom change or a view stop ends the recording and keeps the file. A full disk ends it the same way.
 - **RTSP:** viewd listens on 4555; a redirect like the one for TCP 4800 (`view-redirect.sh`) sends outside 4554 there. Stock keeps its own 4554 on loopback. TCP interleaved and UDP. At most two clients. Nothing but the one path is served, and request lines and headers are bounded.
 - **Front:** routes the scenery start to viewd, moves the wheel to 1 through stock first, tells viewd of a `set_setting` that carries `rtsp_roi_index` (stock still stores it), routes `save_image`, and reports our `View` in the state queries.
 
@@ -76,6 +79,7 @@ Unit tests first for the colour conversion (known Bayer patterns), the exposure 
 3. Real frames with colour and a fixed exposure.
 4. Auto exposure.
 5. Zoom and photo.
+6. Recording.
 
 ## Risks
 
