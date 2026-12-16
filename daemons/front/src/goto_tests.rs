@@ -391,7 +391,54 @@ fn a_stop_after_the_goto_has_ended_still_sends_what_the_app_waits_for() {
     let v: Vec<Value> = lines.iter().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(v[0]["code"], 0);
     let events: Vec<_> = v[1..].iter().map(|e| (e["Event"].clone(), e["state"].clone(), e["page"].clone())).collect();
-    assert_eq!(events, [(json!("AutoGoto"), json!("fail"), json!("preview")), (json!("AutoGoto"), json!("cancel"), Value::Null)]);
+    assert_eq!(events, [(json!("AutoGoto"), json!("fail"), json!("preview")), (json!("AutoGoto"), json!("cancel"), Value::Null), (json!("ContinuousExposure"), json!("working"), Value::Null)]);
     assert_eq!(v[1]["code"], 253);
     assert_eq!(r.world.count("scope_abort_slew"), 0);
+}
+
+impl Rig {
+    /// The last event told.
+    fn last(&self) -> (Value, Value) {
+        let e: Value = serde_json::from_str(self.lines.0.lock().unwrap().last().unwrap()).unwrap();
+        (e["Event"].clone(), e["state"].clone())
+    }
+}
+
+#[test]
+fn a_goto_that_ends_leaves_the_app_in_the_continuous_exposure() {
+    let exposing = (json!("ContinuousExposure"), json!("working"));
+    for (name, offsets) in [("expok", Some(0.0)), ("expfail", None)] {
+        let r = rig(World::solving(&[offsets]), name);
+        r.go();
+        r.settle();
+        assert_eq!(r.last(), exposing, "{name}");
+    }
+    let world = World::solving(&[Some(0.5)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "expstop");
+    r.go();
+    r.until_slewing();
+    stop(&json!({"id": 8, "method": "iscope_stop_view", "params": {"stage": "AutoGoto"}}), r.mount, &r.hub);
+    r.settle();
+    assert_eq!(r.last(), exposing);
+}
+
+#[test]
+fn a_goto_ended_with_the_view_does_not_say_the_view_is_exposing() {
+    let world = World::solving(&[Some(0.5)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "expview");
+    r.go();
+    r.until_slewing();
+    r.hub.view_stopped();
+    r.settle();
+    assert_eq!(r.last(), (json!("AutoGoto"), json!("cancel")));
+}
+
+#[test]
+fn a_stop_of_the_goto_alone_is_not_a_stop_of_the_view() {
+    assert!(!stops_the_view(&json!({"method": "iscope_stop_view", "params": {"stage": "AutoGoto"}})));
+    assert!(stops_the_view(&json!({"method": "iscope_stop_view"})));
+    assert!(stops_the_view(&json!({"method": "iscope_stop_view", "params": {"stage": "Stack"}})));
+    assert!(!stops_the_view(&json!({"method": "iscope_start_view"})));
 }

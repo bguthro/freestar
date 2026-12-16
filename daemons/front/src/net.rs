@@ -318,7 +318,7 @@ impl Shared {
                 continue;
             }
             // a stop of the live view, the app's or the front's own before a stack, cancels a restart of it that is still under way
-            if !job.2.is_empty() || job.1.iter().any(|(_, r)| r.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view")) {
+            if !job.2.is_empty() || job.1.iter().any(|(_, r)| crate::goto::stops_the_view(r)) {
                 self.hub.view_stopped();
             }
             // a continuous capture has a sequence of its own (wheel, dark or focus) before the frames

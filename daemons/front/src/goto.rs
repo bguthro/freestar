@@ -140,7 +140,7 @@ impl Goto {
 
     fn run(&mut self) -> End {
         if !self.start_view() {
-            return End::Failed(207, "fail to operate");
+            return End::Failed(207, "no view");
         }
         self.event(self.auto("working"));
         let mut start = page("start");
@@ -218,6 +218,7 @@ impl Goto {
                 self.event(self.auto("complete"));
             }
             End::Failed(code, error) => {
+                let error = if error == "no view" { "fail to operate" } else { error };
                 for mut e in [page("fail"), self.auto("fail")] {
                     e["code"] = json!(code);
                     e["error"] = json!(error);
@@ -266,7 +267,11 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         // free before the end is told, so what the app does on hearing it is not refused
         goto.hub.goto_running.store(false, Ordering::SeqCst);
         goto.hub.initialising.store(false, Ordering::SeqCst);
+        let view_up = goto.hub.stops() == goto.stops && !matches!(end, End::Failed(_, "no view"));
         goto.finish(end);
+        if view_up {
+            goto.event(exposing());
+        }
     };
     if std::thread::Builder::new().name("front-goto".into()).spawn(work).is_err() {
         hub.goto_running.store(false, Ordering::SeqCst);
@@ -288,6 +293,16 @@ fn aborted() -> Value {
     e
 }
 
+/// What stock sends when a goto is over and the view goes on. The app holds itself in the goto until it sees this.
+fn exposing() -> Value {
+    json!({"Event": "ContinuousExposure", "state": "working", "lapse_ms": 0, "fps": 0.0, "route": ["View"]})
+}
+
+/// Whether a request ends the view: a stop of the goto alone does not.
+pub(crate) fn stops_the_view(request: &Value) -> bool {
+    request["method"] == "iscope_stop_view" && request["params"]["stage"] != "AutoGoto"
+}
+
 /// The app's stop. A running goto is cancelled and its slew aborted; with `stage` `AutoGoto` the view goes on, so it is answered
 /// here. `None` leaves the request to the ordinary path.
 /// After a goto that failed, the app leaves its screen only by this stop, and waits for the events a stop sends: with no goto to
@@ -307,7 +322,7 @@ pub(crate) fn stop(request: &Value, mount: Mount, hub: &Hub) -> Option<Vec<Strin
     let mut lines = answer(request, json!({"code": 0, "result": 0}))?;
     if !running {
         let cancel = json!({"Event": "AutoGoto", "state": "cancel", "lapse_ms": 0, "count": 0, "hint": false, "route": ["View"]});
-        lines.extend([aborted(), cancel].iter().filter_map(event_line));
+        lines.extend([aborted(), cancel, exposing()].iter().filter_map(event_line));
     }
     Some(lines)
 }
