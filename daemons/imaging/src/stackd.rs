@@ -765,7 +765,7 @@ impl StackService {
 
     /// `start_auto_focuse` (no parameters, as the app sends it): sweeps the focuser around where it is, takes a frame at each position,
     /// fits the star size, and leaves the focuser at the sharpest position. `AutoFocus` events: `working`, then `complete` (with
-    /// `position`), `fail` (with `error`: `no_stars`, `no_minimum`, `focuser` or `camera`) or `cancel`; the focus goes back to where it
+    /// `position`), `fail` (with `error`: `no star is detected` and code 279, `no_minimum`, `focuser` or `camera`) or `cancel`; the focus goes back to where it
     /// was on any of the last three.
     fn start_focus(&self, params: &Value) -> Result<Vec<Value>, i64> {
         // where the app files the events: the front passes stock's when the sweep is inside a capture's Initialise
@@ -795,8 +795,9 @@ impl StackService {
             }
             extra
         };
-        let first = routed(json!({"Event": "AutoFocus", "state": "working"}));
-        Self::event(&shared, "AutoFocus", "working", routed(json!({})));
+        // stock's opening pair; they go in the reply only, so a client is told once
+        let first = routed(json!({"Event": "AutoFocus", "state": "working", "lapse_ms": 0}));
+        let began = Instant::now();
         self.spawn_job(move |stop| {
             use crate::focus::{sweep, FocusError, Focuser};
             use crate::focuser::{MAX_POSITION, MIN_POSITION};
@@ -817,7 +818,10 @@ impl StackService {
             match outcome {
                 Ok(r) => Self::finish(&shared, "AutoFocus", "complete", routed(json!({"position": r.best, "samples": r.samples}))),
                 Err(FocusError::Stopped) => Self::finish(&shared, "AutoFocus", "cancel", routed(json!({}))),
-                Err(FocusError::NoStars(p)) => Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": "no_stars", "position": p}))),
+                Err(FocusError::NoStars(p)) => {
+                    let lapse = began.elapsed().as_millis() as u64;
+                    Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": "no star is detected", "code": 279, "lapse_ms": lapse, "position": p})))
+                }
                 Err(FocusError::NoMinimum) => Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": "no_minimum"}))),
                 Err(FocusError::Focuser(e)) => {
                     let error = if e == "camera" { "camera" } else { "focuser" };
@@ -825,7 +829,7 @@ impl StackService {
                 }
             }
         });
-        Ok(vec![first])
+        Ok(vec![first, json!({"Event": "AutoFocus", "state": "start"})])
     }
 
     /// Stops a dark run or a single exposure; the worker reports its own `cancel`.

@@ -587,7 +587,7 @@ fn auto_focus_with_no_focuser_or_no_stars_fails_and_leaves_the_focus_where_it_wa
     let (svc, at, _) = focus_service("af-nostars", 1500, 1460, false, Duration::ZERO);
     assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
     let failed = wait_event(&svc, "AutoFocus", "fail");
-    assert_eq!(failed["error"], "no_stars", "{failed}");
+    assert_eq!(failed["error"], "no star is detected", "{failed}");
     assert_eq!(at.load(Ordering::SeqCst), 1500);
 }
 
@@ -894,8 +894,11 @@ fn auto_focus_events_carry_the_route_the_front_asks_for() {
     for (params, want, name) in [(json!({"route": ["View", "Initialise"]}), json!(["View", "Initialise"]), "af-route"), (json!({}), json!(null), "af-noroute")] {
         let (svc, _, _) = focus_service(name, 1500, 1460, false, Duration::ZERO);
         let reply = svc.call("start_auto_focuse", &params, 1);
-        assert_eq!(reply["events"][0]["route"], want, "{reply}");
+        // stock: `working` with `lapse_ms`, then `start`; no stars is `fail` 279 with its wording
+        assert_eq!((reply["events"][0]["state"].clone(), reply["events"][0]["lapse_ms"].clone(), reply["events"][0]["route"].clone()), (json!("working"), json!(0), want.clone()), "{reply}");
+        assert_eq!(reply["events"][1], json!({"Event": "AutoFocus", "state": "start"}), "{reply}");
         let end = wait_event(&svc, "AutoFocus", "fail");
-        assert_eq!(end["route"], want, "{end}");
+        assert_eq!((end["error"].clone(), end["code"].clone(), end["route"].clone()), (json!("no star is detected"), json!(279), want), "{end}");
+        assert!(end["lapse_ms"].as_u64().is_some(), "{end}");
     }
 }
