@@ -62,6 +62,50 @@ pub fn image(id: u8, width: u16, height: u16, words: &[u16]) -> Vec<u8> {
     out
 }
 
+/// The reply to `get_stacked_img` with a stack: an image message whose payload is a zip with one member, `raw_data`, of
+/// width x height x RGB little-endian words, which is what the open ALP client reads. The member is stored, not deflated.
+pub fn stacked(id: u8, width: u16, height: u16, raw: &[u8]) -> Vec<u8> {
+    let zip = zip_stored("raw_data", raw);
+    let mut out = header(zip.len(), zip[0], zip[zip.len() - 1], Code::Image, id, width, height).to_vec();
+    out.extend_from_slice(&zip);
+    out
+}
+
+fn zip_stored(name: &str, data: &[u8]) -> Vec<u8> {
+    let (size, len) = ((data.len() as u32).to_le_bytes(), (name.len() as u16).to_le_bytes());
+    // the fields a member's own header and its directory entry share: version 20, no flags, stored, no date, CRC, sizes, name
+    let mut common = vec![20u8, 0, 0, 0, 0, 0, 0, 0, 0x21, 0];
+    common.extend_from_slice(&crc32(data).to_le_bytes());
+    common.extend_from_slice(&size);
+    common.extend_from_slice(&size);
+    common.extend_from_slice(&len);
+    let mut out = Vec::with_capacity(data.len() + 128);
+    out.extend_from_slice(b"PK\x03\x04");
+    out.extend_from_slice(&common);
+    out.extend_from_slice(&[0, 0]);
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(data);
+    let directory = out.len();
+    out.extend_from_slice(b"PK\x01\x02");
+    out.extend_from_slice(&[20, 0]);
+    out.extend_from_slice(&common);
+    // no extra field, comment, disk number or attributes; the member starts at 0
+    out.extend_from_slice(&[0; 16]);
+    out.extend_from_slice(name.as_bytes());
+    let entry = ((out.len() - directory) as u32).to_le_bytes();
+    out.extend_from_slice(b"PK\x05\x06\0\0\0\0\x01\0\x01\0");
+    out.extend_from_slice(&entry);
+    out.extend_from_slice(&(directory as u32).to_le_bytes());
+    out.extend_from_slice(&[0, 0]);
+    out
+}
+
+/// The CRC-32 zip uses.
+fn crc32(data: &[u8]) -> u32 {
+    let table: [u32; 256] = std::array::from_fn(|n| (0..8).fold(n as u32, |c, _| if c & 1 == 1 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 }));
+    !data.iter().fold(!0u32, |c, &b| table[usize::from(c as u8 ^ b)] ^ (c >> 8))
+}
+
 /// A parsed request line.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
@@ -80,6 +124,11 @@ pub fn parse_request(line: &str) -> Option<Request> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_crc_is_zips() {
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+    }
 
     #[test]
     fn a_text_reply_matches_what_stock_sent() {

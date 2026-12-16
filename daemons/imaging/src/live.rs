@@ -110,6 +110,12 @@ impl LiveStack {
         self.clone_stacker()?.finish_with(self.meta(), min_cover, gradient)
     }
 
+    /// As `snapshot`, but only the copy is made now: the returned job does the work, away from whatever lock guards the stack.
+    pub fn later(&self) -> Option<impl FnOnce(f32, bool) -> Snapshot> {
+        let (stacker, meta) = (self.clone_stacker()?, self.meta());
+        Some(move |min_cover, gradient| stacker.finish_with(meta, min_cover, gradient))
+    }
+
     fn clone_stacker(&self) -> Option<StackerCopy> {
         self.stacker.clone().map(StackerCopy)
     }
@@ -127,6 +133,9 @@ impl LiveStack {
 }
 
 struct StackerCopy(Stacker);
+
+/// What a snapshot gives: the picture, what it holds and the counts.
+pub type Snapshot = Option<(Rgb, Meta, Counts)>;
 
 impl StackerCopy {
     fn finish_with(self, meta: Meta, min_cover: f32, gradient: bool) -> Option<(Rgb, Meta, Counts)> {

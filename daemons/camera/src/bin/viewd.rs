@@ -154,7 +154,7 @@ fn main() -> ExitCode {
     let stop = Arc::new(AtomicBool::new(false));
     let t = {
         let (h, s) = (hub, stop.clone());
-        std::thread::spawn(move || server::serve(&tcp, h, s))
+        std::thread::spawn(move || server::serve(&tcp, h, s, "/run/freestar/stacked.rgb".into()))
     };
     let v = {
         let s = stop.clone();

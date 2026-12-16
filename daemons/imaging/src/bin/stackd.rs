@@ -120,6 +120,11 @@ fn capture_mode(addr: &str, timeout: Duration) -> Option<u32> {
     (stack["cont_capt"].as_bool() == Some(true)).then(|| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
+/// Stock's `stack.dbe_enable`: the app's switch for removing the background gradient. Off when it cannot be read.
+fn dbe_enabled(addr: &str, timeout: Duration) -> bool {
+    stock_result(addr, "get_setting", timeout).is_some_and(|v| v["stack"]["dbe_enable"] == true)
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let Args { album, tiles, camera, control, metrics, otlp, help } = match parse(&args) {
@@ -178,7 +183,10 @@ fn main() -> ExitCode {
     // The app's stack start carries no coordinates: the hint is where the mount points, asked of the stock imager.
     .with_mount_hint(|| mount_position("127.0.0.1:4700", Duration::from_secs(2)))
     // the app's continuous capture (a frame count) is a stock setting, read at each start
-    .with_capture_mode(|| capture_mode("127.0.0.1:4700", Duration::from_secs(2)));
+    .with_capture_mode(|| capture_mode("127.0.0.1:4700", Duration::from_secs(2)))
+    // the picture the app is shown, which the view daemon serves on 4800
+    .with_preview(PathBuf::from("/run/freestar/stacked.rgb"))
+    .with_dbe(|| dbe_enabled("127.0.0.1:4700", Duration::from_secs(2)));
     if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {
         service = service.with_tracer(tracer);
     }
@@ -322,6 +330,17 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(1));
         let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         assert_eq!(mount_position(&gone.to_string(), Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn dbe_is_on_only_when_stock_says_so() {
+        let reply = |stack: &str| format!(r#"{{"jsonrpc":"2.0","method":"get_setting","result":{{"stack":{stack}}},"code":0,"id":1}}"#);
+        let on = fake_stock(vec![reply(r#"{"dbe_enable":true}"#)]);
+        assert!(dbe_enabled(&on.to_string(), Duration::from_secs(2)));
+        let off = fake_stock(vec![reply(r#"{"dbe_enable":false}"#)]);
+        assert!(!dbe_enabled(&off.to_string(), Duration::from_secs(2)));
+        let silent = fake_stock(vec![]);
+        assert!(!dbe_enabled(&silent.to_string(), Duration::from_millis(150)));
     }
 
     #[test]

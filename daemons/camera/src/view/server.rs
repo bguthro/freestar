@@ -1,9 +1,10 @@
 //! The 4800 socket: JSON request lines in, framed replies and image messages out. Request and reply bodies are never logged.
 
 use super::hub::Hub;
-use super::wire::{image, parse_request, reply, Code};
+use super::wire::{image, parse_request, reply, stacked, Code};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -45,7 +46,15 @@ fn read_line(r: &mut impl BufRead) -> Option<String> {
     }
 }
 
-fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>) {
+/// The stacking daemon's picture (width and height as LE u16, then the RGB words) as a message; `None` when there is none.
+fn stacked_message(id: u8, file: &Path) -> Option<Vec<u8>> {
+    let b = std::fs::read(file).ok()?;
+    let (size, raw) = b.split_at_checked(4)?;
+    let (width, height) = (u16::from_le_bytes([size[0], size[1]]), u16::from_le_bytes([size[2], size[3]]));
+    (raw.len() == usize::from(width) * usize::from(height) * 6 && !raw.is_empty()).then(|| stacked(id, width, height, raw))
+}
+
+fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: Arc<PathBuf>) {
     let _ = stream.set_nodelay(true);
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     let Ok(read_half) = stream.try_clone() else { return };
@@ -87,7 +96,10 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>) {
                 streaming.store(false, Ordering::SeqCst);
                 send(&out, &reply(Code::Ok, req.id, "done"))
             }
-            "get_stacked_img" => send(&out, &reply(Code::Ok, req.id, "there is no image now")),
+            "get_stacked_img" => match stacked_message(req.id, &picture) {
+                Some(m) => send(&out, &m),
+                None => send(&out, &reply(Code::Ok, req.id, "there is no image now")),
+            },
             _ => send(&out, &reply(Code::Error, req.id, "unknown mothod")),
         };
         if !ok {
@@ -98,14 +110,15 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>) {
 }
 
 /// Serves connections on `listener` until `stop` is set; each connection has its own thread.
-pub fn serve(listener: &TcpListener, hub: Arc<Hub>, stop: Arc<AtomicBool>) {
+pub fn serve(listener: &TcpListener, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: PathBuf) {
+    let picture = Arc::new(picture);
     let _ = listener.set_nonblocking(true);
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((s, _)) => {
                 let _ = s.set_nonblocking(false);
-                let (h, st) = (hub.clone(), stop.clone());
-                std::thread::spawn(move || connection(s, h, st));
+                let (h, st, p) = (hub.clone(), stop.clone(), picture.clone());
+                std::thread::spawn(move || connection(s, h, st, p));
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => std::thread::sleep(Duration::from_millis(200)),

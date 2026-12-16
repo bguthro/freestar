@@ -11,6 +11,7 @@ use crate::error::StackError;
 use crate::fits::{to_bytes, write_new, Meta};
 use crate::live::{LiveStack, Outcome};
 use crate::metrics::{reason_label, StackMetrics};
+use crate::debayer::Rgb;
 use crate::register::Pose;
 use freestar_camera::error::CaptureError;
 use freestar_camera::fits::{to_bytes as sub_bytes, Meta as SubMeta};
@@ -83,6 +84,10 @@ pub struct StackService {
     mount_hint: Option<MountHint>,
     /// The frame count of the app's continuous capture (stock's `stack.capt_num` while `stack.cont_capt` is on); None: stack until stopped.
     capture_mode: Option<CaptureMode>,
+    /// Where the picture the app is shown is kept, for the view daemon to send.
+    preview: Option<PathBuf>,
+    /// The app's background-gradient removal (stock's `stack.dbe_enable`), for that picture only.
+    dbe: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
     free_space: FreeSpace,
     focuser: Option<FocuserOpener>,
@@ -160,6 +165,24 @@ impl StackService {
         self
     }
 
+    /// Writes the stack so far to `path` after each stacked frame: width and height as LE u16, then width x height x RGB LE u16.
+    pub fn with_preview(mut self, path: PathBuf) -> StackService {
+        self.preview = Some(path);
+        self
+    }
+
+    /// Reads the app's DBE setting at each start: true removes the background gradient from the picture it is shown.
+    pub fn with_dbe(mut self, f: impl Fn() -> bool + Send + Sync + 'static) -> StackService {
+        self.dbe = Some(Arc::new(f));
+        self
+    }
+
+    fn drop_preview(&self) {
+        if let Some(path) = &self.preview {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+
     /// Gives a start with no `ra_dec` the position the mount reports (degrees of date), as the hint; None from it means no hint.
     pub fn with_mount_hint(mut self, f: impl Fn() -> Option<(f64, f64)> + Send + Sync + 'static) -> StackService {
         self.mount_hint = Some(Arc::new(f));
@@ -214,7 +237,7 @@ impl StackService {
             failed: false,
             dark_name: None,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, preview: None, dbe: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -253,6 +276,8 @@ impl StackService {
             "save_stack" => self.save().map(|name| (json!({"file": name}), vec![])),
             "clear_stack" => {
                 self.stop();
+                // after the stop, which waits for a frame in progress, so nothing writes the picture back
+                self.drop_preview();
                 self.shared.lock().unwrap().live.clear();
                 Ok((json!(0), vec![]))
             }
@@ -312,6 +337,7 @@ impl StackService {
         {
             let mut s = self.shared.lock().unwrap();
             if restart || s.target != target {
+                self.drop_preview();
                 s.live.clear();
                 s.first_stamp.clear();
             }
@@ -337,6 +363,8 @@ impl StackService {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let busy = self.busy.clone();
+        let preview = self.preview.clone();
+        let dbe = self.dbe.as_ref().is_some_and(|f| f());
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
             let mut done_frames = 0u32;
@@ -433,6 +461,13 @@ impl StackService {
                     (outcome, began.elapsed())
                 };
                 drop(stack_span);
+                // written before the events, which are what make the app ask for it
+                if let (Some(path), Ok(Outcome::Stacked)) = (&preview, &outcome) {
+                    let job = shared.lock().unwrap().live.later();
+                    if let Some((image, _, _)) = job.and_then(|job| job(0.0, dbe)) {
+                        let _ = write_preview(path, &image);
+                    }
+                }
                 let mut s = shared.lock().unwrap();
                 let (state, dropped_reason) = match outcome {
                     Ok(Outcome::Stacked) => ("working", None),
@@ -564,6 +599,23 @@ impl StackService {
         self.stop();
         self.stop_job();
     }
+}
+
+/// The picture for the view daemon: width and height as LE u16, then each pixel's R, G, B as LE u16, scaled as the FITS is (a
+/// missing pixel is 0). Written beside and renamed, so a reader never sees half of it.
+fn write_preview(path: &Path, image: &Rgb) -> std::io::Result<()> {
+    let mut out = Vec::with_capacity(4 + image.width * image.height * 6);
+    out.extend_from_slice(&(image.width as u16).to_le_bytes());
+    out.extend_from_slice(&(image.height as u16).to_le_bytes());
+    for i in 0..image.width * image.height {
+        for plane in &image.planes {
+            // a NaN casts to 0
+            out.extend_from_slice(&(plane[i].round() as u16).to_le_bytes());
+        }
+    }
+    let part = path.with_extension("part");
+    std::fs::write(&part, out)?;
+    std::fs::rename(part, path)
 }
 
 /// What stock sends as an exposure starts.

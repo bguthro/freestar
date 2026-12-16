@@ -945,3 +945,59 @@ fn the_stack_state_says_whether_a_stack_is_running() {
     svc.call("iscope_stop_stack", &json!({}), 2);
     assert_eq!(stacking(&svc), json!(false));
 }
+
+/// The picture the app is shown: LE u16 width and height, then width x height x RGB u16.
+fn picture(path: &std::path::Path) -> (usize, usize, Vec<u16>) {
+    let b = std::fs::read(path).unwrap();
+    let words: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    (words[0].into(), words[1].into(), words[2..].to_vec())
+}
+
+#[test]
+fn the_stacked_picture_is_written_for_the_app_and_removed_with_the_stack() {
+    let dir = album("preview");
+    let file = dir.join("run/stacked.rgb");
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_preview(file.clone());
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"an earlier run's").unwrap();
+    svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "A", "exposure_ms": 10}), 1);
+    wait_for(&svc, 2);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let (w, h, rgb) = picture(&file);
+    assert_eq!((w, h, rgb.len()), (1080, 1920, 1080 * 1920 * 3), "the stopped stack's picture stays");
+    assert!(rgb.iter().any(|v| *v > 0));
+    assert_eq!(svc.call("clear_stack", &json!({}), 3)["code"], 0);
+    assert!(!file.exists(), "a cleared stack has no picture");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_apps_dbe_setting_removes_the_background_gradient_from_its_picture() {
+    // a background that rises from one edge of the sensor to the other
+    let sloped = || -> Opener {
+        Box::new(|_, _| {
+            let source: Source = Box::new(|| {
+                std::thread::sleep(Duration::from_millis(30));
+                let data = (0..SENSOR_HEIGHT).flat_map(|y| (0..SENSOR_WIDTH).map(move |x| (1000 + y * 4 + (x * 7) % 32) as u16)).collect();
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
+            });
+            Ok(source)
+        })
+    };
+    // the spread of the green background between the picture's left and right edges (the frame is turned a quarter)
+    let slope = |dbe: bool| {
+        let dir = album(if dbe { "dbe-on" } else { "dbe-off" });
+        let file = dir.join("stacked.rgb");
+        std::fs::create_dir_all(&dir).unwrap();
+        let svc = StackService::new(dir.clone(), sloped(), solved()).with_preview(file.clone()).with_dbe(move || dbe);
+        svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "A", "exposure_ms": 10}), 1);
+        wait_for(&svc, 1);
+        svc.call("iscope_stop_stack", &json!({}), 2);
+        let (w, h, rgb) = picture(&file);
+        let green = |x: usize| (0..h).map(|y| f64::from(rgb[(y * w + x) * 3 + 1])).sum::<f64>() / h as f64;
+        std::fs::remove_dir_all(&dir).unwrap();
+        (green(w - 20) - green(20)).abs()
+    };
+    let (off, on) = (slope(false), slope(true));
+    assert!(off > 1000.0 && on < off / 4.0, "without DBE {off}, with {on}");
+}

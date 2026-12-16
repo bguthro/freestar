@@ -109,3 +109,18 @@ Each is its own spec and plan, written when the one before is proven.
 
 Names, file layout, the exact event envelope (read from `validation/image-socket-4800.md` and the 4700 captures), and the order of parts 1 to 7
 (the plan will propose one).
+
+## The stacked picture (added 2026-12-16)
+
+The app (and the open ALP client) asks 4800 `get_stacked_img` after a `Stack` event. Under the hand-over the answer was always "there is no
+image now". The client's reader (ALP `device/protocols/imager.py`) fixes the shape: an image message carrying the request's id, width and
+height, whose payload is a zip with one member `raw_data` of width × height × 3 little-endian u16 in R, G, B order. The reader looks at no
+other header field; the rest follows our frame messages and is not confirmed against stock.
+
+- stackd holds the stack and viewd owns 4800, so stackd writes the picture to `/run/freestar/stacked.rgb` (width and height as LE u16, then
+  `raw_data`) after each stacked frame, atomically, and removes it when the stack is cleared or restarted. viewd wraps it on request.
+- The zip is stored, not deflated (no new dependency; whether the stock app needs deflate is unknown).
+- Values are scaled as the saved FITS is. Stock's `stack.dbe_enable`, read at each start, turns on the gradient removal for this picture;
+  the saved FITS is unchanged.
+- Saturation, brightness and contrast are not applied: the picture is linear, and whether the app applies these itself is unknown until
+  it shows one.

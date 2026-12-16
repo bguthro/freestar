@@ -28,7 +28,7 @@ fn a_client_gets_done_then_frames_in_stocks_framing_until_it_stops_the_stream() 
     let addr = listener.local_addr().unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let (h2, s2) = (hub.clone(), stop.clone());
-    let server = std::thread::spawn(move || server::serve(&listener, h2, s2));
+    let server = std::thread::spawn(move || server::serve(&listener, h2, s2, Default::default()));
     let svc = ViewService::new(
         hub,
         Box::new(|_| {
@@ -83,7 +83,7 @@ fn an_over_long_line_closes_the_connection() {
     let addr = listener.local_addr().unwrap();
     let stop = Arc::new(AtomicBool::new(false));
     let (h2, s2) = (hub, stop.clone());
-    let server = std::thread::spawn(move || server::serve(&listener, h2, s2));
+    let server = std::thread::spawn(move || server::serve(&listener, h2, s2, Default::default()));
     let mut c = TcpStream::connect(addr).unwrap();
     c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let _ = c.write_all(&vec![b'a'; 200_000]);
@@ -91,4 +91,35 @@ fn an_over_long_line_closes_the_connection() {
     assert!(matches!(c.read(&mut b), Ok(0) | Err(_)), "closed without an answer");
     stop.store(true, Ordering::SeqCst);
     server.join().unwrap();
+}
+
+#[test]
+fn the_stacked_picture_is_sent_as_a_zip_when_there_is_one() {
+    let file = std::env::temp_dir().join(format!("freestar-view-stacked-{}.rgb", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (s2, f2) = (stop.clone(), file.clone());
+    let server = std::thread::spawn(move || server::serve(&listener, Arc::new(Hub::default()), s2, f2));
+    let mut c = TcpStream::connect(addr).unwrap();
+    c.write_all(b"{\"id\":23,\"method\":\"get_stacked_img\"}\r\n").unwrap();
+    assert_eq!(reply(&mut c).1, b"there is no image now");
+    // two pixels, one row
+    let rgb = [1u8, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0];
+    std::fs::write(&file, [&[2u8, 0, 1, 0][..], &rgb].concat()).unwrap();
+    c.write_all(b"{\"id\":23,\"method\":\"get_stacked_img\"}\r\n").unwrap();
+    let (h, d) = reply(&mut c);
+    assert_eq!((h[14], h[15], &h[16..20]), (2, 23, &[0u8, 2, 0, 1][..]), "an image, the request's id, width and height");
+    assert_eq!(&d[..4], b"PK\x03\x04");
+    assert_eq!(&d[30..38], b"raw_data");
+    assert_eq!(&d[38..38 + rgb.len()], rgb);
+    // the words after the data must parse as a zip: the central directory and its end
+    assert_eq!(&d[38 + rgb.len()..42 + rgb.len()], b"PK\x01\x02");
+    assert_eq!(&d[d.len() - 22..d.len() - 18], b"PK\x05\x06");
+    // the sizes the format fixes: a 30-byte local header, a 46-byte directory entry, a 22-byte end, the name in the first two
+    assert_eq!(d.len(), 30 + 8 + rgb.len() + 46 + 8 + 22);
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+    std::fs::remove_file(&file).unwrap();
 }
