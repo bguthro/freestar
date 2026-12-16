@@ -17,3 +17,8 @@ Moon, solar, dark, autofocus, albums and polar alignment were not exercised.
 
 - **Scenery:** `View working` (mode `scenery`, `exp_ms`, `manual_exp`, `timelapse`), the wheel to 1, then `RTSP working` (`port` 4554, `roi_index`): the picture is an RTSP stream, not the image socket. `save_image` gives `SaveImage working`/`complete` with the file name (`MyWorks/Scenery_photo/<stamp>-Scenery.jpg`). A new ROI restarts RTSP. Recording gives `DiskSpace`, `AviRecord working`/`cancel` with `saved_frames` and `file_saved` (84 frames in 10.6 s).
 - **Planet:** `View working` (mode `solar_sys`), then `AutoGoto`: `ScopeGoto`, a 2 s exposure, `PlateSolve`, `AutoFocus`, and again. Indoors the solve failed and the owner stopped it, so the planet view after a goto was not seen.
+
+## Step 1, on release 0.3.1-467 (2026-12-16)
+
+Stock's answers, recorded first: a start of a running view answers 0; a start during a stack ends the stack and returns to the live view; `iscope_get_app_state` carries `View`, with `Stack` inside it while stacking. With the hand-over on, a test client then ran: start, start again, record, stop stage `Stack`, stop at once, start, state query, record, start during the record, start, state query, stop. Every request answered 0 within 1.4 s, and the view was working again at both state queries. Not yet checked from the app.
+
