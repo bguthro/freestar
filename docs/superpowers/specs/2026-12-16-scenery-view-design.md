@@ -11,6 +11,7 @@ With the hand-over on, the app's Scenery mode answers 207. The owner wants every
 - `iscope_start_view {"mode":"scenery"}` gives the app a live colour picture, and `iscope_stop_view` ends it.
 - Auto exposure good enough from a dim room to daylight.
 - The zoom setting (`rtsp_roi_index` 0 and 1) works.
+- `start_auto_focuse` focuses on what the picture shows (added 2026-12-16: missed at first).
 - `save_image` saves a photo the app can open.
 - `start_record_avi {"raw": false}` and `stop_record_avi` save an MP4 the app can play.
 
@@ -59,6 +60,7 @@ camerad --raw frames--> viewd --colour, scale--> x264 --> RTSP :4555  <-- redire
 - **Picture:** Bayer straight to 4:2:0 in one pass, with white balance and a display curve, turned to portrait. Black level from the camera service as now.
 - **Rate and size:** 10 fps, taking the newest frame and dropping the rest. 1080x1920 if the unit sustains it with encode, colour and exposure together; otherwise 720x1280. Decided by measurement before the app sees it. Zoom 1 is 536x960. Measured 2026-12-16: full size gives 6 a second, so it is 720x1280.
 - **Auto exposure:** hold the mean brightness at a target, moving exposure first and gain only after exposure reaches 100 ms. Small steps each few frames so it does not pump.
+- **Autofocus:** stock sweeps the focuser for about 17 s (`AutoFocus working` with its graph points, then `complete`). The stacking daemon's focus measures stars and cannot have the camera meanwhile, so the front sends the request to viewd during scenery. viewd judges contrast in the middle of the picture, sweeps 1300 to 2600 (coarse, then fine), moves through stock's `move_focuser`, and goes back where it was if nothing stands out or on `stop_auto_focuse`.
 - **Camera service:** a stream takes a new exposure and gain while running, as a line from its client read between frames. Restarting the stream on each change would stutter and exercises the camera driver for nothing.
 - **Recording:** the access units already encoded for the stream are written into an MP4 (the `mp4` crate), starting at a key frame. A zoom change or a view stop ends the recording and keeps the file. A full disk ends it the same way.
 - **RTSP:** viewd listens on 4555; a redirect like the one for TCP 4800 (`view-redirect.sh`) sends outside 4554 there. Stock keeps its own 4554 on loopback. TCP interleaved only: the app opens no UDP socket (seen 2026-12-16). At most two clients. Nothing but the one path is served, and request lines and headers are bounded.

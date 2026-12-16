@@ -7,13 +7,14 @@
 use super::colour::{balance, develop, Picture};
 use super::encode::{EncodeError, Encoder};
 use super::expose::AutoExposure;
+use super::focus::{sharpness, Autofocus, Focuser};
 use super::hub::{Frame, Hub};
 use super::state::{View, MODE_SCENERY, MODE_STAR};
 use super::video::VideoHub;
 use crate::error::CaptureError;
 use crate::frame::{rotate_cw, RawFrame};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -41,6 +42,8 @@ pub struct ViewService {
     encoder: EncoderFactory,
     clock: Instant,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
+    focuser: Option<Arc<dyn Focuser>>,
+    focus: Arc<AtomicU8>,
     /// Events with no request to ride on (a camera failure); `poll_events` hands them out once.
     pending: Arc<Mutex<Vec<Value>>>,
 }
@@ -48,7 +51,37 @@ pub struct ViewService {
 impl ViewService {
     pub fn new(hub: Arc<Hub>, open: Opener, video: Arc<VideoHub>, encoder: EncoderFactory) -> ViewService {
         let view = Arc::new(Mutex::new(View::default()));
-        ViewService { hub, view, open, video, encoder, clock: Instant::now(), worker: Mutex::new(None), pending: Arc::default() }
+        ViewService {
+            hub,
+            view,
+            open,
+            video,
+            encoder,
+            clock: Instant::now(),
+            worker: Mutex::new(None),
+            focuser: None,
+            focus: Arc::default(),
+            pending: Arc::default(),
+        }
+    }
+
+    /// Gives the scenery view a focuser for `start_auto_focuse` (without one, that method answers 207).
+    pub fn with_focuser(mut self, focuser: Box<dyn Focuser>) -> ViewService {
+        self.focuser = Some(focuser.into());
+        self
+    }
+
+    /// The events a focus request causes now; the view's thread does the sweep.
+    fn start_focus(&self) -> Result<Vec<Value>, i64> {
+        let focusable = {
+            let v = self.view.lock().unwrap();
+            v.is_working() && v.mode() == MODE_SCENERY
+        };
+        if !focusable || self.focuser.is_none() {
+            return Err(207);
+        }
+        self.focus.compare_exchange(FOCUS_IDLE, FOCUS_WANTED, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| 203i64)?;
+        Ok(vec![focus_event("working", json!({"lapse_ms": 0, "center_xy": FOCUS_CENTRE, "route": ["View"]})), focus_event("start", json!({}))])
     }
 
     fn now_ms(&self) -> u64 {
@@ -63,6 +96,16 @@ impl ViewService {
                 Err((_, code)) => (Value::Null, code, vec![]),
             },
             "iscope_stop_view" => (json!(0), 0, self.stop()),
+            "start_auto_focuse" => match self.start_focus() {
+                Ok(ev) => (json!(0), 0, ev),
+                Err(code) => (Value::Null, code, vec![]),
+            },
+            "stop_auto_focuse" => {
+                // a sweep that has not begun is simply dropped; a running one is cancelled by the view's thread
+                let _ = self.focus.compare_exchange(FOCUS_RUNNING, FOCUS_STOPPING, Ordering::SeqCst, Ordering::SeqCst);
+                let _ = self.focus.compare_exchange(FOCUS_WANTED, FOCUS_IDLE, Ordering::SeqCst, Ordering::SeqCst);
+                (json!(0), 0, vec![])
+            }
             "poll_events" => (json!(std::mem::take(&mut *self.pending.lock().unwrap())), 0, vec![]),
             "get_view_state" => (self.view.lock().unwrap().json(self.now_ms()), 0, vec![]),
             _ => (Value::Null, 103, vec![]),
@@ -108,7 +151,16 @@ impl ViewService {
         };
         events.extend(started.ok_or(("already_working", 203))?);
         let stop = Arc::new(AtomicBool::new(false));
-        let worker = Worker { flag: stop.clone(), view: self.view.clone(), pending: self.pending.clone(), video: self.video.clone(), clock: self.clock };
+        self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
+        let worker = Worker {
+            flag: stop.clone(),
+            view: self.view.clone(),
+            pending: self.pending.clone(),
+            video: self.video.clone(),
+            clock: self.clock,
+            focuser: self.focuser.clone(),
+            focus: self.focus.clone(),
+        };
         let hub = self.hub.clone();
         let handle = std::thread::spawn(move || match encoder {
             Some(encoder) => worker.scenery(source, encoder),
@@ -141,6 +193,8 @@ struct Worker {
     pending: Arc<Mutex<Vec<Value>>>,
     video: Arc<VideoHub>,
     clock: Instant,
+    focuser: Option<Arc<dyn Focuser>>,
+    focus: Arc<AtomicU8>,
 }
 
 impl Worker {
@@ -166,6 +220,57 @@ impl Worker {
         }
     }
 
+    fn report(&self, state: &str, body: Value) {
+        self.pending.lock().unwrap().push(focus_event(state, body));
+    }
+
+    /// One picture's worth of focusing: starts, steps, cancels or ends the sweep, as asked.
+    fn focusing(&self, running: &mut Option<(Autofocus, Instant)>, picture: &Picture) {
+        let Some(focuser) = &self.focuser else { return };
+        let finish = |running: &mut Option<(Autofocus, Instant)>, state: &str, error: Option<&str>| {
+            let Some((af, began)) = running.take() else { return };
+            let lapse = began.elapsed().as_millis() as u64;
+            let mut body = json!({"lapse_ms": lapse, "center_xy": FOCUS_CENTRE, "route": ["View"]});
+            if let Some(error) = error {
+                body["error"] = json!(error);
+                body["code"] = json!(207);
+            }
+            if state != "complete" {
+                let _ = focuser.move_to(af.origin());
+            }
+            self.report(state, body);
+            self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
+        };
+        match self.focus.load(Ordering::SeqCst) {
+            FOCUS_WANTED => {
+                self.focus.store(FOCUS_RUNNING, Ordering::SeqCst);
+                match focuser.position() {
+                    Some(at) => *running = Some((Autofocus::new(at), Instant::now())),
+                    None => {
+                        self.report("fail", json!({"error": "focuser", "code": 207, "route": ["View"]}));
+                        self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
+                    }
+                }
+            }
+            FOCUS_STOPPING => finish(running, "cancel", None),
+            _ => {
+                let Some((af, _)) = running.as_mut() else { return };
+                let turn = af.step(sharpness(&picture.i420[..(picture.width * picture.height) as usize], picture.width as usize, picture.height as usize));
+                if turn.point.is_some() {
+                    self.pending.lock().unwrap().push(focus_event("working", json!({"result": curve_of(af.points())})));
+                }
+                if turn.go.is_some_and(|p| !focuser.move_to(p)) {
+                    return finish(running, "fail", Some("focuser"));
+                }
+                match turn.end {
+                    Some(Ok(_)) => finish(running, "complete", None),
+                    Some(Err(error)) => finish(running, "fail", Some(error)),
+                    None => {}
+                }
+            }
+        }
+    }
+
     /// Ten pictures a second from the newest frames. The encoder has a thread of its own, so capture and colour work run
     /// beside it; at most one picture waits for it, and the two buffers go round.
     fn scenery(&self, mut source: Source, mut encoder: Box<dyn Encoder>) {
@@ -185,6 +290,7 @@ impl Worker {
             let mut white_balance = (1.8, 1.6);
             let mut exposure = AutoExposure::new(SCENERY_START.0, SCENERY_START.1);
             let mut change = None;
+            let mut sweep = None;
             let started = Instant::now();
             let mut due = started;
             while !self.flag.load(Ordering::SeqCst) {
@@ -200,7 +306,9 @@ impl Worker {
                 }
                 develop(&raw, BLACK, white_balance, SCENERY, &mut picture);
                 white_balance = balance(white_balance, picture.channels);
-                change = exposure.update(picture.mean_luma);
+                // the exposure holds still while focusing, so that the pictures can be compared
+                change = if sweep.is_none() { exposure.update(picture.mean_luma) } else { None };
+                self.focusing(&mut sweep, &picture);
                 if let Some((exposure_us, _)) = change {
                     self.view.lock().unwrap().set_exposure(exposure_us as f64 / 1000.0);
                 }
@@ -212,6 +320,26 @@ impl Worker {
             drop(to_encoder);
         })
     }
+}
+
+const FOCUS_IDLE: u8 = 0;
+const FOCUS_WANTED: u8 = 1;
+const FOCUS_RUNNING: u8 = 2;
+const FOCUS_STOPPING: u8 = 3;
+/// The middle of the scenery picture, where focus is judged.
+const FOCUS_CENTRE: [u32; 2] = [SCENERY.0 / 2, SCENERY.1 / 2];
+
+fn focus_event(state: &str, mut body: Value) -> Value {
+    body["Event"] = json!("AutoFocus");
+    body["state"] = json!(state);
+    body
+}
+
+/// The measured points as stock's focus graph has them.
+fn curve_of(points: &[(i64, f64)]) -> Value {
+    let (x0, x1) = points.iter().fold((i64::MAX, i64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    let (y0, y1) = points.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+    json!({"x_scale": [x0 - 10, x1 + 10], "y_scale": [y0 - 5.0, y1 + 5.0], "points": points, "status_flag": 1})
 }
 
 /// Serves the control socket: one JSON request line per connection (`{"id","method","params"}`), one JSON reply line.
@@ -245,6 +373,7 @@ pub fn serve_control(listener: &std::os::unix::net::UnixListener, svc: &ViewServ
 mod tests {
     use super::*;
     use crate::view::encode::check_size;
+    use crate::view::focus::Focuser;
     use crate::view::video::AccessUnit;
     use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
 
@@ -361,6 +490,86 @@ mod tests {
         svc.shutdown();
         // one after the other would be at least 6000 ms; the debug build also spends over 1000 ms on colour
         assert!(tenth - first < 5500, "{} ms for ten pictures", tenth - first);
+    }
+
+    /// A focuser and a camera that sees it: stripes whose contrast peaks at position 1900.
+    #[derive(Clone)]
+    struct Bench(Arc<Mutex<i64>>);
+
+    impl Focuser for Bench {
+        fn position(&self) -> Option<i64> {
+            Some(*self.0.lock().unwrap())
+        }
+        fn move_to(&self, position: i64) -> bool {
+            *self.0.lock().unwrap() = position;
+            true
+        }
+    }
+
+    fn bench(start: i64) -> (ViewService, Bench) {
+        let bench = Bench(Arc::new(Mutex::new(start)));
+        let seen = bench.clone();
+        let open: Opener = Box::new(move |_| {
+            let seen = seen.clone();
+            Ok(Box::new(move |_| {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                let at = seen.position().unwrap();
+                let swing = (6000.0 / (1.0 + ((at - 1900) as f64 / 80.0).powi(2))) as u16;
+                let data = (0..SENSOR_WIDTH * SENSOR_HEIGHT).map(|i| if (i / SENSOR_WIDTH / 8).is_multiple_of(2) { 12_000 - swing } else { 12_000 + swing });
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: data.collect() })
+            }))
+        });
+        (service(Arc::new(Hub::default()), open).with_focuser(Box::new(bench.clone())), bench)
+    }
+
+    /// Polls until an `AutoFocus` event of an ending state arrives; all the events seen.
+    fn until_focus_ends(svc: &ViewService) -> Vec<Value> {
+        let (mut events, t) = (vec![], Instant::now());
+        loop {
+            events.extend(svc.call("poll_events", &json!({}), 9)["result"].as_array().unwrap().clone());
+            if events.iter().any(|e: &Value| e["Event"] == "AutoFocus" && ["complete", "fail", "cancel"].contains(&e["state"].as_str().unwrap())) {
+                return events;
+            }
+            assert!(t.elapsed().as_secs() < 120, "focus never ended");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+
+    #[test]
+    fn autofocus_in_scenery_finds_the_sharpest_position_and_reports_as_stock_does() {
+        let (svc, bench) = bench(1298);
+        assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 207, "no view, nothing to focus on");
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 2);
+        let r = svc.call("start_auto_focuse", &json!({}), 3);
+        assert_eq!(r["code"], 0, "{r}");
+        let first = &r["events"][0];
+        assert_eq!((first["Event"].clone(), first["state"].clone(), first["center_xy"].clone(), first["route"].clone()),
+            (json!("AutoFocus"), json!("working"), json!([360, 640]), json!(["View"])));
+        assert_eq!(r["events"][1]["state"], "start");
+        assert_eq!(svc.call("start_auto_focuse", &json!({}), 4)["code"], 203, "one at a time");
+        let events = until_focus_ends(&svc);
+        let last = events.last().unwrap();
+        assert_eq!((last["state"].clone(), last["route"].clone()), (json!("complete"), json!(["View"])), "{last}");
+        let points = events.iter().rev().find_map(|e| e["result"]["points"].as_array()).unwrap();
+        assert!(points.len() >= 15);
+        assert!((bench.position().unwrap() - 1900).abs() <= 20, "{}", bench.position().unwrap());
+        svc.shutdown();
+    }
+
+    #[test]
+    fn autofocus_can_be_stopped_and_the_focus_goes_back() {
+        let (svc, bench) = bench(1500);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        svc.call("start_auto_focuse", &json!({}), 2);
+        let t = Instant::now();
+        while bench.position() == Some(1500) {
+            assert!(t.elapsed().as_secs() < 30, "never moved");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(svc.call("stop_auto_focuse", &json!({}), 3)["code"], 0);
+        assert_eq!(until_focus_ends(&svc).last().unwrap()["state"], "cancel");
+        assert_eq!(bench.position(), Some(1500));
+        svc.shutdown();
     }
 
     #[test]

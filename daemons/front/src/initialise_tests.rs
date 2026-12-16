@@ -20,6 +20,8 @@ struct World {
     continuous: bool,
     answers_prepare: bool,
     stacking: bool,
+    /// The view daemon reports a working scenery view.
+    scenery: bool,
     /// Events waiting in the daemon's queue, handed out by the first `poll_events`.
     queued: Arc<Mutex<Vec<Value>>>,
 }
@@ -57,6 +59,7 @@ impl World {
                     "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
                     "poll_events" => json!({"code": 0, "result": std::mem::take(&mut *w.queued.lock().unwrap())}),
                     "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
+                    "get_view_state" if w.scenery => json!({"code": 0, "result": {"View": {"state": "working", "mode": "scenery"}}}),
                     "get_job_state" => json!({"code": 0, "result": {"working": w.job_hangs && !w.log.lock().unwrap().iter().any(|l| l == "stop_create_dark")}}),
                     "start_create_dark" if !w.dark_fails => {
                         w.queued.lock().unwrap().push(json!({"Event": "DarkLibrary", "state": "complete"}));
@@ -345,6 +348,17 @@ fn a_normal_stack_with_a_master_goes_straight_to_stacking() {
     let (_, lines, log) = run(&w, "straight");
     assert_eq!(log, vec!["prepare_stack", "iscope_start_stack"]);
     assert_eq!(seen(&lines), vec!["Stack working"]);
+}
+
+#[test]
+fn autofocus_goes_to_the_view_daemon_only_while_scenery_is_up() {
+    for (name, scenery, want) in [("af-scenery", true, true), ("af-stars", false, false)] {
+        let w = World { scenery, ..World::new() };
+        let (sock, _) = w.start(name);
+        assert_eq!(for_scenery("start_auto_focuse", &sock), want);
+        assert_eq!(for_scenery("stop_auto_focuse", &sock), want);
+        assert!(!for_scenery("iscope_stop_stack", &sock), "nothing else is taken");
+    }
 }
 
 fn scenery() -> Value {

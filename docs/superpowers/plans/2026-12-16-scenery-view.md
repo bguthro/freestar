@@ -102,6 +102,13 @@
 - [ ] **Step 2:** Implement: nonblocking read of the client socket between frames. `exp_ms` in the view state is the current exposure.
 - [ ] **Step 3:** Pass, commit, build, install, ten minutes of stream on the unit: record fps, CPU, temperature.
 
+### Task 6b: Autofocus (added 2026-12-16)
+
+**Files:** Create `view/focus.rs`; modify `view/control.rs`, `bin/viewd.rs`, `front/src/{initialise.rs,net.rs}`.
+
+- [x] `sharpness`, `Autofocus` sweep, events in stock's shape, stop; the front routes focus to viewd only while scenery is up.
+- [ ] On the unit, and by the owner in the app.
+
 ### Task 7: Zoom and photo
 
 **Files:** Create: `view/photo.rs`; Modify: `view/control.rs`, `stack-routes.json` (`save_image`: view), `front/src/net.rs`, `os/overlay/etc/systemd/system/freestar-viewd.service` (write access to the album, as stackd has).

@@ -895,7 +895,7 @@ fn fake_camera_at(name: &'static str, log: Log, path: std::path::PathBuf, queue:
                 }
                 let mut reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("{name}:{method}")});
                 if method == "get_stack_state" || method == "get_view_state" {
-                    reply["result"] = if method == "get_view_state" { json!({"View": {"from": name}}) } else { json!({"from": name}) };
+                    reply["result"] = if method == "get_view_state" { if name == "scenery" { json!({"View": {"state": "working", "mode": "scenery"}}) } else { json!({"View": {"from": name}}) } } else { json!({"from": name}) };
                 }
                 if method == "start_auto_focuse" {
                     reply["events"] = json!([{"Event": "AutoFocus", "state": "working"}]);
@@ -1257,9 +1257,21 @@ fn a_request_that_takes_the_camera_stops_the_live_view_first() {
         let r = c.call(&mut s, 7, method);
         assert_eq!((r["id"].clone(), r["result"].clone()), (json!(7), json!(format!("stack:{method}"))), "the client gets the daemon's own reply, not the stop's");
         // (a stack start first asks whether the capture is continuous, which starts nothing)
-        let log: Vec<String> = up.log.lock().unwrap().iter().filter(|l| *l != "stack:prepare_stack").cloned().collect();
+        let log: Vec<String> = up.log.lock().unwrap().iter().filter(|l| *l != "stack:prepare_stack" && *l != "view:get_view_state").cloned().collect();
         assert_eq!(log, vec!["view:iscope_stop_view".to_string(), format!("stack:{method}")], "{method}: the view is stopped before the daemon is asked");
     }
+}
+
+#[test]
+fn a_focus_during_scenery_goes_to_the_view_and_leaves_it_running() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("scenery", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    let r = c.call(&mut s, 7, "start_auto_focuse");
+    assert_eq!(r["result"], json!("scenery:start_auto_focuse"), "{r}");
+    let log: Vec<String> = up.log.lock().unwrap().iter().filter(|l| *l != "scenery:get_view_state").cloned().collect();
+    assert_eq!(log, vec!["scenery:start_auto_focuse".to_string()], "nothing stops the view and stackd is not asked");
 }
 
 #[test]

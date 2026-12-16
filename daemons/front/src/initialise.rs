@@ -253,6 +253,16 @@ pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, stock: Sock
     answer()
 }
 
+/// The stack daemon focuses on stars and cannot have the camera while a scenery view holds it: then the view daemon, which
+/// has the pictures, takes the app's focus requests.
+pub(crate) fn for_scenery(method: &str, view: &Path) -> bool {
+    matches!(method, "start_auto_focuse" | "stop_auto_focuse")
+        && call(view, "get_view_state", &json!({}), CALL_TIMEOUT).is_ok_and(|r| {
+            let v = &r["result"]["View"];
+            v["mode"] == "scenery" && v["state"] == "working"
+        })
+}
+
 #[cfg(test)]
 #[path = "initialise_tests.rs"]
 mod tests;

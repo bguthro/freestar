@@ -323,6 +323,12 @@ impl Shared {
                 (false, [(view, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view") => {
                     self.dispatch.handover().and_then(|c| crate::initialise::stop(request, &c.stack, view, &self.hub))
                 }
+                (false, [(_, request)], _) => self.dispatch.handover().and_then(|c| {
+                    let method = request.get("method").and_then(|m| m.as_str())?;
+                    crate::initialise::for_scenery(method, &c.view).then(|| {
+                        crate::backend::answer(job.0, &[(c.view.clone(), request.clone())], &[], self.camera_timeout, &|| self.reason.get().is_some())
+                    })
+                }),
                 _ => None,
             };
             let lines = initialised.unwrap_or_else(|| crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some()));

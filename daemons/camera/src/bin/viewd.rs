@@ -4,6 +4,26 @@
 
 use std::process::ExitCode;
 
+/// One request to the stock imager, which drives the focuser; the result of a code 0 reply.
+#[cfg(target_os = "linux")]
+fn stock(method: &str, params: serde_json::Value) -> Option<serde_json::Value> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    const ID: u64 = 9_000_002;
+    let wait = std::time::Duration::from_secs(5);
+    let mut s = std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], 4700).into(), wait).ok()?;
+    s.set_read_timeout(Some(wait)).ok()?;
+    s.set_write_timeout(Some(wait)).ok()?;
+    write!(s, "{}\r\n", serde_json::json!({"id": ID, "method": method, "params": params})).ok()?;
+    // events share the connection: the reply is the line with our id
+    for line in BufReader::new(s.take(1 << 20)).lines().take(1000) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(line.ok()?.trim()) else { continue };
+        if v["id"] == ID {
+            return (v["code"] == 0).then(|| v["result"].clone());
+        }
+    }
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn main() -> ExitCode {
     use freestar_camera::client::Stream;
@@ -11,6 +31,7 @@ fn main() -> ExitCode {
     use freestar_camera::view::control::{serve_control, Opener, Source, ViewService, SCENERY_START};
     use freestar_camera::view::encode::{Encoder, X264};
     use freestar_camera::view::video::VideoHub;
+    use freestar_camera::view::focus::Focuser;
     use freestar_camera::view::{hub::Hub, rtsp, server, state::MODE_SCENERY, state::STOCK_GAIN};
     use std::net::TcpListener;
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -100,7 +121,16 @@ fn main() -> ExitCode {
         let encoder = X264::new(width, height, 10, width * height / 500)?;
         Ok(Box::new(encoder) as Box<dyn Encoder>)
     });
-    let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders));
+    struct StockFocuser;
+    impl Focuser for StockFocuser {
+        fn position(&self) -> Option<i64> {
+            stock("get_focuser_position", serde_json::json!({}))?.as_i64()
+        }
+        fn move_to(&self, position: i64) -> bool {
+            stock("move_focuser", serde_json::json!({"step": position, "ret_step": true})).is_some()
+        }
+    }
+    let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders).with_focuser(Box::new(StockFocuser)));
     let stop = Arc::new(AtomicBool::new(false));
     let t = {
         let (h, s) = (hub, stop.clone());
