@@ -1,7 +1,7 @@
 //! Auto exposure for the scenery view: hold the picture's mean brightness near a target.
 
 /// The mean luma to hold (stock's `ae_bri_percent` 50 is near the middle; this is a little under it).
-pub const TARGET: u8 = 110;
+pub const TARGET: u8 = 75;
 const DEADBAND: u8 = 8;
 /// Pictures between changes: a change takes a few frames to reach the picture.
 const EVERY: u8 = 3;
@@ -96,9 +96,9 @@ mod tests {
     fn exposure_moves_first_gain_only_past_100_ms_and_long_exposures_last() {
         let ((exp, gain), ..) = run(1e-5, (30, 0));
         assert!(exp < 100_000 && gain == 0, "{exp} {gain}");
-        let ((exp, gain), ..) = run(1e-6, (30, 0));
+        let ((exp, gain), ..) = run(4.3e-7, (30, 0));
         assert!(exp == 100_000 && gain > 0 && gain < 150, "{exp} {gain}");
-        let ((exp, gain), ..) = run(4e-9, (30, 0));
+        let ((exp, gain), ..) = run(1.7e-9, (30, 0));
         assert!(exp > 100_000 && gain == 150, "{exp} {gain}");
     }
 

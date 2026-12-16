@@ -1,12 +1,14 @@
-//! Autofocus for the scenery view: sweep the focuser and keep the position whose picture has the most contrast.
+//! Autofocus for the scenery view: step the focuser toward the picture with the most contrast, then settle in finer steps.
 
 use std::collections::VecDeque;
 
 /// The positions searched: a little beyond infinity (the factory focus is near 1563) to the near end of the travel.
 pub const TRAVEL: (i64, i64) = (1300, 2600);
-const COARSE: i64 = 100;
+/// The steps of the climb from where the focuser is, and of the settling.
+const CLIMB: i64 = 60;
 const FINE: i64 = 20;
-const FINE_SPAN: i64 = 80;
+/// The step of the search over the whole travel, made only when the climb finds no slope.
+const SEARCH: i64 = 100;
 /// A move upward goes this far past and comes back, so every position is reached from above (the gears have play).
 const OVERSHOOT: i64 = 80;
 /// The best picture must beat the worst by this much, or there is nothing to focus on.
@@ -59,7 +61,20 @@ enum Then {
     Measure,
 }
 
-/// One sweep, a picture at a time: coarse over the whole range, fine around the best, then to the best.
+#[derive(Clone, Copy)]
+enum Stage {
+    /// Where it stands.
+    Start,
+    /// Climbing from the start, toward lower positions (-1) or higher (1).
+    Climb(i64),
+    /// The whole travel, top down.
+    Search,
+    /// Finer steps downward, from the first point of this stage.
+    Settle { first: usize, retried: bool },
+    Done,
+}
+
+/// One focus run, a picture at a time.
 pub struct Autofocus {
     origin: i64,
     at: i64,
@@ -68,14 +83,14 @@ pub struct Autofocus {
     ready_ms: u64,
     measuring: bool,
     points: Vec<(i64, f64)>,
-    stage: u8,
+    stage: Stage,
     end: Option<Result<i64, &'static str>>,
 }
 
 impl Autofocus {
     pub fn new(origin: i64) -> Autofocus {
-        let queue = (0..=(TRAVEL.1 - TRAVEL.0) / COARSE).map(|i| (TRAVEL.1 - i * COARSE, Then::Measure)).collect();
-        Autofocus { origin, at: origin, queue, ready_ms: 0, measuring: false, points: vec![], stage: 0, end: None }
+        let queue = VecDeque::from([(origin.clamp(TRAVEL.0, TRAVEL.1), Then::Measure)]);
+        Autofocus { origin, at: origin, queue, ready_ms: 0, measuring: false, points: vec![], stage: Stage::Start, end: None }
     }
 
     pub fn origin(&self) -> i64 {
@@ -111,10 +126,6 @@ impl Autofocus {
         turn
     }
 
-    fn best(&self) -> i64 {
-        self.points.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(self.origin, |p| p.0)
-    }
-
     /// Puts a move to `position` in the queue, from above.
     fn approach(&mut self, from: i64, position: i64, then: Then) {
         if position > from {
@@ -123,32 +134,87 @@ impl Autofocus {
         self.queue.push_back((position, then));
     }
 
-    /// The next moves, when the queue has run out.
+    /// The next moves, when the queue has run out: one more step of the stage, or the next stage.
     fn plan(&mut self) {
-        self.stage += 1;
+        let Some(&(at, value)) = self.points.last() else { return };
+        let best = most(&self.points);
+        let least = self.points.iter().fold(f64::MAX, |m, p| m.min(p.1));
+        let distinct = best.1 > least * DISTINCT;
         match self.stage {
-            1 => {
-                let most = self.points.iter().fold(0.0f64, |m, p| m.max(p.1));
-                let least = self.points.iter().fold(f64::MAX, |m, p| m.min(p.1));
-                if most <= least * DISTINCT {
-                    self.end = Some(Err("nothing to focus on"));
-                    let (at, origin) = (self.at, self.origin);
-                    self.approach(at, origin, Then::Move);
-                    return;
+            Stage::Start => self.climb(-1, self.points[0].0),
+            Stage::Climb(way) => {
+                let start = self.points[0].1;
+                // the best found going this way, and how many steps that was
+                let side: Vec<f64> = self.points[1..].iter().filter(|p| (p.0 - self.points[0].0) * way > 0).map(|p| p.1).collect();
+                let rose = side.iter().any(|&v| v > start * 1.1);
+                let end = if way < 0 { at <= TRAVEL.0 } else { at >= TRAVEL.1 };
+                if way < 0 {
+                    if rose && (end || value < best.1 * 0.75) {
+                        self.settle(best.0 + 3 * FINE);
+                    } else if !rose && (end || value < start * 0.9 || side.len() >= 3) {
+                        self.climb(1, self.points[0].0);
+                    } else {
+                        self.climb(way, at);
+                    }
+                } else if distinct && (end || value < best.1 * 0.75) {
+                    self.settle(best.0 + 3 * FINE);
+                } else if end || (side.len() >= 4 && !distinct) {
+                    self.search();
+                } else {
+                    self.climb(way, at);
                 }
-                let best = self.best();
-                let (from, to) = ((best + FINE_SPAN).min(TRAVEL.1), (best - FINE_SPAN).max(TRAVEL.0));
-                self.approach(self.at, from, Then::Measure);
-                (1..=(from - to) / FINE).for_each(|i| self.queue.push_back((from - i * FINE, Then::Measure)));
             }
-            2 if self.end.is_none() => {
-                let best = self.best();
-                self.end = Some(Ok(best));
-                self.approach(self.at, best, Then::Move);
+            Stage::Search => {
+                if !distinct {
+                    self.end = Some(Err("nothing to focus on"));
+                    self.stage = Stage::Done;
+                    self.approach(at, self.origin, Then::Move);
+                } else {
+                    self.settle(best.0 + 3 * FINE);
+                }
             }
-            _ => {}
+            Stage::Settle { first, retried } => {
+                let fine = &self.points[first..];
+                let top = most(fine);
+                let fell = fine.len() >= 3 && value < top.1 * 0.8;
+                // the peak may be above where the settling began
+                if fell && top.0 == fine[0].0 && !retried && fine[0].0 < TRAVEL.1 {
+                    let from = (fine[0].0 + 4 * FINE).min(TRAVEL.1);
+                    self.stage = Stage::Settle { first: self.points.len(), retried: true };
+                    self.approach(at, from, Then::Measure);
+                } else if (fell && top.1 >= best.1 * 0.6) || at <= TRAVEL.0 || fine.len() >= 15 {
+                    self.stage = Stage::Done;
+                    self.end = Some(Ok(top.0));
+                    self.approach(at, top.0, Then::Move);
+                } else {
+                    self.queue.push_back(((at - FINE).max(TRAVEL.0), Then::Measure));
+                }
+            }
+            Stage::Done => {}
         }
     }
+
+    /// One climbing step from `from`. It goes straight there: only the settling needs positions to be exact.
+    fn climb(&mut self, way: i64, from: i64) {
+        self.stage = Stage::Climb(way);
+        self.queue.push_back(((from + way * CLIMB).clamp(TRAVEL.0, TRAVEL.1), Then::Measure));
+    }
+
+    fn search(&mut self) {
+        self.stage = Stage::Search;
+        self.queue = (0..=(TRAVEL.1 - TRAVEL.0) / SEARCH).map(|i| (TRAVEL.1 - i * SEARCH, Then::Measure)).collect();
+    }
+
+    /// Starts the fine steps, the first reached from above.
+    fn settle(&mut self, from: i64) {
+        self.stage = Stage::Settle { first: self.points.len(), retried: false };
+        self.approach(self.at, from.min(TRAVEL.1), Then::Measure);
+    }
+}
+
+/// The sharpest point.
+fn most(points: &[(i64, f64)]) -> (i64, f64) {
+    points.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -199,7 +265,19 @@ mod tests {
             assert!((best - peak).abs() <= 20, "peak {peak}: {best}");
             assert_eq!(moves.last(), Some(&best));
             assert!(moves[moves.len() - 2] > best || best == TRAVEL.1, "backlash is taken up from above: {moves:?}");
-            assert!((15..=30).contains(&points), "{points}");
+            assert!((5..=45).contains(&points), "{points}");
+        }
+    }
+
+    #[test]
+    fn near_focus_it_steps_there_without_crossing_the_travel() {
+        for (origin, peak) in [(1900, 1920), (1920, 1920), (1760, 1920), (2080, 1920)] {
+            let (moves, end, points) = run(origin, 0, |p| 3.0 + 100.0 / (1.0 + ((p - peak) as f64 / 40.0).powi(2)));
+            let best = end.unwrap();
+            assert!((best - peak).abs() <= 20, "{origin}: {best}");
+            assert!(points <= 16, "{origin}: {points} {moves:?}");
+            let (low, high) = (origin.min(peak) - 200, origin.max(peak) + 200);
+            assert!(moves.iter().all(|&p| (low..=high).contains(&p)), "{origin}: {moves:?}");
         }
     }
 
