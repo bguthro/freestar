@@ -65,3 +65,19 @@ peaked at 1920: it scored pictures made before the focuser arrived. Release 483 
 (0.8 s plus 1.5 ms a step). Two runs both ended at 1920, the slow sweep's peak being 1900 to 1920. A sweep takes about 29 s.
 
 Through a test client over the app's signed session, indoors looking out. Not yet tried from the app.
+
+## Colour beside stock, and autofocus that homes in (release 485, 2026-12-16)
+
+Beside stock on the same view, release 483 had a grey veil: darkest tones at 90 of 255 (stock 37) and a sixth of stock's
+colour saturation. The black pedestal was right (a 30 us exposure reads 480); the veil is light in the raw frame, which
+stock takes off. 485 subtracts each colour's haze level, raises saturation by 1.4 and aims exposure at a mean of 75.
+
+| Same view | Darkest, middle, brightest luma (1, 50, 99 %) | Saturation |
+|---|---|---|
+| stock | 37, 76, 126 | 0.117 |
+| 485 | 36, 82, 119 | 0.096 |
+
+Stock still has a little more contrast and brighter greens.
+
+Autofocus now steps from where the focuser is: from 1920, 11 s and 8 points; from 1700, 17 s and 15; from 2150, 14 s and
+10; from 1400, where the climb finds no slope and it searches the whole travel, 31 s and 25. All ended at 1920 to 1940.
