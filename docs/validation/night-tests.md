@@ -79,6 +79,11 @@ RA/Dec as the hint (and once more blind) with `--metrics` and `--otlp` on the da
 
 With `handover.sh on`: `app_session.py --steps connect,status,view,stack,events` on a star field (a real stack, the `Stack` events, `get_view_state` merged state), then auto-focus through the front (`start_auto_focuse`). Indoor part: `handover-on-unit.md`.
 
+## The app's goto under the hand-over
+
+Needs solver tiles for the target (`deferred.md`). See whether the goto centres (within 0.1 degrees), whether 0.5 s star-view frames
+solve, and what the app shows during and at the end of it (stock's ends were not recorded, `goto-stock.md`).
+
 ## Done
 
 - Test 3, the header words, partly: read on sky 2026-12-12; `03e8 0001` constant, the last word looks like a frame index (`ffff` on alternate frames). The word kept counting across wheel positions, so it does not depend on the wheel. Only the app run is open. Details in `docs/validation/sky-night-2026-12-13.md`.
