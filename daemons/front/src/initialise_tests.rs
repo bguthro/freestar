@@ -18,6 +18,7 @@ struct World {
     job_hangs: bool,
     wheel_stuck: bool,
     continuous: bool,
+    answers_prepare: bool,
     /// Events waiting in the daemon's queue, handed out by the first `poll_events`.
     queued: Arc<Mutex<Vec<Value>>>,
 }
@@ -51,8 +52,8 @@ impl World {
                     w.log.lock().unwrap().push(format!("{m}{extra}"));
                 }
                 let r = match m.as_str() {
-                    "prepare_stack" if !w.continuous => json!({"code": 103, "error": "method not found"}),
-                    "prepare_stack" => json!({"code": 0, "result": {"continuous": true, "dark": w.dark}}),
+                    "prepare_stack" if !w.continuous && !w.answers_prepare => json!({"code": 103, "error": "method not found"}),
+                    "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
                     "poll_events" => json!({"code": 0, "result": std::mem::take(&mut *w.queued.lock().unwrap())}),
                     "get_job_state" => json!({"code": 0, "result": {"working": w.job_hangs && !w.log.lock().unwrap().iter().any(|l| l == "stop_create_dark")}}),
                     "start_create_dark" if !w.dark_fails => {
@@ -298,4 +299,24 @@ fn a_stop_of_the_whole_view_stops_the_stack_too_and_goes_on_to_the_view() {
     let (hub, _lines) = hub();
     assert!(stop(&stop_request(None), &sock, &sock, &hub).is_none(), "the ordinary path stops the view");
     assert_eq!(w.log(), vec!["iscope_stop_stack"]);
+}
+
+#[test]
+fn a_stop_of_another_stage_leaves_the_stack_alone() {
+    let w = World::new();
+    let (sock, _) = w.start("stopother");
+    let (hub, _lines) = hub();
+    assert!(stop(&stop_request(Some("AutoGoto")), &sock, &sock, &hub).is_none());
+    assert!(w.log().is_empty(), "{:?}", w.log());
+}
+
+#[test]
+fn resuming_a_stack_runs_no_opening_steps() {
+    // the fake refuses prepare_stack for a stack that is not continuous; this one answers it
+    let w = World { continuous: false, dark: true, answers_prepare: true, ..World::new() };
+    let (sock, addr) = w.start("resume");
+    let (hub, _lines) = hub();
+    let resume = json!({"id": 7, "method": "iscope_start_stack", "params": {"restart": false}});
+    assert!(begin(&resume, &sock, &[], addr, &hub).is_none());
+    assert_eq!(w.log(), vec!["prepare_stack"]);
 }

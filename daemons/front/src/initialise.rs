@@ -163,6 +163,10 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     let params = request.get("params").cloned().unwrap_or(Value::Null);
     let asked = call(stack, "prepare_stack", &params, CALL_TIMEOUT).ok()?;
     // every stack starts with stock's steps; a daemon that cannot say keeps the ordinary path
+    // a resumed stack (`restart` false) goes straight on; a continuous capture always has its steps
+    if params["restart"] == false && asked["result"]["continuous"] != true {
+        return None;
+    }
     let has_dark = asked["result"]["dark"].as_bool()?;
     let dark_needed = !has_dark && params["use_dark"] != false;
     if hub.initialising.swap(true, Ordering::SeqCst) {
@@ -189,11 +193,13 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
 /// With `stage` `Stack` the view goes on, as stock's does: it is answered here and started again. `None` leaves the request
 /// to the ordinary path, which stops the view.
 pub(crate) fn stop(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -> Option<Vec<String>> {
-    // silent: the events come through the pump, and a stack that is not running has none
-    let _ = call(stack, "iscope_stop_stack", &json!({}), START_TIMEOUT);
-    if request["params"]["stage"] != "Stack" {
+    let stage = request["params"]["stage"].as_str();
+    if stage.is_some_and(|s| s != "Stack") {
         return None;
     }
+    // silent: the events come through the pump, and a stack that is not running has none
+    let _ = call(stack, "iscope_stop_stack", &json!({}), START_TIMEOUT);
+    stage?;
     restart_view(view.to_path_buf(), hub.clone());
     Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
 }
