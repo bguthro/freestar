@@ -4,15 +4,17 @@
 //! The frame source is a closure that opens the camera stream, so tests run on a fake. A running view has one thread that
 //! reads frames, turns them to stock's orientation and broadcasts them.
 
-use super::colour::{balance, develop, Picture, haze};
+use super::colour::{balance, develop_window, haze, Picture};
 use super::encode::{EncodeError, Encoder};
 use super::expose::AutoExposure;
 use super::focus::{sharpness, Autofocus, Focuser};
+use super::photo;
+use super::record::Recording;
 use super::hub::{Frame, Hub};
 use super::state::{View, MODE_SCENERY, MODE_STAR};
 use super::video::VideoHub;
 use crate::error::CaptureError;
-use crate::frame::{rotate_cw, RawFrame};
+use crate::frame::{rotate_cw, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
@@ -39,13 +41,16 @@ pub struct ViewService {
     view: Arc<Mutex<View>>,
     open: Opener,
     video: Arc<VideoHub>,
-    encoder: EncoderFactory,
+    encoder: Arc<EncoderFactory>,
     clock: Instant,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
     focuser: Option<Arc<dyn Focuser>>,
     focus: Arc<AtomicU8>,
     /// Events with no request to ride on (a camera failure); `poll_events` hands them out once.
     pending: Arc<Mutex<Vec<Value>>>,
+    album: Option<std::path::PathBuf>,
+    zoom: Option<Arc<ZoomSetting>>,
+    wanted: Arc<Mutex<Wanted>>,
 }
 
 impl ViewService {
@@ -56,7 +61,10 @@ impl ViewService {
             view,
             open,
             video,
-            encoder,
+            encoder: Arc::new(encoder),
+            album: None,
+            zoom: None,
+            wanted: Arc::default(),
             clock: Instant::now(),
             worker: Mutex::new(None),
             focuser: None,
@@ -69,6 +77,48 @@ impl ViewService {
     pub fn with_focuser(mut self, focuser: Box<dyn Focuser>) -> ViewService {
         self.focuser = Some(focuser.into());
         self
+    }
+
+    /// Where `save_image` and recordings go (without one, they answer 207).
+    pub fn with_album(mut self, album: std::path::PathBuf) -> ViewService {
+        self.album = Some(album);
+        self
+    }
+
+    /// Reads the app's zoom setting (`rtsp_roi_index`), which stock stores.
+    pub fn with_zoom(mut self, setting: ZoomSetting) -> ViewService {
+        self.zoom = Some(Arc::new(setting));
+        self
+    }
+
+    fn scenery_working(&self) -> bool {
+        let v = self.view.lock().unwrap();
+        v.is_working() && v.mode() == MODE_SCENERY
+    }
+
+    fn save_image(&self) -> Result<Vec<Value>, i64> {
+        if !self.scenery_working() || self.album.is_none() {
+            return Err(207);
+        }
+        self.wanted.lock().unwrap().photo = true;
+        Ok(vec![json!({"Event": "SaveImage", "state": "working", "lapse_ms": 0, "route": []})])
+    }
+
+    fn start_record(&self, params: &Value) -> Result<Vec<Value>, i64> {
+        let Some(album) = self.album.as_ref().filter(|_| self.scenery_working() && params.get("raw") != Some(&json!(true))) else {
+            return Err(207);
+        };
+        let _ = std::fs::create_dir_all(album);
+        let (free, used_percent) = photo::disk(album).ok_or(207i64)?;
+        if free < photo::RESERVE {
+            return Err(207);
+        }
+        let mut wanted = self.wanted.lock().unwrap();
+        if wanted.record {
+            return Err(203);
+        }
+        wanted.record = true;
+        Ok(vec![json!({"Event": "DiskSpace", "used_percent": used_percent}), record_event("working", 0, json!({"saved_frames": 0, "file_saved": false}))])
     }
 
     /// The events a focus request causes now; the view's thread does the sweep.
@@ -106,6 +156,18 @@ impl ViewService {
                 let _ = self.focus.compare_exchange(FOCUS_WANTED, FOCUS_IDLE, Ordering::SeqCst, Ordering::SeqCst);
                 (json!(0), 0, vec![])
             }
+            "save_image" => match self.save_image() {
+                Ok(ev) => (json!(0), 0, ev),
+                Err(code) => (Value::Null, code, vec![]),
+            },
+            "start_record_avi" => match self.start_record(params) {
+                Ok(ev) => (json!(0), 0, ev),
+                Err(code) => (Value::Null, code, vec![]),
+            },
+            "stop_record_avi" => {
+                self.wanted.lock().unwrap().record = false;
+                (json!(0), 0, vec![])
+            }
             "poll_events" => (json!(std::mem::take(&mut *self.pending.lock().unwrap())), 0, vec![]),
             "get_view_state" => (self.view.lock().unwrap().json(self.now_ms()), 0, vec![]),
             _ => (Value::Null, 103, vec![]),
@@ -137,21 +199,23 @@ impl ViewService {
             return Ok(vec![]);
         }
         let mut events = if working { self.stop() } else { vec![] };
+        let roi = self.zoom.as_ref().and_then(|z| z()).map_or(0, |z| z.min(2));
         let encoder = match mode {
-            MODE_SCENERY => Some((self.encoder)(SCENERY.0, SCENERY.1).map_err(|_| ("encoder_unavailable", 207))?),
+            MODE_SCENERY => Some((self.encoder)(stream_size(roi).0, stream_size(roi).1).map_err(|_| ("encoder_unavailable", 207))?),
             _ => None,
         };
         let source = (self.open)(mode).map_err(|_| ("camera_unavailable", 207))?;
         let started = {
             let mut v = self.view.lock().unwrap();
             match mode {
-                MODE_SCENERY => v.start_scenery(self.now_ms(), 0, SCENERY_START.0 as f64 / 1000.0),
+                MODE_SCENERY => v.start_scenery(self.now_ms(), roi, SCENERY_START.0 as f64 / 1000.0),
                 _ => v.start(self.now_ms()),
             }
         };
         events.extend(started.ok_or(("already_working", 203))?);
         let stop = Arc::new(AtomicBool::new(false));
         self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
+        *self.wanted.lock().unwrap() = Wanted::default();
         let worker = Worker {
             flag: stop.clone(),
             view: self.view.clone(),
@@ -160,10 +224,14 @@ impl ViewService {
             clock: self.clock,
             focuser: self.focuser.clone(),
             focus: self.focus.clone(),
+            album: self.album.clone(),
+            zoom: self.zoom.clone(),
+            wanted: self.wanted.clone(),
+            encoders: self.encoder.clone(),
         };
         let hub = self.hub.clone();
         let handle = std::thread::spawn(move || match encoder {
-            Some(encoder) => worker.scenery(source, encoder),
+            Some(encoder) => worker.scenery(source, encoder, roi),
             None => worker.star(source, &hub),
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
@@ -195,6 +263,10 @@ struct Worker {
     clock: Instant,
     focuser: Option<Arc<dyn Focuser>>,
     focus: Arc<AtomicU8>,
+    album: Option<std::path::PathBuf>,
+    zoom: Option<Arc<ZoomSetting>>,
+    wanted: Arc<Mutex<Wanted>>,
+    encoders: Arc<EncoderFactory>,
 }
 
 impl Worker {
@@ -272,9 +344,25 @@ impl Worker {
         }
     }
 
-    /// Ten pictures a second from the newest frames. The encoder has a thread of its own, so capture and colour work run
-    /// beside it; at most one picture waits for it, and the two buffers go round.
-    fn scenery(&self, mut source: Source, mut encoder: Box<dyn Encoder>) {
+    /// The scenery view until it is stopped: the stream is made anew whenever the zoom setting changes.
+    fn scenery(&self, mut source: Source, mut encoder: Box<dyn Encoder>, mut roi: u32) {
+        let mut state = Scene::default();
+        while let Some(next) = self.stream(&mut source, encoder, roi, &mut state) {
+            roi = next;
+            // the clients see their stream end and ask for the new one
+            self.video.clear();
+            let events = self.view.lock().unwrap().zoom(self.now_ms(), roi);
+            encoder = match (self.encoders)(stream_size(roi).0, stream_size(roi).1) {
+                Ok(e) => e,
+                Err(_) => return self.failed(),
+            };
+            self.pending.lock().unwrap().extend(events);
+        }
+    }
+
+    /// Ten pictures a second from the newest frames, at one zoom; the next zoom when that is why it ended. The encoder has a
+    /// thread of its own, so capture and colour work run beside it; at most one picture waits for it, and the two buffers go round.
+    fn stream(&self, source: &mut Source, mut encoder: Box<dyn Encoder>, roi: u32, scene: &mut Scene) -> Option<u32> {
         let (to_encoder, pictures) = sync_channel::<(Vec<u8>, u64)>(1);
         let (give_back, spare) = channel::<Vec<u8>>();
         std::thread::scope(|scope| {
@@ -288,44 +376,160 @@ impl Worker {
                 // dropping `pictures` here is how the capture side learns that the encoder gave up
             });
             let mut picture = Picture::default();
-            let mut white_balance = (1.8, 1.6);
-            let mut exposure = AutoExposure::new(SCENERY_START.0, SCENERY_START.1);
-            let mut change = None;
             let mut sweep = None;
-            let mut levels = None;
+            let mut recording = None;
             let started = Instant::now();
             let mut due = started;
+            let mut asked = started;
+            let mut next = None;
             while !self.flag.load(Ordering::SeqCst) {
-                let Ok(raw) = source(change.take()) else { return self.failed() };
+                let Ok(raw) = source(scene.change.take()) else {
+                    self.failed();
+                    break;
+                };
                 let now = Instant::now();
                 // a little early is on time: the camera paces the frames too
                 if now + Duration::from_millis(15) < due {
                     continue;
                 }
                 due = (due + PICTURE_EVERY).max(now);
+                if now - asked >= ZOOM_EVERY {
+                    asked = now;
+                    next = self.zoom.as_ref().and_then(|z| z()).map(|z| z.min(2)).filter(|&z| z != roi);
+                    if next.is_some() {
+                        break;
+                    }
+                }
                 if let Ok(buffer) = spare.try_recv() {
                     picture.i420 = buffer;
                 }
                 // the veil follows the scene gently, so that it does not flicker
-                let now = haze(&raw, BLACK);
-                levels = Some(levels.map_or(now, |last: [u16; 3]| std::array::from_fn(|k| ((u32::from(last[k]) * 4 + u32::from(now[k])) / 5) as u16)));
-                develop(&raw, levels.unwrap_or(now), white_balance, SCENERY, &mut picture);
-                white_balance = balance(white_balance, picture.channels);
+                let veil = haze(&raw, BLACK);
+                let levels = scene.levels.map_or(veil, |last| std::array::from_fn(|k| ((u32::from(last[k]) * 4 + u32::from(veil[k])) / 5) as u16));
+                scene.levels = Some(levels);
+                develop_window(&raw, levels, scene.white_balance, window(roi), stream_size(roi), &mut picture);
+                scene.white_balance = balance(scene.white_balance, picture.channels);
                 // the exposure holds still while focusing, so that the pictures can be compared
-                change = if sweep.is_none() { exposure.update(picture.mean_luma) } else { None };
+                scene.change = if sweep.is_none() { scene.exposure.update(picture.mean_luma) } else { None };
                 self.focusing(&mut sweep, &picture);
-                if let Some((exposure_us, _)) = change {
+                if let Some((exposure_us, _)) = scene.change {
                     self.view.lock().unwrap().set_exposure(exposure_us as f64 / 1000.0);
                 }
+                self.requests(&mut recording, &raw, levels, scene.white_balance, roi, &picture);
                 let pts_ms = started.elapsed().as_millis() as u64;
                 if to_encoder.send((std::mem::take(&mut picture.i420), pts_ms)).is_err() {
-                    return self.failed();
+                    self.failed();
+                    break;
                 }
             }
             drop(to_encoder);
+            // a stop or a change of size ends a recording, and keeps it
+            self.finish_recording(recording.take());
+            self.wanted.lock().unwrap().record = false;
+            next
         })
     }
+
+    /// Takes the photo and starts or ends the recording that the app has asked for.
+    fn requests(&self, recording: &mut Option<Running>, raw: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), roi: u32, picture: &Picture) {
+        let Some(album) = &self.album else { return };
+        let (photo_wanted, record_wanted) = {
+            let mut w = self.wanted.lock().unwrap();
+            (std::mem::take(&mut w.photo), w.record)
+        };
+        if photo_wanted {
+            let began = Instant::now();
+            // at the sensor's own size, which the stream may be under
+            let mut full = Picture::default();
+            develop_window(raw, levels, white_balance, window(roi), window(roi), &mut full);
+            let name = photo::save(album, &full, &photo::stamp());
+            let mut event = json!({"Event": "SaveImage", "state": if name.is_some() { "complete" } else { "fail" }, "lapse_ms": began.elapsed().as_millis() as u64, "route": []});
+            if let Some(name) = name {
+                event["fullname"] = json!(name);
+            }
+            self.pending.lock().unwrap().push(event);
+        }
+        if record_wanted && recording.is_none() {
+            match photo::free_name(album, photo::VIDEO_DIR, &photo::stamp(), "mp4") {
+                Some(name) => {
+                    let _ = photo::thumbnail(album, &name, picture);
+                    *recording = Some((Recording::start(album.join(&name), &self.video, stream_size(roi)), name, Instant::now()));
+                }
+                None => {
+                    self.wanted.lock().unwrap().record = false;
+                    self.pending.lock().unwrap().push(record_event("fail", 0, json!({"file_saved": false})));
+                }
+            }
+        } else if !record_wanted {
+            self.finish_recording(recording.take());
+        }
+    }
+
+    fn finish_recording(&self, recording: Option<Running>) {
+        let Some((recording, name, began)) = recording else { return };
+        let summary = recording.finish();
+        let body = json!({"saved_frames": summary.frames, "file_saved": summary.saved, "duration_sec": summary.duration_sec, "name": name});
+        self.pending.lock().unwrap().push(record_event("cancel", began.elapsed().as_millis() as u64, body));
+    }
 }
+
+/// A recording, its name in the album and when it began.
+type Running = (Recording, String, Instant);
+
+/// What the app has asked the view's thread to do.
+#[derive(Default)]
+struct Wanted {
+    photo: bool,
+    record: bool,
+}
+
+/// What carries over from one zoom's stream to the next.
+struct Scene {
+    white_balance: (f32, f32),
+    exposure: AutoExposure,
+    change: Option<(u64, u32)>,
+    levels: Option<[u16; 3]>,
+}
+
+impl Default for Scene {
+    fn default() -> Scene {
+        Scene { white_balance: (1.8, 1.6), exposure: AutoExposure::new(SCENERY_START.0, SCENERY_START.1), change: None, levels: None }
+    }
+}
+
+/// The stream's size at each zoom, and the centre of the turned sensor it shows: stock's zooms are plain crops.
+fn stream_size(roi: u32) -> (u32, u32) {
+    match roi {
+        0 => SCENERY,
+        z => ZOOMED[z as usize - 1],
+    }
+}
+
+fn window(roi: u32) -> (u32, u32) {
+    match roi {
+        0 => (SENSOR_HEIGHT, SENSOR_WIDTH),
+        z => ZOOMED[z as usize - 1],
+    }
+}
+
+/// Stock's `AviRecord` event.
+fn record_event(state: &str, lapse_ms: u64, mut body: Value) -> Value {
+    body["Event"] = json!("AviRecord");
+    body["state"] = json!(state);
+    body["lapse_ms"] = json!(lapse_ms);
+    body["timelapse"] = json!({"enable": false, "delay_sec": 1.0, "src_dura_min": -1});
+    body["note"] = json!("mp4 record");
+    body["raw"] = json!(false);
+    body["route"] = json!(["View"]);
+    body
+}
+
+/// Stock's 2x and 4x: the sizes it streams and the centre crops they are.
+const ZOOMED: [(u32, u32); 2] = [(536, 960), (264, 480)];
+/// How often the zoom setting is read.
+const ZOOM_EVERY: Duration = Duration::from_secs(1);
+/// Reads `rtsp_roi_index`; `None` when it cannot be told.
+pub type ZoomSetting = Box<dyn Fn() -> Option<u32> + Send + Sync>;
 
 const FOCUS_IDLE: u8 = 0;
 const FOCUS_WANTED: u8 = 1;
@@ -399,7 +603,7 @@ mod tests {
     impl Encoder for Fake {
         fn encode(&mut self, i420: &[u8], pts_ms: u64, _key: bool) -> Result<AccessUnit, EncodeError> {
             check_size(self.0, self.1, i420)?;
-            Ok(AccessUnit { data: vec![0, 0, 1, 0x65], key: true, pts_ms })
+            Ok(AccessUnit { data: vec![0, 0, 0, 1, 0x67, 0x64, 0, 0x2a, 1, 0, 0, 0, 1, 0x68, 0xee, 1, 0, 0, 1, 0x65, 1], key: true, pts_ms })
         }
     }
 
@@ -413,6 +617,113 @@ mod tests {
 
     fn names(reply: &Value) -> Vec<String> {
         reply["events"].as_array().unwrap().iter().map(|e| format!("{} {} {}", e["Event"], e["state"], e["mode"]).replace('"', "")).collect()
+    }
+
+    /// Polls until an event satisfies `done`; all the events seen.
+    fn until(svc: &ViewService, done: impl Fn(&Value) -> bool) -> Vec<Value> {
+        let (mut events, t) = (vec![], Instant::now());
+        loop {
+            events.extend(svc.call("poll_events", &json!({}), 9)["result"].as_array().unwrap().clone());
+            if events.iter().any(&done) {
+                return events;
+            }
+            assert!(t.elapsed().as_secs() < 60, "{events:?}");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    fn album(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("freestar-viewalbum-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn the_zoom_setting_restarts_the_stream_at_the_small_size() {
+        let (sizes, zoom) = (Arc::new(Mutex::new(vec![])), Arc::new(std::sync::atomic::AtomicU32::new(0)));
+        let (seen, setting) = (sizes.clone(), zoom.clone());
+        let factory: EncoderFactory = Box::new(move |w, h| {
+            seen.lock().unwrap().push((w, h));
+            Ok(Box::new(Fake(w, h)))
+        });
+        let svc = ViewService::new(Arc::new(Hub::default()), fake_open(), Arc::new(VideoHub::default()), factory)
+            .with_zoom(Box::new(move || Some(setting.load(Ordering::SeqCst))));
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        zoom.store(1, Ordering::SeqCst);
+        let events = until(&svc, |e| e["Event"] == "RTSP" && e["state"] == "working" && e["roi_index"] == 1);
+        let seen: Vec<String> = events.iter().map(|e| format!("{} {} {}", e["Event"], e["state"], e["roi_index"]).replace('"', "")).collect();
+        assert_eq!(seen, ["RTSP cancel 0", "View working null", "RTSP working 1"]);
+        let t = Instant::now();
+        while sizes.lock().unwrap().len() < 2 {
+            assert!(t.elapsed().as_secs() < 10);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(*sizes.lock().unwrap(), [(720, 1280), (536, 960)]);
+        assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"]["View"]["RTSP"]["roi_index"], 1);
+        // the app's 4x
+        zoom.store(2, Ordering::SeqCst);
+        until(&svc, |e| e["Event"] == "RTSP" && e["state"] == "working" && e["roi_index"] == 2);
+        let t = Instant::now();
+        while sizes.lock().unwrap().len() < 3 {
+            assert!(t.elapsed().as_secs() < 10);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(sizes.lock().unwrap()[2], (264, 480));
+        svc.shutdown();
+    }
+
+    /// The width and height in a JPEG's start-of-frame segment.
+    fn jpeg_size(path: &std::path::Path) -> (u16, u16) {
+        let d = std::fs::read(path).unwrap();
+        let at = d.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
+        (u16::from_be_bytes([d[at + 7], d[at + 8]]), u16::from_be_bytes([d[at + 5], d[at + 6]]))
+    }
+
+    #[test]
+    fn a_photo_is_saved_at_full_resolution_and_announced_as_stock_does() {
+        let a = album("photo");
+        let svc = service(Arc::new(Hub::default()), fake_open()).with_album(a.clone());
+        assert_eq!(svc.call("save_image", &json!({}), 1)["code"], 207, "no view, nothing to photograph");
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 2);
+        let r = svc.call("save_image", &json!({}), 3);
+        assert_eq!((r["code"].clone(), r["events"][0]["Event"].clone(), r["events"][0]["state"].clone()), (json!(0), json!("SaveImage"), json!("working")), "{r}");
+        let done = until(&svc, |e| e["Event"] == "SaveImage" && e["state"] == "complete");
+        let name = done.last().unwrap()["fullname"].as_str().unwrap().to_string();
+        assert!(name.starts_with("MyWorks/Scenery_photo/") && name.ends_with("-Scenery.jpg"), "{name}");
+        assert_eq!(jpeg_size(&a.join(&name)), (1080, 1920), "the sensor's size, not the stream's");
+        svc.shutdown();
+        let _ = std::fs::remove_dir_all(a);
+    }
+
+    #[test]
+    fn a_recording_is_saved_and_reported_as_stock_does_and_a_view_stop_finishes_it() {
+        let a = album("video");
+        let svc = service(Arc::new(Hub::default()), fake_open()).with_album(a.clone());
+        assert_eq!(svc.call("start_record_avi", &json!({"raw": false}), 1)["code"], 207, "no view");
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 2);
+        assert_eq!(svc.call("start_record_avi", &json!({"raw": true}), 3)["code"], 207, "raw video is not built");
+        let r = svc.call("start_record_avi", &json!({"raw": false}), 4);
+        assert_eq!(r["code"], 0, "{r}");
+        assert_eq!(r["events"][0]["Event"], "DiskSpace");
+        assert!(r["events"][0]["used_percent"].is_u64());
+        assert_eq!((r["events"][1]["Event"].clone(), r["events"][1]["state"].clone(), r["events"][1]["note"].clone()), (json!("AviRecord"), json!("working"), json!("mp4 record")));
+        assert_eq!(svc.call("start_record_avi", &json!({"raw": false}), 5)["code"], 203, "one at a time");
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert_eq!(svc.call("stop_record_avi", &json!({}), 6)["code"], 0);
+        let ended = |e: &Value| e["Event"] == "AviRecord" && e["state"] == "cancel";
+        let last = until(&svc, ended).pop().unwrap();
+        assert!(last["saved_frames"].as_u64().unwrap() > 3 && last["file_saved"] == true && last["duration_sec"].as_f64().unwrap() > 0.5, "{last}");
+        let name = last["name"].as_str().unwrap();
+        assert!(name.starts_with("MyWorks/Scenery_video/") && name.ends_with("-Scenery.mp4"), "{name}");
+        assert!(a.join(name).exists() && a.join(name.replace(".mp4", "_thn.jpg")).exists());
+        // stopping the view ends a second one and keeps it
+        svc.call("start_record_avi", &json!({"raw": false}), 7);
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+        svc.call("iscope_stop_view", &json!({}), 8);
+        let last = until(&svc, ended).pop().unwrap();
+        assert_eq!(last["file_saved"], true, "{last}");
+        svc.shutdown();
+        let _ = std::fs::remove_dir_all(a);
     }
 
     #[test]
@@ -429,8 +740,10 @@ mod tests {
         assert_eq!((rtsp["port"].clone(), rtsp["roi_index"].clone(), rtsp["route"].clone()), (json!(4554), json!(0), json!(["View"])));
         // the fake encoder refuses any other size than the one it was made for
         let a = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-        let b = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-        assert!(b.pts_ms >= a.pts_ms + 80, "paced to 10 a second: {} {}", a.pts_ms, b.pts_ms);
+        // over several, as one picture held up by a busy machine shortens the gap after it
+        let next = || rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        let (_, _, b) = (next(), next(), next());
+        assert!(b.pts_ms >= a.pts_ms + 200, "paced to 10 a second: {} {}", a.pts_ms, b.pts_ms);
         let state = svc.call("get_view_state", &json!({}), 2)["result"]["View"].clone();
         assert_eq!((state["state"].clone(), state["mode"].clone(), state["stage"].clone()), (json!("working"), json!("scenery"), json!("RTSP")));
         assert_eq!((state["RTSP"]["state"].clone(), state["RTSP"]["port"].clone(), state["RTSP"]["roi_index"].clone()), (json!("working"), json!(4554), json!(0)));

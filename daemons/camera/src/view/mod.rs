@@ -7,6 +7,8 @@ pub mod colour;
 pub mod control;
 pub mod encode;
 pub mod expose;
+pub mod photo;
+pub mod record;
 pub mod focus;
 pub mod hub;
 pub mod rtp;

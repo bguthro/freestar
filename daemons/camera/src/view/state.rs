@@ -82,6 +82,20 @@ impl View {
         Some(vec![Self::event("View", view, json!([])), Self::event("RTSP", self.rtsp("working", 0), json!(["View"]))])
     }
 
+    /// The zoom changed under a working scenery view: stock restarts the stream; its events.
+    pub fn zoom(&mut self, now_ms: u64, roi_index: u32) -> Vec<Value> {
+        if !(self.is_working() && self.scenery) {
+            return vec![];
+        }
+        let lapse = now_ms.saturating_sub(self.started_ms);
+        let cancel = Self::event("RTSP", self.rtsp("cancel", lapse), json!(["View"]));
+        self.roi_index = roi_index;
+        let mut view = self.scenery_view("working", lapse, MODE_SCENERY);
+        view["exp_ms"] = json!(self.exp_ms);
+        view["port"] = json!(4700);
+        vec![cancel, Self::event("View", view, json!([])), Self::event("RTSP", self.rtsp("working", 0), json!(["View"]))]
+    }
+
     /// Starts a star view at `now_ms`; the events stock sends. `None` when one is already working.
     pub fn start(&mut self, now_ms: u64) -> Option<Vec<Value>> {
         if self.is_working() {

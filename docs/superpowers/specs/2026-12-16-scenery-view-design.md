@@ -24,7 +24,7 @@ Time-lapse, raw AVI (`raw: true`, answered with an error), planet and Moon modes
 | | |
 |---|---|
 | Stream | `rtsp://<unit>:4554/stream`, H.264 High, 10 fps |
-| Size | 1080x1920 at `rtsp_roi_index` 0, 536x960 at 1 |
+| Size | 1080x1920 at `rtsp_roi_index` 0, 536x960 at 1 (2x), 264x480 at 2 (4x): centre crops (measured 2026-12-16); 3 is refused |
 | Exposure | automatic; settings `ae_bri_percent` 50, `manual_exp` false, range 30 us to 1 s. The view reported `exp_ms` 2115 indoors; its unit is not confirmed |
 | Events on start | `ScopeTrack off`, `View working` (mode `scenery`), wheel to 1, then `RTSP working` (`port` 4554, `roi_index`) |
 | New zoom | `RTSP cancel`, `View working`, wheel, `Setting`, `RTSP working` |

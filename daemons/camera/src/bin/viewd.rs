@@ -118,7 +118,7 @@ fn main() -> ExitCode {
     let hub = Arc::new(Hub::default());
     let video = Arc::new(VideoHub::default());
     let encoders = Box::new(|width: u32, height: u32| {
-        let encoder = X264::new(width, height, 10, width * height / 500)?;
+        let encoder = X264::new(width, height, 10, (width * height / 500).max(1000))?;
         Ok(Box::new(encoder) as Box<dyn Encoder>)
     });
     struct StockFocuser;
@@ -130,7 +130,11 @@ fn main() -> ExitCode {
             stock("move_focuser", serde_json::json!({"step": position, "ret_step": true})).is_some()
         }
     }
-    let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders).with_focuser(Box::new(StockFocuser)));
+    let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders).with_focuser(Box::new(StockFocuser))
+        // the album, as the stack daemon has it
+        .with_album(std::path::PathBuf::from("/boot/Image"))
+        // the app's zoom is a stock setting: read it where stock keeps it
+        .with_zoom(Box::new(|| stock("get_setting", serde_json::json!({}))?["rtsp_roi_index"].as_u64().map(|v| v as u32))));
     let stop = Arc::new(AtomicBool::new(false));
     let t = {
         let (h, s) = (hub, stop.clone());

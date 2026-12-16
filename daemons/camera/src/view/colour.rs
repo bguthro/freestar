@@ -60,11 +60,18 @@ const TILE: usize = 16;
 /// (y, height - 1 - x), scaled to `size` (the whole frame, picked without filtering). Luma has full resolution (every 2x2 window of the mosaic holds one red, two greens and a blue);
 /// colour has one sample per 2x2 block. The work is spread over the cores.
 pub fn develop(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), size: (u32, u32), out: &mut Picture) {
+    develop_window(frame, levels, white_balance, (frame.height, frame.width), size, out);
+}
+
+/// `develop`, showing only the centre `window` of the turned frame.
+pub fn develop_window(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), window: (u32, u32), size: (u32, u32), out: &mut Picture) {
     let (sw, sh) = (frame.width as usize, frame.height as usize);
     let (width, height) = (size.0 as usize, size.1 as usize);
     // the sensor row behind each picture column, and the sensor column behind each picture row
-    let row_of: Vec<usize> = (0..width).map(|col| (sh - 1 - col * sh / width).min(sh - 2)).collect();
-    let col_of: Vec<usize> = (0..height).map(|row| (row * sw / height).min(sw - 2)).collect();
+    let (across, down) = ((window.0 as usize).min(sh), (window.1 as usize).min(sw));
+    let (left, top) = ((sh - across) / 2, (sw - down) / 2);
+    let row_of: Vec<usize> = (0..width).map(|col| (sh - 1 - left - col * across / width).min(sh - 2)).collect();
+    let col_of: Vec<usize> = (0..height).map(|row| (top + row * down / height).min(sw - 2)).collect();
     let (row_of, col_of) = (&row_of, &col_of);
     out.width = width as u32;
     out.height = height as u32;
@@ -192,6 +199,17 @@ mod tests {
         // a plain wall has no darker part: most of it stays
         assert_eq!(haze(&raw(64, 64, |_, _| 20_000), BLACK), [BLACK + 12_000; 3]);
         assert_eq!(haze(&raw(64, 64, |_, _| 0), BLACK), [BLACK; 3]);
+    }
+
+    #[test]
+    fn a_window_shows_the_centre_only() {
+        let mut p = Picture::default();
+        // bright in the middle cell of a 16x16 sensor, and in a corner that the window leaves out
+        let frame = raw(16, 16, |x, y| if ((8..10).contains(&x) && (8..10).contains(&y)) || (x < 2 && y < 2) { 60_000 } else { 0 });
+        develop_window(&frame, [BLACK; 3], (1.0, 1.0), (8, 8), (8, 8), &mut p);
+        let y = planes(&p).0;
+        assert!(y[4 * 8 + 3] > 100 || y[4 * 8 + 4] > 100 || y[3 * 8 + 3] > 100, "{y:?}");
+        assert!(y[7] == 0 && y.iter().filter(|&&v| v > 100).count() <= 9, "{y:?}");
     }
 
     #[test]
