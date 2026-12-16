@@ -231,7 +231,7 @@ impl StackService {
             "start_create_dark" => self.start_dark(params).map(|e| (json!(0), e)),
             "stop_create_dark" | "stop_exposure" => Ok((json!(0), self.stop_job())),
             "start_single_expose" | "start_exposure" => self.start_single(params).map(|e| (json!(0), e)),
-            "start_auto_focuse" => self.start_focus().map(|e| (json!(0), e)),
+            "start_auto_focuse" => self.start_focus(params).map(|e| (json!(0), e)),
             "stop_auto_focuse" => Ok((json!(0), self.stop_job())),
             "get_dark_files" => Ok((self.dark_files(), vec![])),
             // for the front's Initialise step: is this a continuous capture, and does the library hold a master for it
@@ -767,7 +767,9 @@ impl StackService {
     /// fits the star size, and leaves the focuser at the sharpest position. `AutoFocus` events: `working`, then `complete` (with
     /// `position`), `fail` (with `error`: `no_stars`, `no_minimum`, `focuser` or `camera`) or `cancel`; the focus goes back to where it
     /// was on any of the last three.
-    fn start_focus(&self) -> Result<Vec<Value>, i64> {
+    fn start_focus(&self, params: &Value) -> Result<Vec<Value>, i64> {
+        // where the app files the events: the front passes stock's when the sweep is inside a capture's Initialise
+        let route = params.get("route").filter(|r| r.is_array()).cloned();
         let open_focuser = self.focuser.clone().ok_or(207i64)?;
         self.begin_job("focus")?;
         let release = |s: &Self| s.shared.lock().unwrap().working = false;
@@ -787,7 +789,14 @@ impl StackService {
         };
         let centre_of = self.focus_centre.clone();
         let shared = self.shared.clone();
-        Self::event(&shared, "AutoFocus", "working", json!({}));
+        let routed = move |mut extra: Value| {
+            if let Some(r) = &route {
+                extra["route"] = r.clone();
+            }
+            extra
+        };
+        let first = routed(json!({"Event": "AutoFocus", "state": "working"}));
+        Self::event(&shared, "AutoFocus", "working", routed(json!({})));
         self.spawn_job(move |stop| {
             use crate::focus::{sweep, FocusError, Focuser};
             use crate::focuser::{MAX_POSITION, MIN_POSITION};
@@ -806,17 +815,17 @@ impl StackService {
                 }
             };
             match outcome {
-                Ok(r) => Self::finish(&shared, "AutoFocus", "complete", json!({"position": r.best, "samples": r.samples})),
-                Err(FocusError::Stopped) => Self::finish(&shared, "AutoFocus", "cancel", json!({})),
-                Err(FocusError::NoStars(p)) => Self::finish(&shared, "AutoFocus", "fail", json!({"error": "no_stars", "position": p})),
-                Err(FocusError::NoMinimum) => Self::finish(&shared, "AutoFocus", "fail", json!({"error": "no_minimum"})),
+                Ok(r) => Self::finish(&shared, "AutoFocus", "complete", routed(json!({"position": r.best, "samples": r.samples}))),
+                Err(FocusError::Stopped) => Self::finish(&shared, "AutoFocus", "cancel", routed(json!({}))),
+                Err(FocusError::NoStars(p)) => Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": "no_stars", "position": p}))),
+                Err(FocusError::NoMinimum) => Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": "no_minimum"}))),
                 Err(FocusError::Focuser(e)) => {
                     let error = if e == "camera" { "camera" } else { "focuser" };
-                    Self::finish(&shared, "AutoFocus", "fail", json!({"error": error, "detail": e}));
+                    Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": error, "detail": e})));
                 }
             }
         });
-        Ok(vec![json!({"Event": "AutoFocus", "state": "working"})])
+        Ok(vec![first])
     }
 
     /// Stops a dark run or a single exposure; the worker reports its own `cancel`.

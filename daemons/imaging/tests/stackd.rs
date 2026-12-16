@@ -887,3 +887,15 @@ fn a_dark_reports_fine_progress_while_it_exposes_as_stocks_does() {
     // the app finds the dark's progress by its route, as stock sends it
     assert!(events.iter().all(|e| e["route"] == json!(["View"])), "{events:?}");
 }
+
+#[test]
+fn auto_focus_events_carry_the_route_the_front_asks_for() {
+    // Stock: inside a capture's Initialise its AutoFocus events have route ["View","Initialise"].
+    for (params, want, name) in [(json!({"route": ["View", "Initialise"]}), json!(["View", "Initialise"]), "af-route"), (json!({}), json!(null), "af-noroute")] {
+        let (svc, _, _) = focus_service(name, 1500, 1460, false, Duration::ZERO);
+        let reply = svc.call("start_auto_focuse", &params, 1);
+        assert_eq!(reply["events"][0]["route"], want, "{reply}");
+        let end = wait_event(&svc, "AutoFocus", "fail");
+        assert_eq!(end["route"], want, "{end}");
+    }
+}

@@ -46,7 +46,7 @@ impl World {
                 let q: Value = serde_json::from_str(&line).unwrap();
                 let m = q["method"].as_str().unwrap().to_string();
                 if m != "get_job_state" && m != "poll_events" {
-                    let extra = if m == "start_create_dark" { format!(" {}x{}ms", q["params"]["count"], q["params"]["exposure_ms"]) } else { String::new() };
+                    let extra = if m == "start_auto_focuse" { format!(" {}", q["params"]["route"]) } else if m == "start_create_dark" { format!(" {}x{}ms", q["params"]["count"], q["params"]["exposure_ms"]) } else { String::new() };
                     w.log.lock().unwrap().push(format!("{m}{extra}"));
                 }
                 let r = match m.as_str() {
@@ -161,7 +161,7 @@ fn with_no_master_the_wheel_closes_for_a_dark_and_reopens_before_the_stack() {
 fn with_a_master_the_wheel_moves_and_focuses_inside_initialise() {
     let w = World { dark: true, ..World::new() };
     let (_, lines, log) = run(&w, "dark");
-    assert_eq!(log, vec!["prepare_stack", "wheel 0", "wheel 1", "start_auto_focuse", "iscope_start_stack"]);
+    assert_eq!(log, vec!["prepare_stack", "wheel 0", "wheel 1", r#"start_auto_focuse ["View","Initialise"]"#, "iscope_start_stack"]);
     assert_eq!(seen(&lines), vec!["Initialise working", "Initialise complete", "Stack working"]);
 }
 

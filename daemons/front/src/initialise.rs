@@ -145,7 +145,7 @@ impl Sequence {
             return self.fail("the filter wheel did not move; the capture is not started");
         }
         if !dark_needed {
-            self.job("start_auto_focuse", json!({}), "stop_auto_focuse");
+            self.job("start_auto_focuse", json!({"route": ["View", "Initialise"]}), "stop_auto_focuse");
             if self.cancelled() {
                 return;
             }
