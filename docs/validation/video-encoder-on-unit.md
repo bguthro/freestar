@@ -81,3 +81,18 @@ Stock still has a little more contrast and brighter greens.
 
 Autofocus now steps from where the focuser is: from 1920, 11 s and 8 points; from 1700, 17 s and 15; from 2150, 14 s and
 10; from 1400, where the climb finds no slope and it searches the whole travel, 31 s and 25. All ended at 1920 to 1940.
+
+## Zoom, photo and recording (release 490, 2026-12-16)
+
+Stock's zoom is three centre crops: `rtsp_roi_index` 0 (1080x1920), 1 (536x960) and 2 (264x480); 3 is refused. Stock
+refuses the setting unless its own view runs, so the front hands a lone `rtsp_roi_index` to viewd. The first build (489)
+refused zoom, photo and record with 207: the methods were not in the front's route file.
+
+On 490, over the app's signed session from a test client: the stream changed to 536x960, 264x480 and back; `save_image`
+wrote a 1080x1920 JPEG and a 296x532 thumbnail in 0.7 s; a 10 s recording gave an MP4 of 81 pictures, 9.39 s, 720x1280,
+which decodes without error. viewd about 54 % and camerad 25 % of one core (lifetime average), 42 C. Not yet tried from
+the app.
+
+**Open:** in that session the leftmost 65 pixels of 1080 (the last 66 sensor rows) stood off from the rest, in the stream
+and the photo. A fresh view did not show it. Raw frames at 20 ms, single and streamed, had no step, and a flat frame
+develops flat at every size, so the cause is not known.

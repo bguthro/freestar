@@ -116,8 +116,8 @@
 
 **Produces:** view methods `set_roi {"index":0|1}` and `save_image`; `pub fn save(album: &Path, dir: &str, stamp: &str, picture: &Picture) -> Result<String /* relative name */, PhotoError>`.
 
-- [ ] **Step 1:** Failing tests: `set_roi_restarts_rtsp_with_stocks_events` (`RTSP cancel`, `View working`, `RTSP working` with the new `roi_index`); `save_image_writes_jpeg_and_thumbnail_and_names_it`; `a_second_photo_in_the_same_second_does_not_overwrite`; `save_image_without_a_view_fails`; in the front `set_setting_with_rtsp_roi_index_reaches_both_stock_and_the_view`.
-- [ ] **Step 2:** Implement. Pass, commit.
+- [x] **Step 1:** Failing tests: `set_roi_restarts_rtsp_with_stocks_events` (`RTSP cancel`, `View working`, `RTSP working` with the new `roi_index`); `save_image_writes_jpeg_and_thumbnail_and_names_it`; `a_second_photo_in_the_same_second_does_not_overwrite`; `save_image_without_a_view_fails`; in the front `set_setting_with_rtsp_roi_index_reaches_both_stock_and_the_view`.
+- [x] **Step 2:** Implement. Pass, commit.
 
 ### Task 8: Recording
 
@@ -127,9 +127,9 @@
 
 **Produces:** `Recording::start(path: PathBuf, hub: &VideoHub) -> Result<Recording, RecordError>`; `Recording::finish(self) -> Summary { frames: u64, duration_sec: f64, saved: bool }`.
 
-- [ ] **Step 1:** Failing tests: `the_file_starts_at_a_key_unit_and_reads_back_with_the_same_frame_count` (read with the `mp4` reader); `start_sends_disk_space_then_avi_record_working`; `stop_sends_cancel_with_saved_frames_file_saved_duration_and_name`; `raw_true_is_refused`; `a_view_stop_or_zoom_change_finishes_the_file`; `a_write_error_finishes_what_was_written`.
-- [ ] **Step 2:** Implement on its own thread so a slow card never delays the stream. `clear_app_state` stays with stock.
-- [ ] **Step 3:** Pass, commit.
+- [x] **Step 1:** Failing tests: `the_file_starts_at_a_key_unit_and_reads_back_with_the_same_frame_count` (read with the `mp4` reader); `start_sends_disk_space_then_avi_record_working`; `stop_sends_cancel_with_saved_frames_file_saved_duration_and_name`; `raw_true_is_refused`; `a_view_stop_or_zoom_change_finishes_the_file`; `a_write_error_finishes_what_was_written`.
+- [x] **Step 2:** Implement on its own thread so a slow card never delays the stream. `clear_app_state` stays with stock.
+- [x] **Step 3:** Pass, commit.
 
 ### Task 9: Proof on the unit
 
