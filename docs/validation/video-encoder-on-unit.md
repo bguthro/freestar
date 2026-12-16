@@ -95,4 +95,4 @@ the app.
 
 **Open:** in that session the leftmost 65 pixels of 1080 (the last 66 sensor rows) stood off from the rest, in the stream
 and the photo. A fresh view did not show it. Raw frames at 20 ms, single and streamed, had no step, and a flat frame
-develops flat at every size, so the cause is not known.
+develops flat at every size, so the cause is not known. Later the whole picture turned purple in one long-running view; deferred (`docs/research/deferred.md`).

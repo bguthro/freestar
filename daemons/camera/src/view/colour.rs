@@ -213,6 +213,21 @@ mod tests {
     }
 
     #[test]
+    fn a_flat_coloured_frame_develops_flat_at_every_size_the_stream_uses() {
+        // the sensor's size: red, green and blue differ, the scene does not
+        let frame = raw(1920, 1080, |x, y| match (x % 2, y % 2) { (0, 0) => 20_000, (1, 1) => 14_000, _ => 30_000 });
+        for (window, size) in [((1080, 1920), (720, 1280)), ((1080, 1920), (1080, 1920)), ((536, 960), (536, 960)), ((264, 480), (264, 480))] {
+            let mut p = Picture::default();
+            develop_window(&frame, [BLACK; 3], (1.5, 1.8), window, size, &mut p);
+            let (y, u, v) = planes(&p);
+            for (name, plane, width) in [("luma", y, size.0), ("u", u, size.0 / 2), ("v", v, size.0 / 2)] {
+                let odd = plane.iter().position(|&a| a.abs_diff(plane[0]) > 2);
+                assert_eq!(odd.map(|i| (i % width as usize, i / width as usize, plane[i], plane[0])), None, "{name} at {size:?}");
+            }
+        }
+    }
+
+    #[test]
     fn each_colour_has_its_own_floor() {
         let mut p = Picture::default();
         let frame = raw(16, 8, |x, y| match (x % 2, y % 2) { (0, 0) => 3_000, (1, 1) => 9_000, _ => 6_000 });
