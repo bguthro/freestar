@@ -14,6 +14,7 @@ use crate::error::CaptureError;
 use crate::frame::{rotate_cw, RawFrame};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -165,31 +166,50 @@ impl Worker {
         }
     }
 
-    /// Ten pictures a second from the newest frames.
+    /// Ten pictures a second from the newest frames. The encoder has a thread of its own, so capture and colour work run
+    /// beside it; at most one picture waits for it, and the two buffers go round.
     fn scenery(&self, mut source: Source, mut encoder: Box<dyn Encoder>) {
-        let mut picture = Picture::default();
-        let mut white_balance = (1.8, 1.6);
-        let mut exposure = AutoExposure::new(SCENERY_START.0, SCENERY_START.1);
-        let mut change = None;
-        let started = Instant::now();
-        let mut due = started;
-        while !self.flag.load(Ordering::SeqCst) {
-            let Ok(raw) = source(change.take()) else { return self.failed() };
-            let now = Instant::now();
-            if now < due {
-                continue;
+        let (to_encoder, pictures) = sync_channel::<(Vec<u8>, u64)>(1);
+        let (give_back, spare) = channel::<Vec<u8>>();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                for (i420, pts_ms) in pictures {
+                    let Ok(unit) = encoder.encode(&i420, pts_ms, false) else { break };
+                    self.video.publish(unit);
+                    self.view.lock().unwrap().frame(self.now_ms());
+                    let _ = give_back.send(i420);
+                }
+                // dropping `pictures` here is how the capture side learns that the encoder gave up
+            });
+            let mut picture = Picture::default();
+            let mut white_balance = (1.8, 1.6);
+            let mut exposure = AutoExposure::new(SCENERY_START.0, SCENERY_START.1);
+            let mut change = None;
+            let started = Instant::now();
+            let mut due = started;
+            while !self.flag.load(Ordering::SeqCst) {
+                let Ok(raw) = source(change.take()) else { return self.failed() };
+                let now = Instant::now();
+                if now < due {
+                    continue;
+                }
+                due = (due + PICTURE_EVERY).max(now);
+                if let Ok(buffer) = spare.try_recv() {
+                    picture.i420 = buffer;
+                }
+                develop(&raw, BLACK, white_balance, &mut picture);
+                white_balance = balance(white_balance, picture.channels);
+                change = exposure.update(picture.mean_luma);
+                if let Some((exposure_us, _)) = change {
+                    self.view.lock().unwrap().set_exposure(exposure_us as f64 / 1000.0);
+                }
+                let pts_ms = started.elapsed().as_millis() as u64;
+                if to_encoder.send((std::mem::take(&mut picture.i420), pts_ms)).is_err() {
+                    return self.failed();
+                }
             }
-            due = (due + PICTURE_EVERY).max(now);
-            develop(&raw, BLACK, white_balance, &mut picture);
-            white_balance = balance(white_balance, picture.channels);
-            change = exposure.update(picture.mean_luma);
-            if let Some((exposure_us, _)) = change {
-                self.view.lock().unwrap().set_exposure(exposure_us as f64 / 1000.0);
-            }
-            let Ok(unit) = encoder.encode(&picture.i420, started.elapsed().as_millis() as u64, false) else { return self.failed() };
-            self.video.publish(unit);
-            self.view.lock().unwrap().frame(self.now_ms());
-        }
+            drop(to_encoder);
+        })
     }
 }
 
@@ -311,6 +331,35 @@ mod tests {
         let exp_ms = svc.call("get_view_state", &json!({}), 2)["result"]["View"]["exp_ms"].as_f64().unwrap();
         assert!(exp_ms > 20.0, "{exp_ms}");
         svc.shutdown();
+    }
+
+    struct Slow(Fake);
+
+    impl Encoder for Slow {
+        fn encode(&mut self, i420: &[u8], pts_ms: u64, key: bool) -> Result<AccessUnit, EncodeError> {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            self.0.encode(i420, pts_ms, key)
+        }
+    }
+
+    #[test]
+    fn encoding_runs_beside_the_capture_so_the_two_do_not_add_up() {
+        let open: Opener = Box::new(|_| {
+            let frame = vec![0u16; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize];
+            Ok(Box::new(move |_| {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: frame.clone() })
+            }))
+        });
+        let video = Arc::new(VideoHub::default());
+        let rx = video.subscribe();
+        let svc = ViewService::new(Arc::new(Hub::default()), open, video, Box::new(|w, h| Ok(Box::new(Slow(Fake(w, h))))));
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        let first = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap().pts_ms;
+        let tenth = (0..10).fold(0, |_, _| rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap().pts_ms);
+        svc.shutdown();
+        // one after the other would be at least 6000 ms; the debug build also spends over 1000 ms on colour
+        assert!(tenth - first < 5500, "{} ms for ten pictures", tenth - first);
     }
 
     #[test]

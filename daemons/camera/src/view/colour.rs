@@ -26,6 +26,9 @@ fn curve() -> &'static [u8; 1024] {
     })
 }
 
+/// The side of the square tiles the turn is done in.
+const TILE: usize = 16;
+
 /// Turns the sensor's frame (landscape, RGGB) 90 degrees clockwise and develops it: output (x, y) is the sensor's
 /// (y, height - 1 - x). Luma has full resolution (every 2x2 window of the mosaic holds one red, two greens and a blue);
 /// colour has one sample per 2x2 block. The work is spread over the cores.
@@ -37,12 +40,13 @@ pub fn develop(frame: &RawFrame, black: u16, white_balance: (f32, f32), out: &mu
     out.i420.resize(width * height * 3 / 2, 0);
     let raw = &frame.data[..sw * sh];
     let black = u32::from(black);
-    // linear values above black, scaled so that white is 1023 (the curve's end) in 16.16 fixed point
+    // linear values above black, scaled so that white is 1023 (the curve's end) in 16.16 fixed point; with the gains held
+    // to 3 a window's sum stays well inside 32 bits
     let scale = 1023.0 * 65536.0 / (65_520 - black) as f32;
-    let (wr, wb) = white_balance;
-    let gain = [(wr * scale) as u64, scale as u64, (wb * scale) as u64];
+    let (wr, wb) = (white_balance.0.min(3.0), white_balance.1.min(3.0));
+    let gain = [(wr * scale) as u32, scale as u32, (wb * scale) as u32];
     // luma weights of a window's four pixels, for each parity of its top left corner (bit 0: x, bit 1: y)
-    let (r, g, b) = ((0.299 * wr * scale) as u64, (0.2935 * scale) as u64, (0.114 * wb * scale) as u64);
+    let (r, g, b) = ((0.299 * wr * scale) as u32, (0.2935 * scale) as u32, (0.114 * wb * scale) as u32);
     let weights = [[r, g, g, b], [g, r, b, g], [g, b, r, g], [b, g, g, r]];
     let curve = curve();
     let (luma, chroma) = out.i420.split_at_mut(width * height);
@@ -55,16 +59,24 @@ pub fn develop(frame: &RawFrame, black: u16, white_balance: (f32, f32), out: &mu
             .enumerate()
             .map(|(n, ((luma, u), v))| {
                 scope.spawn(move || {
-                    for (i, row) in luma.chunks_mut(width).enumerate() {
-                        // the window's columns; the last one looks back, keeping its parity rules
-                        let x = (n * band + i).min(sw - 2);
-                        for (col, pixel) in row.iter_mut().enumerate() {
-                            let y = (sh - 1 - col).min(sh - 2);
-                            let w = &weights[(x & 1) | ((y & 1) << 1)];
-                            let at = y * sw + x;
-                            let v = [raw[at], raw[at + 1], raw[at + sw], raw[at + sw + 1]];
-                            let sum: u64 = v.iter().zip(w).map(|(&p, &w)| u64::from(u32::from(p).saturating_sub(black)) * w).sum();
-                            *pixel = curve[((sum >> 16) as usize).min(1023)];
+                    // A picture row is a sensor column. The work goes in square tiles so that the sensor's rows are read
+                    // in order and both sides stay in the cache.
+                    let rows = luma.len() / width;
+                    for first_row in (0..rows).step_by(TILE) {
+                        for first_col in (0..width).step_by(TILE) {
+                            for col in first_col..(first_col + TILE).min(width) {
+                                let y = (sh - 1 - col).min(sh - 2);
+                                let line = &raw[y * sw..(y + 2) * sw];
+                                let (top, bottom) = line.split_at(sw);
+                                for i in first_row..(first_row + TILE).min(rows) {
+                                    // the last window looks back, keeping its parity rules
+                                    let x = (n * band + i).min(sw - 2);
+                                    let w = &weights[(x & 1) | ((y & 1) << 1)];
+                                    let v = [top[x], top[x + 1], bottom[x], bottom[x + 1]];
+                                    let sum: u32 = v.iter().zip(w).map(|(&p, &w)| u32::from(p).saturating_sub(black) * w).sum();
+                                    luma[i * width + col] = curve[((sum >> 16) as usize).min(1023)];
+                                }
+                            }
                         }
                     }
                     let mut sums = [0u64; 3];
@@ -78,7 +90,7 @@ pub fn develop(frame: &RawFrame, black: u16, white_balance: (f32, f32), out: &mu
                             let blue = above(raw[at + sw + 1]);
                             let linear = [red, green, blue];
                             sums.iter_mut().zip(linear).for_each(|(s, c)| *s += u64::from(c));
-                            let [r, g, b] = std::array::from_fn(|k| i32::from(curve[((u64::from(linear[k]) * gain[k]) >> 16).min(1023) as usize]));
+                            let [r, g, b] = std::array::from_fn(|k| i32::from(curve[((linear[k] * gain[k]) >> 16).min(1023) as usize]));
                             // full-range BT.601, in 1/256
                             *u = (((-43 * r - 85 * g + 128 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
                             *v = (((128 * r - 107 * g - 21 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
@@ -134,6 +146,20 @@ mod tests {
         let y = planes(&p).0;
         // the sensor's top left corner is the picture's top right
         assert!(y[7] > 150 && y[0] == 0 && y[15 * 8 + 7] == 0, "{:?}", &y[..16]);
+    }
+
+    #[test]
+    fn every_part_of_a_large_frame_lands_in_its_turned_place() {
+        let mut p = Picture::default();
+        for (sx, sy) in [(0, 0), (30, 14), (32, 16), (66, 62), (130, 94), (158, 126)] {
+            // one bright 2x2 cell of the mosaic
+            develop(&raw(160, 128, |x, y| if x / 2 == sx / 2 && y / 2 == sy / 2 { 60_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
+            let y = planes(&p).0;
+            let (col, row) = (128 - 1 - sy as usize, sx as usize);
+            assert!(y[row * 128 + col] > 100, "cell at {sx},{sy}");
+            let lit = y.iter().filter(|&&v| v > 100).count();
+            assert!((1..=12).contains(&lit), "only its neighbourhood: {lit} at {sx},{sy}");
+        }
     }
 
     #[test]
