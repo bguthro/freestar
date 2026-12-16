@@ -26,3 +26,6 @@ A goto that solves and centres, and what the app shows (`night-tests.md`). No st
 - Indoors the goto slewed and failed to solve, then the app could not leave the screen: it sends `iscope_stop_view {"stage":"AutoGoto"}`
   and waits for stock's stop events, and with the job already over we sent the reply alone. The reply now carries the `AutoGoto` cancel
   events (host-tested; the app check of the fix is pending).
+- On 521 the app still could not leave: it got the cancel events and kept sending the stage stop (seen with the session recorder). It
+  holds itself in the goto until stock's `ContinuousExposure` `working`; 523 sends it whenever a goto ends with the view up, and no
+  longer counts the stage stop as a stop of the view. App check pending.
