@@ -126,10 +126,14 @@ impl Routes {
         }
     }
 
-    /// The daemon that answers this request while the hand-over is on: its method is in the route file and is not a refuse method.
+    /// The daemon that answers this request while the hand-over is on: its method is in the route file and is not a refuse method (and a `set_setting` is a zoom change alone).
     pub(crate) fn stack_backend(&self, req: &Value) -> Option<Backend> {
         let method = req.get("method").and_then(Value::as_str)?;
         if self.refusals.contains_key(method) {
+            return None;
+        }
+        // of the settings only the zoom is the camera's, and only on its own: anything else is stock's to store
+        if method == "set_setting" && !req.get("params").and_then(Value::as_object).is_some_and(|p| p.len() == 1 && p.contains_key("rtsp_roi_index")) {
             return None;
         }
         self.stack.get(method).copied()

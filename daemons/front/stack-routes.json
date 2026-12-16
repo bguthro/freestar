@@ -16,6 +16,10 @@
     "save_stack": "stack",
     "clear_stack": "stack",
     "iscope_start_view": "view",
-    "iscope_stop_view": "view"
+    "iscope_stop_view": "view",
+    "save_image": "view",
+    "start_record_avi": "view",
+    "stop_record_avi": "view",
+    "set_setting": "view"
   }
 }

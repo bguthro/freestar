@@ -227,8 +227,9 @@ fn stack_routes_file_has_the_methods_the_daemons_answer() {
     ];
     stack.sort();
     assert_eq!(of("stack"), stack);
-    assert_eq!(of("view"), vec!["iscope_start_view", "iscope_stop_view"]);
-    assert_eq!(routes.len(), stack.len() + 2, "no other backend names");
+    let view = vec!["iscope_start_view", "iscope_stop_view", "save_image", "set_setting", "start_record_avi", "stop_record_avi"];
+    assert_eq!(of("view"), view);
+    assert_eq!(routes.len(), stack.len() + view.len(), "no other backend names");
 }
 
 const STACK_ROUTES: &str = r#"{"version":1,"routes":{"iscope_start_stack":"stack","get_stack_state":"stack","iscope_start_view":"view","format_emmc":"stack"}}"#;

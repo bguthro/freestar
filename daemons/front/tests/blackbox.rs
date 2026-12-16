@@ -1275,6 +1275,26 @@ fn a_focus_during_scenery_goes_to_the_view_and_leaves_it_running() {
 }
 
 #[test]
+fn photo_video_and_zoom_requests_reach_the_view_daemon_and_other_settings_stay_with_stock() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    for method in ["save_image", "start_record_avi", "stop_record_avi"] {
+        assert_eq!(c.call(&mut s, 7, method)["result"], json!(format!("view:{method}")), "{method}");
+    }
+    let mut set = |params: Value| {
+        c.send(&s.seal(&json!({"id": 8, "method": "set_setting", "params": params}).to_string()).unwrap());
+        c.recv_sealed(&mut s)["result"].clone()
+    };
+    assert_eq!(set(json!({"rtsp_roi_index": 2})), json!("view:set_setting"));
+    assert_ne!(set(json!({"exp_ms": {"stack_l": 10000}})), json!("view:set_setting"));
+    assert_ne!(set(json!({"rtsp_roi_index": 1, "auto_af": true})), json!("view:set_setting"), "stock keeps a mixed request whole");
+    let log = up.log.lock().unwrap().clone();
+    assert!(!log.iter().any(|l| l == "view:iscope_stop_view"), "none of them stops the picture: {log:?}");
+}
+
+#[test]
 fn only_camera_users_stop_the_view_and_a_batch_stops_it_once() {
     let up = FakeUpstream::start();
     let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));

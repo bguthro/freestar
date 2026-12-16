@@ -356,9 +356,7 @@ fn autofocus_goes_to_the_view_daemon_only_while_scenery_is_up() {
         let w = World { scenery, ..World::new() };
         let (sock, _) = w.start(name);
         assert_eq!(for_scenery("start_auto_focuse", &sock), want);
-        for method in ["stop_auto_focuse", "save_image", "start_record_avi", "stop_record_avi"] {
-            assert_eq!(for_scenery(method, &sock), want, "{method}");
-        }
+        assert_eq!(for_scenery("stop_auto_focuse", &sock), want);
         assert!(!for_scenery("iscope_stop_stack", &sock), "nothing else is taken");
     }
 }

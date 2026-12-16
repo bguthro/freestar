@@ -16,7 +16,7 @@ use super::video::VideoHub;
 use crate::error::CaptureError;
 use crate::frame::{rotate_cw, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -49,7 +49,9 @@ pub struct ViewService {
     /// Events with no request to ride on (a camera failure); `poll_events` hands them out once.
     pending: Arc<Mutex<Vec<Value>>>,
     album: Option<std::path::PathBuf>,
-    zoom: Option<Arc<ZoomSetting>>,
+    zoom: Option<ZoomSetting>,
+    /// The zoom step of a scenery view: the stored setting at its start, then what the app asks for.
+    roi: Arc<AtomicU32>,
     wanted: Arc<Mutex<Wanted>>,
 }
 
@@ -64,6 +66,7 @@ impl ViewService {
             encoder: Arc::new(encoder),
             album: None,
             zoom: None,
+            roi: Arc::default(),
             wanted: Arc::default(),
             clock: Instant::now(),
             worker: Mutex::new(None),
@@ -85,9 +88,9 @@ impl ViewService {
         self
     }
 
-    /// Reads the app's zoom setting (`rtsp_roi_index`), which stock stores.
+    /// Reads the zoom setting stock has stored (`rtsp_roi_index`), which the app shows when it opens the view.
     pub fn with_zoom(mut self, setting: ZoomSetting) -> ViewService {
-        self.zoom = Some(Arc::new(setting));
+        self.zoom = Some(setting);
         self
     }
 
@@ -168,6 +171,14 @@ impl ViewService {
                 self.wanted.lock().unwrap().record = false;
                 (json!(0), 0, vec![])
             }
+            // the zoom: stock refuses to store it without a view of its own, so the front brings it here
+            "set_setting" => match params.get("rtsp_roi_index").and_then(Value::as_u64) {
+                Some(z @ 0..=2) if self.scenery_working() => {
+                    self.roi.store(z as u32, Ordering::SeqCst);
+                    (json!(0), 0, vec![])
+                }
+                _ => (Value::Null, 207, vec![]),
+            },
             "poll_events" => (json!(std::mem::take(&mut *self.pending.lock().unwrap())), 0, vec![]),
             "get_view_state" => (self.view.lock().unwrap().json(self.now_ms()), 0, vec![]),
             _ => (Value::Null, 103, vec![]),
@@ -200,6 +211,7 @@ impl ViewService {
         }
         let mut events = if working { self.stop() } else { vec![] };
         let roi = self.zoom.as_ref().and_then(|z| z()).map_or(0, |z| z.min(2));
+        self.roi.store(roi, Ordering::SeqCst);
         let encoder = match mode {
             MODE_SCENERY => Some((self.encoder)(stream_size(roi).0, stream_size(roi).1).map_err(|_| ("encoder_unavailable", 207))?),
             _ => None,
@@ -225,7 +237,7 @@ impl ViewService {
             focuser: self.focuser.clone(),
             focus: self.focus.clone(),
             album: self.album.clone(),
-            zoom: self.zoom.clone(),
+            roi: self.roi.clone(),
             wanted: self.wanted.clone(),
             encoders: self.encoder.clone(),
         };
@@ -264,7 +276,7 @@ struct Worker {
     focuser: Option<Arc<dyn Focuser>>,
     focus: Arc<AtomicU8>,
     album: Option<std::path::PathBuf>,
-    zoom: Option<Arc<ZoomSetting>>,
+    roi: Arc<AtomicU32>,
     wanted: Arc<Mutex<Wanted>>,
     encoders: Arc<EncoderFactory>,
 }
@@ -351,7 +363,11 @@ impl Worker {
             roi = next;
             // the clients see their stream end and ask for the new one
             self.video.clear();
-            let events = self.view.lock().unwrap().zoom(self.now_ms(), roi);
+            let mut events = self.view.lock().unwrap().zoom(self.now_ms(), roi);
+            if !events.is_empty() {
+                // as stock, between the new view and its stream
+                events.insert(events.len() - 1, json!({"Event": "Setting", "wide_cam": false, "rtsp_roi_index": roi}));
+            }
             encoder = match (self.encoders)(stream_size(roi).0, stream_size(roi).1) {
                 Ok(e) => e,
                 Err(_) => return self.failed(),
@@ -380,7 +396,6 @@ impl Worker {
             let mut recording = None;
             let started = Instant::now();
             let mut due = started;
-            let mut asked = started;
             let mut next = None;
             while !self.flag.load(Ordering::SeqCst) {
                 let Ok(raw) = source(scene.change.take()) else {
@@ -393,12 +408,9 @@ impl Worker {
                     continue;
                 }
                 due = (due + PICTURE_EVERY).max(now);
-                if now - asked >= ZOOM_EVERY {
-                    asked = now;
-                    next = self.zoom.as_ref().and_then(|z| z()).map(|z| z.min(2)).filter(|&z| z != roi);
-                    if next.is_some() {
-                        break;
-                    }
+                next = Some(self.roi.load(Ordering::SeqCst)).filter(|&z| z != roi);
+                if next.is_some() {
+                    break;
                 }
                 if let Ok(buffer) = spare.try_recv() {
                     picture.i420 = buffer;
@@ -526,8 +538,6 @@ fn record_event(state: &str, lapse_ms: u64, mut body: Value) -> Value {
 
 /// Stock's 2x and 4x: the sizes it streams and the centre crops they are.
 const ZOOMED: [(u32, u32); 2] = [(536, 960), (264, 480)];
-/// How often the zoom setting is read.
-const ZOOM_EVERY: Duration = Duration::from_secs(1);
 /// Reads `rtsp_roi_index`; `None` when it cannot be told.
 pub type ZoomSetting = Box<dyn Fn() -> Option<u32> + Send + Sync>;
 
@@ -639,7 +649,7 @@ mod tests {
     }
 
     #[test]
-    fn the_zoom_setting_restarts_the_stream_at_the_small_size() {
+    fn a_zoom_request_restarts_the_stream_at_the_small_size() {
         let (sizes, zoom) = (Arc::new(Mutex::new(vec![])), Arc::new(std::sync::atomic::AtomicU32::new(0)));
         let (seen, setting) = (sizes.clone(), zoom.clone());
         let factory: EncoderFactory = Box::new(move |w, h| {
@@ -648,11 +658,15 @@ mod tests {
         });
         let svc = ViewService::new(Arc::new(Hub::default()), fake_open(), Arc::new(VideoHub::default()), factory)
             .with_zoom(Box::new(move || Some(setting.load(Ordering::SeqCst))));
+        let ask = |z: u64| svc.call("set_setting", &json!({"rtsp_roi_index": z}), 4)["code"].clone();
+        assert_eq!(ask(1), 207, "no view to zoom");
         svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
-        zoom.store(1, Ordering::SeqCst);
+        assert_eq!(ask(3), 207, "there are three steps");
+        assert_eq!(ask(1), 0);
         let events = until(&svc, |e| e["Event"] == "RTSP" && e["state"] == "working" && e["roi_index"] == 1);
         let seen: Vec<String> = events.iter().map(|e| format!("{} {} {}", e["Event"], e["state"], e["roi_index"]).replace('"', "")).collect();
-        assert_eq!(seen, ["RTSP cancel 0", "View working null", "RTSP working 1"]);
+        assert_eq!(seen, ["RTSP cancel 0", "View working null", "Setting null null", "RTSP working 1"]);
+        assert_eq!(events[2]["rtsp_roi_index"], 1);
         let t = Instant::now();
         while sizes.lock().unwrap().len() < 2 {
             assert!(t.elapsed().as_secs() < 10);
@@ -661,7 +675,7 @@ mod tests {
         assert_eq!(*sizes.lock().unwrap(), [(720, 1280), (536, 960)]);
         assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"]["View"]["RTSP"]["roi_index"], 1);
         // the app's 4x
-        zoom.store(2, Ordering::SeqCst);
+        assert_eq!(ask(2), 0);
         until(&svc, |e| e["Event"] == "RTSP" && e["state"] == "working" && e["roi_index"] == 2);
         let t = Instant::now();
         while sizes.lock().unwrap().len() < 3 {
@@ -669,6 +683,11 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(sizes.lock().unwrap()[2], (264, 480));
+        // a new start shows what stock has stored, which is what the app reads
+        svc.call("iscope_stop_view", &json!({}), 5);
+        zoom.store(0, Ordering::SeqCst);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 6);
+        assert_eq!(svc.call("get_view_state", &json!({}), 7)["result"]["View"]["RTSP"]["roi_index"], 0);
         svc.shutdown();
     }
 
