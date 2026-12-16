@@ -52,3 +52,16 @@ Measured at 720x1280 with the arm at the horizon indoors: 92 frames in 9.9 s (ab
 `freestar-viewd` about 35 % and `freestar-camerad` about 14 % of one core (`ps` lifetime average), SoC 47 C. Auto exposure
 settled on 100 ms. The frame was an even, neutral grey: the scope faced a plain surface, so colour and detail are **not yet
 checked**.
+
+## Autofocus in the scenery view (releases 481 and 483, 2026-12-16)
+
+The app sends `start_auto_focuse` with no parameters. Stock answers 0, then `AutoFocus` `working` and `start`, `FocuserMove`
+events, repeated `working` with the graph points, and `complete` after about 17 s. It moves upward by going 80 to 120 steps
+past and coming back, so every position is reached from above.
+
+Under the hand-over viewd now does this, moving the focuser through stock's `move_focuser` (which replies before the motor
+has arrived). Release 481 took a completely blurred view to a sharp one, but ended at 1880 to 1900 where a slow manual sweep
+peaked at 1920: it scored pictures made before the focuser arrived. Release 483 waits by the clock after each move
+(0.8 s plus 1.5 ms a step). Two runs both ended at 1920, the slow sweep's peak being 1900 to 1920. A sweep takes about 29 s.
+
+Through a test client over the app's signed session, indoors looking out. Not yet tried from the app.

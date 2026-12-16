@@ -107,7 +107,8 @@
 **Files:** Create `view/focus.rs`; modify `view/control.rs`, `bin/viewd.rs`, `front/src/{initialise.rs,net.rs}`.
 
 - [x] `sharpness`, `Autofocus` sweep, events in stock's shape, stop; the front routes focus to viewd only while scenery is up.
-- [ ] On the unit, and by the owner in the app.
+- [x] On the unit (release 483).
+- [ ] By the owner in the app.
 
 ### Task 7: Zoom and photo
 
