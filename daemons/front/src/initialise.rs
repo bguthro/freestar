@@ -120,11 +120,18 @@ impl Sequence {
 
     /// Stock's two cases: no master, a dark with the wheel closed and no Initialise; a master, an Initialise that moves the
     /// wheel and focuses. The wheel is left open on every way out.
-    fn run(&self, dark_needed: bool) {
+    fn run(&self, dark_needed: bool, continuous: bool) {
         // What stock sends as a stack begins; the app takes the recording as running from these (without them its stop stays
         // dimmed). The `View` needs every member: one without `mode` or `cam_id` threw the app out of the view (release 446).
         self.event(json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}));
         self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "lp_filter": false, "gain": 80, "route": []}));
+        // the record button's stack with a master goes straight on, as stock does once it has initialised
+        if !continuous && !dark_needed {
+            if !self.stack("iscope_start_stack", self.params.clone()) {
+                self.fail("the stack did not start");
+            }
+            return;
+        }
         if !dark_needed {
             self.event(json!({"Event": "Initialise", "state": "working", "lapse_ms": 0, "route": ["View"]}));
         }
@@ -170,6 +177,7 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
         return None;
     }
     let has_dark = asked["result"]["dark"].as_bool()?;
+    let continuous = asked["result"]["continuous"] == true;
     let dark_needed = !has_dark && params["use_dark"] != false;
     if hub.initialising.swap(true, Ordering::SeqCst) {
         let busy = json!({"code": 203, "error": "stack is already running"});
@@ -181,7 +189,7 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     }
     let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params };
     let work = move || {
-        sequence.run(dark_needed);
+        sequence.run(dark_needed, continuous);
         sequence.hub.initialising.store(false, Ordering::SeqCst);
     };
     if std::thread::Builder::new().name("front-initialise".into()).spawn(work).is_err() {

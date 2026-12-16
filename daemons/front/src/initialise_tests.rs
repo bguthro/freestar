@@ -332,3 +332,12 @@ fn resuming_a_stack_runs_no_opening_steps() {
     assert!(begin(&resume, &sock, &[], addr, &hub).is_none());
     assert_eq!(w.log(), vec!["prepare_stack"]);
 }
+
+#[test]
+fn a_normal_stack_with_a_master_goes_straight_to_stacking() {
+    // Stock does this once it has initialised, and the app's stop works then; with our opening steps in front it stayed dimmed.
+    let w = World { continuous: false, dark: true, answers_prepare: true, ..World::new() };
+    let (_, lines, log) = run(&w, "straight");
+    assert_eq!(log, vec!["prepare_stack", "iscope_start_stack"]);
+    assert_eq!(seen(&lines), vec!["Stack working"]);
+}
