@@ -151,3 +151,17 @@ On four real Double Cluster sub-frames from 2026-12-11, 20 minutes apart, it mea
 4.82, 4.86, 4.59 and 4.62 pixels: stable, as one night's focus should be. Not done: the real focuser (`/dev/eaf-misc`: STEP, DIR and ENABLE
 channels, position tracking, limits and homing are all userspace, `docs/specs/drivers/eaf.md`), the stock `start_auto_focuse` method and its
 `AutoFocus` events, and the on-sky V-curve.
+
+## The stacked picture on 4800 (release 0.3.1-503-gfc1fe4d, 2026-12-16)
+
+Indoors with the arm closed, under the hand-over: a three-frame stack of 1 s with identity registration and no dark, driven on stackd's
+socket, then `get_stacked_img` from a test client on the LAN.
+
+- The reply was an image message (id 23, 1080 by 1920) of 12,441,714 bytes. Python's `zipfile` opened it, the CRC matched, and `raw_data`
+  was 12,441,600 bytes (width x height x 3 u16). Channel means about 506 (dark frames).
+- From the last sub-frame saved to the picture written: 2.54 s, which covers adding the frame and building the picture. Whether a long
+  stack loses frames to it was not measured.
+- `clear_stack` removed the picture. The test files were removed.
+
+**Not proven:** the app showing it (stock's header fields for this message are not known, and the app may expect a deflated zip), a star
+field, and the DBE switch on a real sky.
