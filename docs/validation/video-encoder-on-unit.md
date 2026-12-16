@@ -96,3 +96,10 @@ the app.
 **Open:** in that session the leftmost 65 pixels of 1080 (the last 66 sensor rows) stood off from the rest, in the stream
 and the photo. A fresh view did not show it. Raw frames at 20 ms, single and streamed, had no step, and a flat frame
 develops flat at every size, so the cause is not known. Later the whole picture turned purple in one long-running view; deferred (`docs/research/deferred.md`).
+
+## Manual exposure, gain and brightness (releases 494 and 495, 2026-12-16)
+
+Through the front from a test client: brightness 0, 100 and 50 gave mean picture levels of about 39, 146 and 71; manual
+exposure 1 ms was nearly black and 1 s nearly white; gain 0 to 400 ran from black to visible. At 1 s the stream is one
+picture a second; on 495 a player that does not probe gets its first in about 3 s. Very dim manual pictures had a purple
+tint (red equal to blue, green low). Not yet tried from the app.
