@@ -1,0 +1,50 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Where the Sun is, so that a goto never slews near it. From the time alone (the almanac's low-precision solar coordinates, good
+//! to 0.01 degrees): the observing site is not needed and never read.
+
+/// How close to the Sun a goto may point, in degrees.
+const KEEP_AWAY: f64 = 30.0;
+
+/// The Sun's right ascension and declination of date, in degrees.
+pub fn position(unix_secs: f64) -> (f64, f64) {
+    // days since J2000.0
+    let n = unix_secs / 86_400.0 + 2_440_587.5 - 2_451_545.0;
+    let mean_longitude = 280.460 + 0.985_647_4 * n;
+    let anomaly = (357.528 + 0.985_600_3 * n).to_radians();
+    let ecliptic = (mean_longitude + 1.915 * anomaly.sin() + 0.020 * (2.0 * anomaly).sin()).to_radians();
+    let obliquity = (23.439 - 0.000_000_4 * n).to_radians();
+    let ra = (obliquity.cos() * ecliptic.sin()).atan2(ecliptic.cos());
+    (ra.to_degrees().rem_euclid(360.0), (obliquity.sin() * ecliptic.sin()).asin().to_degrees())
+}
+
+/// The angle between two positions given as (RA, Dec) in degrees.
+pub fn separation(a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (d1, d2) = (a.1.to_radians(), b.1.to_radians());
+    let cos = d1.sin() * d2.sin() + d1.cos() * d2.cos() * (a.0 - b.0).to_radians().cos();
+    cos.clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Whether a target (RA in hours, as the app and the mount give it) is too close to the Sun to slew to.
+pub fn near_sun(ra_hours: f64, dec: f64, unix_secs: f64) -> bool {
+    separation((ra_hours * 15.0, dec), position(unix_secs)) < KEEP_AWAY
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sun_is_where_the_almanac_has_it() {
+        let (ra, dec) = position(1_774_017_960.0); // March equinox 2026
+        assert!(separation((ra, dec), (0.0, 0.0)) < 0.2, "{ra} {dec}");
+        let (ra, dec) = position(1_782_030_240.0); // June solstice 2026
+        assert!(separation((ra, dec), (90.0, 23.44)) < 0.2, "{ra} {dec}");
+    }
+
+    #[test]
+    fn thirty_degrees_around_the_sun_is_refused_and_no_more() {
+        let t = 1_774_017_960.0;
+        assert!(near_sun(0.0, 0.0, t) && near_sun(0.0, 29.0, t) && near_sun(22.1, 0.0, t));
+        assert!(!near_sun(0.0, 31.0, t) && !near_sun(12.0, 0.0, t));
+    }
+}

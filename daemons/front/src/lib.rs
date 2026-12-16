@@ -10,6 +10,7 @@ pub mod net;
 pub mod recorder;
 pub mod route;
 pub mod session;
+pub mod sun;
 
 use std::collections::HashSet;
 use std::sync::Mutex;
