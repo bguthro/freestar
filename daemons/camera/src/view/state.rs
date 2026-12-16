@@ -2,8 +2,10 @@
 
 use serde_json::{json, Value};
 
-/// The only mode so far.
 pub const MODE_STAR: &str = "star";
+pub const MODE_SCENERY: &str = "scenery";
+/// The stream's port as clients see it (the redirect sends it to ours).
+pub const RTSP_PORT: u16 = 4554;
 /// Stock's default gain value in a star view (our sensor gain for it is `sensor_gain_for_stock(80)`).
 pub const STOCK_GAIN: u32 = 80;
 
@@ -21,11 +23,15 @@ pub struct View {
     phase: Phase,
     /// Time (ms, from the caller's clock) the view started.
     started_ms: u64,
+    scenery: bool,
+    /// `rtsp_roi_index` and the exposure in ms, as a scenery view reports them.
+    roi_index: u32,
+    exp_ms: f64,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { phase: Phase::Idle, started_ms: 0 }
+        View { phase: Phase::Idle, started_ms: 0, scenery: false, roi_index: 0, exp_ms: 0.0 }
     }
 }
 
@@ -34,13 +40,50 @@ impl View {
         matches!(self.phase, Phase::Working { .. })
     }
 
+    pub fn mode(&self) -> &'static str {
+        if self.scenery {
+            MODE_SCENERY
+        } else {
+            MODE_STAR
+        }
+    }
+
+    /// A scenery view's `View` object without its state: stock's members.
+    fn scenery_view(&self, state: &str, lapse_ms: u64, mode: &str) -> Value {
+        json!({"state": state, "lapse_ms": lapse_ms, "mode": mode, "cam_id": 0, "manual_exp": false,
+            "timelapse": {"enable": false, "delay_sec": 1.0, "src_dura_min": -1}})
+    }
+
+    fn rtsp(&self, state: &str, lapse_ms: u64) -> Value {
+        json!({"state": state, "lapse_ms": lapse_ms, "roi_index": self.roi_index, "port": RTSP_PORT})
+    }
+
+    fn event(name: &str, mut body: Value, route: Value) -> Value {
+        body["Event"] = json!(name);
+        body["route"] = route;
+        body
+    }
+
+    /// Starts a scenery view at `now_ms`; the events stock sends. `None` when a view is already working.
+    pub fn start_scenery(&mut self, now_ms: u64, roi_index: u32, exp_ms: f64) -> Option<Vec<Value>> {
+        if self.is_working() {
+            return None;
+        }
+        self.phase = Phase::Working { frames: 0, first_frame_ms: None };
+        (self.started_ms, self.scenery, self.roi_index, self.exp_ms) = (now_ms, true, roi_index, exp_ms);
+        let mut view = self.scenery_view("working", 0, MODE_SCENERY);
+        view["exp_ms"] = json!(exp_ms);
+        view["port"] = json!(4700);
+        Some(vec![Self::event("View", view, json!([])), Self::event("RTSP", self.rtsp("working", 0), json!(["View"]))])
+    }
+
     /// Starts a star view at `now_ms`; the events stock sends. `None` when one is already working.
     pub fn start(&mut self, now_ms: u64) -> Option<Vec<Value>> {
         if self.is_working() {
             return None;
         }
         self.phase = Phase::Working { frames: 0, first_frame_ms: None };
-        self.started_ms = now_ms;
+        (self.started_ms, self.scenery) = (now_ms, false);
         Some(vec![
             json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": MODE_STAR, "cam_id": 0, "lp_filter": false, "gain": 0, "route": []}),
             json!({"Event": "ContinuousExposure", "state": "working", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}),
@@ -68,6 +111,13 @@ impl View {
         let lapse = now_ms.saturating_sub(self.started_ms);
         let fps = Self::fps(frames, first_frame_ms, now_ms);
         self.phase = Phase::Cancelled { lapse_ms: lapse, ce_lapse_ms: lapse, fps };
+        if self.scenery {
+            return vec![
+                Self::event("RTSP", self.rtsp("cancel", lapse), json!(["View"])),
+                Self::event("View", self.scenery_view("cancel", lapse, MODE_SCENERY), json!([])),
+                Self::event("View", self.scenery_view("cancel", lapse, "none"), json!([])),
+            ];
+        }
         vec![
             json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": lapse, "fps": fps, "route": ["View"]}),
             json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": MODE_STAR, "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
@@ -82,6 +132,16 @@ impl View {
         }
         let lapse = now_ms.saturating_sub(self.started_ms);
         self.phase = Phase::Failed { lapse_ms: lapse };
+        if self.scenery {
+            return [("RTSP", self.rtsp("fail", lapse), json!(["View"])), ("View", self.scenery_view("fail", lapse, MODE_SCENERY), json!([]))]
+                .into_iter()
+                .map(|(name, mut body, route)| {
+                    body["error"] = json!("camera failed");
+                    body["code"] = json!(207);
+                    Self::event(name, body, route)
+                })
+                .collect();
+        }
         vec![
             json!({"Event": "ContinuousExposure", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "route": ["View"]}),
             json!({"Event": "View", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "mode": MODE_STAR, "cam_id": 0,
@@ -91,6 +151,23 @@ impl View {
 
     /// The result of `get_view_state` at `now_ms`: `{}` when no view has run.
     pub fn json(&self, now_ms: u64) -> Value {
+        if self.scenery {
+            let (state, lapse) = match &self.phase {
+                Phase::Idle => return json!({}),
+                Phase::Working { .. } => ("working", now_ms.saturating_sub(self.started_ms)),
+                Phase::Failed { lapse_ms } => ("fail", *lapse_ms),
+                Phase::Cancelled { lapse_ms, .. } => ("cancel", *lapse_ms),
+            };
+            let working = state == "working";
+            let mut view = self.scenery_view(state, lapse, if working { MODE_SCENERY } else { "none" });
+            if working {
+                view["exp_ms"] = json!(self.exp_ms);
+                view["port"] = json!(4700);
+            }
+            view["RTSP"] = self.rtsp(state, lapse);
+            view["stage"] = json!("RTSP");
+            return json!({"View": view});
+        }
         match &self.phase {
             Phase::Idle => json!({}),
             Phase::Working { frames, first_frame_ms } => {

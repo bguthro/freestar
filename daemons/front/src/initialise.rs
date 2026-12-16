@@ -2,7 +2,7 @@
 //! What stock does before the frames of a stack, and when one is stopped (design `2026-12-15-stack-initialise-design.md`). The wheel is
 //! stock's and the camera jobs are the stack daemon's, and only the front reaches both, so it runs the sequence.
 use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
-use crate::events::{relay, restart_view, Hub};
+use crate::events::{relay, restart_view, star_view, Hub};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -219,26 +219,37 @@ pub(crate) fn stop(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -
         return Some(lines);
     }
     stage?;
-    restart_view(view.to_path_buf(), hub.clone());
+    restart_view(view.to_path_buf(), hub.clone(), star_view());
     hub.want_view(); // one already under way goes on
     Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
 }
 
 /// A start of the live view while a stack runs ends the stack and goes back to the view, as stock does. The stack daemon lets
 /// the camera go only when the exposure in flight returns, so the app is answered at once and the view is started when it can be.
-pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -> Option<Vec<String>> {
+pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, stock: SocketAddr, hub: &Arc<Hub>) -> Option<Vec<String>> {
     let answer = || Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0]);
+    let params = request.get("params").filter(|p| p.is_object()).cloned().unwrap_or_else(star_view);
+    // a scenery view looks through the open wheel with the mount still, as stock sets it up; neither failing stops the view
+    let prepare = || {
+        if params["mode"] == "scenery" {
+            stock_call(stock, "scope_set_track_state", json!(false));
+            wheel(stock, 1);
+        }
+    };
     if hub.restarting() {
-        hub.want_view();
+        prepare();
+        hub.want(params.clone());
         return answer();
     }
-    let state = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).ok()?;
-    if state["result"]["stacking"] != true {
+    let stacking = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true);
+    if !stacking {
+        prepare();
         return None;
     }
     hub.view_stopped(); // the opening steps of a stack, if still running, give up
     let _ = call(stack, "iscope_stop_stack", &json!({}), START_TIMEOUT);
-    restart_view(view.to_path_buf(), hub.clone());
+    prepare();
+    restart_view(view.to_path_buf(), hub.clone(), params.clone());
     answer()
 }
 

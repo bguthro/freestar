@@ -2,6 +2,8 @@
 
 use freestar_camera::frame::{RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use freestar_camera::view::control::{Source, ViewService};
+use freestar_camera::view::encode::EncodeError;
+use freestar_camera::view::video::VideoHub;
 use freestar_camera::view::{hub::Hub, server};
 use serde_json::json;
 use std::io::{Read, Write};
@@ -29,7 +31,7 @@ fn a_client_gets_done_then_frames_in_stocks_framing_until_it_stops_the_stream() 
     let server = std::thread::spawn(move || server::serve(&listener, h2, s2));
     let svc = ViewService::new(
         hub,
-        Box::new(|| {
+        Box::new(|_| {
             let mut n = 0u16;
             let source: Source = Box::new(move || {
                 n += 1;
@@ -38,6 +40,8 @@ fn a_client_gets_done_then_frames_in_stocks_framing_until_it_stops_the_stream() 
             });
             Ok(source)
         }),
+        Arc::new(VideoHub::default()),
+        Box::new(|_, _| Err(EncodeError::Open)),
     );
 
     let mut c = TcpStream::connect(addr).unwrap();

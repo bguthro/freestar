@@ -1,5 +1,5 @@
 //! `freestar-viewd`: the live view. Serves stock's 4800 frame protocol on a TCP address and the three view methods on a
-//! Unix control socket, from frames the camera service streams. Run it with the stock world stopped, after `freestar-camerad`.
+//! Unix control socket, and the scenery view's video over RTSP, from frames the camera service streams. Run it with the stock world stopped, after `freestar-camerad`.
 //! A command, not a service: nothing starts it.
 
 use std::process::ExitCode;
@@ -9,7 +9,9 @@ fn main() -> ExitCode {
     use freestar_camera::client::Stream;
     use freestar_camera::sensor::sensor_gain_for_stock;
     use freestar_camera::view::control::{serve_control, Opener, Source, ViewService};
-    use freestar_camera::view::{hub::Hub, server, state::STOCK_GAIN};
+    use freestar_camera::view::encode::{Encoder, X264};
+    use freestar_camera::view::video::VideoHub;
+    use freestar_camera::view::{hub::Hub, rtsp, server, state::MODE_SCENERY, state::STOCK_GAIN};
     use std::net::TcpListener;
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
     use std::os::unix::net::UnixListener;
@@ -18,8 +20,9 @@ fn main() -> ExitCode {
     use std::sync::Arc;
     use std::time::Duration;
 
-    const USAGE: &str = "usage: freestar-viewd [--listen ADDR:PORT] [--camera SOCKET] [--control SOCKET]";
+    const USAGE: &str = "usage: freestar-viewd [--listen ADDR:PORT] [--rtsp ADDR:PORT] [--camera SOCKET] [--control SOCKET]";
     let mut listen = "127.0.0.1:4810".to_string();
+    let mut stream = "127.0.0.1:4555".to_string();
     let mut camera = PathBuf::from("/run/freestar/camera.sock");
     let mut control = PathBuf::from("/run/freestar/view.sock");
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -27,6 +30,7 @@ fn main() -> ExitCode {
     while let Some(a) = it.next() {
         match (a.as_str(), it.next()) {
             ("--listen", Some(v)) => listen = v.clone(),
+            ("--rtsp", Some(v)) => stream = v.clone(),
             ("--camera", Some(v)) => camera = PathBuf::from(v),
             ("--control", Some(v)) => control = PathBuf::from(v),
             ("-h" | "--help", _) => {
@@ -44,6 +48,13 @@ fn main() -> ExitCode {
         Ok(l) => l,
         Err(e) => {
             eprintln!("freestar-viewd: cannot listen on {listen}: {e}");
+            return ExitCode::from(1);
+        }
+    };
+    let stream_tcp = match TcpListener::bind(&stream) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("freestar-viewd: cannot listen on {stream}: {e}");
             return ExitCode::from(1);
         }
     };
@@ -66,19 +77,29 @@ fn main() -> ExitCode {
         }
     };
     let _ = std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o660));
-    let open: Opener = Box::new(move || {
-        // Stock's star view: 0.5 s frames.
-        let mut s = Stream::open(&camera, 500_000, gain, Duration::from_secs(15))?;
+    let open: Opener = Box::new(move |mode| {
+        // Stock's star view: 0.5 s frames. Scenery: a short fixed exposure for now.
+        let exposure_us = if mode == MODE_SCENERY { 20_000 } else { 500_000 };
+        let mut s = Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))?;
         let source: Source = Box::new(move || s.next_frame());
         Ok(source)
     });
     freestar_camera::v4l2::install_signal_handlers();
     let hub = Arc::new(Hub::default());
-    let svc = Arc::new(ViewService::new(hub.clone(), open));
+    let video = Arc::new(VideoHub::default());
+    let encoders = Box::new(|width: u32, height: u32| {
+        let encoder = X264::new(width, height, 10, width * height / 500)?;
+        Ok(Box::new(encoder) as Box<dyn Encoder>)
+    });
+    let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders));
     let stop = Arc::new(AtomicBool::new(false));
     let t = {
         let (h, s) = (hub, stop.clone());
         std::thread::spawn(move || server::serve(&tcp, h, s))
+    };
+    let v = {
+        let s = stop.clone();
+        std::thread::spawn(move || rtsp::serve(&stream_tcp, video, s))
     };
     let c = {
         let (svc, s) = (svc.clone(), stop.clone());
@@ -89,7 +110,7 @@ fn main() -> ExitCode {
     }
     stop.store(true, Ordering::SeqCst);
     svc.shutdown();
-    let _ = (t.join(), c.join());
+    let _ = (t.join(), v.join(), c.join());
     let _ = std::fs::remove_file(&control);
     ExitCode::SUCCESS
 }

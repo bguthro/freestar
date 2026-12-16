@@ -1,26 +1,39 @@
 //! The view methods behind a function the front calls: `iscope_start_view`, `iscope_stop_view`, `get_view_state`.
+//! A star view feeds the image socket; a scenery view feeds the video stream.
 //!
 //! The frame source is a closure that opens the camera stream, so tests run on a fake. A running view has one thread that
 //! reads frames, turns them to stock's orientation and broadcasts them.
 
+use super::encode::{i420_len, EncodeError, Encoder};
 use super::hub::{Frame, Hub};
-use super::state::{View, MODE_STAR};
+use super::state::{View, MODE_SCENERY, MODE_STAR};
+use super::video::VideoHub;
 use crate::error::CaptureError;
 use crate::frame::{rotate_cw, RawFrame};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Reads the next frame; an error ends the view.
 pub type Source = Box<dyn FnMut() -> Result<RawFrame, CaptureError> + Send>;
-/// Opens the camera stream for a view.
-pub type Opener = Box<dyn Fn() -> Result<Source, CaptureError> + Send + Sync>;
+/// Opens the camera stream for a view of the given mode.
+pub type Opener = Box<dyn Fn(&str) -> Result<Source, CaptureError> + Send + Sync>;
+/// Makes an encoder for a picture of the given width and height.
+pub type EncoderFactory = Box<dyn Fn(u32, u32) -> Result<Box<dyn Encoder>, EncodeError> + Send + Sync>;
+
+/// The scenery stream's size (portrait) and pace.
+const SCENERY: (u32, u32) = (1080, 1920);
+const PICTURE_EVERY: Duration = Duration::from_millis(100);
+/// The scenery exposure until it is automatic.
+const SCENERY_EXP_MS: f64 = 20.0;
 
 pub struct ViewService {
     hub: Arc<Hub>,
     view: Arc<Mutex<View>>,
     open: Opener,
+    video: Arc<VideoHub>,
+    encoder: EncoderFactory,
     clock: Instant,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
     /// Events with no request to ride on (a camera failure); `poll_events` hands them out once.
@@ -28,8 +41,9 @@ pub struct ViewService {
 }
 
 impl ViewService {
-    pub fn new(hub: Arc<Hub>, open: Opener) -> ViewService {
-        ViewService { hub, view: Arc::new(Mutex::new(View::default())), open, clock: Instant::now(), worker: Mutex::new(None), pending: Arc::default() }
+    pub fn new(hub: Arc<Hub>, open: Opener, video: Arc<VideoHub>, encoder: EncoderFactory) -> ViewService {
+        let view = Arc::new(Mutex::new(View::default()));
+        ViewService { hub, view, open, video, encoder, clock: Instant::now(), worker: Mutex::new(None), pending: Arc::default() }
     }
 
     fn now_ms(&self) -> u64 {
@@ -61,34 +75,39 @@ impl ViewService {
     }
 
     fn start(&self, params: &Value) -> Result<Vec<Value>, (&'static str, i64)> {
-        let mode = params.get("mode").and_then(Value::as_str).unwrap_or(MODE_STAR);
-        if mode != MODE_STAR {
-            return Err(("unsupported_mode", 207));
-        }
-        let mut guard = self.view.lock().unwrap();
+        let mode = match params.get("mode").and_then(Value::as_str).unwrap_or(MODE_STAR) {
+            MODE_STAR => MODE_STAR,
+            MODE_SCENERY => MODE_SCENERY,
+            _ => return Err(("unsupported_mode", 207)),
+        };
+        let (working, running) = {
+            let v = self.view.lock().unwrap();
+            (v.is_working(), v.mode())
+        };
         // stock answers success to a start of the view that is already running
-        if guard.is_working() {
+        if working && running == mode {
             return Ok(vec![]);
         }
-        let mut source = (self.open)().map_err(|_| ("camera_unavailable", 207))?;
-        let events = guard.start(self.now_ms()).ok_or(("already_working", 203))?;
-        drop(guard);
-        let stop = Arc::new(AtomicBool::new(false));
-        let (hub, view, flag, pending) = (self.hub.clone(), self.view.clone(), stop.clone(), self.pending.clone());
-        let clock = self.clock;
-        let handle = std::thread::spawn(move || {
-            while !flag.load(Ordering::SeqCst) {
-                let Ok(raw) = source() else {
-                    if !flag.load(Ordering::SeqCst) {
-                        let events = view.lock().unwrap().fail(clock.elapsed().as_millis() as u64);
-                        pending.lock().unwrap().extend(events);
-                    }
-                    break;
-                };
-                let turned = rotate_cw(&raw);
-                hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data }));
-                view.lock().unwrap().frame(clock.elapsed().as_millis() as u64);
+        let mut events = if working { self.stop() } else { vec![] };
+        let encoder = match mode {
+            MODE_SCENERY => Some((self.encoder)(SCENERY.0, SCENERY.1).map_err(|_| ("encoder_unavailable", 207))?),
+            _ => None,
+        };
+        let source = (self.open)(mode).map_err(|_| ("camera_unavailable", 207))?;
+        let started = {
+            let mut v = self.view.lock().unwrap();
+            match mode {
+                MODE_SCENERY => v.start_scenery(self.now_ms(), 0, SCENERY_EXP_MS),
+                _ => v.start(self.now_ms()),
             }
+        };
+        events.extend(started.ok_or(("already_working", 203))?);
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker = Worker { flag: stop.clone(), view: self.view.clone(), pending: self.pending.clone(), video: self.video.clone(), clock: self.clock };
+        let hub = self.hub.clone();
+        let handle = std::thread::spawn(move || match encoder {
+            Some(encoder) => worker.scenery(source, encoder),
+            None => worker.star(source, &hub),
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
         Ok(events)
@@ -100,12 +119,79 @@ impl ViewService {
             flag.store(true, Ordering::SeqCst);
             let _ = handle.join();
         }
+        self.video.clear();
         self.view.lock().unwrap().stop(self.now_ms())
     }
 
     /// Stops a running view (for shutdown).
     pub fn shutdown(&self) {
         self.stop();
+    }
+}
+
+/// What the thread of a running view needs.
+struct Worker {
+    flag: Arc<AtomicBool>,
+    view: Arc<Mutex<View>>,
+    pending: Arc<Mutex<Vec<Value>>>,
+    video: Arc<VideoHub>,
+    clock: Instant,
+}
+
+impl Worker {
+    fn now_ms(&self) -> u64 {
+        self.clock.elapsed().as_millis() as u64
+    }
+
+    /// The camera or the encoder failed: the view fails, unless it was being stopped anyway.
+    fn failed(&self) {
+        if !self.flag.load(Ordering::SeqCst) {
+            let events = self.view.lock().unwrap().fail(self.now_ms());
+            self.pending.lock().unwrap().extend(events);
+            self.video.clear();
+        }
+    }
+
+    fn star(&self, mut source: Source, hub: &Hub) {
+        while !self.flag.load(Ordering::SeqCst) {
+            let Ok(raw) = source() else { return self.failed() };
+            let turned = rotate_cw(&raw);
+            hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data }));
+            self.view.lock().unwrap().frame(self.now_ms());
+        }
+    }
+
+    /// Ten pictures a second from the newest frames. The picture is a moving test pattern until the colour work is in.
+    fn scenery(&self, mut source: Source, mut encoder: Box<dyn Encoder>) {
+        let (width, height) = SCENERY;
+        let mut picture = vec![128; i420_len(width, height)];
+        let started = Instant::now();
+        let mut due = started;
+        let mut n = 0;
+        while !self.flag.load(Ordering::SeqCst) {
+            if source().is_err() {
+                return self.failed();
+            }
+            let now = Instant::now();
+            if now < due {
+                continue;
+            }
+            due = (due + PICTURE_EVERY).max(now);
+            test_pattern(n, width as usize, height as usize, &mut picture);
+            n += 1;
+            let Ok(unit) = encoder.encode(&picture, started.elapsed().as_millis() as u64, false) else { return self.failed() };
+            self.video.publish(unit);
+            self.view.lock().unwrap().frame(self.now_ms());
+        }
+    }
+}
+
+/// Grey steps from top to bottom with a white bar that crosses them once every ten seconds, in the luma plane.
+fn test_pattern(n: u64, width: usize, height: usize, i420: &mut [u8]) {
+    let bar = (n as usize % 100) * width / 100;
+    for (y, row) in i420[..width * height].chunks_mut(width).enumerate() {
+        row.fill((32 + 24 * (y * 8 / height)) as u8);
+        row[bar..(bar + width / 50).min(width)].fill(235);
     }
 }
 
@@ -139,10 +225,12 @@ pub fn serve_control(listener: &std::os::unix::net::UnixListener, svc: &ViewServ
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::encode::check_size;
+    use crate::view::video::AccessUnit;
     use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
 
     fn fake_open() -> Opener {
-        Box::new(|| {
+        Box::new(|_| {
             let mut n = 0u16;
             let source: Source = Box::new(move || {
                 n += 1;
@@ -153,11 +241,89 @@ mod tests {
         })
     }
 
+    struct Fake(u32, u32);
+
+    impl Encoder for Fake {
+        fn encode(&mut self, i420: &[u8], pts_ms: u64, _key: bool) -> Result<AccessUnit, EncodeError> {
+            check_size(self.0, self.1, i420)?;
+            Ok(AccessUnit { data: vec![0, 0, 1, 0x65], key: true, pts_ms })
+        }
+    }
+
+    fn encoders() -> EncoderFactory {
+        Box::new(|w, h| Ok(Box::new(Fake(w, h))))
+    }
+
+    fn service(hub: Arc<Hub>, open: Opener) -> ViewService {
+        ViewService::new(hub, open, Arc::new(VideoHub::default()), encoders())
+    }
+
+    fn names(reply: &Value) -> Vec<String> {
+        reply["events"].as_array().unwrap().iter().map(|e| format!("{} {} {}", e["Event"], e["state"], e["mode"]).replace('"', "")).collect()
+    }
+
+    #[test]
+    fn scenery_start_sends_stocks_events_and_encodes_portrait_pictures() {
+        let video = Arc::new(VideoHub::default());
+        let rx = video.subscribe();
+        let svc = ViewService::new(Arc::new(Hub::default()), fake_open(), video, encoders());
+        let r = svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        assert_eq!(r["code"], 0, "{r}");
+        assert_eq!(names(&r), ["View working scenery", "RTSP working null"]);
+        let (view, rtsp) = (&r["events"][0], &r["events"][1]);
+        assert_eq!((view["cam_id"].clone(), view["port"].clone(), view["manual_exp"].clone(), view["exp_ms"].clone()), (json!(0), json!(4700), json!(false), json!(20.0)));
+        assert_eq!(view["timelapse"], json!({"enable": false, "delay_sec": 1.0, "src_dura_min": -1}));
+        assert_eq!((rtsp["port"].clone(), rtsp["roi_index"].clone(), rtsp["route"].clone()), (json!(4554), json!(0), json!(["View"])));
+        // the fake encoder refuses any other size than the one it was made for
+        let a = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        let b = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        assert!(b.pts_ms >= a.pts_ms + 80, "paced to 10 a second: {} {}", a.pts_ms, b.pts_ms);
+        let state = svc.call("get_view_state", &json!({}), 2)["result"]["View"].clone();
+        assert_eq!((state["state"].clone(), state["mode"].clone(), state["stage"].clone()), (json!("working"), json!("scenery"), json!("RTSP")));
+        assert_eq!((state["RTSP"]["state"].clone(), state["RTSP"]["port"].clone(), state["RTSP"]["roi_index"].clone()), (json!("working"), json!(4554), json!(0)));
+        let r = svc.call("iscope_stop_view", &json!({}), 3);
+        assert_eq!(names(&r), ["RTSP cancel null", "View cancel scenery", "View cancel none"]);
+        let _ = rx.try_iter().count();
+        assert!(rx.recv().is_err(), "the stream's subscribers are closed");
+        let state = svc.call("get_view_state", &json!({}), 4)["result"]["View"].clone();
+        assert_eq!((state["state"].clone(), state["mode"].clone(), state["RTSP"]["state"].clone()), (json!("cancel"), json!("none"), json!("cancel")));
+    }
+
+    #[test]
+    fn switching_modes_stops_one_view_and_starts_the_other() {
+        let svc = service(Arc::new(Hub::default()), fake_open());
+        svc.call("iscope_start_view", &json!({"mode": "star"}), 1);
+        let r = svc.call("iscope_start_view", &json!({"mode": "scenery"}), 2);
+        assert_eq!(
+            names(&r),
+            ["ContinuousExposure cancel null", "View cancel star", "View cancel none", "View working scenery", "RTSP working null"]
+        );
+        let again = svc.call("iscope_start_view", &json!({"mode": "scenery"}), 3);
+        assert_eq!((again["code"].clone(), again["events"].clone()), (json!(0), json!([])));
+        let r = svc.call("iscope_start_view", &json!({"mode": "star"}), 4);
+        assert_eq!(names(&r)[..3], ["RTSP cancel null", "View cancel scenery", "View cancel none"]);
+        svc.shutdown();
+    }
+
+    #[test]
+    fn an_encoder_that_cannot_start_answers_207_and_frees_the_camera() {
+        let opened = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = opened.clone();
+        let open: Opener = Box::new(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            Err(CaptureError::NoNode)
+        });
+        let svc = ViewService::new(Arc::new(Hub::default()), open, Arc::new(VideoHub::default()), Box::new(|_, _| Err(EncodeError::Open)));
+        assert_eq!(svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1)["code"], 207);
+        assert_eq!(opened.load(Ordering::SeqCst), 0, "the camera was never taken");
+        assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"], json!({}));
+    }
+
     #[test]
     fn start_streams_frames_in_stocks_orientation_and_stop_ends_it() {
         let hub = Arc::new(Hub::default());
         let rx = hub.subscribe();
-        let svc = ViewService::new(hub.clone(), fake_open());
+        let svc = service(hub.clone(), fake_open());
         let r = svc.call("iscope_start_view", &json!({"mode": "star"}), 7);
         assert_eq!((r["code"].as_i64(), r["result"].as_i64(), r["id"].as_u64()), (Some(0), Some(0), Some(7)));
         assert_eq!(r["events"].as_array().unwrap().len(), 2);
@@ -174,7 +340,7 @@ mod tests {
 
     #[test]
     fn a_second_start_unknown_modes_and_unknown_methods_are_refused() {
-        let svc = ViewService::new(Arc::new(Hub::default()), fake_open());
+        let svc = service(Arc::new(Hub::default()), fake_open());
         assert_eq!(svc.call("iscope_start_view", &json!({"mode": "moon"}), 1)["code"], 207);
         assert_eq!(svc.call("iscope_start_view", &json!({"mode": "star"}), 2)["code"], 0);
         // stock answers success to a start of the view that is already running
@@ -186,7 +352,7 @@ mod tests {
 
     #[test]
     fn a_camera_that_dies_mid_view_fails_the_view_and_the_event_is_polled_once() {
-        let open: Opener = Box::new(move || {
+        let open: Opener = Box::new(move |_| {
             let mut left = 2;
             Ok(Box::new(move || {
                 if left == 0 {
@@ -196,7 +362,7 @@ mod tests {
                 Ok(RawFrame { width: 1920, height: 1080, data: vec![500; 1920 * 1080] })
             }))
         });
-        let svc = ViewService::new(Arc::new(Hub::default()), open);
+        let svc = service(Arc::new(Hub::default()), open);
         assert_eq!(svc.call("iscope_start_view", &json!({}), 1)["code"], 0);
         let t = Instant::now();
         while svc.call("get_view_state", &json!({}), 2)["result"]["View"]["state"] != "fail" {
@@ -212,7 +378,7 @@ mod tests {
 
     #[test]
     fn a_camera_that_will_not_open_is_an_error_and_leaves_no_view() {
-        let svc = ViewService::new(Arc::new(Hub::default()), Box::new(|| Err(CaptureError::NoNode)));
+        let svc = service(Arc::new(Hub::default()), Box::new(|_| Err(CaptureError::NoNode)));
         assert_eq!(svc.call("iscope_start_view", &json!({}), 1)["code"], 207);
         assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"], json!({}));
     }

@@ -24,6 +24,8 @@ pub(crate) struct Hub {
     stops: AtomicU64,
     /// The stop count the restart under way goes by: a later stop cancels it.
     restart_since: AtomicU64,
+    /// What the restart under way starts: the latest view a client asked for.
+    wanted: std::sync::Mutex<Value>,
     /// A continuous capture's initialise sequence is under way (one at a time).
     pub(crate) initialising: AtomicBool,
     /// Held from asking a daemon for its events to sending the last of them.
@@ -80,6 +82,16 @@ impl Hub {
     }
 
     /// How many times the live view has been stopped so far.
+    /// A client asks for this view while one is coming back: that is what comes back.
+    pub(crate) fn want(&self, params: Value) {
+        *self.wanted.lock().unwrap_or_else(|e| e.into_inner()) = params;
+        self.want_view();
+    }
+
+    fn wanted(&self) -> Value {
+        self.wanted.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     pub(crate) fn restarting(&self) -> bool {
         self.restarting.load(Ordering::SeqCst)
     }
@@ -124,15 +136,20 @@ const RESTART_TRIES: usize = 10;
 /// 8 s call timeout, the view was running by the next try and the reply with its events was lost).
 const RESTART_TIMEOUT: Duration = Duration::from_secs(40);
 
+/// The star view as a restart asks for it.
+pub(crate) fn star_view() -> Value {
+    json!({"mode": "star", "selected_cam": "View"})
+}
+
 /// Starts the live view on a thread of its own (the pump keeps polling) and broadcasts the events its start reply carries: the view
 /// daemon hands the new view's first events back in the reply, not in its queue. One restart at a time. Ends when the view started,
 /// when it is found already running (203: someone else started it), after `RESTART_TRIES` refusals, or when a client stopped the view
 /// since it began: a start that was in flight then is stopped again and its events are not sent.
-pub(crate) fn restart_view(view: PathBuf, hub: Arc<Hub>) {
+pub(crate) fn restart_view(view: PathBuf, hub: Arc<Hub>, params: Value) {
     if hub.restarting.swap(true, Ordering::SeqCst) {
         return;
     }
-    hub.want_view();
+    hub.want(params);
     let h = hub.clone();
     let work = move || {
         let cancelled = || h.restart_cancelled();
@@ -141,7 +158,7 @@ pub(crate) fn restart_view(view: PathBuf, hub: Arc<Hub>) {
             if cancelled() {
                 break;
             }
-            let reply = call(&view, "iscope_start_view", &json!({"mode": "star", "selected_cam": "View"}), RESTART_TIMEOUT);
+            let reply = call(&view, "iscope_start_view", &h.wanted(), RESTART_TIMEOUT);
             code = reply.as_ref().ok().and_then(|r| r.get("code")?.as_i64()).unwrap_or(-1);
             if code == 0 {
                 if cancelled() {
@@ -191,7 +208,7 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
         let events = relay(socket, hub);
         sent += events.len();
         if socket == stack && events.iter().any(ends_continuous_capture) {
-            restart_view(view.to_path_buf(), hub.clone());
+            restart_view(view.to_path_buf(), hub.clone(), star_view());
         }
     }
     sent

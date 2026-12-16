@@ -13,6 +13,7 @@ LIB = OS / "overlay" / "usr" / "lib" / "freestar"
 VIEWD = SYSTEMD / "freestar-viewd.service"
 REDIRECT = LIB / "view-redirect.sh"
 RULE = "PREROUTING ! -i lo -p tcp --dport 4800 -j REDIRECT --to-ports 4810"
+VIDEO_RULE = "PREROUTING ! -i lo -p tcp --dport 4554 -j REDIRECT --to-ports 4555"
 
 
 def active(t):
@@ -24,7 +25,7 @@ def test_the_view_service_follows_the_camera_and_is_started_only_by_the_hand_ove
     assert re.search(r"^Requires=freestar-camerad\.service$", t, re.M)
     assert re.search(r"^After=.*freestar-camerad\.service.*freestar-stackd\.service", t, re.M)
     # not 127.0.0.1: a PREROUTING redirect delivers to the address of the interface the packet came in on, as the front's 4705 does
-    assert re.search(r"^ExecStart=/usr/lib/freestar/freestar-viewd --listen 0\.0\.0\.0:4810$", t, re.M)
+    assert re.search(r"^ExecStart=/usr/lib/freestar/freestar-viewd --listen 0\.0\.0\.0:4810 --rtsp 0\.0\.0\.0:4555$", t, re.M)
     assert re.search(r"^Restart=on-failure$", t, re.M)
     # no install section: only the hand-over starts it, as with the stack daemon
     assert "[Install]" not in t and "WantedBy" not in t
@@ -38,11 +39,12 @@ def test_the_4800_redirect_lives_in_the_root_hooks_so_it_never_outlives_the_daem
 
 
 def test_the_redirect_script_spares_loopback_and_is_executable():
+    """Both sockets: images (4800) and the scenery stream (4554)."""
     text = REDIRECT.read_text()
     t = active(text)
     assert text.startswith("#!/bin/sh\n") and "SPDX-License-Identifier: GPL-3.0-or-later" in text
     assert re.search(r"^set -u$", t, re.M)
-    assert "iptables-legacy" in t and "! -i lo" in t and RULE in t and "-w 5" in t
+    assert "iptables-legacy" in t and "! -i lo" in t and "-w 5" in t
     assert os.access(REDIRECT, os.X_OK)
 
 
@@ -85,8 +87,8 @@ def test_add_puts_the_rule_in_once_and_del_removes_every_copy(tmp_path):
     for _ in range(3):
         p, rules = redirect(tmp_path, "add")
         assert p.returncode == 0, p.stderr
-    assert rules == [RULE]
-    (tmp_path / "rules").write_text(f"{RULE}\nPREROUTING -p udp --dport 4720 -j ACCEPT\n{RULE}\n")
+    assert rules == [RULE, VIDEO_RULE]
+    (tmp_path / "rules").write_text(f"{RULE}\nPREROUTING -p udp --dport 4720 -j ACCEPT\n{VIDEO_RULE}\n{RULE}\n")
     p, rules = redirect(tmp_path, "del")
     assert p.returncode == 0 and rules == ["PREROUTING -p udp --dport 4720 -j ACCEPT"] and p.stderr == ""
     p, _ = redirect(tmp_path, "del")

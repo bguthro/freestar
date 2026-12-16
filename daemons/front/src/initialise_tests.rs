@@ -49,7 +49,7 @@ impl World {
                 let q: Value = serde_json::from_str(&line).unwrap();
                 let m = q["method"].as_str().unwrap().to_string();
                 if m != "get_job_state" && m != "poll_events" {
-                    let extra = if m == "start_auto_focuse" { format!(" {}", q["params"]["route"]) } else if m == "start_create_dark" { format!(" {}x{}ms", q["params"]["count"], q["params"]["exposure_ms"]) } else { String::new() };
+                    let extra = if m == "start_auto_focuse" { format!(" {}", q["params"]["route"]) } else if m == "start_create_dark" { format!(" {}x{}ms", q["params"]["count"], q["params"]["exposure_ms"]) } else if q["params"]["mode"] == "scenery" { " scenery".to_string() } else { String::new() };
                     w.log.lock().unwrap().push(format!("{m}{extra}"));
                 }
                 let r = match m.as_str() {
@@ -89,6 +89,9 @@ impl World {
                             if !(w.wheel_stuck && n == 0) {
                                 position.store(n, Ordering::SeqCst);
                             }
+                            json!(0)
+                        } else if q["method"] == "scope_set_track_state" {
+                            w.log.lock().unwrap().push(format!("track {}", q["params"]));
                             json!(0)
                         } else {
                             json!(position.load(Ordering::SeqCst))
@@ -344,14 +347,41 @@ fn a_normal_stack_with_a_master_goes_straight_to_stacking() {
     assert_eq!(seen(&lines), vec!["Stack working"]);
 }
 
+fn scenery() -> Value {
+    json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "scenery"}})
+}
+
+#[test]
+fn a_scenery_start_moves_the_wheel_to_1_first() {
+    let w = World::new();
+    let (sock, stock) = w.start("scenery");
+    let (hub, _) = hub();
+    assert!(start_view(&scenery(), &sock, &sock, stock, &hub).is_none(), "the view daemon answers it");
+    assert_eq!(w.log(), vec!["get_stack_state", "track false", "wheel 1"]);
+}
+
+#[test]
+fn a_scenery_start_during_a_stack_comes_back_as_scenery() {
+    let w = World { stacking: true, ..World::new() };
+    let (sock, stock) = w.start("scenery-stack");
+    let (hub, _) = hub();
+    start_view(&scenery(), &sock, &sock, stock, &hub).expect("handled");
+    let t = Instant::now();
+    while !w.log().iter().any(|l| l.starts_with("iscope_start_view")) {
+        assert!(t.elapsed() < Duration::from_secs(10), "no restart: {:?}", w.log());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(w.log(), vec!["get_stack_state", "iscope_stop_stack", "track false", "wheel 1", "iscope_start_view scenery"]);
+}
+
 #[test]
 fn a_view_start_during_a_stack_ends_the_stack_and_brings_the_view_up() {
     // Stock does this; ours answered "camera service unavailable" (the app: "target switch failed").
     let w = World { stacking: true, ..World::new() };
-    let (sock, _) = w.start("viewstart");
+    let (sock, stock) = w.start("viewstart");
     let (hub, _lines) = hub();
     let request = json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "star"}});
-    let reply = start_view(&request, &sock, &sock, &hub).expect("handled");
+    let reply = start_view(&request, &sock, &sock, stock, &hub).expect("handled");
     let v: Value = serde_json::from_str(&reply[0]).unwrap();
     assert_eq!((v["code"].clone(), v["id"].clone()), (json!(0), json!(3)));
     let t = Instant::now();
@@ -365,9 +395,9 @@ fn a_view_start_during_a_stack_ends_the_stack_and_brings_the_view_up() {
 #[test]
 fn a_view_start_with_no_stack_goes_the_ordinary_way() {
     let w = World::new();
-    let (sock, _) = w.start("viewidle");
+    let (sock, stock) = w.start("viewidle");
     let (hub, _lines) = hub();
-    assert!(start_view(&json!({"id": 3, "method": "iscope_start_view"}), &sock, &sock, &hub).is_none());
+    assert!(start_view(&json!({"id": 3, "method": "iscope_start_view"}), &sock, &sock, stock, &hub).is_none());
     assert_eq!(w.log(), vec!["get_stack_state"]);
 }
 
@@ -392,11 +422,11 @@ fn a_stop_while_the_view_is_coming_back_is_answered_at_once() {
 #[test]
 fn a_start_while_the_view_is_coming_back_keeps_it_coming() {
     let w = World::new();
-    let (sock, _) = w.start("startwhile");
+    let (sock, stock) = w.start("startwhile");
     let (hub, _lines) = hub();
     hub.restart_pending();
     hub.view_stopped();
-    let reply = start_view(&json!({"id": 4, "method": "iscope_start_view"}), &sock, &sock, &hub).expect("answered here");
+    let reply = start_view(&json!({"id": 4, "method": "iscope_start_view"}), &sock, &sock, stock, &hub).expect("answered here");
     assert_eq!(serde_json::from_str::<Value>(&reply[0]).unwrap()["code"], 0);
     assert!(!hub.restart_cancelled(), "the stop before it no longer cancels the restart");
     assert!(w.log().is_empty(), "{:?}", w.log());
