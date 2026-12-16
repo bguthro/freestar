@@ -1288,6 +1288,9 @@ fn photo_video_and_zoom_requests_reach_the_view_daemon_and_other_settings_stay_w
         c.recv_sealed(&mut s)["result"].clone()
     };
     assert_eq!(set(json!({"rtsp_roi_index": 2})), json!("view:set_setting"));
+    for params in [json!({"ae_bri_percent": 33.25}), json!({"manual_exp": true}), json!({"isp_exp_ms": 1}), json!({"isp_gain": 400})] {
+        assert_eq!(set(params.clone()), json!("view:set_setting"), "{params}");
+    }
     assert_ne!(set(json!({"exp_ms": {"stack_l": 10000}})), json!("view:set_setting"));
     assert_ne!(set(json!({"rtsp_roi_index": 1, "auto_af": true})), json!("view:set_setting"), "stock keeps a mixed request whole");
     let log = up.log.lock().unwrap().clone();

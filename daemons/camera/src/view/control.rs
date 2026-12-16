@@ -6,11 +6,12 @@
 
 use super::colour::{balance, develop_window, haze, Picture};
 use super::encode::{EncodeError, Encoder};
-use super::expose::AutoExposure;
+use super::expose::{target, AutoExposure};
 use super::focus::{sharpness, Autofocus, Focuser};
 use super::photo;
 use super::record::Recording;
 use super::hub::{Frame, Hub};
+use super::manual::Controls;
 use super::state::{View, MODE_SCENERY, MODE_STAR};
 use super::video::VideoHub;
 use crate::error::CaptureError;
@@ -53,6 +54,7 @@ pub struct ViewService {
     /// The zoom step of a scenery view: the stored setting at its start, then what the app asks for.
     roi: Arc<AtomicU32>,
     wanted: Arc<Mutex<Wanted>>,
+    controls: Arc<Mutex<Controls>>,
 }
 
 impl ViewService {
@@ -68,6 +70,7 @@ impl ViewService {
             zoom: None,
             roi: Arc::default(),
             wanted: Arc::default(),
+            controls: Arc::default(),
             clock: Instant::now(),
             worker: Mutex::new(None),
             focuser: None,
@@ -97,6 +100,25 @@ impl ViewService {
     fn scenery_working(&self) -> bool {
         let v = self.view.lock().unwrap();
         v.is_working() && v.mode() == MODE_SCENERY
+    }
+
+    /// The settings only a view can apply, which the front brings here: the zoom (stock refuses to store it without a view of
+    /// its own), the brightness and the manual exposure.
+    fn set_setting(&self, params: &Value) -> Result<(Value, Vec<Value>), i64> {
+        if !self.scenery_working() {
+            return Err(207);
+        }
+        if let Some(z) = params.get("rtsp_roi_index").and_then(Value::as_u64) {
+            if z > 2 {
+                return Err(207);
+            }
+            self.roi.store(z as u32, Ordering::SeqCst);
+            return Ok((json!(0), vec![]));
+        }
+        let mut controls = self.controls.lock().unwrap();
+        let done = controls.set(params)?;
+        self.view.lock().unwrap().set_manual(controls.manual);
+        Ok(done)
     }
 
     fn save_image(&self) -> Result<Vec<Value>, i64> {
@@ -171,13 +193,9 @@ impl ViewService {
                 self.wanted.lock().unwrap().record = false;
                 (json!(0), 0, vec![])
             }
-            // the zoom: stock refuses to store it without a view of its own, so the front brings it here
-            "set_setting" => match params.get("rtsp_roi_index").and_then(Value::as_u64) {
-                Some(z @ 0..=2) if self.scenery_working() => {
-                    self.roi.store(z as u32, Ordering::SeqCst);
-                    (json!(0), 0, vec![])
-                }
-                _ => (Value::Null, 207, vec![]),
+            "set_setting" => match self.set_setting(params) {
+                Ok((result, ev)) => (result, 0, ev),
+                Err(code) => (Value::Null, code, vec![]),
             },
             "poll_events" => (json!(std::mem::take(&mut *self.pending.lock().unwrap())), 0, vec![]),
             "get_view_state" => (self.view.lock().unwrap().json(self.now_ms()), 0, vec![]),
@@ -228,6 +246,7 @@ impl ViewService {
         let stop = Arc::new(AtomicBool::new(false));
         self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
         *self.wanted.lock().unwrap() = Wanted::default();
+        *self.controls.lock().unwrap() = Controls::default();
         let worker = Worker {
             flag: stop.clone(),
             view: self.view.clone(),
@@ -239,6 +258,7 @@ impl ViewService {
             album: self.album.clone(),
             roi: self.roi.clone(),
             wanted: self.wanted.clone(),
+            controls: self.controls.clone(),
             encoders: self.encoder.clone(),
         };
         let hub = self.hub.clone();
@@ -278,6 +298,7 @@ struct Worker {
     album: Option<std::path::PathBuf>,
     roi: Arc<AtomicU32>,
     wanted: Arc<Mutex<Wanted>>,
+    controls: Arc<Mutex<Controls>>,
     encoders: Arc<EncoderFactory>,
 }
 
@@ -421,8 +442,7 @@ impl Worker {
                 scene.levels = Some(levels);
                 develop_window(&raw, levels, scene.white_balance, window(roi), stream_size(roi), &mut picture);
                 scene.white_balance = balance(scene.white_balance, picture.channels);
-                // the exposure holds still while focusing, so that the pictures can be compared
-                scene.change = if sweep.is_none() { scene.exposure.update(picture.mean_luma) } else { None };
+                scene.change = self.expose(scene, picture.mean_luma, sweep.is_some());
                 self.focusing(&mut sweep, &picture);
                 if let Some((exposure_us, _)) = scene.change {
                     self.view.lock().unwrap().set_exposure(exposure_us as f64 / 1000.0);
@@ -440,6 +460,24 @@ impl Worker {
             self.wanted.lock().unwrap().record = false;
             next
         })
+    }
+
+    /// The exposure and gain to change to after a picture: the app's while manual, else the automatic ones, which hold still
+    /// while focusing so that the pictures can be compared.
+    fn expose(&self, scene: &mut Scene, mean_luma: u8, focusing: bool) -> Option<(u64, u32)> {
+        let mut controls = self.controls.lock().unwrap();
+        if controls.manual {
+            // the automatic exposure carries on from here when the app gives it back
+            scene.exposure = AutoExposure::new(controls.now.0, controls.now.1);
+            return std::mem::take(&mut controls.change).then_some(controls.now);
+        }
+        if focusing {
+            return None;
+        }
+        scene.exposure.target = target(controls.brightness);
+        let change = scene.exposure.update(mean_luma);
+        controls.now = change.unwrap_or(controls.now);
+        change
     }
 
     /// Takes the photo and starts or ends the recording that the app has asked for.
@@ -908,6 +946,55 @@ mod tests {
         assert_eq!(svc.call("stop_auto_focuse", &json!({}), 3)["code"], 0);
         assert_eq!(until_focus_ends(&svc).last().unwrap()["state"], "cancel");
         assert_eq!(bench.position(), Some(1500));
+        svc.shutdown();
+    }
+
+    #[test]
+    fn manual_exposure_and_gain_reach_the_camera_and_brightness_is_reported() {
+        let asked: Arc<Mutex<Vec<(u64, u32)>>> = Arc::default();
+        let seen = asked.clone();
+        let open: Opener = Box::new(move |_| {
+            let seen = seen.clone();
+            Ok(Box::new(move |change: Option<(u64, u32)>| {
+                seen.lock().unwrap().extend(change);
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                let data = vec![8_000; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize];
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
+            }))
+        });
+        let svc = service(Arc::new(Hub::default()), open);
+        let set = |p: Value| svc.call("set_setting", &p, 1);
+        let manual = || svc.call("get_view_state", &json!({}), 2)["result"]["View"]["manual_exp"].clone();
+        let reaches = |want: (u64, u32)| {
+            let t = Instant::now();
+            while asked.lock().unwrap().last() != Some(&want) {
+                assert!(t.elapsed().as_secs() < 30, "never asked for {want:?}: {:?}", asked.lock().unwrap().last());
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        };
+        assert_eq!(set(json!({"manual_exp": true}))["code"], 207, "no view");
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 3);
+        let r = set(json!({"ae_bri_percent": 33.25}));
+        assert_eq!((r["code"].clone(), r["events"][0].clone()), (json!(0), json!({"Event": "Setting", "wide_cam": false, "ae_bri_percent": 33.25})));
+        assert_eq!(set(json!({"isp_gain": 100}))["code"], 207, "not while automatic");
+
+        let r = set(json!({"manual_exp": true}));
+        assert!(r["result"]["isp_exp_ms"].as_f64().unwrap() > 0.0 && r["result"]["isp_gain"].is_number(), "{r}");
+        assert_eq!(manual(), true);
+        // stock's ends: 0.03 to 1000 ms, and gain 0 to 400 in tenths of a dB
+        assert_eq!(set(json!({"isp_exp_ms": 1000}))["code"], 0);
+        assert_eq!(set(json!({"isp_gain": 400}))["code"], 0);
+        reaches((1_000_000, 135));
+        set(json!({"isp_exp_ms": 0.03}));
+        set(json!({"isp_gain": 0}));
+        reaches((30, 1));
+        assert_eq!(set(json!({"manual_exp": false}))["code"], 0);
+        assert_eq!(manual(), false);
+
+        set(json!({"manual_exp": true}));
+        svc.call("iscope_stop_view", &json!({}), 4);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 5);
+        assert_eq!(manual(), false, "a new view starts automatic");
         svc.shutdown();
     }
 

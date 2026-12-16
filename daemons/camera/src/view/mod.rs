@@ -11,6 +11,7 @@ pub mod photo;
 pub mod record;
 pub mod focus;
 pub mod hub;
+pub mod manual;
 pub mod rtp;
 pub mod rtsp;
 pub mod server;

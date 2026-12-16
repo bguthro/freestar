@@ -2,6 +2,13 @@
 
 /// The mean luma to hold (stock's `ae_bri_percent` 50 is near the middle; this is a little under it).
 pub const TARGET: u8 = 75;
+/// The `ae_bri_percent` a view starts from, which holds `TARGET`.
+pub const SCENERY_BRIGHTNESS: f64 = 50.0;
+
+/// The mean luma for a brightness setting: a stop less at 0, a stop more at 100.
+pub fn target(percent: f64) -> u8 {
+    (f64::from(TARGET) * 2f64.powf((percent.clamp(0.0, 100.0) - SCENERY_BRIGHTNESS) / SCENERY_BRIGHTNESS)).round() as u8
+}
 const DEADBAND: u8 = 8;
 /// Pictures between changes: a change takes a few frames to reach the picture.
 const EVERY: u8 = 3;
@@ -18,6 +25,8 @@ pub struct AutoExposure {
     total: f64,
     waited: u8,
     last: (u64, u32),
+    /// The mean luma to hold.
+    pub target: u8,
 }
 
 fn gain_factor(gain: f64) -> f64 {
@@ -39,18 +48,18 @@ fn split(total: f64) -> (u64, u32) {
 
 impl AutoExposure {
     pub fn new(exposure_us: u64, gain: u32) -> AutoExposure {
-        AutoExposure { total: exposure_us as f64 * gain_factor(f64::from(gain)), waited: 0, last: (exposure_us, gain) }
+        AutoExposure { total: exposure_us as f64 * gain_factor(f64::from(gain)), waited: 0, last: (exposure_us, gain), target: TARGET }
     }
 
     /// Takes a picture's mean luma; new exposure and gain when they should change.
     pub fn update(&mut self, mean_luma: u8) -> Option<(u64, u32)> {
         self.waited += 1;
-        if self.waited < EVERY || mean_luma.abs_diff(TARGET) <= DEADBAND {
+        if self.waited < EVERY || mean_luma.abs_diff(self.target) <= DEADBAND {
             return None;
         }
         self.waited = 0;
         // half of the way in linear light (the picture is gamma 2.2), at most a doubling or a halving
-        let ratio = (f64::from(TARGET) / f64::from(mean_luma.max(1))).powf(2.2);
+        let ratio = (f64::from(self.target) / f64::from(mean_luma.max(1))).powf(2.2);
         self.total = (self.total * ratio.sqrt().clamp(0.5, 2.0)).clamp(MIN_US, MAX_US * gain_factor(MAX_GAIN));
         let next = split(self.total);
         (next != self.last).then(|| {
@@ -63,6 +72,23 @@ impl AutoExposure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_brightness_setting_moves_the_target() {
+        assert_eq!([target(0.0), target(50.0), target(100.0)], [38, TARGET, 150]);
+        let settle = |bri: f64| {
+            let mut ae = AutoExposure::new(20_000, 28);
+            ae.target = target(bri);
+            let mut now = (20_000, 28);
+            for _ in 0..200 {
+                now = ae.update(luma(2e-5, now.0, now.1)).unwrap_or(now);
+            }
+            luma(2e-5, now.0, now.1)
+        };
+        for bri in [0.0, 50.0, 100.0] {
+            assert!(settle(bri).abs_diff(target(bri)) <= DEADBAND, "{bri}: {}", settle(bri));
+        }
+    }
 
     /// A scene seen through the display curve: `light` is how much linear signal a microsecond at gain 0 gives.
     fn luma(light: f64, exposure_us: u64, gain: u32) -> u8 {

@@ -27,11 +27,12 @@ pub struct View {
     /// `rtsp_roi_index` and the exposure in ms, as a scenery view reports them.
     roi_index: u32,
     exp_ms: f64,
+    manual: bool,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { phase: Phase::Idle, started_ms: 0, scenery: false, roi_index: 0, exp_ms: 0.0 }
+        View { phase: Phase::Idle, started_ms: 0, scenery: false, roi_index: 0, exp_ms: 0.0, manual: false }
     }
 }
 
@@ -50,7 +51,7 @@ impl View {
 
     /// A scenery view's `View` object without its state: stock's members.
     fn scenery_view(&self, state: &str, lapse_ms: u64, mode: &str) -> Value {
-        json!({"state": state, "lapse_ms": lapse_ms, "mode": mode, "cam_id": 0, "manual_exp": false,
+        json!({"state": state, "lapse_ms": lapse_ms, "mode": mode, "cam_id": 0, "manual_exp": self.manual,
             "timelapse": {"enable": false, "delay_sec": 1.0, "src_dura_min": -1}})
     }
 
@@ -62,6 +63,11 @@ impl View {
         body["Event"] = json!(name);
         body["route"] = route;
         body
+    }
+
+    /// Whether the app has the exposure, which a scenery view reports.
+    pub fn set_manual(&mut self, manual: bool) {
+        self.manual = manual;
     }
 
     /// The exposure a working scenery view is using now.
@@ -76,6 +82,7 @@ impl View {
         }
         self.phase = Phase::Working { frames: 0, first_frame_ms: None };
         (self.started_ms, self.scenery, self.roi_index, self.exp_ms) = (now_ms, true, roi_index, exp_ms);
+        self.manual = false;
         let mut view = self.scenery_view("working", 0, MODE_SCENERY);
         view["exp_ms"] = json!(exp_ms);
         view["port"] = json!(4700);

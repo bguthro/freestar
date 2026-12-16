@@ -17,7 +17,7 @@ With the hand-over on, the app's Scenery mode answers 207. The owner wants every
 
 ## Not in this piece
 
-Time-lapse, raw AVI (`raw: true`, answered with an error), planet and Moon modes, manual exposure and gain, matching stock's picture quality, audio.
+Time-lapse, raw AVI (`raw: true`, answered with an error), planet and Moon modes, matching stock's picture quality, audio.
 
 ## What stock does (seen on the unit, 2026-12-16)
 
@@ -89,3 +89,11 @@ Unit tests first for the colour conversion (known Bayer patterns), the exposure 
 - Full size at 10 fps may not fit beside the colour work; the picture is then softer than stock's.
 - H.264 is patented apart from any copyright licence.
 - Images handed to others must offer the source of the GPL packages in them; the repo has no written offer yet.
+
+## Manual exposure, gain and brightness (added 2026-12-16, asked for by the owner)
+
+Recorded from stock: `set_setting` with `ae_bri_percent` 0 to 100 (stock sends a `Setting` event), `manual_exp` (turning it
+on answers `{isp_exp_ms, isp_gain}`), `isp_exp_ms` 0.03 to 1000 and `isp_gain` 0 to 400. The front hands each, on its own,
+to viewd. Brightness moves the automatic exposure target, a stop either way of the middle (our choice; stock's curve is not
+known). Gain maps to the sensor as 28 + (gain - 80) / 3, the relation measured on the sky. A new view starts automatic at 50,
+which is what stock reports. Not done: `get_device_state` still shows stock's stored values, not the view's.
