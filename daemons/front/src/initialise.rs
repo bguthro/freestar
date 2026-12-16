@@ -121,8 +121,10 @@ impl Sequence {
     /// Stock's two cases: no master, a dark with the wheel closed and no Initialise; a master, an Initialise that moves the
     /// wheel and focuses. The wheel is left open on every way out.
     fn run(&self, dark_needed: bool) {
-        // Stock also reports the view's exposure stage ending here; a `View` event without stock's members threw the app out of
-        // the view (release 446), and the app is content without either, so neither is made up.
+        // What stock sends as a stack begins; the app takes the recording as running from these (without them its stop stays
+        // dimmed). The `View` needs every member: one without `mode` or `cam_id` threw the app out of the view (release 446).
+        self.event(json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}));
+        self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "lp_filter": false, "gain": 80, "route": []}));
         if !dark_needed {
             self.event(json!({"Event": "Initialise", "state": "working", "lapse_ms": 0, "route": ["View"]}));
         }

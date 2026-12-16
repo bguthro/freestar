@@ -129,7 +129,7 @@ fn settle(hub: &Hub) {
 
 /// The events as `Name state`.
 fn seen(lines: &Lines) -> Vec<String> {
-    lines.0.lock().unwrap().iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).map(|e| format!("{} {}", e["Event"].as_str().unwrap(), e["state"].as_str().unwrap())).collect()
+    lines.0.lock().unwrap().iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|e| e["Event"] != "View" && e["Event"] != "ContinuousExposure").map(|e| format!("{} {}", e["Event"].as_str().unwrap(), e["state"].as_str().unwrap())).collect()
 }
 
 fn run(w: &World, name: &str) -> (Arc<Hub>, Arc<Lines>, Vec<String>) {
@@ -235,11 +235,23 @@ fn the_darks_complete_waits_for_the_wheel_to_reopen() {
 }
 
 #[test]
-fn no_view_events_are_made_up() {
-    // Seen with the app (release 446): a "View working" with no mode or cam_id threw it out of the view.
+fn a_stack_opens_with_stocks_two_view_events_in_full() {
+    // Recorded on stock: without them the app never shows the recording, and its stop stays dimmed. A `View` without `mode` or
+    // `cam_id` threw the app out of the view (release 446), so the shape is stock's, member for member.
     let w = World { dark: true, ..World::new() };
-    let (_, lines, _) = run(&w, "noview");
-    assert!(!seen(&lines).iter().any(|e| e.starts_with("View ") || e.starts_with("ContinuousExposure ")), "{:?}", seen(&lines));
+    let (_, lines, _) = run(&w, "view");
+    let all: Vec<Value> = lines.0.lock().unwrap().iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let mut first: Vec<Value> = all.into_iter().take(2).collect();
+    for e in &mut first {
+        e.as_object_mut().unwrap().remove("Timestamp");
+    }
+    assert_eq!(
+        first,
+        vec![
+            json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}),
+            json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "lp_filter": false, "gain": 80, "route": []}),
+        ]
+    );
 }
 
 #[test]
