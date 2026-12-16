@@ -3,7 +3,7 @@
 
 use crate::device::Device;
 use crate::error::CaptureError;
-use crate::frame::{unpack_compact12, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
+use crate::frame::{unpack_rows, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use crate::sensor::vblank_for;
 use std::ffi::CString;
 use std::os::raw::{c_int, c_ulong, c_void};
@@ -363,18 +363,8 @@ impl Device for Camera {
         let frame = if used < need || map.len < need {
             Err(CaptureError::BadFormat)
         } else {
-            // The buffer is DMA memory that may be uncached: one block copy is far faster than reading it byte by byte.
             let mapped = unsafe { std::slice::from_raw_parts(map.ptr as *const u8, need) };
-            let bytes = mapped.to_vec();
-            let mut data = Vec::with_capacity((SENSOR_WIDTH * SENSOR_HEIGHT) as usize);
-            for y in 0..SENSOR_HEIGHT as usize {
-                let row = &bytes[y * self.stride..y * self.stride + row_bytes];
-                if self.compact {
-                    data.extend(unpack_compact12(row, SENSOR_WIDTH as usize));
-                } else {
-                    data.extend(row.chunks_exact(2).map(|p| u16::from_le_bytes([p[0], p[1]])));
-                }
-            }
+            let data = unpack_rows(mapped, self.stride, SENSOR_WIDTH as usize, SENSOR_HEIGHT as usize, self.compact);
             Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
         };
         // The buffer goes back to the driver whether or not the frame was usable.

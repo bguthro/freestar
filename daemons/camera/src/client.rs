@@ -83,7 +83,7 @@ impl Stream {
         Ok(RawFrame {
             width: SENSOR_WIDTH,
             height: SENSOR_HEIGHT,
-            data: bytes.chunks_exact(2).map(|w| u16::from_le_bytes([w[0], w[1]])).collect(),
+            data: crate::frame::from_le_bytes(&bytes),
         })
     }
 }

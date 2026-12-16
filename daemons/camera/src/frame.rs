@@ -29,17 +29,59 @@ pub fn rotate_cw(frame: &RawFrame) -> RawFrame {
 /// (pixel 0 = byte 0 and the low nibble of byte 1; pixel 1 = the high nibble of byte 1 and byte 2). Each value is shifted left
 /// by 4 into 16 bits, as stock saves them. `row` holds at least `width * 3 / 2` bytes.
 pub fn unpack_compact12(row: &[u8], width: usize) -> Vec<u16> {
-    let mut out = Vec::with_capacity(width);
-    for i in 0..width {
-        let b = (i / 2) * 3;
-        let v = if i % 2 == 0 {
-            row[b] as u16 | ((row[b + 1] as u16 & 0x0f) << 8)
-        } else {
-            (row[b + 1] as u16 >> 4) | ((row[b + 2] as u16) << 4)
-        };
-        out.push(v << 4);
-    }
+    let mut out = vec![0; width];
+    unpack_compact12_into(row, &mut out);
     out
+}
+
+fn unpack_compact12_into(row: &[u8], out: &mut [u16]) {
+    for (pair, b) in out.chunks_mut(2).zip(row.chunks(3)) {
+        pair[0] = (b[0] as u16 | ((b[1] as u16 & 0x0f) << 8)) << 4;
+        if let Some(second) = pair.get_mut(1) {
+            *second = ((b[1] as u16 >> 4) | ((b[2] as u16) << 4)) << 4;
+        }
+    }
+}
+
+/// The whole picture from the driver's buffer, `height` rows `stride` bytes apart, compact 12-bit or plain 16-bit.
+/// The rows go to all the cores in bands: the buffer is uncached DMA memory, and one core takes over 100 ms for a frame.
+pub fn unpack_rows(src: &[u8], stride: usize, width: usize, height: usize, compact: bool) -> Vec<u16> {
+    let row_bytes = if compact { width * 3 / 2 } else { width * 2 };
+    let mut out = vec![0u16; width * height];
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let band = height.div_ceil(cores).max(1);
+    std::thread::scope(|scope| {
+        for (n, rows) in out.chunks_mut(band * width).enumerate() {
+            scope.spawn(move || {
+                // each row is copied out in one block first: reading uncached memory byte by byte is far slower
+                let mut row = vec![0u8; row_bytes];
+                for (i, pixels) in rows.chunks_mut(width).enumerate() {
+                    let at = (n * band + i) * stride;
+                    row.copy_from_slice(&src[at..at + row_bytes]);
+                    if compact {
+                        unpack_compact12_into(&row, pixels);
+                    } else {
+                        pixels.iter_mut().zip(row.chunks_exact(2)).for_each(|(p, b)| *p = u16::from_le_bytes([b[0], b[1]]));
+                    }
+                }
+            });
+        }
+    });
+    out
+}
+
+/// Samples as they go on the camera socket. The unit and the build host are little-endian, so it is one block copy.
+pub fn append_le_bytes(data: &[u16], out: &mut Vec<u8>) {
+    if cfg!(target_endian = "little") {
+        // SAFETY: a u16 slice is twice as many initialised bytes, and u8 has no alignment.
+        out.extend_from_slice(unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), data.len() * 2) });
+    } else {
+        data.iter().for_each(|w| out.extend_from_slice(&w.to_le_bytes()));
+    }
+}
+
+pub fn from_le_bytes(bytes: &[u8]) -> Vec<u16> {
+    bytes.chunks_exact(2).map(|w| u16::from_le_bytes([w[0], w[1]])).collect()
 }
 
 /// The mean of the pixel values.
@@ -53,6 +95,25 @@ pub fn mean(frame: &RawFrame) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rows_unpacked_in_bands_match_row_by_row_and_skip_the_padding() {
+        let (width, height, stride) = (4usize, 7usize, 8usize);
+        let src: Vec<u8> = (0..stride * (height - 1) + width * 3 / 2).map(|i| (i * 7 + 1) as u8).collect();
+        let want: Vec<u16> = (0..height).flat_map(|y| unpack_compact12(&src[y * stride..], width)).collect();
+        assert_eq!(unpack_rows(&src, stride, width, height, true), want);
+        let plain: Vec<u16> = (0..height).flat_map(|y| from_le_bytes(&src[y * 8..y * 8 + 2])).collect();
+        assert_eq!(unpack_rows(&src, stride, 1, height, false), plain);
+    }
+
+    #[test]
+    fn samples_go_to_little_endian_bytes_and_back() {
+        let data = [0x1234u16, 0xfff0, 1];
+        let mut bytes = vec![9];
+        append_le_bytes(&data, &mut bytes);
+        assert_eq!(bytes, [9, 0x34, 0x12, 0xf0, 0xff, 1, 0]);
+        assert_eq!(from_le_bytes(&bytes[1..]), data);
+    }
 
     fn tile() -> RawFrame {
         // An RGGB tile: R G / G B, as 1, 2, 3, 4.

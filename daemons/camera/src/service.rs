@@ -12,6 +12,7 @@ use crate::error::CaptureError;
 use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
 use crate::metrics::CameraMetrics;
 use crate::sensor::{black_offset_for_gain, check_gain, exposure_lines, sensor_gain_for_stock, BLACK_OK_MAX_GAIN};
+use crate::frame::append_le_bytes;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -163,9 +164,7 @@ fn run_stream<D: Device>(
                 m.frame(began.elapsed());
             }
             bytes.clear();
-            for w in &frame.data {
-                bytes.extend_from_slice(&w.to_le_bytes());
-            }
+            append_le_bytes(&frame.data, &mut bytes);
             if out.write_all(&bytes).is_err() {
                 break;
             }
