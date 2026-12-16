@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const ID: u64 = 9_000_002;
-/// How long an aborted slew may take to be seen as over.
-pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(5);
+/// How long an aborted slew may take to be over: the mount then clears backlash (about ten seconds on the unit) and ignores what it
+/// is sent meanwhile.
+pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(200);
 /// How long a slew may take (the guider's own watch gives up then too).
 pub(crate) const SLEW_LIMIT: Duration = Duration::from_secs(120);

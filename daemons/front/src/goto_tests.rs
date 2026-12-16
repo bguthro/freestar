@@ -28,6 +28,10 @@ struct World {
     stacking: bool,
     /// How many more looks find the mount moving after an abort (the guider clears its watch on its next poll).
     settling: Arc<AtomicUsize>,
+    /// Looks an abort leaves the mount busy for (0: the usual 3); on the unit it clears backlash for about ten seconds.
+    backlash: usize,
+    /// A slew was sent while the mount was still busy: the real mount ignores it.
+    ignored: Arc<AtomicBool>,
     /// How long the stack daemon takes to answer for its state.
     slow_state: Duration,
 }
@@ -93,14 +97,19 @@ impl World {
                     w.log.lock().unwrap().push(m.clone());
                 }
                 let (code, result) = match m.as_str() {
-                    "scope_goto" => (w.refuse, json!(0)),
+                    "scope_goto" => {
+                        if w.settling.load(Ordering::SeqCst) > 0 {
+                            w.ignored.store(true, Ordering::SeqCst);
+                        }
+                        (w.refuse, json!(0))
+                    }
                     "scope_is_moving" => {
                         let settling = w.settling.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
-                        (0, json!(if settling || w.hangs.load(Ordering::SeqCst) { "ScopeGoto" } else { "none" }))
+                        (0, json!(if settling || (w.hangs.load(Ordering::SeqCst) && w.count("scope_goto") > 0) { "ScopeGoto" } else { "none" }))
                     }
                     "scope_abort_slew" => {
                         w.hangs.store(false, Ordering::SeqCst);
-                        w.settling.store(3, Ordering::SeqCst);
+                        w.settling.store(if w.backlash == 0 { 3 } else { w.backlash }, Ordering::SeqCst);
                         (0, json!(0))
                     }
                     _ => (0, json!(0)),
@@ -349,4 +358,26 @@ fn a_request_for_the_camera_is_busy_and_leaves_the_goto_alone() {
     let reply: Value = serde_json::from_str(&lines[0]).unwrap();
     assert_eq!((reply["code"].clone(), reply["id"].clone()), (json!(203), json!(5)));
     assert!(busy(&hub, &items, &[]).is_none(), "a request that does not take the camera goes on");
+}
+
+#[test]
+fn a_park_waits_out_a_long_backlash_clearing() {
+    let world = World { backlash: 40, ..World::solving(&[Some(0.5)]) };
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "backlash");
+    r.go();
+    r.until_slewing();
+    interrupted(&r.hub, r.mount, r#"{"id":9,"method":"scope_park"}"#);
+    assert_eq!(r.world.settling.load(Ordering::SeqCst), 0, "the mount would ignore the park");
+    r.settle();
+}
+
+#[test]
+fn a_goto_right_after_a_stop_waits_for_the_mount() {
+    let r = rig(World::solving(&[Some(0.0)]), "after");
+    r.world.settling.store(5, Ordering::SeqCst);
+    r.go();
+    r.settle();
+    assert!(!r.world.ignored.load(Ordering::SeqCst), "slewed while the mount was busy");
+    assert_eq!((r.world.count("scope_goto"), r.end()["state"].clone()), (1, json!("complete")));
 }

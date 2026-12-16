@@ -159,6 +159,10 @@ impl Goto {
             let mut page = self.page("working");
             page["count"] = json!(self.count);
             self.event(page);
+            // the mount ignores a slew while it clears backlash after a stop
+            if self.mount.wait_idle(IDLE_LIMIT, &|| self.cancelled()) == Slew::Cancelled {
+                return End::Cancelled;
+            }
             {
                 // a stop or a park takes this lock too, so no slew is sent after one
                 let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
