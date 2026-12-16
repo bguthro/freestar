@@ -171,3 +171,16 @@ the directory they are in.
 The Freestar images also contain other people's software (the Linux kernel,
 BusyBox, Debian packages), each under its own licence.
 
+### Source code of what an image contains
+
+A release is named after the commit it was built from (`0.3.1-503-gfc1fe4d` is commit `fc1fe4d`). For that commit:
+
+- **Freestar's own code** is this repository. The Rust crates compiled into the daemons are those in each `daemons/*/Cargo.lock`.
+- **Debian packages**, among them the H.264 encoder [x264](https://www.videolan.org/developers/x264.html) (`libx264-164`,
+  GPL-2.0-or-later) that `freestar-viewd` links to, and BusyBox: unmodified, from
+  [snapshot.debian.org](https://snapshot.debian.org/) at the date `SNAPSHOT` in [`os/build.conf`](os/build.conf), for the packages in
+  [`os/packages.txt`](os/packages.txt) and what they depend on. An image lists the exact versions in `/var/lib/dpkg/status`; `apt-get source
+  <package>=<version>` against that snapshot fetches the source.
+- **The kernel and its modules** are built by the scripts in [`tools/kernel/`](tools/kernel/), which name each upstream repository and the
+  tag or commit used; the patches are in the same folder.
+
