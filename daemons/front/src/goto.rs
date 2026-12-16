@@ -1,0 +1,289 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The app's goto under the hand-over (design `2026-12-16-goto-design.md`): move the mount, measure where it points from a frame,
+//! correct. Stock's events (`docs/validation/goto-stock.md`); the ends it was not seen to send are ours in its shape.
+use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
+use crate::events::Hub;
+use crate::mount::{Mount, Slew};
+use crate::sun::{near_sun, separation};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Within this of the target, in degrees, the goto is done (the picture is about 0.7 by 1.3 degrees).
+const CENTRED_DEG: f64 = 0.1;
+/// A solve further than this from the target is not believed: the mount is never synced to it.
+const WRONG_SOLVE_DEG: f64 = 5.0;
+const CORRECTIONS: u64 = 3;
+const FRAME_TIMEOUT: Duration = Duration::from_secs(15);
+/// A solve may load a star tile first, and a failing one takes its time.
+const SOLVE_TIMEOUT: Duration = Duration::from_secs(60);
+/// Requests that move the mount or end the session: a goto under way gives up, and leaves the mount to them.
+const INTERRUPTS: [&str; 10] = [
+    "scope_park", "scope_abort_slew", "scope_move", "scope_speed_move", "scope_move_to_horizon", "scope_goto", "scope_move_left_by_angle",
+    "scope_fine_move", "pi_shutdown", "pi_reboot",
+];
+
+fn unix_now() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// The target of a view start: RA in hours and Dec in degrees of date. `[-1, -1]` means where the scope points: no goto.
+fn target(request: &Value) -> Option<(f64, f64)> {
+    if request["method"] != "iscope_start_view" {
+        return None;
+    }
+    let t = request["params"]["target_ra_dec"].as_array()?;
+    let (ra, dec) = (t.first()?.as_f64()?, t.get(1)?.as_f64()?);
+    (ra != -1.0 || dec != -1.0).then_some((ra, dec))
+}
+
+/// A client's request on its way to stock: one that moves the mount ends a goto before it can slew again.
+pub(crate) fn interrupted(hub: &Hub, line: &str) {
+    if !hub.goto_running.load(Ordering::SeqCst) {
+        return;
+    }
+    let method = serde_json::from_str::<Value>(line).ok().and_then(|v| v["method"].as_str().map(str::to_owned));
+    if method.is_some_and(|m| INTERRUPTS.contains(&m.as_str())) {
+        let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
+        hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+enum End {
+    Centred,
+    Failed(i64, &'static str),
+    Cancelled,
+}
+
+struct Goto {
+    view: PathBuf,
+    stack: PathBuf,
+    mount: Mount,
+    hub: Arc<Hub>,
+    target: (f64, f64),
+    params: Value,
+    stops: u64,
+    cancels: u64,
+    began: Instant,
+    count: u64,
+}
+
+impl Goto {
+    fn cancelled(&self) -> bool {
+        self.hub.stops() != self.stops || self.hub.goto_cancels.load(Ordering::SeqCst) != self.cancels
+    }
+
+    fn event(&self, event: Value) {
+        if let Some(line) = event_line(&event) {
+            self.hub.broadcast(&line);
+        }
+    }
+
+    fn lapse(&self) -> u64 {
+        self.began.elapsed().as_millis() as u64
+    }
+
+    /// The overall `AutoGoto` event.
+    fn auto(&self, state: &str) -> Value {
+        json!({"Event": "AutoGoto", "state": state, "lapse_ms": self.lapse(), "count": self.count, "hint": false, "route": ["View"]})
+    }
+
+    /// The `AutoGoto` preview page's.
+    fn page(&self, state: &str) -> Value {
+        json!({"Event": "AutoGoto", "page": "preview", "tag": "Exposure", "func": "goto_ra_dec", "state": state})
+    }
+
+    fn solving(&self, state: &str, error: Option<(i64, &str)>) {
+        let mut page = json!({"Event": "PlateSolve", "page": "preview", "tag": "Exposure-AutoGoto", "ac_count": self.count, "state": state});
+        let mut whole = json!({"Event": "PlateSolve", "state": if state == "start" { "working" } else { state }, "lapse_ms": 0, "route": ["View", "AutoGoto"]});
+        if let Some((code, error)) = error {
+            for e in [&mut page, &mut whole] {
+                e["code"] = json!(code);
+                e["error"] = json!(error);
+            }
+        }
+        // stock starts the whole before its page, and ends them the other way round
+        if state == "start" {
+            self.event(whole);
+            self.event(page);
+        } else {
+            self.event(page);
+            self.event(whole);
+        }
+    }
+
+    /// The view the goto runs in: the star view, with stock's `View` event carrying the target.
+    fn start_view(&self) -> bool {
+        let Ok(reply) = call(&self.view, "iscope_start_view", &json!({"mode": "star"}), SOLVE_TIMEOUT) else { return false };
+        self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "target_ra_dec": self.params["target_ra_dec"],
+            "target_name": self.params["target_name"], "lp_filter": self.params["lp_filter"] == true, "gain": 80, "route": []}));
+        for e in reply["events"].as_array().into_iter().flatten().filter(|e| e["Event"] != "View") {
+            self.event(e.clone());
+        }
+        reply["code"] == 0
+    }
+
+    /// Where the mount points, from a frame taken now.
+    fn measure(&self) -> Option<(f64, f64)> {
+        let frame = call(&self.view, "save_frame", &json!({}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+        let ask = json!({"ra": self.target.0, "dec": self.target.1, "exposure_ms": frame["result"]["exposure_ms"]});
+        let solved = call(&self.stack, "solve_frame", &ask, SOLVE_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+        solved["result"]["ra"].as_f64().zip(solved["result"]["dec"].as_f64())
+    }
+
+    fn run(&mut self) -> End {
+        if !self.start_view() {
+            return End::Failed(207, "fail to operate");
+        }
+        self.event(self.auto("working"));
+        let mut start = self.page("start");
+        start["target_ra_dec"] = self.params["target_ra_dec"].clone();
+        start["target_name"] = self.params["target_name"].clone();
+        self.event(start);
+        let (ra, dec) = self.target;
+        loop {
+            self.count += 1;
+            self.event(self.auto("working"));
+            let mut page = self.page("working");
+            page["count"] = json!(self.count);
+            self.event(page);
+            {
+                // a stop or a park takes this lock too, so no slew is sent after one
+                let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
+                if self.cancelled() {
+                    return End::Cancelled;
+                }
+                // every slew, the corrections too: the Sun moves, and a goto can take minutes
+                if near_sun(ra, dec, unix_now()) {
+                    return End::Failed(207, "too close to the sun");
+                }
+                if let Err(code) = self.mount.goto(ra, dec) {
+                    return End::Failed(code, "fail to operate");
+                }
+            }
+            match self.mount.wait_idle(&|| self.cancelled()) {
+                Slew::Done => {}
+                Slew::Cancelled => {
+                    // a park or abort from the app has the mount (and counts as a cancel); a stop of the view does not move it
+                    if self.hub.goto_cancels.load(Ordering::SeqCst) == self.cancels {
+                        self.mount.abort();
+                    }
+                    return End::Cancelled;
+                }
+                Slew::TooLong => return End::Failed(207, "fail to operate"),
+            }
+            self.event(json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": self.lapse(), "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]}));
+            self.solving("start", None);
+            let solved = self.measure();
+            if self.cancelled() {
+                return End::Cancelled;
+            }
+            let Some(solved) = solved else {
+                self.solving("fail", Some((251, "solve failed")));
+                return End::Failed(251, "solve failed");
+            };
+            self.solving("complete", None);
+            let off = separation((solved.0 * 15.0, solved.1), (ra * 15.0, dec));
+            if off <= CENTRED_DEG {
+                return End::Centred;
+            }
+            if off > WRONG_SOLVE_DEG || self.count > CORRECTIONS {
+                return End::Failed(251, "solve failed");
+            }
+            let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
+            if self.cancelled() {
+                return End::Cancelled;
+            }
+            if let Err(code) = self.mount.sync(solved.0, solved.1) {
+                return End::Failed(code, "fail to operate");
+            }
+        }
+    }
+
+    fn finish(&self, end: End) {
+        match end {
+            End::Centred => {
+                self.event(self.page("complete"));
+                self.event(self.auto("complete"));
+            }
+            End::Failed(code, error) => {
+                for mut e in [self.page("fail"), self.auto("fail")] {
+                    e["code"] = json!(code);
+                    e["error"] = json!(error);
+                    self.event(e);
+                }
+            }
+            End::Cancelled => {
+                let mut page = self.page("fail");
+                page["code"] = json!(253);
+                page["error"] = json!("aborted");
+                self.event(page);
+                self.event(self.auto("cancel"));
+            }
+        }
+    }
+}
+
+fn answer(request: &Value, reply: Value) -> Option<Vec<String>> {
+    Some(vec![reply_parts(request, &Ok(reply)).0])
+}
+
+/// A view start with a target: answered at once, as stock does, and run on a thread of its own. `None` for any other request.
+pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>) -> Option<Vec<String>> {
+    let target = target(request)?;
+    if near_sun(target.0, target.1, unix_now()) {
+        return answer(request, json!({"code": 207, "error": "too close to the sun"}));
+    }
+    let stacking = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true);
+    if stacking || hub.initialising.swap(true, Ordering::SeqCst) {
+        return answer(request, json!({"code": 203, "error": "equipment is busy"}));
+    }
+    hub.goto_running.store(true, Ordering::SeqCst);
+    let mut goto = Goto {
+        view: view.to_path_buf(),
+        stack: stack.to_path_buf(),
+        mount,
+        hub: hub.clone(),
+        target,
+        params: request["params"].clone(),
+        stops: hub.stops(),
+        cancels: hub.goto_cancels.load(Ordering::SeqCst),
+        began: Instant::now(),
+        count: 0,
+    };
+    let work = move || {
+        let end = goto.run();
+        // free before the end is told, so what the app does on hearing it is not refused
+        goto.hub.goto_running.store(false, Ordering::SeqCst);
+        goto.hub.initialising.store(false, Ordering::SeqCst);
+        goto.finish(end);
+    };
+    if std::thread::Builder::new().name("front-goto".into()).spawn(work).is_err() {
+        hub.goto_running.store(false, Ordering::SeqCst);
+        hub.initialising.store(false, Ordering::SeqCst);
+        return answer(request, json!({"code": 207, "error": "fail to operate"}));
+    }
+    answer(request, json!({"code": 0, "result": 0}))
+}
+
+/// The app's stop. A running goto is cancelled and its slew aborted; with `stage` `AutoGoto` the view goes on, so it is answered
+/// here. `None` leaves the request to the ordinary path.
+pub(crate) fn stop(request: &Value, mount: Mount, hub: &Hub) -> Option<Vec<String>> {
+    let stage = request["params"]["stage"].as_str();
+    if stage.is_some_and(|s| s != "AutoGoto") {
+        return None;
+    }
+    if hub.goto_running.load(Ordering::SeqCst) {
+        let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
+        hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
+        mount.abort();
+    }
+    stage?;
+    answer(request, json!({"code": 0, "result": 0}))
+}
+
+#[cfg(test)]
+#[path = "goto_tests.rs"]
+mod tests;

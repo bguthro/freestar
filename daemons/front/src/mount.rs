@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The mount, asked of the guider daemon on its own port: what a goto needs of it.
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::{Duration, Instant};
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+const ID: u64 = 9_000_002;
+const POLL: Duration = Duration::from_millis(200);
+/// How long a slew may take (the guider's own watch gives up then too).
+const SLEW_LIMIT: Duration = Duration::from_secs(120);
+
+/// How a wait for the slew ended.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Slew {
+    Done,
+    Cancelled,
+    TooLong,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Mount(pub(crate) SocketAddr);
+
+impl Mount {
+    /// One request on a connection of its own: the result, or the guider's code (207 when it cannot be asked).
+    fn call(&self, method: &str, params: Value) -> Result<Value, i64> {
+        let ask = || -> Option<Value> {
+            let mut s = TcpStream::connect_timeout(&self.0, TIMEOUT).ok()?;
+            s.set_read_timeout(Some(TIMEOUT)).ok()?;
+            s.set_write_timeout(Some(TIMEOUT)).ok()?;
+            write!(s, "{}\r\n", json!({"id": ID, "method": method, "params": params})).ok()?;
+            let end = Instant::now() + TIMEOUT;
+            let mut r = BufReader::new(s.take(1 << 20));
+            let mut line = String::new();
+            while Instant::now() < end {
+                line.clear();
+                if r.read_line(&mut line).ok()? == 0 {
+                    break;
+                }
+                // events share the connection: the reply is the line with our id
+                if let Ok(v) = serde_json::from_str::<Value>(line.trim()) {
+                    if v["id"] == ID {
+                        return Some(v);
+                    }
+                }
+            }
+            None
+        };
+        let reply = ask().ok_or(207i64)?;
+        match reply["code"].as_i64() {
+            Some(0) => Ok(reply["result"].clone()),
+            code => Err(code.unwrap_or(207)),
+        }
+    }
+
+    pub(crate) fn goto(&self, ra_hours: f64, dec: f64) -> Result<(), i64> {
+        self.call("scope_goto", json!({"ra": ra_hours, "dec": dec})).map(|_| ())
+    }
+
+    pub(crate) fn sync(&self, ra_hours: f64, dec: f64) -> Result<(), i64> {
+        self.call("scope_sync", json!({"ra": ra_hours, "dec": dec})).map(|_| ())
+    }
+
+    pub(crate) fn abort(&self) {
+        let _ = self.call("scope_abort_slew", json!({}));
+    }
+
+    /// Waits for the mount to stop moving, asking `cancelled` between looks.
+    pub(crate) fn wait_idle(&self, cancelled: &dyn Fn() -> bool) -> Slew {
+        let end = Instant::now() + SLEW_LIMIT;
+        loop {
+            if cancelled() {
+                return Slew::Cancelled;
+            }
+            if self.call("scope_is_moving", json!({})).is_ok_and(|v| v == "none") {
+                return Slew::Done;
+            }
+            if Instant::now() >= end {
+                return Slew::TooLong;
+            }
+            std::thread::sleep(POLL);
+        }
+    }
+}

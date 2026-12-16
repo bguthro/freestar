@@ -28,6 +28,10 @@ pub(crate) struct Hub {
     wanted: std::sync::Mutex<Value>,
     /// A continuous capture's initialise sequence is under way (one at a time).
     pub(crate) initialising: AtomicBool,
+    /// A goto is under way; how many times one has been told to give up; held while one of its slews is sent.
+    pub(crate) goto_running: AtomicBool,
+    pub(crate) goto_cancels: AtomicU64,
+    pub(crate) slew: Mutex<()>,
     /// Held from asking a daemon for its events to sending the last of them.
     relaying: Mutex<()>,
     /// `Some` while a dark's `complete` event is being kept back (stock sends it once the wheel is open again).

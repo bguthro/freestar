@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A fake guider, view daemon and stack daemon that share one call log.
+use super::*;
+use crate::events::Listener;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::os::unix::net::UnixListener;
+use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
+
+struct Lines(Mutex<Vec<String>>);
+impl Listener for Lines {
+    fn deliver(&self, line: &str) -> bool {
+        self.0.lock().unwrap().push(line.to_string());
+        true
+    }
+}
+
+#[derive(Clone, Default)]
+struct World {
+    log: Arc<Mutex<Vec<String>>>,
+    /// How far in Dec each solve finds the mount from the target, in turn (the last repeats); `None` in it does not solve.
+    offsets: Arc<Mutex<Vec<Option<f64>>>>,
+    /// The mount's code for a goto (0 accepts).
+    refuse: i64,
+    /// The slew does not end by itself.
+    hangs: Arc<AtomicBool>,
+    stacking: bool,
+}
+
+/// Opposite the Sun, so it is never near it whenever the tests run.
+fn far() -> (f64, f64) {
+    let (ra, dec) = crate::sun::position(unix_now());
+    ((ra + 180.0).rem_euclid(360.0) / 15.0, -dec)
+}
+
+impl World {
+    fn solving(offsets: &[Option<f64>]) -> World {
+        World { offsets: Arc::new(Mutex::new(offsets.to_vec())), ..World::default() }
+    }
+
+    fn daemon(&self, name: &str) -> PathBuf {
+        let sock = std::env::temp_dir().join(format!("fs-goto-{name}-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let listener = UnixListener::bind(&sock).unwrap();
+        let w = self.clone();
+        std::thread::spawn(move || {
+            for c in listener.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&c).read_line(&mut line).unwrap();
+                let q: Value = serde_json::from_str(&line).unwrap();
+                let m = q["method"].as_str().unwrap().to_string();
+                if m != "get_stack_state" {
+                    w.log.lock().unwrap().push(m.clone());
+                }
+                let r = match m.as_str() {
+                    "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
+                    "save_frame" => json!({"code": 0, "result": {"exposure_ms": 500}}),
+                    "solve_frame" => {
+                        let mut o = w.offsets.lock().unwrap();
+                        let off = if o.len() > 1 { o.remove(0) } else { o[0] };
+                        match off {
+                            Some(off) => json!({"code": 0, "result": {"ra": q["params"]["ra"], "dec": q["params"]["dec"].as_f64().unwrap() + off}}),
+                            None => json!({"code": 251, "error": "solve failed"}),
+                        }
+                    }
+                    _ => json!({"code": 0, "result": 0, "events": []}),
+                };
+                writeln!(&c, "{r}").unwrap();
+            }
+        });
+        sock
+    }
+
+    fn mount(&self) -> Mount {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mount = Mount(listener.local_addr().unwrap());
+        let w = self.clone();
+        std::thread::spawn(move || {
+            for c in listener.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&c).read_line(&mut line).unwrap();
+                let q: Value = serde_json::from_str(line.trim()).unwrap();
+                let m = q["method"].as_str().unwrap().to_string();
+                if m != "scope_is_moving" {
+                    w.log.lock().unwrap().push(m.clone());
+                }
+                let (code, result) = match m.as_str() {
+                    "scope_goto" => (w.refuse, json!(0)),
+                    "scope_is_moving" => (0, json!(if w.hangs.load(Ordering::SeqCst) { "ScopeGoto" } else { "none" })),
+                    "scope_abort_slew" => {
+                        w.hangs.store(false, Ordering::SeqCst);
+                        (0, json!(0))
+                    }
+                    _ => (0, json!(0)),
+                };
+                // an event first: the reply is picked by id
+                write!(&c, "{{\"Event\":\"ScopeGoto\"}}\r\n{}\r\n", json!({"id": q["id"], "code": code, "result": result})).unwrap();
+            }
+        });
+        mount
+    }
+
+    fn log(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+
+    fn count(&self, method: &str) -> usize {
+        self.log().iter().filter(|m| *m == method).count()
+    }
+}
+
+struct Rig {
+    world: World,
+    view: PathBuf,
+    stack: PathBuf,
+    mount: Mount,
+    hub: Arc<Hub>,
+    lines: Arc<Lines>,
+}
+
+fn rig(world: World, name: &str) -> Rig {
+    let (view, stack, mount) = (world.daemon(&format!("{name}-v")), world.daemon(&format!("{name}-s")), world.mount());
+    let hub = Arc::new(Hub::default());
+    let lines = Arc::new(Lines(Mutex::new(Vec::new())));
+    let weak: std::sync::Weak<Lines> = Arc::downgrade(&lines);
+    hub.add(weak);
+    Rig { world, view, stack, mount, hub, lines }
+}
+
+fn goto_to(ra: f64, dec: f64) -> Value {
+    json!({"id": 7, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [ra, dec], "target_name": "T"}})
+}
+
+impl Rig {
+    fn begin(&self, request: &Value) -> Option<Value> {
+        begin(request, &self.view, &self.stack, self.mount, &self.hub).map(|l| serde_json::from_str(&l[0]).unwrap())
+    }
+
+    fn go(&self) -> Value {
+        let (ra, dec) = far();
+        self.begin(&goto_to(ra, dec)).unwrap()
+    }
+
+    fn settle(&self) {
+        let t = Instant::now();
+        while self.hub.initialising.load(Ordering::SeqCst) {
+            assert!(t.elapsed() < Duration::from_secs(20), "the goto never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // the end is told just after the job lets go
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    fn until_slewing(&self) {
+        let t = Instant::now();
+        while self.world.count("scope_goto") == 0 {
+            assert!(t.elapsed() < Duration::from_secs(20), "no slew");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The last overall `AutoGoto` event.
+    fn end(&self) -> Value {
+        let lines = self.lines.0.lock().unwrap();
+        lines.iter().rev().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "AutoGoto" && e["page"].is_null()).unwrap()
+    }
+}
+
+#[test]
+fn a_goto_slews_then_centres() {
+    let r = rig(World::solving(&[Some(0.5), Some(0.02)]), "centre");
+    assert_eq!(r.go()["code"], 0);
+    r.settle();
+    assert_eq!(r.world.log(), ["iscope_start_view", "scope_goto", "save_frame", "solve_frame", "scope_sync", "scope_goto", "save_frame", "solve_frame"]);
+    let end = r.end();
+    assert_eq!((end["state"].clone(), end["count"].clone()), (json!("complete"), json!(2)), "{end}");
+}
+
+#[test]
+fn three_corrections_and_no_more() {
+    let r = rig(World::solving(&[Some(0.5)]), "three");
+    r.go();
+    r.settle();
+    assert_eq!((r.world.count("scope_goto"), r.world.count("scope_sync")), (4, 3));
+    assert_eq!((r.end()["state"].clone(), r.end()["code"].clone()), (json!("fail"), json!(251)));
+}
+
+#[test]
+fn a_target_near_the_sun_moves_nothing() {
+    let r = rig(World::solving(&[Some(0.0)]), "sun");
+    let (ra, dec) = crate::sun::position(unix_now());
+    assert_eq!(r.begin(&goto_to(ra / 15.0, dec)).unwrap()["code"], 207);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(r.world.log(), Vec::<String>::new());
+}
+
+#[test]
+fn without_a_solve_the_slew_stands_and_the_app_is_told() {
+    let r = rig(World::solving(&[None]), "nosolve");
+    r.go();
+    r.settle();
+    assert_eq!(r.world.log(), ["iscope_start_view", "scope_goto", "save_frame", "solve_frame"], "no sync, no stop of the view");
+    assert_eq!((r.end()["state"].clone(), r.end()["code"].clone()), (json!("fail"), json!(251)));
+}
+
+#[test]
+fn a_wrong_solve_is_not_synced() {
+    let r = rig(World::solving(&[Some(20.0)]), "wrong");
+    r.go();
+    r.settle();
+    assert_eq!(r.world.count("scope_sync"), 0);
+    assert_eq!(r.end()["state"], "fail");
+}
+
+#[test]
+fn stop_aborts_the_slew_and_nothing_follows() {
+    let world = World::solving(&[Some(0.5)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "stop");
+    r.go();
+    r.until_slewing();
+    let stopped = stop(&json!({"id": 8, "method": "iscope_stop_view", "params": {"stage": "AutoGoto"}}), r.mount, &r.hub).expect("answered here");
+    assert_eq!(serde_json::from_str::<Value>(&stopped[0]).unwrap()["code"], 0);
+    r.settle();
+    assert_eq!((r.world.count("scope_abort_slew"), r.world.count("scope_goto"), r.world.count("iscope_stop_view")), (1, 1, 0));
+    assert_eq!(r.end()["state"], "cancel");
+}
+
+#[test]
+fn a_stop_of_the_whole_view_aborts_and_is_left_to_the_view() {
+    let world = World::solving(&[Some(0.5)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "stopall");
+    r.go();
+    r.until_slewing();
+    assert!(stop(&json!({"id": 8, "method": "iscope_stop_view"}), r.mount, &r.hub).is_none());
+    r.settle();
+    assert_eq!((r.world.count("scope_abort_slew"), r.world.count("scope_goto")), (1, 1));
+}
+
+#[test]
+fn a_park_or_abort_from_the_app_ends_the_goto() {
+    for method in ["scope_park", "scope_abort_slew"] {
+        let world = World::solving(&[Some(0.5)]);
+        world.hangs.store(true, Ordering::SeqCst);
+        let r = rig(world, method);
+        r.go();
+        r.until_slewing();
+        interrupted(&r.hub, &json!({"id": 9, "method": method}).to_string());
+        r.settle();
+        assert_eq!((r.world.count("scope_goto"), r.world.count("scope_abort_slew")), (1, 0), "the mount is the app's: {method}");
+        assert_eq!(r.end()["state"], "cancel");
+    }
+}
+
+#[test]
+fn a_second_goto_is_busy_and_so_is_one_over_a_stack() {
+    let world = World::solving(&[Some(0.0)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "busy");
+    r.go();
+    r.until_slewing();
+    assert_eq!(r.go()["code"], 203);
+    r.world.hangs.store(false, Ordering::SeqCst);
+    r.settle();
+    assert_eq!(r.end()["state"], "complete");
+    let stacking = rig(World { stacking: true, ..World::solving(&[Some(0.0)]) }, "stacking");
+    assert_eq!(stacking.go()["code"], 203);
+    assert_eq!(stacking.world.log(), Vec::<String>::new());
+}
+
+#[test]
+fn a_start_without_a_target_is_not_a_goto() {
+    let r = rig(World::solving(&[Some(0.0)]), "none");
+    assert!(r.begin(&goto_to(-1.0, -1.0)).is_none());
+    assert!(r.begin(&json!({"id": 1, "method": "iscope_start_view", "params": {"mode": "star"}})).is_none());
+}
+
+#[test]
+fn a_refused_slew_reports_the_guiders_code() {
+    let r = rig(World { refuse: 270, ..World::solving(&[Some(0.0)]) }, "below");
+    r.go();
+    r.settle();
+    assert_eq!((r.end()["state"].clone(), r.end()["code"].clone()), (json!("fail"), json!(270)));
+}
+
+#[test]
+fn a_view_stop_the_job_sees_first_still_aborts_the_slew() {
+    let world = World::solving(&[Some(0.5)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "stopfirst");
+    r.go();
+    r.until_slewing();
+    // the front counts the stop before it asks for the goto to end, and its own stops of the view (before a stack or dark) only count
+    r.hub.view_stopped();
+    r.settle();
+    assert_eq!((r.world.count("scope_abort_slew"), r.world.count("scope_goto")), (1, 1));
+}

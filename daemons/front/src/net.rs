@@ -17,6 +17,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+/// The guider daemon's own port, for a goto's slews.
+const GUIDER: crate::mount::Mount = crate::mount::Mount(SocketAddr::V4(std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 4400)));
+
 /// The longest line either side may send, without its CRLF: the largest `rpc1:` record (a 2,097,204-byte decoded record
 /// in base64). A longer line closes the connection.
 pub const MAX_LINE: usize = 5 + 4 * 2_097_204_usize.div_ceil(3);
@@ -318,10 +321,10 @@ impl Shared {
                     crate::initialise::begin(request, stack, &job.2, stock, &self.hub)
                 }
                 (false, [(view, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_view") => {
-                    self.dispatch.handover().and_then(|c| crate::initialise::start_view(request, &c.stack, view, stock, &self.hub))
+                    self.dispatch.handover().and_then(|c| crate::goto::begin(request, view, &c.stack, GUIDER, &self.hub).or_else(|| crate::initialise::start_view(request, &c.stack, view, stock, &self.hub)))
                 }
                 (false, [(view, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view") => {
-                    self.dispatch.handover().and_then(|c| crate::initialise::stop(request, &c.stack, view, &self.hub))
+                    self.dispatch.handover().and_then(|c| crate::goto::stop(request, GUIDER, &self.hub).or_else(|| crate::initialise::stop(request, &c.stack, view, &self.hub)))
                 }
                 (false, [(_, request)], _) => self.dispatch.handover().and_then(|c| {
                     let method = request.get("method").and_then(|m| m.as_str())?;
@@ -484,7 +487,10 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                         r.record(shared.client_no, true, l);
                     }
                 }
-                if !up.iter().all(|l| shared.run(shared.dispatch.request(l))) {
+                if !up.iter().all(|l| {
+                    crate::goto::interrupted(&shared.hub, l);
+                    shared.run(shared.dispatch.request(l))
+                }) {
                     break;
                 }
             }
