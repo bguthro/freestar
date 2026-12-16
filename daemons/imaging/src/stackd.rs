@@ -329,11 +329,6 @@ impl StackService {
             s.target = target.clone();
             s.working = true;
             s.started = Some(Instant::now());
-            let ev = json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "frame_errcode": 0, "stacked_frame": s.live.stacked(),
-                            "dropped_frame": s.live.dropped(), "can_annotate": false});
-            if cont.is_none() {
-                s.events.push(ev);
-            }
         }
         let sub_dir = self.album.join("MyWorks").join(format!("{target}_sub"));
         let (shared, solve) = (self.shared.clone(), self.solve.clone());
@@ -346,7 +341,7 @@ impl StackService {
         let handle = std::thread::spawn(move || {
             let mut done_frames = 0u32;
             while !flag.load(Ordering::SeqCst) {
-                if cont.is_some() {
+                {
                     // the app's countdown to the frame is these (stock's, seen on a stock boot)
                     let mut s = shared.lock().unwrap();
                     s.events.push(json!({"Event": "Exposure", "state": "working", "lapse_ms": 0, "exp_ms": exposure_ms as f64, "port": 4700, "route": ["View", "Stack"]}));
@@ -379,13 +374,15 @@ impl StackService {
                 }
                 metrics.capture(waited.elapsed());
                 drop(capture_span);
-                if cont.is_some() {
+                {
                     let mut s = shared.lock().unwrap();
                     s.events.push(json!({"Event": "Exposure", "page": "stack", "state": "downloading"}));
                     s.events.push(json!({"Event": "Exposure", "page": "stack", "state": "complete"}));
                     s.events.push(json!({"Event": "Exposure", "state": "complete", "lapse_ms": waited.elapsed().as_millis() as u64, "exp_ms": exposure_ms as f64, "port": 4700,
                         "route": ["View", "Stack"]}));
-                    s.events.push(json!({"Event": "Stack", "state": "working", "cont_capt_frame": done_frames + 1, "route": ["View"]}));
+                    if cont.is_some() {
+                        s.events.push(json!({"Event": "Stack", "state": "working", "cont_capt_frame": done_frames + 1, "route": ["View"]}));
+                    }
                 }
                 if soc_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
                     soc_read = Some(Instant::now());
@@ -453,21 +450,22 @@ impl StackService {
                     Some(r) => metrics.dropped(r, solve_time),
                 }
                 let ev = json!({"Event": "Stack", "state": state, "lapse_ms": s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
-                    "frame_errcode": 0, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
-                    "dropped_reason": dropped_reason});
+                    "frame_errcode": if dropped_reason.is_some() { 263 } else { 0 }, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(),
+                    "can_annotate": s.live.stacked() > 0, "dropped_reason": dropped_reason, "route": ["View"]});
                 if cont.is_none() {
                     s.events.push(ev);
                 }
+                // every stack: a frame_complete per frame
+                done_frames += 1;
+                let mut ev = json!({"Event": "Stack", "state": "frame_complete", "frame_type": "light", "stacked_frame": s.live.stacked(),
+                    "dropped_frame": s.live.dropped(), "total_frame": done_frames, "route": ["View"]});
+                if dropped_reason.is_some() {
+                    ev["error"] = json!("stack error, too few stars");
+                    ev["code"] = json!(263);
+                }
+                s.events.push(ev);
                 if let Some(n) = cont {
-                    // Stock's continuous capture: a frame_complete per frame, and the run ends after the nth.
-                    done_frames += 1;
-                    let mut ev = json!({"Event": "Stack", "state": "frame_complete", "frame_type": "light", "stacked_frame": s.live.stacked(),
-                        "dropped_frame": s.live.dropped(), "total_frame": done_frames, "route": ["View"]});
-                    if dropped_reason.is_some() {
-                        ev["error"] = json!("stack error, too few stars");
-                        ev["code"] = json!(263);
-                    }
-                    s.events.push(ev);
+                    // the continuous capture ends after the nth
                     if done_frames >= n {
                         let end = if s.live.stacked() == 0 {
                             json!({"Event": "Stack", "state": "fail", "error": "stack error, too few stars", "code": 263, "cont_capt_frame": done_frames, "route": ["View"]})
@@ -490,7 +488,12 @@ impl StackService {
                 json!({"Event": "Stack", "state": "start"}),
             ]);
         }
-        Ok(vec![json!({"Event": "Stack", "state": "working", "lapse_ms": 0})])
+        let s = self.shared.lock().unwrap();
+        Ok(vec![
+            json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "frame_errcode": -1, "stacked_frame": s.live.stacked(),
+                "dropped_frame": s.live.dropped(), "can_annotate": false, "route": ["View"]}),
+            json!({"Event": "Stack", "state": "start"}),
+        ])
     }
 
     fn stop(&self) -> Vec<Value> {
@@ -514,13 +517,20 @@ impl StackService {
         let jpg = self.save().ok();
         let s = self.shared.lock().unwrap();
         let mut ev = json!({"Event": "Stack", "state": "cancel", "lapse_ms": s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
-            "frame_errcode": 0, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0});
+            "frame_errcode": -1, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
+            "route": ["View"]});
         if let Some(name) = jpg {
             ev["file_name"] = json!(name);
         }
         drop(s);
-        self.shared.lock().unwrap().events.push(ev.clone());
-        vec![ev]
+        // the frame in flight is reported as interrupted, then the stack as cancelled, as stock does
+        let ended = vec![
+            json!({"Event": "Exposure", "page": "stack", "state": "fail", "error": "interrupt", "code": 514}),
+            json!({"Event": "Exposure", "state": "cancel", "port": 4700, "route": ["View", "Stack"]}),
+            ev,
+        ];
+        self.shared.lock().unwrap().events.extend(ended.iter().cloned());
+        ended
     }
 
     /// Writes the stack so far as `MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`; the name, relative to the album.

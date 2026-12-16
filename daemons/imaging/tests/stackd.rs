@@ -902,3 +902,30 @@ fn auto_focus_events_carry_the_route_the_front_asks_for() {
         assert!(end["lapse_ms"].as_u64().is_some(), "{end}");
     }
 }
+
+#[test]
+fn a_normal_stack_sends_the_events_stocks_record_button_shows() {
+    // Recorded on stock 2026-12-15: working (with route) and start; per frame the Exposure events and frame_complete; on stop
+    // Exposure fail 514 and cancel, then Stack cancel.
+    let svc = StackService::new(album("normal-events"), camera(), Box::new(|_, _| Err("no_match")));
+    let r = svc.call("iscope_start_stack", &json!({"restart": true, "exposure_ms": 10}), 1);
+    let mut all: Vec<serde_json::Value> = r["events"].as_array().unwrap().clone();
+    assert_eq!((all[0]["state"].clone(), all[0]["route"].clone(), all[0]["frame_errcode"].clone()), (json!("working"), json!(["View"]), json!(-1)), "{all:?}");
+    assert_eq!((all[1]["Event"].clone(), all[1]["state"].clone()), (json!("Stack"), json!("start")));
+    let t = Instant::now();
+    while all.iter().filter(|e| e["state"] == "frame_complete").count() < 2 {
+        assert!(t.elapsed() < Duration::from_secs(60), "{all:?}");
+        std::thread::sleep(Duration::from_millis(20));
+        all.extend(svc.call("poll_events", &json!({}), 2)["result"].as_array().unwrap().clone());
+    }
+    assert!(all.iter().any(|e| e["Event"] == "Exposure" && e["page"] == "stack" && e["state"] == "start" && e["exp_us"] == 10000), "{all:?}");
+    let frame = all.iter().find(|e| e["state"] == "frame_complete").unwrap();
+    assert_eq!((frame["total_frame"].clone(), frame["code"].clone(), frame["route"].clone()), (json!(1), json!(263), json!(["View"])));
+    assert_eq!(all.iter().filter(|e| e["Event"] == "Stack" && e["state"] == "working" && e["lapse_ms"] == 0).count(), 1, "the start is told once");
+    let stop = svc.call("iscope_stop_stack", &json!({}), 3);
+    assert_eq!(stop["code"], 0);
+    let after: Vec<serde_json::Value> = svc.call("poll_events", &json!({}), 4)["result"].as_array().unwrap().clone();
+    let tail: Vec<(String, String)> = after.iter().rev().take(3).rev().map(|e| (e["Event"].as_str().unwrap().into(), e["state"].as_str().unwrap().into())).collect();
+    assert_eq!(tail, vec![("Exposure".into(), "fail".into()), ("Exposure".into(), "cancel".into()), ("Stack".into(), "cancel".into())], "{after:?}");
+    assert_eq!(after.last().unwrap()["route"], json!(["View"]));
+}

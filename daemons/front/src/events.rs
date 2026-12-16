@@ -107,7 +107,7 @@ const RESTART_TIMEOUT: Duration = Duration::from_secs(40);
 /// daemon hands the new view's first events back in the reply, not in its queue. One restart at a time. Ends when the view started,
 /// when it is found already running (203: someone else started it), after `RESTART_TRIES` refusals, or when a client stopped the view
 /// since it began: a start that was in flight then is stopped again and its events are not sent.
-fn restart_view(view: PathBuf, hub: Arc<Hub>) {
+pub(crate) fn restart_view(view: PathBuf, hub: Arc<Hub>) {
     if hub.restarting.swap(true, Ordering::SeqCst) {
         return;
     }

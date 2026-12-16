@@ -7,6 +7,7 @@ use std::net::TcpListener;
 use std::os::unix::net::UnixListener;
 use std::sync::atomic::AtomicUsize;
 use std::sync::Mutex;
+use std::time::Instant;
 
 #[derive(Clone, Default)]
 struct World {
@@ -50,7 +51,8 @@ impl World {
                     w.log.lock().unwrap().push(format!("{m}{extra}"));
                 }
                 let r = match m.as_str() {
-                    "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
+                    "prepare_stack" if !w.continuous => json!({"code": 103, "error": "method not found"}),
+                    "prepare_stack" => json!({"code": 0, "result": {"continuous": true, "dark": w.dark}}),
                     "poll_events" => json!({"code": 0, "result": std::mem::take(&mut *w.queued.lock().unwrap())}),
                     "get_job_state" => json!({"code": 0, "result": {"working": w.job_hangs && !w.log.lock().unwrap().iter().any(|l| l == "stop_create_dark")}}),
                     "start_create_dark" if !w.dark_fails => {
@@ -140,7 +142,7 @@ fn run(w: &World, name: &str) -> (Arc<Hub>, Arc<Lines>, Vec<String>) {
 }
 
 #[test]
-fn a_capture_that_is_not_continuous_is_left_to_the_ordinary_path() {
+fn a_daemon_that_cannot_say_is_left_to_the_ordinary_path() {
     let w = World { continuous: false, ..World::new() };
     let (sock, addr) = w.start("single");
     let (hub, _lines) = hub();
@@ -263,4 +265,37 @@ fn the_dark_is_announced_before_the_wheel_closes_as_stock_does() {
     let e: Value = serde_json::from_str(&line).unwrap();
     assert_eq!((e["state"].clone(), e["percent"].as_f64(), e["route"].clone()), (json!("working"), Some(0.0), json!(["View"])));
     assert!(!log.iter().any(|l| l.starts_with("wheel")), "{log:?}");
+}
+
+fn stop_request(stage: Option<&str>) -> Value {
+    match stage {
+        Some(stage) => json!({"id": 9, "method": "iscope_stop_view", "params": {"stage": stage}}),
+        None => json!({"id": 9, "method": "iscope_stop_view"}),
+    }
+}
+
+#[test]
+fn a_stop_of_the_stack_stage_stops_the_stack_and_brings_the_view_back() {
+    // Seen with the app (release 455): the stop went to the view daemon only, and the stack ran on for minutes.
+    let w = World::new();
+    let (sock, _) = w.start("stopstage");
+    let (hub, _lines) = hub();
+    let reply = stop(&stop_request(Some("Stack")), &sock, &sock, &hub).expect("handled");
+    let v: Value = serde_json::from_str(&reply[0]).unwrap();
+    assert_eq!((v["code"].clone(), v["id"].clone(), v["method"].clone()), (json!(0), json!(9), json!("iscope_stop_view")));
+    let t = Instant::now();
+    while !w.log().iter().any(|l| l == "iscope_start_view") {
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", w.log());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(w.log(), vec!["iscope_stop_stack", "iscope_start_view"]);
+}
+
+#[test]
+fn a_stop_of_the_whole_view_stops_the_stack_too_and_goes_on_to_the_view() {
+    let w = World::new();
+    let (sock, _) = w.start("stopall");
+    let (hub, _lines) = hub();
+    assert!(stop(&stop_request(None), &sock, &sock, &hub).is_none(), "the ordinary path stops the view");
+    assert_eq!(w.log(), vec!["iscope_stop_stack"]);
 }

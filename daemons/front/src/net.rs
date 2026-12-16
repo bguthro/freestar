@@ -317,6 +317,9 @@ impl Shared {
                 (false, [(stack, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_stack") => {
                     crate::initialise::begin(request, stack, &job.2, stock, &self.hub)
                 }
+                (false, [(view, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view") => {
+                    self.dispatch.handover().and_then(|c| crate::initialise::stop(request, &c.stack, view, &self.hub))
+                }
                 _ => None,
             };
             let lines = initialised.unwrap_or_else(|| crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some()));

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What stock does before the frames of a continuous capture (design `2026-12-15-stack-initialise-design.md`). The wheel is
+//! What stock does before the frames of a stack, and when one is stopped (design `2026-12-15-stack-initialise-design.md`). The wheel is
 //! stock's and the camera jobs are the stack daemon's, and only the front reaches both, so it runs the sequence.
 use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
-use crate::events::{relay, Hub};
+use crate::events::{relay, restart_view, Hub};
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -157,15 +157,14 @@ impl Sequence {
     }
 }
 
-/// For a continuous capture: answer at once, as stock does, and run the steps and the stack on a thread of their own.
-/// `None` leaves the request to the ordinary path (not continuous, or the stack daemon cannot say).
+/// For a stack start: answer at once, as stock does, and run the steps and the stack on a thread of their own.
+/// `None` leaves the request to the ordinary path (the stack daemon cannot say).
 pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)], stock: SocketAddr, hub: &Arc<Hub>) -> Option<Vec<String>> {
     let params = request.get("params").cloned().unwrap_or(Value::Null);
     let asked = call(stack, "prepare_stack", &params, CALL_TIMEOUT).ok()?;
-    if asked["result"]["continuous"] != true {
-        return None;
-    }
-    let dark_needed = asked["result"]["dark"] != true && params["use_dark"] != false;
+    // every stack starts with stock's steps; a daemon that cannot say keeps the ordinary path
+    let has_dark = asked["result"]["dark"].as_bool()?;
+    let dark_needed = !has_dark && params["use_dark"] != false;
     if hub.initialising.swap(true, Ordering::SeqCst) {
         let busy = json!({"code": 203, "error": "stack is already running"});
         return Some(vec![reply_parts(request, &Ok(busy)).0]);
@@ -183,6 +182,19 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
         hub.initialising.store(false, Ordering::SeqCst);
         return None;
     }
+    Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
+}
+
+/// The app's `iscope_stop_view` ends the stack too (it is routed to the view daemon only, and the stack daemon ran on).
+/// With `stage` `Stack` the view goes on, as stock's does: it is answered here and started again. `None` leaves the request
+/// to the ordinary path, which stops the view.
+pub(crate) fn stop(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -> Option<Vec<String>> {
+    // silent: the events come through the pump, and a stack that is not running has none
+    let _ = call(stack, "iscope_stop_stack", &json!({}), START_TIMEOUT);
+    if request["params"]["stage"] != "Stack" {
+        return None;
+    }
+    restart_view(view.to_path_buf(), hub.clone());
     Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
 }
 

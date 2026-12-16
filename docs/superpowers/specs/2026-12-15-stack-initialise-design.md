@@ -77,3 +77,8 @@ build reads the field values from the stock `AutoFocus` events it already mirror
 Host: a fake stock and fake stackd sockets in `daemons/front` (the `events.rs` style): no master gives wheel close, dark, wheel
 open, focus, stack in order; a master gives no dark; a dark failure reopens the wheel and the stack goes on; a stop mid-dark
 reopens the wheel. On the unit: a continuous capture indoors, wheel position read before, during and after.
+
+## Every stack, and the stop (2026-12-15, after the app's record button)
+
+Recorded on stock: the Live tab's record button is `iscope_start_stack {"restart": true}` with the same opening steps as a continuous capture, then per frame the `Exposure` events and `Stack` `frame_complete`; its stop is `iscope_stop_view {"stage": "Stack"}`, after which the live view goes on. So the opening steps and the per-frame events apply to every stack, and the front ends the stack on any `iscope_stop_view` (restarting the view for stage `Stack`). Before this, the stop reached only the view daemon and the stack ran on, holding the camera.
+
