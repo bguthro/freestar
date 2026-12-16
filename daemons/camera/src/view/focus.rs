@@ -11,6 +11,9 @@ const FINE_SPAN: i64 = 80;
 const OVERSHOOT: i64 = 80;
 /// The best picture must beat the worst by this much, or there is nothing to focus on.
 const DISTINCT: f64 = 1.15;
+/// The pictures trail the focuser (the motor, then frames already on the way): this long after a move, plus 1.5 ms a step,
+/// before one counts. Measured on the unit: with about 0.3 s the sweep stopped 40 steps short.
+const SETTLE_MS: u64 = 800;
 
 /// Moves the focuser. The unit's asks the stock imager, as the app's manual focus does.
 pub trait Focuser: Send + Sync {
@@ -61,8 +64,8 @@ pub struct Autofocus {
     origin: i64,
     at: i64,
     queue: VecDeque<(i64, Then)>,
-    /// Pictures still to pass while the focuser moves and a fresh frame arrives.
-    wait: u32,
+    /// When a picture first shows the focuser where it was last sent.
+    ready_ms: u64,
     measuring: bool,
     points: Vec<(i64, f64)>,
     stage: u8,
@@ -72,7 +75,7 @@ pub struct Autofocus {
 impl Autofocus {
     pub fn new(origin: i64) -> Autofocus {
         let queue = (0..=(TRAVEL.1 - TRAVEL.0) / COARSE).map(|i| (TRAVEL.1 - i * COARSE, Then::Measure)).collect();
-        Autofocus { origin, at: origin, queue, wait: 0, measuring: false, points: vec![], stage: 0, end: None }
+        Autofocus { origin, at: origin, queue, ready_ms: 0, measuring: false, points: vec![], stage: 0, end: None }
     }
 
     pub fn origin(&self) -> i64 {
@@ -83,11 +86,10 @@ impl Autofocus {
         &self.points
     }
 
-    /// Takes the sharpness of the latest picture.
-    pub fn step(&mut self, sharpness: f64) -> Turn {
+    /// Takes the sharpness of the latest picture, made at `now_ms` (any clock that only goes forward).
+    pub fn step(&mut self, sharpness: f64, now_ms: u64) -> Turn {
         let mut turn = Turn::default();
-        if self.wait > 0 {
-            self.wait -= 1;
+        if now_ms < self.ready_ms {
             return turn;
         }
         if std::mem::take(&mut self.measuring) {
@@ -99,8 +101,7 @@ impl Autofocus {
         }
         match self.queue.pop_front() {
             Some((position, then)) => {
-                // two pictures for a fresh frame, and more while the motor runs
-                self.wait = 2 + ((position - self.at).unsigned_abs() * 3 / 200) as u32;
+                self.ready_ms = now_ms + SETTLE_MS + (position - self.at).unsigned_abs() * 3 / 2;
                 self.measuring = matches!(then, Then::Measure);
                 self.at = position;
                 turn.go = Some(position);
@@ -168,16 +169,19 @@ mod tests {
         assert!((a - b).abs() / a < 0.1, "{a} {b}");
     }
 
-    /// Drives the sweep on a scene whose contrast peaks at `peak`; returns the moves made and how it ended.
-    fn run(origin: i64, contrast: impl Fn(i64) -> f64) -> (Vec<i64>, Result<i64, &'static str>, usize) {
+    /// Drives the sweep on a scene whose contrast peaks at `peak`, ten pictures a second, each showing where the focuser was
+    /// `lag_ms` before it; returns the moves made and how it ended.
+    fn run(origin: i64, lag_ms: u64, contrast: impl Fn(i64) -> f64) -> (Vec<i64>, Result<i64, &'static str>, usize) {
         let mut af = Autofocus::new(origin);
-        let (mut at, mut moves, mut points) = (origin, vec![], 0);
-        for _ in 0..2000 {
-            let turn = af.step(contrast(at));
+        let (mut history, mut moves, mut points) = (vec![(0, origin)], vec![], 0);
+        for picture in 0..2000u64 {
+            let now = picture * 100;
+            let seen = history.iter().rev().find(|h| h.0 + lag_ms <= now).map_or(origin, |h| h.1);
+            let turn = af.step(contrast(seen), now);
             points += usize::from(turn.point.is_some());
             if let Some(p) = turn.go {
                 assert!((TRAVEL.0..=TRAVEL.1).contains(&p) || p == origin, "{p}");
-                at = p;
+                history.push((now, p));
                 moves.push(p);
             }
             if let Some(end) = turn.end {
@@ -190,7 +194,7 @@ mod tests {
     #[test]
     fn finds_the_peak_and_arrives_from_above() {
         for peak in [1340, 1563, 1923, 2570] {
-            let (moves, end, points) = run(1298, |p| 100.0 + 5000.0 / (1.0 + ((p - peak) as f64 / 60.0).powi(2)));
+            let (moves, end, points) = run(1298, 0, |p| 100.0 + 5000.0 / (1.0 + ((p - peak) as f64 / 60.0).powi(2)));
             let best = end.unwrap();
             assert!((best - peak).abs() <= 20, "peak {peak}: {best}");
             assert_eq!(moves.last(), Some(&best));
@@ -200,8 +204,15 @@ mod tests {
     }
 
     #[test]
+    fn pictures_that_trail_the_focuser_do_not_pull_the_result_short() {
+        // Seen on the unit: the pictures trail a move by several frames, and the sweep stopped 40 steps short of the peak.
+        let (_, end, _) = run(1563, 600, |p| 3.0 + 100.0 / (1.0 + ((p - 1920) as f64 / 30.0).powi(2)));
+        assert!((end.unwrap() - 1920).abs() <= 20, "{end:?}");
+    }
+
+    #[test]
     fn a_scene_with_nothing_to_focus_on_goes_back_where_it_was() {
-        let (moves, end, _) = run(1700, |p| 100.0 + (p % 3) as f64);
+        let (moves, end, _) = run(1700, 0, |p| 100.0 + (p % 3) as f64);
         assert!(end.is_err());
         assert_eq!(moves.last(), Some(&1700));
     }

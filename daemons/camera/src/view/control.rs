@@ -254,8 +254,9 @@ impl Worker {
             }
             FOCUS_STOPPING => finish(running, "cancel", None),
             _ => {
-                let Some((af, _)) = running.as_mut() else { return };
-                let turn = af.step(sharpness(&picture.i420[..(picture.width * picture.height) as usize], picture.width as usize, picture.height as usize));
+                let Some((af, began)) = running.as_mut() else { return };
+                let now = began.elapsed().as_millis() as u64;
+                let turn = af.step(sharpness(&picture.i420[..(picture.width * picture.height) as usize], picture.width as usize, picture.height as usize), now);
                 if turn.point.is_some() {
                     self.pending.lock().unwrap().push(focus_event("working", json!({"result": curve_of(af.points())})));
                 }
