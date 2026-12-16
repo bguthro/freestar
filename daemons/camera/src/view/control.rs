@@ -4,7 +4,9 @@
 //! The frame source is a closure that opens the camera stream, so tests run on a fake. A running view has one thread that
 //! reads frames, turns them to stock's orientation and broadcasts them.
 
-use super::encode::{i420_len, EncodeError, Encoder};
+use super::colour::{balance, develop, Picture};
+use super::encode::{EncodeError, Encoder};
+use super::expose::AutoExposure;
 use super::hub::{Frame, Hub};
 use super::state::{View, MODE_SCENERY, MODE_STAR};
 use super::video::VideoHub;
@@ -15,8 +17,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Reads the next frame; an error ends the view.
-pub type Source = Box<dyn FnMut() -> Result<RawFrame, CaptureError> + Send>;
+/// Reads the next frame, first changing the exposure (us) and gain when asked; an error ends the view.
+pub type Source = Box<dyn FnMut(Option<(u64, u32)>) -> Result<RawFrame, CaptureError> + Send>;
 /// Opens the camera stream for a view of the given mode.
 pub type Opener = Box<dyn Fn(&str) -> Result<Source, CaptureError> + Send + Sync>;
 /// Makes an encoder for a picture of the given width and height.
@@ -25,8 +27,10 @@ pub type EncoderFactory = Box<dyn Fn(u32, u32) -> Result<Box<dyn Encoder>, Encod
 /// The scenery stream's size (portrait) and pace.
 const SCENERY: (u32, u32) = (1080, 1920);
 const PICTURE_EVERY: Duration = Duration::from_millis(100);
-/// The scenery exposure until it is automatic.
-const SCENERY_EXP_MS: f64 = 20.0;
+/// The sensor black pedestal in a 16-bit frame (`sensor::BLACK_DEFAULT` x 16).
+const BLACK: u16 = 480;
+/// The exposure (us) and gain a scenery view starts from.
+pub const SCENERY_START: (u64, u32) = (20_000, 28);
 
 pub struct ViewService {
     hub: Arc<Hub>,
@@ -97,7 +101,7 @@ impl ViewService {
         let started = {
             let mut v = self.view.lock().unwrap();
             match mode {
-                MODE_SCENERY => v.start_scenery(self.now_ms(), 0, SCENERY_EXP_MS),
+                MODE_SCENERY => v.start_scenery(self.now_ms(), 0, SCENERY_START.0 as f64 / 1000.0),
                 _ => v.start(self.now_ms()),
             }
         };
@@ -154,44 +158,38 @@ impl Worker {
 
     fn star(&self, mut source: Source, hub: &Hub) {
         while !self.flag.load(Ordering::SeqCst) {
-            let Ok(raw) = source() else { return self.failed() };
+            let Ok(raw) = source(None) else { return self.failed() };
             let turned = rotate_cw(&raw);
             hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data }));
             self.view.lock().unwrap().frame(self.now_ms());
         }
     }
 
-    /// Ten pictures a second from the newest frames. The picture is a moving test pattern until the colour work is in.
+    /// Ten pictures a second from the newest frames.
     fn scenery(&self, mut source: Source, mut encoder: Box<dyn Encoder>) {
-        let (width, height) = SCENERY;
-        let mut picture = vec![128; i420_len(width, height)];
+        let mut picture = Picture::default();
+        let mut white_balance = (1.8, 1.6);
+        let mut exposure = AutoExposure::new(SCENERY_START.0, SCENERY_START.1);
+        let mut change = None;
         let started = Instant::now();
         let mut due = started;
-        let mut n = 0;
         while !self.flag.load(Ordering::SeqCst) {
-            if source().is_err() {
-                return self.failed();
-            }
+            let Ok(raw) = source(change.take()) else { return self.failed() };
             let now = Instant::now();
             if now < due {
                 continue;
             }
             due = (due + PICTURE_EVERY).max(now);
-            test_pattern(n, width as usize, height as usize, &mut picture);
-            n += 1;
-            let Ok(unit) = encoder.encode(&picture, started.elapsed().as_millis() as u64, false) else { return self.failed() };
+            develop(&raw, BLACK, white_balance, &mut picture);
+            white_balance = balance(white_balance, picture.channels);
+            change = exposure.update(picture.mean_luma);
+            if let Some((exposure_us, _)) = change {
+                self.view.lock().unwrap().set_exposure(exposure_us as f64 / 1000.0);
+            }
+            let Ok(unit) = encoder.encode(&picture.i420, started.elapsed().as_millis() as u64, false) else { return self.failed() };
             self.video.publish(unit);
             self.view.lock().unwrap().frame(self.now_ms());
         }
-    }
-}
-
-/// Grey steps from top to bottom with a white bar that crosses them once every ten seconds, in the luma plane.
-fn test_pattern(n: u64, width: usize, height: usize, i420: &mut [u8]) {
-    let bar = (n as usize % 100) * width / 100;
-    for (y, row) in i420[..width * height].chunks_mut(width).enumerate() {
-        row.fill((32 + 24 * (y * 8 / height)) as u8);
-        row[bar..(bar + width / 50).min(width)].fill(235);
     }
 }
 
@@ -232,7 +230,7 @@ mod tests {
     fn fake_open() -> Opener {
         Box::new(|_| {
             let mut n = 0u16;
-            let source: Source = Box::new(move || {
+            let source: Source = Box::new(move |_| {
                 n += 1;
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
@@ -287,6 +285,32 @@ mod tests {
         assert!(rx.recv().is_err(), "the stream's subscribers are closed");
         let state = svc.call("get_view_state", &json!({}), 4)["result"]["View"].clone();
         assert_eq!((state["state"].clone(), state["mode"].clone(), state["RTSP"]["state"].clone()), (json!("cancel"), json!("none"), json!("cancel")));
+    }
+
+    #[test]
+    fn a_dark_scene_lengthens_the_exposure_and_the_state_says_so() {
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        let open: Opener = Box::new(move |_| {
+            let seen = seen.clone();
+            Ok(Box::new(move |set| {
+                seen.lock().unwrap().extend(set);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![BLACK; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            }))
+        });
+        let svc = service(Arc::new(Hub::default()), open);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        let t = Instant::now();
+        while asked.lock().unwrap().is_empty() {
+            assert!(t.elapsed().as_secs() < 30, "the exposure never changed");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let (exposure_us, _) = asked.lock().unwrap()[0];
+        assert!(exposure_us > 20_000, "{exposure_us}");
+        let exp_ms = svc.call("get_view_state", &json!({}), 2)["result"]["View"]["exp_ms"].as_f64().unwrap();
+        assert!(exp_ms > 20.0, "{exp_ms}");
+        svc.shutdown();
     }
 
     #[test]
@@ -354,7 +378,7 @@ mod tests {
     fn a_camera_that_dies_mid_view_fails_the_view_and_the_event_is_polled_once() {
         let open: Opener = Box::new(move |_| {
             let mut left = 2;
-            Ok(Box::new(move || {
+            Ok(Box::new(move |_| {
                 if left == 0 {
                     return Err(CaptureError::NoNode);
                 }

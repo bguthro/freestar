@@ -75,6 +75,14 @@ impl Stream {
         Ok(Stream { reader, exposure_us, gain, black_ok: head["black_ok"] == true })
     }
 
+    /// New exposure and gain for the running stream; they reach the frames a little later.
+    pub fn set(&mut self, exposure_us: u64, gain: u32) -> Result<(), CaptureError> {
+        let line = json!({"cmd": "set", "exposure_us": exposure_us, "gain": gain});
+        writeln!(self.reader.get_mut(), "{line}").map_err(|_| CaptureError::CaptureFailed)?;
+        (self.exposure_us, self.gain) = (exposure_us, gain);
+        Ok(())
+    }
+
     /// The next frame, waiting at most the open's `wait`.
     pub fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
         let size = (SENSOR_WIDTH * SENSOR_HEIGHT) as usize;

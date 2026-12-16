@@ -146,7 +146,9 @@ fn run_stream<D: Device>(
     let _ = out.set_write_timeout(Some(Duration::from_secs(10)));
     if writeln!(out, "{head}").is_ok() {
         let mut bytes = Vec::with_capacity(size);
+        let mut lines = Vec::new();
         while !stop() {
+            apply_settings(&mut dev, out, &mut lines);
             let began = std::time::Instant::now();
             let Ok(frame) = dev.next_frame() else {
                 if let Some(m) = metrics {
@@ -171,6 +173,38 @@ fn run_stream<D: Device>(
         }
     }
     dev.stop();
+}
+
+/// Takes the `set` lines the client has sent since the last frame and changes exposure and gain while streaming. Anything
+/// else is ignored. Never blocks.
+fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut Vec<u8>) {
+    if from.set_nonblocking(true).is_err() {
+        return;
+    }
+    let mut chunk = [0u8; 256];
+    while let Ok(n @ 1..) = from.read(&mut chunk) {
+        pending.extend_from_slice(&chunk[..n]);
+        if pending.len() > MAX_REQUEST as usize {
+            break;
+        }
+    }
+    let _ = from.set_nonblocking(false);
+    while let Some(end) = pending.iter().position(|&b| b == b'\n') {
+        let line: Vec<u8> = pending.drain(..=end).collect();
+        let Ok(v) = serde_json::from_slice::<Value>(&line) else { continue };
+        if v.get("cmd").and_then(Value::as_str) != Some("set") {
+            continue;
+        }
+        let (Some(exposure_us), Ok(gain)) = (number(&v, "exposure_us"), gain_of(&v)) else { continue };
+        if let (Ok(lines), Ok(gain)) = (exposure_lines(exposure_us), check_gain(gain)) {
+            dev.set_black_offset(black_offset_for_gain(gain));
+            let _ = dev.set_controls(lines, gain);
+        }
+    }
+    // a line that never ends is not one of ours
+    if pending.len() > MAX_REQUEST as usize {
+        pending.clear();
+    }
 }
 
 fn reply_failure(out: &mut UnixStream, e: CaptureError) {
@@ -239,6 +273,47 @@ mod tests {
             Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![self.value; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
         }
         fn stop(&mut self) {}
+    }
+
+    #[derive(Clone, Default)]
+    struct Logged(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+    impl Device for Logged {
+        fn set_controls(&mut self, lines: u32, gain: u32) -> Result<(), CaptureError> {
+            self.0.lock().unwrap().push(format!("controls {lines} {gain}"));
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), CaptureError> {
+            self.0.lock().unwrap().push("start".into());
+            Ok(())
+        }
+        fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        }
+        fn stop(&mut self) {}
+    }
+
+    #[test]
+    fn a_set_line_changes_the_controls_without_restarting_and_a_bad_one_is_ignored() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let device = Logged::default();
+        let log = device.0.clone();
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(device.clone()), server, &|| false, None));
+        writeln!(client, r#"{{"cmd":"stream","exposure_us":10000,"gain":0}}"#).unwrap();
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+        let mut head = String::new();
+        reader.read_line(&mut head).unwrap();
+        let mut frame = vec![0u8; (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize];
+        reader.read_exact(&mut frame).unwrap();
+        write!(client, "rubbish\n{{\"cmd\":\"set\",\"exposure_us\":0,\"gain\":1}}\n{{\"cmd\":\"set\",\"exposure_us\":20000,\"gain\":30}}\n").unwrap();
+        let t = std::time::Instant::now();
+        while log.lock().unwrap().len() < 3 {
+            assert!(t.elapsed().as_secs() < 20, "the set line was never applied: {:?}", log.lock().unwrap());
+            reader.read_exact(&mut frame).unwrap();
+        }
+        let (a, b) = (exposure_lines(10_000).unwrap(), exposure_lines(20_000).unwrap());
+        assert_eq!(*log.lock().unwrap(), [format!("controls {a} 0"), "start".into(), format!("controls {b} 30")]);
+        drop((reader, client));
+        service.join().unwrap();
     }
 
     #[test]

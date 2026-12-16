@@ -64,6 +64,11 @@ impl View {
         body
     }
 
+    /// The exposure a working scenery view is using now.
+    pub fn set_exposure(&mut self, exp_ms: f64) {
+        self.exp_ms = exp_ms;
+    }
+
     /// Starts a scenery view at `now_ms`; the events stock sends. `None` when a view is already working.
     pub fn start_scenery(&mut self, now_ms: u64, roi_index: u32, exp_ms: f64) -> Option<Vec<Value>> {
         if self.is_working() {

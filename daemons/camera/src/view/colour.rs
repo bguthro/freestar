@@ -1,0 +1,181 @@
+//! Raw Bayer frame to the stream's picture: portrait 4:2:0 in one pass, full range.
+
+use crate::frame::RawFrame;
+
+/// One developed picture and what exposure and white balance read from it.
+#[derive(Default)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    /// The Y, U and V planes back to back.
+    pub i420: Vec<u8>,
+    pub mean_luma: u8,
+    /// Mean linear red, green and blue above black, before white balance.
+    pub channels: [f32; 3],
+}
+
+/// The display curve: linear light (1024 steps) to 8 bits, sRGB.
+fn curve() -> &'static [u8; 1024] {
+    static CURVE: std::sync::OnceLock<[u8; 1024]> = std::sync::OnceLock::new();
+    CURVE.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let x = i as f32 / 1023.0;
+            let y = if x <= 0.003_130_8 { 12.92 * x } else { 1.055 * x.powf(1.0 / 2.4) - 0.055 };
+            (y * 255.0).round() as u8
+        })
+    })
+}
+
+/// Turns the sensor's frame (landscape, RGGB) 90 degrees clockwise and develops it: output (x, y) is the sensor's
+/// (y, height - 1 - x). Luma has full resolution (every 2x2 window of the mosaic holds one red, two greens and a blue);
+/// colour has one sample per 2x2 block. The work is spread over the cores.
+pub fn develop(frame: &RawFrame, black: u16, white_balance: (f32, f32), out: &mut Picture) {
+    let (sw, sh) = (frame.width as usize, frame.height as usize);
+    let (width, height) = (sh, sw);
+    out.width = width as u32;
+    out.height = height as u32;
+    out.i420.resize(width * height * 3 / 2, 0);
+    let raw = &frame.data[..sw * sh];
+    let black = u32::from(black);
+    // linear values above black, scaled so that white is 1023 (the curve's end) in 16.16 fixed point
+    let scale = 1023.0 * 65536.0 / (65_520 - black) as f32;
+    let (wr, wb) = white_balance;
+    let gain = [(wr * scale) as u64, scale as u64, (wb * scale) as u64];
+    // luma weights of a window's four pixels, for each parity of its top left corner (bit 0: x, bit 1: y)
+    let (r, g, b) = ((0.299 * wr * scale) as u64, (0.2935 * scale) as u64, (0.114 * wb * scale) as u64);
+    let weights = [[r, g, g, b], [g, r, b, g], [g, b, r, g], [b, g, g, r]];
+    let curve = curve();
+    let (luma, chroma) = out.i420.split_at_mut(width * height);
+    let (u_plane, v_plane) = chroma.split_at_mut(width * height / 4);
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let band = (height / 2).div_ceil(cores).max(1) * 2;
+    let sums = std::thread::scope(|scope| {
+        let bands = luma.chunks_mut(band * width).zip(u_plane.chunks_mut(band * width / 4)).zip(v_plane.chunks_mut(band * width / 4));
+        let handles: Vec<_> = bands
+            .enumerate()
+            .map(|(n, ((luma, u), v))| {
+                scope.spawn(move || {
+                    for (i, row) in luma.chunks_mut(width).enumerate() {
+                        // the window's columns; the last one looks back, keeping its parity rules
+                        let x = (n * band + i).min(sw - 2);
+                        for (col, pixel) in row.iter_mut().enumerate() {
+                            let y = (sh - 1 - col).min(sh - 2);
+                            let w = &weights[(x & 1) | ((y & 1) << 1)];
+                            let at = y * sw + x;
+                            let v = [raw[at], raw[at + 1], raw[at + sw], raw[at + sw + 1]];
+                            let sum: u64 = v.iter().zip(w).map(|(&p, &w)| u64::from(u32::from(p).saturating_sub(black)) * w).sum();
+                            *pixel = curve[((sum >> 16) as usize).min(1023)];
+                        }
+                    }
+                    let mut sums = [0u64; 3];
+                    for (i, (u, v)) in u.chunks_mut(width / 2).zip(v.chunks_mut(width / 2)).enumerate() {
+                        let x = n * band + 2 * i;
+                        for (col, (u, v)) in u.iter_mut().zip(v).enumerate() {
+                            let at = (sh - 2 - 2 * col) * sw + x;
+                            let above = |p: u16| u32::from(p).saturating_sub(black);
+                            let red = above(raw[at]);
+                            let green = (above(raw[at + 1]) + above(raw[at + sw])) / 2;
+                            let blue = above(raw[at + sw + 1]);
+                            let linear = [red, green, blue];
+                            sums.iter_mut().zip(linear).for_each(|(s, c)| *s += u64::from(c));
+                            let [r, g, b] = std::array::from_fn(|k| i32::from(curve[((u64::from(linear[k]) * gain[k]) >> 16).min(1023) as usize]));
+                            // full-range BT.601, in 1/256
+                            *u = (((-43 * r - 85 * g + 128 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
+                            *v = (((128 * r - 107 * g - 21 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
+                        }
+                    }
+                    sums
+                })
+            })
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).fold([0u64; 3], |a, b| [a[0] + b[0], a[1] + b[1], a[2] + b[2]])
+    });
+    let blocks = (width * height / 4).max(1) as f32;
+    out.channels = sums.map(|s| s as f32 / blocks);
+    // every 7th pixel is plenty for the exposure
+    let (mut total, mut count) = (0u64, 0u64);
+    out.i420[..width * height].iter().step_by(7).for_each(|&p| (total, count) = (total + u64::from(p), count + 1));
+    out.mean_luma = (total / count.max(1)) as u8;
+}
+
+/// The next white balance (red and blue gains) from the last one and a picture's channel means: grey-world, a tenth of
+/// the way each picture, within 1 and 3 so that a scene of one colour cannot run away with it.
+pub fn balance(last: (f32, f32), channels: [f32; 3]) -> (f32, f32) {
+    let [r, g, b] = channels;
+    if r < 1.0 || g < 1.0 || b < 1.0 {
+        return last;
+    }
+    let step = |old: f32, want: f32| old + (want.clamp(1.0, 3.0) - old) * 0.1;
+    (step(last.0, g / r), step(last.1, g / b))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BLACK: u16 = 480;
+
+    /// A sensor frame (landscape, RGGB) with `f(x, y)` above black.
+    fn raw(width: u32, height: u32, f: impl Fn(u32, u32) -> u16) -> RawFrame {
+        let data = (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).map(|(x, y)| BLACK + f(x, y)).collect();
+        RawFrame { width, height, data }
+    }
+
+    fn planes(p: &Picture) -> (&[u8], &[u8], &[u8]) {
+        let n = (p.width * p.height) as usize;
+        (&p.i420[..n], &p.i420[n..n + n / 4], &p.i420[n + n / 4..])
+    }
+
+    #[test]
+    fn the_picture_is_portrait_turned_clockwise() {
+        let mut p = Picture::default();
+        develop(&raw(16, 8, |x, y| if x < 4 && y < 4 { 40_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
+        assert_eq!((p.width, p.height, p.i420.len()), (8, 16, 8 * 16 * 3 / 2));
+        let y = planes(&p).0;
+        // the sensor's top left corner is the picture's top right
+        assert!(y[7] > 150 && y[0] == 0 && y[15 * 8 + 7] == 0, "{:?}", &y[..16]);
+    }
+
+    #[test]
+    fn a_flat_grey_mosaic_is_flat_grey() {
+        let mut p = Picture::default();
+        develop(&raw(16, 8, |_, _| 20_000), BLACK, (1.0, 1.0), &mut p);
+        let (y, u, v) = planes(&p);
+        assert!(y.iter().all(|&a| a == y[0]) && y[0] > 100 && y[0] < 200, "gamma lifts the middle: {}", y[0]);
+        assert!(u.iter().chain(v).all(|&c| c.abs_diff(128) <= 1), "no colour: {} {}", u[0], v[0]);
+        assert_eq!(p.mean_luma, y[0]);
+        assert!(p.channels.iter().all(|&c| (c - 20_000.0).abs() < 1.0), "{:?}", p.channels);
+    }
+
+    #[test]
+    fn black_is_zero_and_white_is_full() {
+        let mut p = Picture::default();
+        develop(&raw(16, 8, |_, _| 0), BLACK, (2.0, 2.0), &mut p);
+        assert!(planes(&p).0.iter().all(|&a| a == 0));
+        develop(&raw(16, 8, |_, _| 65_520 - BLACK), BLACK, (1.0, 1.0), &mut p);
+        assert!(planes(&p).0.iter().all(|&a| a == 255), "{}", p.i420[0]);
+    }
+
+    #[test]
+    fn a_red_only_mosaic_is_red() {
+        let mut p = Picture::default();
+        develop(&raw(16, 8, |x, y| if x % 2 == 0 && y % 2 == 0 { 40_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
+        let (_, u, v) = planes(&p);
+        assert!(v.iter().all(|&c| c > 170) && u.iter().all(|&c| c < 128), "{} {}", u[0], v[0]);
+    }
+
+    #[test]
+    fn white_balance_follows_the_grey_world_slowly_and_within_limits() {
+        let mut wb = (1.0, 1.0);
+        for _ in 0..100 {
+            wb = balance(wb, [1000.0, 2000.0, 1250.0]);
+        }
+        assert!((wb.0 - 2.0).abs() < 0.01 && (wb.1 - 1.6).abs() < 0.01, "{wb:?}");
+        assert!(balance((1.0, 1.0), [1000.0, 2000.0, 1250.0]).0 < 1.3, "one picture moves it a little");
+        for _ in 0..100 {
+            wb = balance(wb, [1.0, 50_000.0, 50_000.0]);
+        }
+        assert!(wb.0 <= 3.0 && wb.1 >= 1.0, "{wb:?}");
+        assert_eq!(balance((2.0, 1.5), [0.0, 0.0, 0.0]), (2.0, 1.5), "a black picture says nothing");
+    }
+}

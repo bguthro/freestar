@@ -8,7 +8,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     use freestar_camera::client::Stream;
     use freestar_camera::sensor::sensor_gain_for_stock;
-    use freestar_camera::view::control::{serve_control, Opener, Source, ViewService};
+    use freestar_camera::view::control::{serve_control, Opener, Source, ViewService, SCENERY_START};
     use freestar_camera::view::encode::{Encoder, X264};
     use freestar_camera::view::video::VideoHub;
     use freestar_camera::view::{hub::Hub, rtsp, server, state::MODE_SCENERY, state::STOCK_GAIN};
@@ -78,10 +78,15 @@ fn main() -> ExitCode {
     };
     let _ = std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o660));
     let open: Opener = Box::new(move |mode| {
-        // Stock's star view: 0.5 s frames. Scenery: a short fixed exposure for now.
-        let exposure_us = if mode == MODE_SCENERY { 20_000 } else { 500_000 };
+        // Stock's star view: 0.5 s frames. Scenery: where auto exposure starts from.
+        let (exposure_us, gain) = if mode == MODE_SCENERY { SCENERY_START } else { (500_000, gain) };
         let mut s = Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))?;
-        let source: Source = Box::new(move || s.next_frame());
+        let source: Source = Box::new(move |change| {
+            if let Some((exposure_us, gain)) = change {
+                s.set(exposure_us, gain)?;
+            }
+            s.next_frame()
+        });
         Ok(source)
     });
     freestar_camera::v4l2::install_signal_handlers();
