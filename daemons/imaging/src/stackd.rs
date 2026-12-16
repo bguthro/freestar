@@ -341,11 +341,9 @@ impl StackService {
         let handle = std::thread::spawn(move || {
             let mut done_frames = 0u32;
             while !flag.load(Ordering::SeqCst) {
-                {
-                    // the app's countdown to the frame is these (stock's, seen on a stock boot)
-                    let mut s = shared.lock().unwrap();
-                    s.events.push(json!({"Event": "Exposure", "state": "working", "lapse_ms": 0, "exp_ms": exposure_ms as f64, "port": 4700, "route": ["View", "Stack"]}));
-                    s.events.push(json!({"Event": "Exposure", "page": "stack", "state": "start", "exp_us": exposure_ms * 1000, "gain": STOCK_GAIN}));
+                // the app's countdown to the frame; a normal stack announces later ones as the previous frame arrives, below
+                if cont.is_some() || done_frames == 0 {
+                    shared.lock().unwrap().events.extend(announce(exposure_ms));
                 }
                 let waited = Instant::now();
                 let mut frame_span = tracer.as_ref().map(|t| t.root("frame"));
@@ -382,6 +380,9 @@ impl StackService {
                         "route": ["View", "Stack"]}));
                     if cont.is_some() {
                         s.events.push(json!({"Event": "Stack", "state": "working", "cont_capt_frame": done_frames + 1, "route": ["View"]}));
+                    } else {
+                        // stock announces the next exposure before it reports this frame
+                        s.events.extend(announce(exposure_ms));
                     }
                 }
                 if soc_read.is_none_or(|t| t.elapsed() >= Duration::from_secs(10)) {
@@ -410,6 +411,7 @@ impl StackService {
                 let frame = solver_frame(&raw, exposure_s, gain, hint);
                 let mut solve_time = Duration::ZERO;
                 let stack_span = frame_span.as_ref().map(|f| f.child("stack"));
+                let processing = Instant::now();
                 let (outcome, add_time) = {
                     let mut solve = solve.lock().unwrap();
                     let mut s = shared.lock().unwrap();
@@ -458,7 +460,13 @@ impl StackService {
                 // every stack: a frame_complete per frame
                 done_frames += 1;
                 let mut ev = json!({"Event": "Stack", "state": "frame_complete", "frame_type": "light", "stacked_frame": s.live.stacked(),
-                    "dropped_frame": s.live.dropped(), "total_frame": done_frames, "route": ["View"]});
+                    "dropped_frame": s.live.dropped(), "total_frame": done_frames});
+                // stock's report: a normal stack's has the processing time and no route
+                if cont.is_some() {
+                    ev["route"] = json!(["View"]);
+                } else {
+                    ev["lapse_ms"] = json!(processing.elapsed().as_millis() as u64);
+                }
                 if dropped_reason.is_some() {
                     ev["error"] = json!("stack error, too few stars");
                     ev["code"] = json!(263);
@@ -556,6 +564,14 @@ impl StackService {
         self.stop();
         self.stop_job();
     }
+}
+
+/// What stock sends as an exposure starts.
+fn announce(exposure_ms: u64) -> [Value; 2] {
+    [
+        json!({"Event": "Exposure", "state": "working", "lapse_ms": 0, "exp_ms": exposure_ms as f64, "port": 4700, "route": ["View", "Stack"]}),
+        json!({"Event": "Exposure", "page": "stack", "state": "start", "exp_us": exposure_ms * 1000, "gain": STOCK_GAIN}),
+    ]
 }
 
 /// Serves the control socket: one JSON request line per connection (`{"id","method","params"}`), one JSON reply line.

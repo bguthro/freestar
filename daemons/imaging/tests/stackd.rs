@@ -920,7 +920,12 @@ fn a_normal_stack_sends_the_events_stocks_record_button_shows() {
     }
     assert!(all.iter().any(|e| e["Event"] == "Exposure" && e["page"] == "stack" && e["state"] == "start" && e["exp_us"] == 10000), "{all:?}");
     let frame = all.iter().find(|e| e["state"] == "frame_complete").unwrap();
-    assert_eq!((frame["total_frame"].clone(), frame["code"].clone(), frame["route"].clone()), (json!(1), json!(263), json!(["View"])));
+    // stock's frame report has a time and no route (with ours the app's stop turned back into record at the first frame)
+    assert_eq!((frame["total_frame"].clone(), frame["code"].clone(), frame.get("route").cloned()), (json!(1), json!(263), None));
+    assert!(frame["lapse_ms"].as_u64().is_some(), "{frame}");
+    // and stock announces the next exposure before it reports the finished frame
+    let second_start = all.iter().enumerate().filter(|(_, e)| e["page"] == "stack" && e["state"] == "start").nth(1).unwrap().0;
+    assert!(second_start < all.iter().position(|e| e["state"] == "frame_complete").unwrap(), "{all:?}");
     assert_eq!(all.iter().filter(|e| e["Event"] == "Stack" && e["state"] == "working" && e["lapse_ms"] == 0).count(), 1, "the start is told once");
     let stop = svc.call("iscope_stop_stack", &json!({}), 3);
     assert_eq!(stop["code"], 0);
