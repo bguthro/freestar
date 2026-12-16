@@ -62,42 +62,38 @@ pub fn image(id: u8, width: u16, height: u16, words: &[u16]) -> Vec<u8> {
     out
 }
 
-/// The reply to `get_stacked_img` with a stack: an image message whose payload is a zip with one member, `raw_data`, of
-/// width x height x RGB little-endian words, which is what the open ALP client reads. The member is stored, not deflated.
-pub fn stacked(id: u8, width: u16, height: u16, raw: &[u8]) -> Vec<u8> {
-    let zip = zip_stored("raw_data", raw);
-    let mut out = header(zip.len(), zip[0], zip[zip.len() - 1], Code::Image, id, width, height).to_vec();
-    out.extend_from_slice(&zip);
-    out
-}
-
-fn zip_stored(name: &str, data: &[u8]) -> Vec<u8> {
-    let (size, len) = ((data.len() as u32).to_le_bytes(), (name.len() as u16).to_le_bytes());
+/// What surrounds `raw` in the reply to `get_stacked_img`: an image message whose payload is a zip with one member,
+/// `raw_data`, of width x height x RGB little-endian words, which is what the open ALP client reads. The member is stored, not
+/// deflated, so the picture itself is sent as it is, without a copy: send the first part, `raw`, then the second.
+pub fn stacked(id: u8, width: u16, height: u16, raw: &[u8]) -> (Vec<u8>, Vec<u8>) {
+    const NAME: &[u8] = b"raw_data";
+    let (size, len) = ((raw.len() as u32).to_le_bytes(), (NAME.len() as u16).to_le_bytes());
     // the fields a member's own header and its directory entry share: version 20, no flags, stored, no date, CRC, sizes, name
     let mut common = vec![20u8, 0, 0, 0, 0, 0, 0, 0, 0x21, 0];
-    common.extend_from_slice(&crc32(data).to_le_bytes());
+    common.extend_from_slice(&crc32(raw).to_le_bytes());
     common.extend_from_slice(&size);
     common.extend_from_slice(&size);
     common.extend_from_slice(&len);
-    let mut out = Vec::with_capacity(data.len() + 128);
-    out.extend_from_slice(b"PK\x03\x04");
-    out.extend_from_slice(&common);
-    out.extend_from_slice(&[0, 0]);
-    out.extend_from_slice(name.as_bytes());
-    out.extend_from_slice(data);
-    let directory = out.len();
-    out.extend_from_slice(b"PK\x01\x02");
-    out.extend_from_slice(&[20, 0]);
-    out.extend_from_slice(&common);
+    let mut local = b"PK\x03\x04".to_vec();
+    local.extend_from_slice(&common);
+    local.extend_from_slice(&[0, 0]);
+    local.extend_from_slice(NAME);
+    let directory = local.len() + raw.len();
+    let mut tail = b"PK\x01\x02".to_vec();
+    tail.extend_from_slice(&[20, 0]);
+    tail.extend_from_slice(&common);
     // no extra field, comment, disk number or attributes; the member starts at 0
-    out.extend_from_slice(&[0; 16]);
-    out.extend_from_slice(name.as_bytes());
-    let entry = ((out.len() - directory) as u32).to_le_bytes();
-    out.extend_from_slice(b"PK\x05\x06\0\0\0\0\x01\0\x01\0");
-    out.extend_from_slice(&entry);
-    out.extend_from_slice(&(directory as u32).to_le_bytes());
-    out.extend_from_slice(&[0, 0]);
-    out
+    tail.extend_from_slice(&[0; 16]);
+    tail.extend_from_slice(NAME);
+    let entry = (tail.len() as u32).to_le_bytes();
+    tail.extend_from_slice(b"PK\x05\x06\0\0\0\0\x01\0\x01\0");
+    tail.extend_from_slice(&entry);
+    tail.extend_from_slice(&(directory as u32).to_le_bytes());
+    tail.extend_from_slice(&[0, 0]);
+    let total = directory + tail.len();
+    let mut head = header(total, b'P', tail[tail.len() - 1], Code::Image, id, width, height).to_vec();
+    head.extend_from_slice(&local);
+    (head, tail)
 }
 
 /// The CRC-32 zip uses.

@@ -3,7 +3,7 @@
 use super::hub::Hub;
 use super::wire::{image, parse_request, reply, stacked, Code};
 use std::io::{BufRead, BufReader, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -11,6 +11,9 @@ use std::time::Duration;
 
 /// The longest request line accepted; a longer one closes the connection.
 const MAX_LINE: usize = 64 * 1024;
+/// The most connections kept: each may hold a picture while it is sent. A newer one closes the oldest, so a client that
+/// vanished cannot keep the app out.
+const MAX_CLIENTS: usize = 4;
 
 fn send(out: &Mutex<TcpStream>, bytes: &[u8]) -> bool {
     out.lock().map(|mut s| s.write_all(bytes).is_ok()).unwrap_or(false)
@@ -46,12 +49,17 @@ fn read_line(r: &mut impl BufRead) -> Option<String> {
     }
 }
 
-/// The stacking daemon's picture (width and height as LE u16, then the RGB words) as a message; `None` when there is none.
-fn stacked_message(id: u8, file: &Path) -> Option<Vec<u8>> {
+/// Sends the stacking daemon's picture (width and height as LE u16, then the RGB words); `None` when there is none.
+fn send_stacked(out: &Mutex<TcpStream>, id: u8, file: &Path) -> Option<bool> {
     let b = std::fs::read(file).ok()?;
     let (size, raw) = b.split_at_checked(4)?;
     let (width, height) = (u16::from_le_bytes([size[0], size[1]]), u16::from_le_bytes([size[2], size[3]]));
-    (raw.len() == usize::from(width) * usize::from(height) * 6 && !raw.is_empty()).then(|| stacked(id, width, height, raw))
+    if raw.len() != usize::from(width) * usize::from(height) * 6 || raw.is_empty() {
+        return None;
+    }
+    let (head, tail) = stacked(id, width, height, raw);
+    // one lock for the three parts, so a preview frame cannot land between them
+    Some(out.lock().map(|mut s| [&head[..], raw, &tail[..]].iter().all(|part| s.write_all(part).is_ok())).unwrap_or(false))
 }
 
 fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: Arc<PathBuf>) {
@@ -96,10 +104,7 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
                 streaming.store(false, Ordering::SeqCst);
                 send(&out, &reply(Code::Ok, req.id, "done"))
             }
-            "get_stacked_img" => match stacked_message(req.id, &picture) {
-                Some(m) => send(&out, &m),
-                None => send(&out, &reply(Code::Ok, req.id, "there is no image now")),
-            },
+            "get_stacked_img" => send_stacked(&out, req.id, &picture).unwrap_or_else(|| send(&out, &reply(Code::Ok, req.id, "there is no image now"))),
             _ => send(&out, &reply(Code::Error, req.id, "unknown mothod")),
         };
         if !ok {
@@ -113,10 +118,17 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
 pub fn serve(listener: &TcpListener, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: PathBuf) {
     let picture = Arc::new(picture);
     let _ = listener.set_nonblocking(true);
+    let mut open: Vec<TcpStream> = Vec::new();
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((s, _)) => {
                 let _ = s.set_nonblocking(false);
+                if let Ok(handle) = s.try_clone() {
+                    open.push(handle);
+                }
+                if open.len() > MAX_CLIENTS {
+                    let _ = open.remove(0).shutdown(Shutdown::Both);
+                }
                 let (h, st, p) = (hub.clone(), stop.clone(), picture.clone());
                 std::thread::spawn(move || connection(s, h, st, p));
             }

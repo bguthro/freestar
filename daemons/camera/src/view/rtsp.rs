@@ -170,7 +170,8 @@ fn client(conn: TcpStream, hub: &VideoHub) {
                 let extra = format!("Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\nSession: {SESSION}\r\n");
                 reply(&out, "200 OK", &q.cseq, &extra, "")
             }
-            "PLAY" if !set_up => reply(&out, "455 Method Not Valid in This State", &q.cseq, "", ""),
+            // with no stream the play thread would wait for one, and outlive a client that leaves
+            "PLAY" if !set_up || hub.params().is_none() => reply(&out, "455 Method Not Valid in This State", &q.cseq, "", ""),
             "PLAY" => {
                 let sent = reply(&out, "200 OK", &q.cseq, &format!("Session: {SESSION}\r\n"), "");
                 if sent && !playing {
@@ -301,6 +302,14 @@ mod tests {
         assert_eq!(ask(&mut c, "DESCRIBE", "/other", "").0, 404);
         assert_eq!(ask(&mut c, "PLAY", "/stream", "").0, 455, "nothing was set up");
         assert_eq!(ask(&mut c, "RECORD", "/stream", "").0, 501);
+    }
+
+    #[test]
+    fn play_with_no_stream_running_is_refused_so_nothing_waits_on_one() {
+        let s = server();
+        let mut c = connect(&s);
+        ask(&mut c, "SETUP", "/stream/trackID=0", TCP);
+        assert_eq!(ask(&mut c, "PLAY", "/stream", "").0, 455);
     }
 
     #[test]

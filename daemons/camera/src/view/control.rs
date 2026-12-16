@@ -58,6 +58,8 @@ pub struct ViewService {
     wanted: Arc<Mutex<Wanted>>,
     controls: Arc<Mutex<Controls>>,
     thermometer: Option<Thermometer>,
+    /// The zoom the app last chose, which stock would remember but cannot be told.
+    chosen_zoom: Mutex<Option<u32>>,
 }
 
 impl ViewService {
@@ -75,6 +77,7 @@ impl ViewService {
             wanted: Arc::default(),
             controls: Arc::default(),
             thermometer: None,
+            chosen_zoom: Mutex::new(None),
             clock: Instant::now(),
             worker: Mutex::new(None),
             focuser: None,
@@ -129,6 +132,7 @@ impl ViewService {
                 return Err(207);
             }
             self.roi.store(z as u32, Ordering::SeqCst);
+            *self.chosen_zoom.lock().unwrap() = Some(z as u32);
             return Ok((json!(0), vec![]));
         }
         let mut controls = self.controls.lock().unwrap();
@@ -254,7 +258,8 @@ impl ViewService {
             return Ok(vec![]);
         }
         let mut events = if working { self.stop() } else { vec![] };
-        let roi = self.zoom.as_ref().and_then(|z| z()).map_or(0, |z| z.min(2));
+        let chosen = *self.chosen_zoom.lock().unwrap();
+        let roi = chosen.or_else(|| self.zoom.as_ref().and_then(|z| z())).map_or(0, |z| z.min(2));
         self.roi.store(roi, Ordering::SeqCst);
         let encoder = match mode {
             MODE_SCENERY => Some((self.encoder)(stream_size(roi).0, stream_size(roi).1).map_err(|_| ("encoder_unavailable", 207))?),
@@ -355,23 +360,24 @@ impl Worker {
         self.pending.lock().unwrap().push(focus_event(state, body));
     }
 
+    /// Ends a running sweep and reports how; an end other than complete puts the focuser back.
+    fn end_focus(&self, running: &mut Option<(Autofocus, Instant)>, state: &str, error: Option<&str>) {
+        let (Some(focuser), Some((af, began))) = (&self.focuser, running.take()) else { return };
+        let mut body = json!({"lapse_ms": began.elapsed().as_millis() as u64, "center_xy": FOCUS_CENTRE, "route": ["View"]});
+        if let Some(error) = error {
+            body["error"] = json!(error);
+            body["code"] = json!(207);
+        }
+        if state != "complete" {
+            let _ = focuser.move_to(af.origin());
+        }
+        self.report(state, body);
+        self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
+    }
+
     /// One picture's worth of focusing: starts, steps, cancels or ends the sweep, as asked.
     fn focusing(&self, running: &mut Option<(Autofocus, Instant)>, picture: &Picture) {
         let Some(focuser) = &self.focuser else { return };
-        let finish = |running: &mut Option<(Autofocus, Instant)>, state: &str, error: Option<&str>| {
-            let Some((af, began)) = running.take() else { return };
-            let lapse = began.elapsed().as_millis() as u64;
-            let mut body = json!({"lapse_ms": lapse, "center_xy": FOCUS_CENTRE, "route": ["View"]});
-            if let Some(error) = error {
-                body["error"] = json!(error);
-                body["code"] = json!(207);
-            }
-            if state != "complete" {
-                let _ = focuser.move_to(af.origin());
-            }
-            self.report(state, body);
-            self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
-        };
         match self.focus.load(Ordering::SeqCst) {
             FOCUS_WANTED => {
                 self.focus.store(FOCUS_RUNNING, Ordering::SeqCst);
@@ -383,7 +389,10 @@ impl Worker {
                     }
                 }
             }
-            FOCUS_STOPPING => finish(running, "cancel", None),
+            FOCUS_STOPPING => {
+                self.end_focus(running, "cancel", None);
+                self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
+            }
             _ => {
                 let Some((af, began)) = running.as_mut() else { return };
                 let now = began.elapsed().as_millis() as u64;
@@ -392,11 +401,11 @@ impl Worker {
                     self.pending.lock().unwrap().push(focus_event("working", json!({"result": curve_of(af.points())})));
                 }
                 if turn.go.is_some_and(|p| !focuser.move_to(p)) {
-                    return finish(running, "fail", Some("focuser"));
+                    return self.end_focus(running, "fail", Some("focuser"));
                 }
                 match turn.end {
-                    Some(Ok(_)) => finish(running, "complete", None),
-                    Some(Err(error)) => finish(running, "fail", Some(error)),
+                    Some(Ok(_)) => self.end_focus(running, "complete", None),
+                    Some(Err(error)) => self.end_focus(running, "fail", Some(error)),
                     None => {}
                 }
             }
@@ -417,10 +426,15 @@ impl Worker {
             }
             encoder = match (self.encoders)(stream_size(roi).0, stream_size(roi).1) {
                 Ok(e) => e,
-                Err(_) => return self.failed(),
+                Err(_) => {
+                    self.failed();
+                    break;
+                }
             };
             self.pending.lock().unwrap().extend(events);
         }
+        // a sweep cut short by the view ending: the focuser goes back and the app is told
+        self.end_focus(&mut state.sweep, "cancel", None);
     }
 
     /// Ten pictures a second from the newest frames, at one zoom; the next zoom when that is why it ended. The encoder has a
@@ -446,7 +460,6 @@ impl Worker {
                 // dropping `pictures` here is how the capture side learns that the encoder gave up
             });
             let mut picture = Picture::default();
-            let mut sweep = None;
             let mut recording = None;
             let started = Instant::now();
             let mut due = started;
@@ -475,8 +488,8 @@ impl Worker {
                 scene.levels = Some(levels);
                 develop_window(&raw, levels, scene.white_balance, window(roi), stream_size(roi), &mut picture);
                 scene.white_balance = balance(scene.white_balance, picture.channels);
-                scene.change = self.expose(scene, picture.mean_luma, sweep.is_some());
-                self.focusing(&mut sweep, &picture);
+                scene.change = self.expose(scene, picture.mean_luma, scene.sweep.is_some());
+                self.focusing(&mut scene.sweep, &picture);
                 if let Some((exposure_us, _)) = scene.change {
                     self.view.lock().unwrap().set_exposure(exposure_us as f64 / 1000.0);
                 }
@@ -516,6 +529,11 @@ impl Worker {
     /// Takes the photo and starts or ends the recording that the app has asked for.
     fn requests(&self, recording: &mut Option<Running>, raw: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), roi: u32, picture: &Picture) {
         let Some(album) = &self.album else { return };
+        // a writer that gave up is reported at once, so the app does not go on showing a recording
+        if recording.as_ref().is_some_and(|r| r.0.ended()) {
+            self.finish_recording(recording.take());
+            self.wanted.lock().unwrap().record = false;
+        }
         let (photo_wanted, record_wanted) = {
             let mut w = self.wanted.lock().unwrap();
             (std::mem::take(&mut w.photo), w.record)
@@ -572,11 +590,12 @@ struct Scene {
     exposure: AutoExposure,
     change: Option<(u64, u32)>,
     levels: Option<[u16; 3]>,
+    sweep: Option<(Autofocus, Instant)>,
 }
 
 impl Default for Scene {
     fn default() -> Scene {
-        Scene { white_balance: (1.8, 1.6), exposure: AutoExposure::new(SCENERY_START.0, SCENERY_START.1), change: None, levels: None }
+        Scene { white_balance: (1.8, 1.6), exposure: AutoExposure::new(SCENERY_START.0, SCENERY_START.1), change: None, levels: None, sweep: None }
     }
 }
 
@@ -754,11 +773,11 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(sizes.lock().unwrap()[2], (264, 480));
-        // a new start shows what stock has stored, which is what the app reads
+        // stock's stored zoom cannot change while it has no camera, so a new view keeps the one chosen here
         svc.call("iscope_stop_view", &json!({}), 5);
         zoom.store(0, Ordering::SeqCst);
         svc.call("iscope_start_view", &json!({"mode": "scenery"}), 6);
-        assert_eq!(svc.call("get_view_state", &json!({}), 7)["result"]["View"]["RTSP"]["roi_index"], 0);
+        assert_eq!(svc.call("get_view_state", &json!({}), 7)["result"]["View"]["RTSP"]["roi_index"], 2);
         svc.shutdown();
     }
 
@@ -1172,6 +1191,62 @@ mod tests {
         // and it is refused while a view runs too, not answered as that view's start
         assert_eq!(svc.call("iscope_start_view", &goto, 3)["code"], 207);
         svc.call("iscope_stop_view", &json!({}), 4);
+    }
+
+    #[test]
+    fn a_recording_that_ends_by_itself_is_reported_and_another_can_start() {
+        let a = album("selfend");
+        let video = Arc::new(VideoHub::default());
+        let svc = ViewService::new(Arc::new(Hub::default()), fake_open(), video.clone(), encoders()).with_album(a.clone());
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        svc.call("start_record_avi", &json!({"raw": false}), 2);
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+        // the writer loses its pictures, as it gives up when the disk fills
+        video.clear();
+        until(&svc, |e| e["Event"] == "AviRecord" && e["state"] == "cancel");
+        assert_eq!(svc.call("start_record_avi", &json!({"raw": false}), 3)["code"], 0);
+        svc.shutdown();
+        let _ = std::fs::remove_dir_all(a);
+    }
+
+    #[test]
+    fn a_focus_sweep_outlives_a_zoom_change() {
+        let (svc, _) = bench(1500);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        svc.call("start_auto_focuse", &json!({}), 2);
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        assert_eq!(svc.call("set_setting", &json!({"rtsp_roi_index": 1}), 3)["code"], 0);
+        let events = until_focus_ends(&svc);
+        assert!(events.iter().any(|e| e["Event"] == "AutoFocus" && e["state"] == "complete"), "{events:?}");
+        svc.shutdown();
+    }
+
+    #[test]
+    fn stopping_the_view_cancels_a_focus_sweep_and_puts_the_focuser_back() {
+        let (svc, bench) = bench(1500);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        svc.call("start_auto_focuse", &json!({}), 2);
+        let t = Instant::now();
+        while bench.position() == Some(1500) {
+            assert!(t.elapsed().as_secs() < 60, "the sweep never moved");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        svc.call("iscope_stop_view", &json!({}), 3);
+        let events = until_focus_ends(&svc);
+        assert!(events.iter().any(|e| e["Event"] == "AutoFocus" && e["state"] == "cancel"), "{events:?}");
+        assert_eq!(bench.position(), Some(1500));
+        svc.shutdown();
+    }
+
+    #[test]
+    fn the_zoom_chosen_is_kept_for_the_next_view() {
+        let svc = service(Arc::new(Hub::default()), fake_open());
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        svc.call("set_setting", &json!({"rtsp_roi_index": 1}), 2);
+        svc.call("iscope_stop_view", &json!({}), 3);
+        let r = svc.call("iscope_start_view", &json!({"mode": "scenery"}), 4);
+        assert_eq!(r["events"][1]["roi_index"], 1, "{r}");
+        svc.shutdown();
     }
 
     #[test]

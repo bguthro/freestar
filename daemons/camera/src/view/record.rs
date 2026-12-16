@@ -34,6 +34,11 @@ impl Recording {
         Recording { stop, handle }
     }
 
+    /// True once the writer has given up on its own (the disk filled, the file failed, the stream went).
+    pub fn ended(&self) -> bool {
+        self.handle.is_finished()
+    }
+
     pub fn finish(self) -> Summary {
         self.stop.store(true, Ordering::SeqCst);
         self.handle.join().unwrap_or_default()

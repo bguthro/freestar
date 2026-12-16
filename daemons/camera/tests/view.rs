@@ -123,3 +123,30 @@ fn the_stacked_picture_is_sent_as_a_zip_when_there_is_one() {
     server.join().unwrap();
     std::fs::remove_file(&file).unwrap();
 }
+
+#[test]
+fn past_four_image_connections_the_oldest_is_dropped() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let s2 = stop.clone();
+    let server = std::thread::spawn(move || server::serve(&listener, Arc::new(Hub::default()), s2, Default::default()));
+    let hello = |c: &mut TcpStream| {
+        c.write_all(b"{\"id\":2,\"method\":\"test_connection\"}\r\n").unwrap();
+        assert_eq!(reply(c).1, b"server connected!");
+    };
+    let mut clients: Vec<TcpStream> = (0..5)
+        .map(|_| {
+            let mut c = TcpStream::connect(addr).unwrap();
+            c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            hello(&mut c);
+            c
+        })
+        .collect();
+    assert_eq!(clients[0].read(&mut [0u8; 1]).unwrap(), 0, "the first was closed");
+    for c in &mut clients[1..] {
+        hello(c);
+    }
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+}
