@@ -311,6 +311,12 @@ impl Shared {
                     q = self.camera_cv.wait(q).unwrap_or_else(|e| e.into_inner());
                 }
             };
+            if let Some(lines) = crate::goto::busy(&self.hub, &job.1, &job.2) {
+                if !self.run(lines.into_iter().map(Act::Deliver).collect()) {
+                    return;
+                }
+                continue;
+            }
             // a stop of the live view, the app's or the front's own before a stack, cancels a restart of it that is still under way
             if !job.2.is_empty() || job.1.iter().any(|(_, r)| r.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view")) {
                 self.hub.view_stopped();
@@ -488,7 +494,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                     }
                 }
                 if !up.iter().all(|l| {
-                    crate::goto::interrupted(&shared.hub, l);
+                    crate::goto::interrupted(&shared.hub, GUIDER, l);
                     shared.run(shared.dispatch.request(l))
                 }) {
                     break;

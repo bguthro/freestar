@@ -7,9 +7,11 @@ use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const ID: u64 = 9_000_002;
+/// How long an aborted slew may take to be seen as over.
+pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(200);
 /// How long a slew may take (the guider's own watch gives up then too).
-const SLEW_LIMIT: Duration = Duration::from_secs(120);
+pub(crate) const SLEW_LIMIT: Duration = Duration::from_secs(120);
 
 /// How a wait for the slew ended.
 #[derive(Debug, PartialEq)]
@@ -67,8 +69,8 @@ impl Mount {
     }
 
     /// Waits for the mount to stop moving, asking `cancelled` between looks.
-    pub(crate) fn wait_idle(&self, cancelled: &dyn Fn() -> bool) -> Slew {
-        let end = Instant::now() + SLEW_LIMIT;
+    pub(crate) fn wait_idle(&self, limit: Duration, cancelled: &dyn Fn() -> bool) -> Slew {
+        let end = Instant::now() + limit;
         loop {
             if cancelled() {
                 return Slew::Cancelled;

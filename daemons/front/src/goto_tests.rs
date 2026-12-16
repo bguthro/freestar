@@ -5,7 +5,7 @@ use crate::events::Listener;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::net::UnixListener;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Mutex;
 
 struct Lines(Mutex<Vec<String>>);
@@ -26,6 +26,10 @@ struct World {
     /// The slew does not end by itself.
     hangs: Arc<AtomicBool>,
     stacking: bool,
+    /// How many more looks find the mount moving after an abort (the guider clears its watch on its next poll).
+    settling: Arc<AtomicUsize>,
+    /// How long the stack daemon takes to answer for its state.
+    slow_state: Duration,
 }
 
 /// Opposite the Sun, so it is never near it whenever the tests run.
@@ -52,6 +56,9 @@ impl World {
                 let m = q["method"].as_str().unwrap().to_string();
                 if m != "get_stack_state" {
                     w.log.lock().unwrap().push(m.clone());
+                }
+                if m == "get_stack_state" {
+                    std::thread::sleep(w.slow_state);
                 }
                 let r = match m.as_str() {
                     "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
@@ -87,9 +94,13 @@ impl World {
                 }
                 let (code, result) = match m.as_str() {
                     "scope_goto" => (w.refuse, json!(0)),
-                    "scope_is_moving" => (0, json!(if w.hangs.load(Ordering::SeqCst) { "ScopeGoto" } else { "none" })),
+                    "scope_is_moving" => {
+                        let settling = w.settling.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
+                        (0, json!(if settling || w.hangs.load(Ordering::SeqCst) { "ScopeGoto" } else { "none" }))
+                    }
                     "scope_abort_slew" => {
                         w.hangs.store(false, Ordering::SeqCst);
+                        w.settling.store(3, Ordering::SeqCst);
                         (0, json!(0))
                     }
                     _ => (0, json!(0)),
@@ -247,9 +258,11 @@ fn a_park_or_abort_from_the_app_ends_the_goto() {
         let r = rig(world, method);
         r.go();
         r.until_slewing();
-        interrupted(&r.hub, &json!({"id": 9, "method": method}).to_string());
+        interrupted(&r.hub, r.mount, &json!({"id": 9, "method": method}).to_string());
         r.settle();
-        assert_eq!((r.world.count("scope_goto"), r.world.count("scope_abort_slew")), (1, 0), "the mount is the app's: {method}");
+        // the guider refuses a park while the slew runs, so it is stopped and waited out first; an abort does that itself
+        let aborts = usize::from(method == "scope_park");
+        assert_eq!((r.world.count("scope_goto"), r.world.count("scope_abort_slew")), (1, aborts), "{method}");
         assert_eq!(r.end()["state"], "cancel");
     }
 }
@@ -296,4 +309,44 @@ fn a_view_stop_the_job_sees_first_still_aborts_the_slew() {
     r.hub.view_stopped();
     r.settle();
     assert_eq!((r.world.count("scope_abort_slew"), r.world.count("scope_goto")), (1, 1));
+}
+
+#[test]
+fn a_park_is_let_through_only_when_the_mount_is_idle() {
+    let world = World::solving(&[Some(0.5)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "parkidle");
+    r.go();
+    r.until_slewing();
+    interrupted(&r.hub, r.mount, r#"{"id":9,"method":"scope_park"}"#);
+    assert!(!r.world.hangs.load(Ordering::SeqCst), "the slew was not stopped");
+    assert_eq!(r.world.settling.load(Ordering::SeqCst), 0, "the park would be refused");
+    r.settle();
+}
+
+#[test]
+fn a_park_while_the_goto_is_still_starting_stops_it_before_it_slews() {
+    let r = rig(World { slow_state: Duration::from_millis(300), ..World::solving(&[Some(0.0)]) }, "early");
+    std::thread::scope(|s| {
+        let start = s.spawn(|| r.go());
+        std::thread::sleep(Duration::from_millis(100));
+        interrupted(&r.hub, r.mount, r#"{"id":9,"method":"scope_park"}"#);
+        start.join().unwrap();
+    });
+    r.settle();
+    assert_eq!(r.world.count("scope_goto"), 0);
+    assert_eq!(r.end()["state"], "cancel");
+}
+
+#[test]
+fn a_request_for_the_camera_is_busy_and_leaves_the_goto_alone() {
+    let hub = Hub::default();
+    let items = vec![(PathBuf::from("stack"), json!({"id": 5, "method": "iscope_start_stack"}))];
+    let prelude = vec![(PathBuf::from("view"), json!({"method": "iscope_stop_view"}))];
+    assert!(busy(&hub, &items, &prelude).is_none(), "no goto");
+    hub.goto_running.store(true, Ordering::SeqCst);
+    let lines = busy(&hub, &items, &prelude).expect("refused here");
+    let reply: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!((reply["code"].clone(), reply["id"].clone()), (json!(203), json!(5)));
+    assert!(busy(&hub, &items, &[]).is_none(), "a request that does not take the camera goes on");
 }

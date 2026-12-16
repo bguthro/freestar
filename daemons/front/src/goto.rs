@@ -3,7 +3,7 @@
 //! correct. Stock's events (`docs/validation/goto-stock.md`); the ends it was not seen to send are ours in its shape.
 use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
 use crate::events::Hub;
-use crate::mount::{Mount, Slew};
+use crate::mount::{Mount, Slew, IDLE_LIMIT, SLEW_LIMIT};
 use crate::sun::{near_sun, separation};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -39,16 +39,26 @@ fn target(request: &Value) -> Option<(f64, f64)> {
     (ra != -1.0 || dec != -1.0).then_some((ra, dec))
 }
 
-/// A client's request on its way to stock: one that moves the mount ends a goto before it can slew again.
-pub(crate) fn interrupted(hub: &Hub, line: &str) {
-    if !hub.goto_running.load(Ordering::SeqCst) {
-        return;
-    }
+/// A client's request on its way to stock: one that moves the mount ends a goto before it can slew again. The guider refuses a
+/// park or a move while a slew runs, so that one is stopped and waited out before the request is let through.
+pub(crate) fn interrupted(hub: &Hub, mount: Mount, line: &str) {
     let method = serde_json::from_str::<Value>(line).ok().and_then(|v| v["method"].as_str().map(str::to_owned));
-    if method.is_some_and(|m| INTERRUPTS.contains(&m.as_str())) {
-        let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
-        hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
+    let Some(method) = method.filter(|m| INTERRUPTS.contains(&m.as_str())) else { return };
+    let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
+    // counted whether or not a goto is running yet: one that is still starting must see it
+    hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
+    if method != "scope_abort_slew" && hub.goto_running.load(Ordering::SeqCst) {
+        mount.abort();
+        mount.wait_idle(IDLE_LIMIT, &|| false);
     }
+}
+
+/// A request that would take the camera from a running goto: refused before anything stops the view. `None` lets it go on.
+pub(crate) fn busy(hub: &Hub, items: &[(PathBuf, Value)], prelude: &[(PathBuf, Value)]) -> Option<Vec<String>> {
+    if prelude.is_empty() || !hub.goto_running.load(Ordering::SeqCst) {
+        return None;
+    }
+    Some(items.iter().filter_map(|(_, r)| answer(r, json!({"code": 203, "error": "equipment is busy"}))).flatten().collect())
 }
 
 enum End {
@@ -163,7 +173,7 @@ impl Goto {
                     return End::Failed(code, "fail to operate");
                 }
             }
-            match self.mount.wait_idle(&|| self.cancelled()) {
+            match self.mount.wait_idle(SLEW_LIMIT, &|| self.cancelled()) {
                 Slew::Done => {}
                 Slew::Cancelled => {
                     // a park or abort from the app has the mount (and counts as a cancel); a stop of the view does not move it
@@ -233,6 +243,8 @@ fn answer(request: &Value, reply: Value) -> Option<Vec<String>> {
 /// A view start with a target: answered at once, as stock does, and run on a thread of its own. `None` for any other request.
 pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>) -> Option<Vec<String>> {
     let target = target(request)?;
+    // taken before anything else: a stop or a park from here on cancels
+    let (stops, cancels) = (hub.stops(), hub.goto_cancels.load(Ordering::SeqCst));
     if near_sun(target.0, target.1, unix_now()) {
         return answer(request, json!({"code": 207, "error": "too close to the sun"}));
     }
@@ -248,8 +260,8 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         hub: hub.clone(),
         target,
         params: request["params"].clone(),
-        stops: hub.stops(),
-        cancels: hub.goto_cancels.load(Ordering::SeqCst),
+        stops,
+        cancels,
         began: Instant::now(),
         count: 0,
     };
