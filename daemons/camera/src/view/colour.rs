@@ -30,11 +30,15 @@ fn curve() -> &'static [u8; 1024] {
 const TILE: usize = 16;
 
 /// Turns the sensor's frame (landscape, RGGB) 90 degrees clockwise and develops it: output (x, y) is the sensor's
-/// (y, height - 1 - x). Luma has full resolution (every 2x2 window of the mosaic holds one red, two greens and a blue);
+/// (y, height - 1 - x), scaled to `size` (the whole frame, picked without filtering). Luma has full resolution (every 2x2 window of the mosaic holds one red, two greens and a blue);
 /// colour has one sample per 2x2 block. The work is spread over the cores.
-pub fn develop(frame: &RawFrame, black: u16, white_balance: (f32, f32), out: &mut Picture) {
+pub fn develop(frame: &RawFrame, black: u16, white_balance: (f32, f32), size: (u32, u32), out: &mut Picture) {
     let (sw, sh) = (frame.width as usize, frame.height as usize);
-    let (width, height) = (sh, sw);
+    let (width, height) = (size.0 as usize, size.1 as usize);
+    // the sensor row behind each picture column, and the sensor column behind each picture row
+    let row_of: Vec<usize> = (0..width).map(|col| (sh - 1 - col * sh / width).min(sh - 2)).collect();
+    let col_of: Vec<usize> = (0..height).map(|row| (row * sw / height).min(sw - 2)).collect();
+    let (row_of, col_of) = (&row_of, &col_of);
     out.width = width as u32;
     out.height = height as u32;
     out.i420.resize(width * height * 3 / 2, 0);
@@ -65,12 +69,11 @@ pub fn develop(frame: &RawFrame, black: u16, white_balance: (f32, f32), out: &mu
                     for first_row in (0..rows).step_by(TILE) {
                         for first_col in (0..width).step_by(TILE) {
                             for col in first_col..(first_col + TILE).min(width) {
-                                let y = (sh - 1 - col).min(sh - 2);
+                                let y = row_of[col];
                                 let line = &raw[y * sw..(y + 2) * sw];
                                 let (top, bottom) = line.split_at(sw);
                                 for i in first_row..(first_row + TILE).min(rows) {
-                                    // the last window looks back, keeping its parity rules
-                                    let x = (n * band + i).min(sw - 2);
+                                    let x = col_of[n * band + i];
                                     let w = &weights[(x & 1) | ((y & 1) << 1)];
                                     let v = [top[x], top[x + 1], bottom[x], bottom[x + 1]];
                                     let sum: u32 = v.iter().zip(w).map(|(&p, &w)| u32::from(p).saturating_sub(black) * w).sum();
@@ -81,9 +84,10 @@ pub fn develop(frame: &RawFrame, black: u16, white_balance: (f32, f32), out: &mu
                     }
                     let mut sums = [0u64; 3];
                     for (i, (u, v)) in u.chunks_mut(width / 2).zip(v.chunks_mut(width / 2)).enumerate() {
-                        let x = n * band + 2 * i;
+                        // colour comes from a whole, aligned cell of the mosaic
+                        let x = col_of[n * band + 2 * i] & !1;
                         for (col, (u, v)) in u.iter_mut().zip(v).enumerate() {
-                            let at = (sh - 2 - 2 * col) * sw + x;
+                            let at = (row_of[2 * col] & !1) * sw + x;
                             let above = |p: u16| u32::from(p).saturating_sub(black);
                             let red = above(raw[at]);
                             let green = (above(raw[at + 1]) + above(raw[at + sw])) / 2;
@@ -138,10 +142,26 @@ mod tests {
         (&p.i420[..n], &p.i420[n..n + n / 4], &p.i420[n + n / 4..])
     }
 
+    /// Develops at the frame's own size, turned.
+    fn full(frame: &RawFrame, black: u16, wb: (f32, f32), out: &mut Picture) {
+        develop(frame, black, wb, (frame.height, frame.width), out);
+    }
+
+    #[test]
+    fn a_smaller_picture_shows_the_whole_frame() {
+        let mut p = Picture::default();
+        // the sensor's last corner cell is bright: it must still be there, bottom left, at two thirds of the size
+        develop(&raw(48, 48, |x, y| if x >= 42 && y >= 42 { 60_000 } else { 0 }), BLACK, (1.0, 1.0), (32, 32), &mut p);
+        assert_eq!((p.width, p.height, p.i420.len()), (32, 32, 32 * 32 * 3 / 2));
+        let y = planes(&p).0;
+        assert!(y[31 * 32] > 100 && y[0] == 0 && y[31 * 32 + 31] == 0, "{:?}", &y[31 * 32..]);
+        assert!(planes(&p).1.iter().all(|&u| u.abs_diff(128) < 60));
+    }
+
     #[test]
     fn the_picture_is_portrait_turned_clockwise() {
         let mut p = Picture::default();
-        develop(&raw(16, 8, |x, y| if x < 4 && y < 4 { 40_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
+        full(&raw(16, 8, |x, y| if x < 4 && y < 4 { 40_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
         assert_eq!((p.width, p.height, p.i420.len()), (8, 16, 8 * 16 * 3 / 2));
         let y = planes(&p).0;
         // the sensor's top left corner is the picture's top right
@@ -153,7 +173,7 @@ mod tests {
         let mut p = Picture::default();
         for (sx, sy) in [(0, 0), (30, 14), (32, 16), (66, 62), (130, 94), (158, 126)] {
             // one bright 2x2 cell of the mosaic
-            develop(&raw(160, 128, |x, y| if x / 2 == sx / 2 && y / 2 == sy / 2 { 60_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
+            full(&raw(160, 128, |x, y| if x / 2 == sx / 2 && y / 2 == sy / 2 { 60_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
             let y = planes(&p).0;
             let (col, row) = (128 - 1 - sy as usize, sx as usize);
             assert!(y[row * 128 + col] > 100, "cell at {sx},{sy}");
@@ -165,7 +185,7 @@ mod tests {
     #[test]
     fn a_flat_grey_mosaic_is_flat_grey() {
         let mut p = Picture::default();
-        develop(&raw(16, 8, |_, _| 20_000), BLACK, (1.0, 1.0), &mut p);
+        full(&raw(16, 8, |_, _| 20_000), BLACK, (1.0, 1.0), &mut p);
         let (y, u, v) = planes(&p);
         assert!(y.iter().all(|&a| a == y[0]) && y[0] > 100 && y[0] < 200, "gamma lifts the middle: {}", y[0]);
         assert!(u.iter().chain(v).all(|&c| c.abs_diff(128) <= 1), "no colour: {} {}", u[0], v[0]);
@@ -176,16 +196,16 @@ mod tests {
     #[test]
     fn black_is_zero_and_white_is_full() {
         let mut p = Picture::default();
-        develop(&raw(16, 8, |_, _| 0), BLACK, (2.0, 2.0), &mut p);
+        full(&raw(16, 8, |_, _| 0), BLACK, (2.0, 2.0), &mut p);
         assert!(planes(&p).0.iter().all(|&a| a == 0));
-        develop(&raw(16, 8, |_, _| 65_520 - BLACK), BLACK, (1.0, 1.0), &mut p);
+        full(&raw(16, 8, |_, _| 65_520 - BLACK), BLACK, (1.0, 1.0), &mut p);
         assert!(planes(&p).0.iter().all(|&a| a == 255), "{}", p.i420[0]);
     }
 
     #[test]
     fn a_red_only_mosaic_is_red() {
         let mut p = Picture::default();
-        develop(&raw(16, 8, |x, y| if x % 2 == 0 && y % 2 == 0 { 40_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
+        full(&raw(16, 8, |x, y| if x % 2 == 0 && y % 2 == 0 { 40_000 } else { 0 }), BLACK, (1.0, 1.0), &mut p);
         let (_, u, v) = planes(&p);
         assert!(v.iter().all(|&c| c > 170) && u.iter().all(|&c| c < 128), "{} {}", u[0], v[0]);
     }

@@ -282,6 +282,29 @@ fn find_black_level() -> Option<std::path::PathBuf> {
     None
 }
 
+impl Camera {
+    /// Waits until the driver has a frame to take.
+    fn wait_for_frame(&mut self) -> Result<(), CaptureError> {
+        let mut pfd = libc::pollfd { fd: self.video, events: libc::POLLIN, revents: 0 };
+        loop {
+            if INTERRUPTED.load(Ordering::SeqCst) {
+                return Err(CaptureError::CaptureFailed);
+            }
+            let r = unsafe { libc::poll(&mut pfd, 1, self.wait_ms) };
+            if r > 0 {
+                break;
+            }
+            if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
+                if std::env::var_os("FREESTAR_CAPTURE_DEBUG").is_some() {
+                    eprintln!("no frame within {} ms (poll {r})", self.wait_ms);
+                }
+                return Err(CaptureError::CaptureFailed);
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Device for Camera {
     fn set_black_offset(&mut self, offset: u32) {
         if let Some(p) = &self.black {
@@ -335,23 +358,19 @@ impl Device for Camera {
         Ok(())
     }
 
+    fn skip_frame(&mut self) -> Result<(), CaptureError> {
+        self.wait_for_frame()?;
+        let mut planes: [Plane; MAX_PLANES] = unsafe { std::mem::zeroed() };
+        let mut b = Camera::buffer(0, &mut planes);
+        ioctl(self.video, VIDIOC_DQBUF, &mut b)?;
+        let index = b.index;
+        let mut b = Camera::buffer(index, &mut planes);
+        ioctl(self.video, VIDIOC_QBUF, &mut b)?;
+        Ok(())
+    }
+
     fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
-        let mut pfd = libc::pollfd { fd: self.video, events: libc::POLLIN, revents: 0 };
-        loop {
-            if INTERRUPTED.load(Ordering::SeqCst) {
-                return Err(CaptureError::CaptureFailed);
-            }
-            let r = unsafe { libc::poll(&mut pfd, 1, self.wait_ms) };
-            if r > 0 {
-                break;
-            }
-            if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
-                if std::env::var_os("FREESTAR_CAPTURE_DEBUG").is_some() {
-                    eprintln!("no frame within {} ms (poll {r})", self.wait_ms);
-                }
-                return Err(CaptureError::CaptureFailed);
-            }
-        }
+        self.wait_for_frame()?;
         let mut planes: [Plane; MAX_PLANES] = unsafe { std::mem::zeroed() };
         let mut b = Camera::buffer(0, &mut planes);
         ioctl(self.video, VIDIOC_DQBUF, &mut b)?;

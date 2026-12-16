@@ -12,6 +12,10 @@ pub trait Device {
     fn start(&mut self) -> Result<(), CaptureError>;
     /// Waits for the next frame, at most the exposure plus a margin.
     fn next_frame(&mut self) -> Result<RawFrame, CaptureError>;
+    /// Takes the next frame and throws it away, as cheaply as the device can.
+    fn skip_frame(&mut self) -> Result<(), CaptureError> {
+        self.next_frame().map(|_| ())
+    }
     /// Stops streaming. Called exactly once per capture, also after an error; harmless when not streaming.
     fn stop(&mut self);
 }

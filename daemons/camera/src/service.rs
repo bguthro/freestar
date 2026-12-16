@@ -147,8 +147,18 @@ fn run_stream<D: Device>(
     if writeln!(out, "{head}").is_ok() {
         let mut bytes = Vec::with_capacity(size);
         let mut lines = Vec::new();
+        let mut period = Duration::ZERO;
+        let mut due = std::time::Instant::now();
         while !stop() {
-            apply_settings(&mut dev, out, &mut lines);
+            apply_settings(&mut dev, out, &mut lines, &mut period);
+            // a client that wants fewer frames than the sensor gives: the others are not worth unpacking
+            if std::time::Instant::now() < due {
+                if dev.skip_frame().is_err() {
+                    break;
+                }
+                continue;
+            }
+            due = std::time::Instant::now() + period;
             let began = std::time::Instant::now();
             let Ok(frame) = dev.next_frame() else {
                 if let Some(m) = metrics {
@@ -177,7 +187,7 @@ fn run_stream<D: Device>(
 
 /// Takes the `set` lines the client has sent since the last frame and changes exposure and gain while streaming. Anything
 /// else is ignored. Never blocks.
-fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut Vec<u8>) {
+fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut Vec<u8>, period: &mut Duration) {
     if from.set_nonblocking(true).is_err() {
         return;
     }
@@ -194,6 +204,9 @@ fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut V
         let Ok(v) = serde_json::from_slice::<Value>(&line) else { continue };
         if v.get("cmd").and_then(Value::as_str) != Some("set") {
             continue;
+        }
+        if let Some(period_us) = number(&v, "period_us") {
+            *period = Duration::from_micros(period_us.min(1_000_000));
         }
         let (Some(exposure_us), Ok(gain)) = (number(&v, "exposure_us"), gain_of(&v)) else { continue };
         if let (Ok(lines), Ok(gain)) = (exposure_lines(exposure_us), check_gain(gain)) {
@@ -289,7 +302,34 @@ mod tests {
         fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
             Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
         }
+        fn skip_frame(&mut self) -> Result<(), CaptureError> {
+            std::thread::sleep(Duration::from_millis(10));
+            self.0.lock().unwrap().push("skip".into());
+            Ok(())
+        }
         fn stop(&mut self) {}
+    }
+
+    #[test]
+    fn with_a_period_the_frames_in_between_are_skipped_not_sent() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let device = Logged::default();
+        let log = device.0.clone();
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(device.clone()), server, &|| false, None));
+        writeln!(client, r#"{{"cmd":"stream","exposure_us":10000,"gain":0}}"#).unwrap();
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+        let mut head = String::new();
+        reader.read_line(&mut head).unwrap();
+        // settings come after the header: what arrives with the request itself is read with it and dropped
+        writeln!(client, r#"{{"cmd":"set","period_us":100000}}"#).unwrap();
+        let mut frame = vec![0u8; (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize];
+        reader.read_exact(&mut frame).unwrap();
+        let t = std::time::Instant::now();
+        (0..4).for_each(|_| reader.read_exact(&mut frame).unwrap());
+        assert!(t.elapsed() >= Duration::from_millis(300), "{:?}", t.elapsed());
+        assert!(log.lock().unwrap().iter().filter(|l| *l == "skip").count() >= 4);
+        drop((reader, client));
+        service.join().unwrap();
     }
 
     #[test]

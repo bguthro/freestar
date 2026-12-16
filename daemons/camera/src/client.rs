@@ -83,6 +83,11 @@ impl Stream {
         Ok(())
     }
 
+    /// Asks for at most one frame each `period_us`; the service skips the others.
+    pub fn set_period(&mut self, period_us: u64) -> Result<(), CaptureError> {
+        writeln!(self.reader.get_mut(), "{}", json!({"cmd": "set", "period_us": period_us})).map_err(|_| CaptureError::CaptureFailed)
+    }
+
     /// The next frame, waiting at most the open's `wait`.
     pub fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
         let size = (SENSOR_WIDTH * SENSOR_HEIGHT) as usize;

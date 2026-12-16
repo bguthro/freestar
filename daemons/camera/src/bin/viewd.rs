@@ -81,6 +81,10 @@ fn main() -> ExitCode {
         // Stock's star view: 0.5 s frames. Scenery: where auto exposure starts from.
         let (exposure_us, gain) = if mode == MODE_SCENERY { SCENERY_START } else { (500_000, gain) };
         let mut s = Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))?;
+        if mode == MODE_SCENERY {
+            // ten pictures a second: a little under 100 ms, so a frame that comes a hair early is not skipped
+            s.set_period(90_000)?;
+        }
         let source: Source = Box::new(move |change| {
             if let Some((exposure_us, gain)) = change {
                 s.set(exposure_us, gain)?;

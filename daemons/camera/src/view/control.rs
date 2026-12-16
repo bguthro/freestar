@@ -25,8 +25,8 @@ pub type Opener = Box<dyn Fn(&str) -> Result<Source, CaptureError> + Send + Sync
 /// Makes an encoder for a picture of the given width and height.
 pub type EncoderFactory = Box<dyn Fn(u32, u32) -> Result<Box<dyn Encoder>, EncodeError> + Send + Sync>;
 
-/// The scenery stream's size (portrait) and pace.
-const SCENERY: (u32, u32) = (1080, 1920);
+/// The scenery stream's size (portrait) and pace. Full size (1080x1920) does not fit ten pictures a second on this unit.
+const SCENERY: (u32, u32) = (720, 1280);
 const PICTURE_EVERY: Duration = Duration::from_millis(100);
 /// The sensor black pedestal in a 16-bit frame (`sensor::BLACK_DEFAULT` x 16).
 const BLACK: u16 = 480;
@@ -190,14 +190,15 @@ impl Worker {
             while !self.flag.load(Ordering::SeqCst) {
                 let Ok(raw) = source(change.take()) else { return self.failed() };
                 let now = Instant::now();
-                if now < due {
+                // a little early is on time: the camera paces the frames too
+                if now + Duration::from_millis(15) < due {
                     continue;
                 }
                 due = (due + PICTURE_EVERY).max(now);
                 if let Ok(buffer) = spare.try_recv() {
                     picture.i420 = buffer;
                 }
-                develop(&raw, BLACK, white_balance, &mut picture);
+                develop(&raw, BLACK, white_balance, SCENERY, &mut picture);
                 white_balance = balance(white_balance, picture.channels);
                 change = exposure.update(picture.mean_luma);
                 if let Some((exposure_us, _)) = change {
