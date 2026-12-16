@@ -20,7 +20,7 @@ pub struct Guider {
     state: Mutex<State>,
     /// Where the park watcher's events go (it outlives the request that started it).
     hub: Option<Arc<Hub>>,
-    last_location: Mutex<Option<(String, String)>>,
+    last_location: Location,
     /// What `pi_set_time` acts on and where `set_user_location` saves the site (`guider.json`); without it those are 103.
     host: Option<(Arc<dyn crate::host::Host>, std::path::PathBuf)>,
     /// The site (latitude, longitude east-positive): from `guider.json`, then from `set_user_location`.
@@ -67,6 +67,20 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (yoe + era * 400 + if m <= 2 { 1 } else { 0 }, m, d)
+}
+
+/// The `:St` and `:Sg` commands last accepted, which a change of mode sends again.
+type Location = Arc<Mutex<Option<(String, String)>>>;
+
+/// Switches the mount between equatorial and alt-azimuth, which it takes only at home, and says so as stock does.
+fn set_mount_mode(mount: &Mount, location: &Location, events: &Hub, eq: bool) -> Result<(), MountError> {
+    mount.send_only(if eq { ":AP#" } else { ":AA#" })?;
+    if let Some(loc) = location.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        let _ = mount.ack(&loc.0);
+        let _ = mount.ack(&loc.1);
+    }
+    events.broadcast(&protocol::event("MountMode", &[("equ_mode", if eq { "true" } else { "false" })]));
+    Ok(())
 }
 
 /// One movement the watcher follows (goto, home).
@@ -156,7 +170,7 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Mutex::new(None), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
     }
 
     /// Register `pi_set_time`, `set_user_location` and `get_user_location`, saving the site in `config_file`.
@@ -217,7 +231,7 @@ impl Guider {
         *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = Some(w.name);
         let events = self.hub.clone().unwrap_or_else(|| Arc::new(Hub::default()));
         events.broadcast(&protocol::event(w.name, &[("state", "\"working\""), ("lapse_ms", "0"), ("close", if w.working_close { "true" } else { "false" })]));
-        let (mount, moving, poll) = (self.mount.clone(), self.moving.clone(), self.poll);
+        let (mount, moving, poll, location) = (self.mount.clone(), self.moving.clone(), self.poll, self.last_location.clone());
         let spawned = std::thread::Builder::new().spawn(move || {
             let t0 = Instant::now();
             let mut state = "fail";
@@ -244,6 +258,11 @@ impl Guider {
                 if w.name == "ScopeHome" {
                     let _ = mount.exchange(":GDd#", 1);
                     let _ = mount.exchange(":GDd#", 1);
+                    // the app switches modes by parking with the one it wants
+                    let other = |eq: bool| mount.status().is_ok_and(|s| s.contains(if eq { 'Z' } else { 'G' }));
+                    if let Some(eq) = w.equ_mode.filter(|&eq| other(eq)) {
+                        let _ = set_mount_mode(&mount, &location, &events, eq);
+                    }
                 }
             } else {
                 let _ = mount.send_only(":Q#");
@@ -619,12 +638,7 @@ impl Handler for Guider {
                 if !st.contains('H') {
                     return Err((254, "not at home".into()));
                 }
-                m.send_only(if on { ":AP#" } else { ":AA#" }).map_err(fail)?;
-                if let Some(loc) = self.last_location.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-                    let _ = m.ack(&loc.0);
-                    let _ = m.ack(&loc.1);
-                }
-                hub.broadcast(&protocol::event("MountMode", &[("equ_mode", if on { "true" } else { "false" })]));
+                set_mount_mode(m, &self.last_location, hub, on).map_err(fail)?;
                 Ok(Success::new("0"))
             }
             "scope_goto" => {

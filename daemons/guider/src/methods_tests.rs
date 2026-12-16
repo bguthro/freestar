@@ -407,6 +407,21 @@ fn park_sends_hc_watches_the_status_and_reports_working_then_complete() {
 }
 
 #[test]
+fn park_with_the_other_mode_changes_the_mount_mode_once_home() {
+    for (asked, home, command) in [(true, "nNHZ010404990#", ":AP#"), (false, "nNHG010404990#", ":AA#")] {
+        let status: &'static [&'static str] = Box::leak(Box::new([home]));
+        let (m, log) = scripted(Box::leak(Box::new([(":GDd#", &["-90.0000#"][..]), (":GU#", status)])));
+        let (hub, c) = hub_with_listener();
+        let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+        g.call(&req_p("scope_park", json!({"equ_mode": asked})), &hub).unwrap();
+        let ev = event_lines(c, 3);
+        assert!(ev[1].contains("\"Event\":\"MountMode\"") && ev[1].contains(&format!("\"equ_mode\":{asked}")), "{}", ev[1]);
+        assert!(ev[2].contains("\"Event\":\"ScopeHome\"") && ev[2].contains("\"state\":\"complete\""), "{}", ev[2]);
+        assert!(log.lock().unwrap().iter().any(|l| l == command), "{command}");
+    }
+}
+
+#[test]
 fn a_dead_mount_makes_park_and_moves_fail_cleanly() {
     let off = Guider::new(Arc::new(Mount::new(None)), "Seestar S50");
     for (m, p) in [("scope_park", json!({"equ_mode":true})), ("scope_move", json!(["north", 1])), ("scope_set_track_state", json!([false]))] {
