@@ -4,6 +4,7 @@
 //! `server` the 4800 socket, and `control` the three view methods behind a Unix socket the front will call at the switch-over.
 
 pub mod control;
+pub mod encode;
 pub mod hub;
 pub mod rtp;
 pub mod rtsp;

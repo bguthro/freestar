@@ -16,6 +16,7 @@ dhcpcd
 iw
 iproute2
 iptables
+libx264-164
 # Samba: asiair.sh starts nmbd and smbd
 samba
 # Experimenting (U4)

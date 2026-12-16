@@ -3,6 +3,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       mmdebstrap qemu-user-static binfmt-support arch-test squashfs-tools \
       ca-certificates curl gcc libc6-dev gcc-arm-linux-gnueabihf libc6-dev-armhf-cross \
       && rm -rf /var/lib/apt/lists/*
+# The camera daemon links libx264 (the scenery stream), so the cross build needs its armhf package.
+RUN dpkg --add-architecture armhf && apt-get update \
+ && apt-get install -y --no-install-recommends libx264-dev:armhf && rm -rf /var/lib/apt/lists/*
 # The updater daemon's toolchain, pinned: rustup 1.28.2 (sha256 checked) installs
 # Rust 1.94.1, the version in daemons/updater/rust-toolchain.toml, plus the armhf target.
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
