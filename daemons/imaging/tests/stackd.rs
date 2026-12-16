@@ -1001,3 +1001,50 @@ fn the_apps_dbe_setting_removes_the_background_gradient_from_its_picture() {
     let (off, on) = (slope(false), slope(true));
     assert!(off > 1000.0 && on < off / 4.0, "without DBE {off}, with {on}");
 }
+
+#[test]
+fn a_saved_frame_is_solved_from_the_hint_and_answered_in_the_coordinates_of_date() {
+    let dir = album("solveframe");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("solve.raw");
+    let hinted = std::sync::Arc::new(Mutex::new(None));
+    let seen = hinted.clone();
+    let solve: Solve = Box::new(move |_, hint| {
+        *seen.lock().unwrap() = hint;
+        Ok(Pose { ra_deg: 56.75, dec_deg: 24.12, roll_deg: 0.0, scale_arcsec_per_px: 2.4 })
+    });
+    let svc = StackService::new(dir.clone(), camera(), solve).with_solve_file(file.clone());
+    let raw: Vec<u8> = [SENSOR_WIDTH as u16, SENSOR_HEIGHT as u16]
+        .into_iter()
+        .chain(std::iter::repeat_n(500u16, (SENSOR_WIDTH * SENSOR_HEIGHT) as usize))
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    std::fs::write(&file, raw).unwrap();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64();
+    let r = svc.call("solve_frame", &json!({"ra": 3.8, "dec": 24.2, "exposure_ms": 500}), 1);
+    assert_eq!(r["code"], 0, "{r}");
+    let (ra, dec) = freestar_imaging::epoch::to_j2000(3.8 * 15.0, 24.2, now);
+    let hint = hinted.lock().unwrap().unwrap();
+    assert!((hint.0 - ra).abs() < 1e-4 && (hint.1 - dec).abs() < 1e-4, "{hint:?} {ra} {dec}");
+    let (ra, dec) = freestar_imaging::epoch::of_date(56.75, 24.12, now);
+    assert!((r["result"]["ra"].as_f64().unwrap() - ra / 15.0).abs() < 0.001 && (r["result"]["dec"].as_f64().unwrap() - dec).abs() < 0.001, "{r}");
+    assert!(!file.exists(), "a frame is solved once");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_unsolved_or_missing_frame_answers_251() {
+    let dir = album("unsolvedframe");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("solve.raw");
+    let unsolved: Solve = Box::new(|_, _| Err("no_match"));
+    let svc = StackService::new(dir.clone(), camera(), unsolved).with_solve_file(file.clone());
+    let ask = json!({"ra": 3.8, "dec": 24.2, "exposure_ms": 500});
+    assert_eq!(svc.call("solve_frame", &ask, 1)["code"], 251, "no frame");
+    std::fs::write(&file, [2u8, 0, 1, 0, 1, 0, 2, 0]).unwrap();
+    assert_eq!(svc.call("solve_frame", &ask, 2)["code"], 251, "a frame that does not solve");
+    std::fs::write(&file, [9u8, 0, 9, 0, 1, 0]).unwrap();
+    assert_eq!(svc.call("solve_frame", &ask, 3)["code"], 251, "a short file");
+    assert_eq!(svc.call("solve_frame", &json!({}), 4)["code"], 207, "no hint");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

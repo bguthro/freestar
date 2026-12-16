@@ -184,6 +184,8 @@ fn main() -> ExitCode {
     .with_mount_hint(|| mount_position("127.0.0.1:4700", Duration::from_secs(2)))
     // the app's continuous capture (a frame count) is a stock setting, read at each start
     .with_capture_mode(|| capture_mode("127.0.0.1:4700", Duration::from_secs(2)))
+    // the frame a goto is centred by, left by the view daemon
+    .with_solve_file(PathBuf::from("/run/freestar/solve.raw"))
     // the picture the app is shown, which the view daemon serves on 4800
     .with_preview(PathBuf::from("/run/freestar/stacked.rgb"))
     .with_dbe(|| dbe_enabled("127.0.0.1:4700", Duration::from_secs(2)));

@@ -6,7 +6,7 @@
 const J2000_UNIX: f64 = 946_728_000.0;
 
 /// J2000 to the mean equator and equinox of date, IAU 1976 (Meeus, "Astronomical Algorithms", 21.2). Degrees in, degrees out.
-fn to_date(ra: f64, dec: f64, unix_secs: f64) -> (f64, f64) {
+pub fn of_date(ra: f64, dec: f64, unix_secs: f64) -> (f64, f64) {
     let t = (unix_secs - J2000_UNIX) / (86_400.0 * 36_525.0);
     let arcsec = std::f64::consts::PI / (180.0 * 3600.0);
     let zeta = (2306.2181 * t + 0.30188 * t * t + 0.017998 * t * t * t) * arcsec;
@@ -19,11 +19,11 @@ fn to_date(ra: f64, dec: f64, unix_secs: f64) -> (f64, f64) {
     ((a.atan2(b) + z).to_degrees().rem_euclid(360.0), c.clamp(-1.0, 1.0).asin().to_degrees())
 }
 
-/// A position of date (degrees) as J2000, by inverting `to_date` (the shift is under a degree, so three passes settle it).
+/// A position of date (degrees) as J2000, by inverting `of_date` (the shift is under a degree, so three passes settle it).
 pub fn to_j2000(ra: f64, dec: f64, unix_secs: f64) -> (f64, f64) {
     let (mut r, mut d) = (ra, dec);
     for _ in 0..4 {
-        let (fr, fd) = to_date(r, d, unix_secs);
+        let (fr, fd) = of_date(r, d, unix_secs);
         r -= (fr - ra + 180.0).rem_euclid(360.0) - 180.0;
         d -= fd - dec;
     }
@@ -54,7 +54,7 @@ mod tests {
     #[test]
     fn it_inverts_the_forward_precession() {
         for (ra, dec) in [(0.5, 10.0), (359.9, -45.0), (180.0, 70.0), (90.0, -80.0)] {
-            let (fr, fd) = to_date(ra, dec, NIGHT);
+            let (fr, fd) = of_date(ra, dec, NIGHT);
             let (br, bd) = to_j2000(fr, fd, NIGHT);
             assert!(((br - ra + 180.0).rem_euclid(360.0) - 180.0).abs() < 1e-6 && (bd - dec).abs() < 1e-6, "{ra} {dec} -> {br} {bd}");
         }
