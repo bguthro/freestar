@@ -404,8 +404,15 @@ impl Worker {
         let (give_back, spare) = channel::<Vec<u8>>();
         std::thread::scope(|scope| {
             scope.spawn(move || {
+                let mut last = 0;
                 for (i420, pts_ms) in pictures {
-                    let Ok(unit) = encoder.encode(&i420, pts_ms, false) else { break };
+                    // a new player waits for a picture it can start from, and the encoder counts pictures, not seconds:
+                    // one a second whatever the exposure
+                    let key = pts_ms >= last + 1000;
+                    let Ok(unit) = encoder.encode(&i420, pts_ms, key) else { break };
+                    if unit.key {
+                        last = pts_ms;
+                    }
                     self.video.publish(unit);
                     self.view.lock().unwrap().frame(self.now_ms());
                     let _ = give_back.send(i420);
@@ -996,6 +1003,38 @@ mod tests {
         svc.call("iscope_start_view", &json!({"mode": "scenery"}), 5);
         assert_eq!(manual(), false, "a new view starts automatic");
         svc.shutdown();
+    }
+
+    /// Says whether each picture was asked for as one to start from.
+    struct Keys(Arc<Mutex<Vec<bool>>>);
+
+    impl Encoder for Keys {
+        fn encode(&mut self, _: &[u8], pts_ms: u64, key: bool) -> Result<super::super::video::AccessUnit, EncodeError> {
+            self.0.lock().unwrap().push(key);
+            Ok(super::super::video::AccessUnit { data: vec![0], key, pts_ms })
+        }
+    }
+
+    #[test]
+    fn slow_pictures_are_each_one_a_new_player_can_start_from() {
+        let keys: Arc<Mutex<Vec<bool>>> = Arc::default();
+        let seen = keys.clone();
+        let open: Opener = Box::new(|_| {
+            Ok(Box::new(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(1100));
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![8_000; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            }))
+        });
+        let encoder: EncoderFactory = Box::new(move |_, _| Ok(Box::new(Keys(seen.clone())) as Box<dyn Encoder>));
+        let svc = ViewService::new(Arc::new(Hub::default()), open, Arc::new(VideoHub::default()), encoder);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        let t = Instant::now();
+        while keys.lock().unwrap().len() < 3 {
+            assert!(t.elapsed().as_secs() < 60, "no pictures");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        svc.shutdown();
+        assert!(keys.lock().unwrap()[1..].iter().all(|&k| k), "{:?}", keys.lock().unwrap());
     }
 
     #[test]
