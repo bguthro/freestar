@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 pub type Source = Box<dyn FnMut(Option<(u64, u32)>) -> Result<RawFrame, CaptureError> + Send>;
 /// Opens the camera stream for a view of the given mode.
 pub type Opener = Box<dyn Fn(&str) -> Result<Source, CaptureError> + Send + Sync>;
+/// Degrees C from the camera's temperature chip.
+pub type Thermometer = Box<dyn Fn() -> Option<f64> + Send + Sync>;
 /// Makes an encoder for a picture of the given width and height.
 pub type EncoderFactory = Box<dyn Fn(u32, u32) -> Result<Box<dyn Encoder>, EncodeError> + Send + Sync>;
 
@@ -55,6 +57,7 @@ pub struct ViewService {
     roi: Arc<AtomicU32>,
     wanted: Arc<Mutex<Wanted>>,
     controls: Arc<Mutex<Controls>>,
+    thermometer: Option<Thermometer>,
 }
 
 impl ViewService {
@@ -71,6 +74,7 @@ impl ViewService {
             roi: Arc::default(),
             wanted: Arc::default(),
             controls: Arc::default(),
+            thermometer: None,
             clock: Instant::now(),
             worker: Mutex::new(None),
             focuser: None,
@@ -82,6 +86,12 @@ impl ViewService {
     /// Gives the scenery view a focuser for `start_auto_focuse` (without one, that method answers 207).
     pub fn with_focuser(mut self, focuser: Box<dyn Focuser>) -> ViewService {
         self.focuser = Some(focuser.into());
+        self
+    }
+
+    /// Reads the camera's temperature chip, for `get_control_value` (without one, that method answers 207).
+    pub fn with_thermometer(mut self, thermometer: Thermometer) -> ViewService {
+        self.thermometer = Some(thermometer);
         self
     }
 
@@ -100,6 +110,12 @@ impl ViewService {
     fn scenery_working(&self) -> bool {
         let v = self.view.lock().unwrap();
         v.is_working() && v.mode() == MODE_SCENERY
+    }
+
+    /// The camera's temperature, when that is the control asked for: the app sends `{"name": ...}`, others `[name]`.
+    fn temperature(&self, params: &Value) -> Option<f64> {
+        let name = params.get("name").or_else(|| params.get(0))?;
+        self.thermometer.as_ref().filter(|_| name == "temperature").and_then(|t| t())
     }
 
     /// The settings only a view can apply, which the front brings here: the zoom (stock refuses to store it without a view of
@@ -193,6 +209,11 @@ impl ViewService {
                 self.wanted.lock().unwrap().record = false;
                 (json!(0), 0, vec![])
             }
+            // stock has no camera to answer this from while the camera is handed over
+            "get_control_value" => match self.temperature(params) {
+                Some(value) => (json!({"name": "temperature", "type": "number", "value": value}), 0, vec![]),
+                None => (Value::Null, 207, vec![]),
+            },
             "set_setting" => match self.set_setting(params) {
                 Ok((result, ev)) => (result, 0, ev),
                 Err(code) => (Value::Null, code, vec![]),
@@ -1035,6 +1056,18 @@ mod tests {
         }
         svc.shutdown();
         assert!(keys.lock().unwrap()[1..].iter().all(|&k| k), "{:?}", keys.lock().unwrap());
+    }
+
+    #[test]
+    fn the_temperature_is_reported_as_stock_does_with_or_without_a_view() {
+        let svc = service(Arc::new(Hub::default()), fake_open()).with_thermometer(Box::new(|| Some(18.25)));
+        for params in [json!({"name": "temperature"}), json!(["temperature"])] {
+            let r = svc.call("get_control_value", &params, 1);
+            assert_eq!((r["code"].clone(), r["result"].clone()), (json!(0), json!({"name": "temperature", "type": "number", "value": 18.25})));
+        }
+        assert_eq!(svc.call("get_control_value", &json!(["gain"]), 2)["code"], 207);
+        let none = service(Arc::new(Hub::default()), fake_open());
+        assert_eq!(none.call("get_control_value", &json!(["temperature"]), 3)["code"], 207, "no chip");
     }
 
     #[test]

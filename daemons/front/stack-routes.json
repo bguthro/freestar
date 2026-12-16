@@ -20,6 +20,7 @@
     "save_image": "view",
     "start_record_avi": "view",
     "stop_record_avi": "view",
-    "set_setting": "view"
+    "set_setting": "view",
+    "get_control_value": "view"
   }
 }

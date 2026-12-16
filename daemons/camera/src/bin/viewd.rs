@@ -25,6 +25,22 @@ fn stock(method: &str, params: serde_json::Value) -> Option<serde_json::Value> {
 }
 
 #[cfg(target_os = "linux")]
+/// The temperature chip on the camera's I2C bus (`docs/CAMERA_SPEC.md`): an LM75-style part at 0x48 whose register 0 holds
+/// the temperature as a signed 16-bit count of 1/256 degrees.
+fn thermometer() -> Option<f64> {
+    const I2C_SLAVE: u64 = 0x0703;
+    let mut bus = std::fs::OpenOptions::new().read(true).write(true).open("/dev/i2c-5").ok()?;
+    // SAFETY: the ioctl takes the address by value and touches no memory of ours.
+    if unsafe { libc::ioctl(std::os::fd::AsRawFd::as_raw_fd(&bus), I2C_SLAVE as _, 0x48) } < 0 {
+        return None;
+    }
+    let mut word = [0u8; 2];
+    std::io::Write::write_all(&mut bus, &[0]).ok()?;
+    std::io::Read::read_exact(&mut bus, &mut word).ok()?;
+    Some(f64::from(i16::from_be_bytes(word)) / 256.0)
+}
+
+#[cfg(target_os = "linux")]
 fn main() -> ExitCode {
     use freestar_camera::client::Stream;
     use freestar_camera::sensor::sensor_gain_for_stock;
@@ -132,7 +148,7 @@ fn main() -> ExitCode {
     }
     let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders).with_focuser(Box::new(StockFocuser))
         // the album, as the stack daemon has it
-        .with_album(std::path::PathBuf::from("/boot/Image"))
+        .with_thermometer(Box::new(thermometer)).with_album(std::path::PathBuf::from("/boot/Image"))
         // the app's zoom is a stock setting: read it where stock keeps it
         .with_zoom(Box::new(|| stock("get_setting", serde_json::json!({}))?["rtsp_roi_index"].as_u64().map(|v| v as u32))));
     let stop = Arc::new(AtomicBool::new(false));

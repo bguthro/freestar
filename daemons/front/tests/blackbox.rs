@@ -1293,6 +1293,14 @@ fn photo_video_and_zoom_requests_reach_the_view_daemon_and_other_settings_stay_w
     }
     assert_ne!(set(json!({"exp_ms": {"stack_l": 10000}})), json!("view:set_setting"));
     assert_ne!(set(json!({"rtsp_roi_index": 1, "auto_af": true})), json!("view:set_setting"), "stock keeps a mixed request whole");
+    let mut get = |params: Value| {
+        c.send(&s.seal(&json!({"id": 9, "method": "get_control_value", "params": params}).to_string()).unwrap());
+        c.recv_sealed(&mut s)["result"].clone()
+    };
+    for params in [json!({"name": "temperature"}), json!(["temperature"])] {
+        assert_eq!(get(params.clone()), json!("view:get_control_value"), "{params}");
+    }
+    assert_ne!(get(json!({"name": "gain"})), json!("view:get_control_value"), "other controls stay with stock");
     let log = up.log.lock().unwrap().clone();
     assert!(!log.iter().any(|l| l == "view:iscope_stop_view"), "none of them stops the picture: {log:?}");
 }

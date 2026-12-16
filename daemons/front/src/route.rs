@@ -137,6 +137,10 @@ impl Routes {
         if method == "set_setting" && !req.get("params").and_then(Value::as_object).is_some_and(|p| p.len() == 1 && p.keys().all(|k| VIEW_SETTINGS.contains(&k.as_str()))) {
             return None;
         }
+        // of the controls only the temperature is read by a daemon: the app sends `{"name": ...}`, others `[name]`
+        if method == "get_control_value" && !req.get("params").and_then(|p| p.get("name").or_else(|| p.get(0))).is_some_and(|n| n == "temperature") {
+            return None;
+        }
         self.stack.get(method).copied()
     }
 
