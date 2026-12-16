@@ -61,7 +61,7 @@ camerad --raw frames--> viewd --colour, scale--> x264 --> RTSP :4555  <-- redire
 - **Auto exposure:** hold the mean brightness at a target, moving exposure first and gain only after exposure reaches 100 ms. Small steps each few frames so it does not pump.
 - **Camera service:** a stream takes a new exposure and gain while running, as a line from its client read between frames. Restarting the stream on each change would stutter and exercises the camera driver for nothing.
 - **Recording:** the access units already encoded for the stream are written into an MP4 (the `mp4` crate), starting at a key frame. A zoom change or a view stop ends the recording and keeps the file. A full disk ends it the same way.
-- **RTSP:** viewd listens on 4555; a redirect like the one for TCP 4800 (`view-redirect.sh`) sends outside 4554 there. Stock keeps its own 4554 on loopback. TCP interleaved and UDP. At most two clients. Nothing but the one path is served, and request lines and headers are bounded.
+- **RTSP:** viewd listens on 4555; a redirect like the one for TCP 4800 (`view-redirect.sh`) sends outside 4554 there. Stock keeps its own 4554 on loopback. TCP interleaved only: the app opens no UDP socket (seen 2026-12-16). At most two clients. Nothing but the one path is served, and request lines and headers are bounded.
 - **Front:** routes the scenery start to viewd, moves the wheel to 1 through stock first, tells viewd of a `set_setting` that carries `rtsp_roi_index` (stock still stores it), routes `save_image`, and reports our `View` in the state queries.
 
 ## Failure

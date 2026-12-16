@@ -47,7 +47,7 @@
 **Produces:**
 - `video.rs`: `pub struct AccessUnit { pub data: Vec<u8> /* Annex B */, pub key: bool, pub pts_ms: u64 }`; `pub struct VideoHub` with `publish(&self, AccessUnit)`, `subscribe(&self) -> Receiver<Arc<AccessUnit>>` (bounded, 30; a full queue drops until the next key unit), `params(&self) -> Option<(Vec<u8>, Vec<u8>)>` (SPS, PPS from the last key unit), `clear(&self)`.
 - `rtp.rs`: `pub fn nals(annex_b: &[u8]) -> Vec<&[u8]>`; `pub fn packetize(unit: &AccessUnit, seq: &mut u16, ssrc: u32) -> Vec<Vec<u8>>` (RFC 6184, payload type 96, 90 kHz, at most 1400 bytes, marker on the last).
-- `rtsp.rs`: `pub fn serve(listener: &TcpListener, hub: Arc<VideoHub>, stop: Arc<AtomicBool>)`: OPTIONS, DESCRIBE, SETUP (interleaved or UDP), PLAY, TEARDOWN, GET_PARAMETER; two clients; lines at most 4096 bytes, 32 headers.
+- `rtsp.rs`: `pub fn serve(listener: &TcpListener, hub: Arc<VideoHub>, stop: Arc<AtomicBool>)`: OPTIONS, DESCRIBE, SETUP (interleaved only, UDP answers 461), PLAY, TEARDOWN, GET_PARAMETER; two clients; lines at most 4096 bytes, 32 headers.
 
 - [ ] **Step 1:** Failing tests: `splits_annex_b_on_three_and_four_byte_start_codes`; `a_small_nal_is_one_packet_with_marker`; `a_large_nal_is_fu_a_and_reassembles_to_the_same_bytes`; `sequence_numbers_run_on_across_units`; `a_slow_subscriber_resumes_at_a_key_unit`; `describe_returns_sdp_with_sprop_parameter_sets`; `describe_before_any_frame_is_503`; `play_over_tcp_sends_interleaved_rtp`; `another_path_is_404`; `an_oversized_request_closes_the_connection`; `a_third_client_is_refused`.
 - [ ] **Step 2:** `cargo test view::r` — fail to compile.

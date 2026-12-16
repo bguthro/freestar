@@ -5,6 +5,9 @@
 
 pub mod control;
 pub mod hub;
+pub mod rtp;
+pub mod rtsp;
 pub mod server;
 pub mod state;
+pub mod video;
 pub mod wire;

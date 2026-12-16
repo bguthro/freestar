@@ -21,3 +21,8 @@ The vendor kernel has the encoder driver built in (`mpp_rkvenc`, `/dev/mpp_servi
 ## Not tested
 
 Encoding real camera frames; the CPU cost of debayer, colour and exposure control beside the encoder; whether the app accepts a stream smaller than 1080x1920; the RTSP server.
+
+## The app's stream transport (2026-12-16, stock, app in Scenery)
+
+One TCP connection from the phone to port 4554 and no UDP socket for it, so the media is RTP interleaved on the RTSP connection.
+Whether zoom 1 crops or shrinks is still open: it needs a scene with detail.
