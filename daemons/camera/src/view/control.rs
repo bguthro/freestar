@@ -877,6 +877,8 @@ mod tests {
         let (svc, bench) = bench(1298);
         assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 207, "no view, nothing to focus on");
         svc.call("iscope_start_view", &json!({"mode": "scenery"}), 2);
+        // as a person does: the picture's colour and exposure have settled before the tap
+        std::thread::sleep(std::time::Duration::from_secs(3));
         let r = svc.call("start_auto_focuse", &json!({}), 3);
         assert_eq!(r["code"], 0, "{r}");
         let first = &r["events"][0];
@@ -889,7 +891,7 @@ mod tests {
         assert_eq!((last["state"].clone(), last["route"].clone()), (json!("complete"), json!(["View"])), "{last}");
         let points = events.iter().rev().find_map(|e| e["result"]["points"].as_array()).unwrap();
         assert!(points.len() >= 5);
-        assert!((bench.position().unwrap() - 1900).abs() <= 20, "{}", bench.position().unwrap());
+        assert!((bench.position().unwrap() - 1900).abs() <= 20, "{} {points:?}", bench.position().unwrap());
         svc.shutdown();
     }
 
