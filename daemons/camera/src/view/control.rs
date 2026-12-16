@@ -244,6 +244,11 @@ impl ViewService {
             let v = self.view.lock().unwrap();
             (v.is_working(), v.mode())
         };
+        // A target asks for a goto, which nothing here does yet: refused, so the app does not show a goto that never moves.
+        // [-1, -1] is "where the scope already points".
+        if params.get("target_ra_dec").is_some_and(|t| *t != json!([-1.0, -1.0]) && *t != json!([-1, -1])) {
+            return Err(("goto_unsupported", 207));
+        }
         // stock answers success to a start of the view that is already running
         if working && running == mode {
             return Ok(vec![]);
@@ -1155,6 +1160,18 @@ mod tests {
         assert_eq!(svc.call("poll_events", &json!({}), 4)["result"], json!([]));
         assert_eq!(svc.call("iscope_start_view", &json!({}), 5)["code"], 0, "a failed view can be started again");
         svc.shutdown();
+    }
+
+    #[test]
+    fn a_start_with_a_target_is_refused_because_nothing_here_slews() {
+        let svc = service(Arc::new(Hub::default()), fake_open());
+        let goto = json!({"mode": "star", "target_ra_dec": [5.5, -5.4], "target_name": "M42"});
+        assert_eq!(svc.call("iscope_start_view", &goto, 1)["code"], 207);
+        // -1, -1 is the client's way to say "where the scope already points"
+        assert_eq!(svc.call("iscope_start_view", &json!({"mode": "star", "target_ra_dec": [-1.0, -1.0]}), 2)["code"], 0);
+        // and it is refused while a view runs too, not answered as that view's start
+        assert_eq!(svc.call("iscope_start_view", &goto, 3)["code"], 207);
+        svc.call("iscope_stop_view", &json!({}), 4);
     }
 
     #[test]
