@@ -26,3 +26,18 @@ Encoding real camera frames; the CPU cost of debayer, colour and exposure contro
 
 One TCP connection from the phone to port 4554 and no UDP socket for it, so the media is RTP interleaved on the RTSP connection.
 Whether zoom 1 crops or shrinks is still open: it needs a scene with detail.
+
+## The scenery stream on the unit, test pattern (release 0.3.1-475-g24e12a3, hand-over on, 2026-12-16)
+
+`ffprobe` and `ffmpeg` on the Mac against `rtsp://<unit>:4554/stream`, over TCP:
+
+- H.264 High, 1080x1920. 200 frames in 20 s: 10 frames a second.
+- `freestar-viewd` about 38 % of one core, `freestar-camerad` about 25 % (a `ps` lifetime average), SoC 46 C.
+- The frame received matches the pattern that was made (grey steps and the moving bar).
+
+The first build reached only 6.5 frames a second: the camera service alone gave 6, whatever the exposure. Per frame it spent
+65 ms copying out of the uncached capture buffer, 47 ms unpacking 12-bit pixels on one core, 41 ms turning them into bytes one
+at a time and 17 ms writing. Copying and unpacking in bands on all cores, sending the samples as one block and building the
+camera crate for speed gave 21.6 frames a second from the camera service alone.
+
+Not tested yet: the app playing it.
