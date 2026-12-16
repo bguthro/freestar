@@ -370,3 +370,34 @@ fn a_view_start_with_no_stack_goes_the_ordinary_way() {
     assert!(start_view(&json!({"id": 3, "method": "iscope_start_view"}), &sock, &sock, &hub).is_none());
     assert_eq!(w.log(), vec!["get_stack_state"]);
 }
+
+// The restart after a stack waits for the camera (up to an exposure), and the view daemon answers one request at a time: a
+// stop or start sent meanwhile timed out with 207 (seen on release 466).
+#[test]
+fn a_stop_while_the_view_is_coming_back_is_answered_at_once() {
+    let w = World::new();
+    let (sock, _) = w.start("stopwhile");
+    let (hub, _lines) = hub();
+    hub.restart_pending();
+    hub.view_stopped();
+    let reply = stop(&stop_request(None), &sock, &sock, &hub).expect("answered here");
+    let v: Value = serde_json::from_str(&reply[0]).unwrap();
+    assert_eq!((v["code"].clone(), v["method"].clone()), (json!(0), json!("iscope_stop_view")));
+    let last: Value = serde_json::from_str(reply.last().unwrap()).unwrap();
+    assert_eq!((last["Event"].clone(), last["state"].clone(), last["mode"].clone()), (json!("View"), json!("cancel"), json!("none")));
+    assert_eq!(w.log(), vec!["iscope_stop_stack"], "the view daemon is not asked");
+    assert!(hub.restart_cancelled());
+}
+
+#[test]
+fn a_start_while_the_view_is_coming_back_keeps_it_coming() {
+    let w = World::new();
+    let (sock, _) = w.start("startwhile");
+    let (hub, _lines) = hub();
+    hub.restart_pending();
+    hub.view_stopped();
+    let reply = start_view(&json!({"id": 4, "method": "iscope_start_view"}), &sock, &sock, &hub).expect("answered here");
+    assert_eq!(serde_json::from_str::<Value>(&reply[0]).unwrap()["code"], 0);
+    assert!(!hub.restart_cancelled(), "the stop before it no longer cancels the restart");
+    assert!(w.log().is_empty(), "{:?}", w.log());
+}

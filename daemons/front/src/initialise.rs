@@ -209,14 +209,29 @@ pub(crate) fn stop(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -
     }
     // silent: the events come through the pump, and a stack that is not running has none
     let _ = call(stack, "iscope_stop_stack", &json!({}), START_TIMEOUT);
+    if stage.is_none() && hub.restarting() {
+        // the view daemon is busy starting; the restart sees this stop and takes the view down again
+        let mut lines = vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0];
+        lines.extend([
+            json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}),
+            json!({"Event": "View", "state": "cancel", "lapse_ms": 0, "mode": "none", "cam_id": 0, "lp_filter": false, "gain": 80, "route": []}),
+        ].iter().filter_map(event_line));
+        return Some(lines);
+    }
     stage?;
     restart_view(view.to_path_buf(), hub.clone());
+    hub.want_view(); // one already under way goes on
     Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
 }
 
 /// A start of the live view while a stack runs ends the stack and goes back to the view, as stock does. The stack daemon lets
 /// the camera go only when the exposure in flight returns, so the app is answered at once and the view is started when it can be.
 pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -> Option<Vec<String>> {
+    let answer = || Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0]);
+    if hub.restarting() {
+        hub.want_view();
+        return answer();
+    }
     let state = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).ok()?;
     if state["result"]["stacking"] != true {
         return None;
@@ -224,7 +239,7 @@ pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, hub: &Arc<H
     hub.view_stopped(); // the opening steps of a stack, if still running, give up
     let _ = call(stack, "iscope_stop_stack", &json!({}), START_TIMEOUT);
     restart_view(view.to_path_buf(), hub.clone());
-    Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
+    answer()
 }
 
 #[cfg(test)]

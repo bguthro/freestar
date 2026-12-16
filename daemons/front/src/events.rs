@@ -22,6 +22,8 @@ pub(crate) struct Hub {
     restarting: AtomicBool,
     /// How many times a client has stopped the live view (a restart that began before the latest stop must not leave it running).
     stops: AtomicU64,
+    /// The stop count the restart under way goes by: a later stop cancels it.
+    restart_since: AtomicU64,
     /// A continuous capture's initialise sequence is under way (one at a time).
     pub(crate) initialising: AtomicBool,
     /// Held from asking a daemon for its events to sending the last of them.
@@ -78,6 +80,25 @@ impl Hub {
     }
 
     /// How many times the live view has been stopped so far.
+    pub(crate) fn restarting(&self) -> bool {
+        self.restarting.load(Ordering::SeqCst)
+    }
+
+    /// The restart under way is wanted as of now: only a stop from here on cancels it.
+    pub(crate) fn want_view(&self) {
+        self.restart_since.store(self.stops(), Ordering::SeqCst);
+    }
+
+    pub(crate) fn restart_cancelled(&self) -> bool {
+        self.stops() != self.restart_since.load(Ordering::SeqCst)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn restart_pending(&self) {
+        self.restarting.store(true, Ordering::SeqCst);
+        self.want_view();
+    }
+
     pub(crate) fn stops(&self) -> u64 {
         self.stops.load(Ordering::SeqCst)
     }
@@ -111,10 +132,10 @@ pub(crate) fn restart_view(view: PathBuf, hub: Arc<Hub>) {
     if hub.restarting.swap(true, Ordering::SeqCst) {
         return;
     }
+    hub.want_view();
     let h = hub.clone();
     let work = move || {
-        let stops = h.stops.load(Ordering::SeqCst);
-        let cancelled = || h.stops.load(Ordering::SeqCst) != stops;
+        let cancelled = || h.restart_cancelled();
         let mut code = -1;
         for _ in 0..RESTART_TRIES {
             if cancelled() {
