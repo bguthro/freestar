@@ -1,0 +1,23 @@
+# H.264 encoding on the unit (2026-12-16)
+
+The question for scenery and planet modes: can we produce the app's video stream?
+
+## Software: Debian's x264, four Cortex-A7 cores
+
+Generated 4:2:0 frames (gradients, blocks, light grain, slow pan), `--tune zerolatency --threads 4`, 4 Mbit/s, encoder alone (no debayer, colour or streaming beside it). Release 0.3.1-467, SoC 43 to 45 C across the run.
+
+| Size (portrait) | ultrafast | superfast |
+|---|---|---|
+| 1080x1920 | 15.9 fps | 9.8 fps |
+| 720x1280 | 30.0 fps | 19.8 fps |
+| 540x960 | 48.0 fps | 31.7 fps |
+
+x264 is GPL, compatible with this repository. The binaries were run from `/tmp` and removed.
+
+## Hardware
+
+The vendor kernel has the encoder driver built in (`mpp_rkvenc`, `/dev/mpp_service`). The userspace library is Rockchip's MPP. Its repository was disabled on GitHub after a DMCA notice from the FFmpeg project, which says it copied LGPL code and relicensed it ([Hackaday, 2026-01-05](https://hackaday.com/2026/01/05/github-disables-rockchips-linux-mpp-repository-after-dmca-request/)); no restoration was found. It was not downloaded, built or tried. Stock's own copy of the library is not ours to ship.
+
+## Not tested
+
+Encoding real camera frames; the CPU cost of debayer, colour and exposure control beside the encoder; whether the app accepts a stream smaller than 1080x1920; the RTSP server.
