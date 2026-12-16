@@ -19,3 +19,10 @@ before a slew).
 ## Not proven here
 
 A goto that solves and centres, and what the app shows (`night-tests.md`). No star tile covers the targets tried.
+
+## First run from the app (release 519)
+
+- The app sent M31 as RA 0.737 h, Dec 41.42: coordinates of date (J2000 is 0.712 h, 41.27), as the front reads them.
+- Indoors the goto slewed and failed to solve, then the app could not leave the screen: it sends `iscope_stop_view {"stage":"AutoGoto"}`
+  and waits for stock's stop events, and with the job already over we sent the reply alone. The reply now carries the `AutoGoto` cancel
+  events (host-tested; the app check of the fix is pending).

@@ -381,3 +381,17 @@ fn a_goto_right_after_a_stop_waits_for_the_mount() {
     assert!(!r.world.ignored.load(Ordering::SeqCst), "slewed while the mount was busy");
     assert_eq!((r.world.count("scope_goto"), r.end()["state"].clone()), (1, json!("complete")));
 }
+
+#[test]
+fn a_stop_after_the_goto_has_ended_still_sends_what_the_app_waits_for() {
+    let r = rig(World::solving(&[None]), "ended");
+    r.go();
+    r.settle();
+    let lines = stop(&json!({"id": 8, "method": "iscope_stop_view", "params": {"stage": "AutoGoto"}}), r.mount, &r.hub).expect("answered here");
+    let v: Vec<Value> = lines.iter().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(v[0]["code"], 0);
+    let events: Vec<_> = v[1..].iter().map(|e| (e["Event"].clone(), e["state"].clone(), e["page"].clone())).collect();
+    assert_eq!(events, [(json!("AutoGoto"), json!("fail"), json!("preview")), (json!("AutoGoto"), json!("cancel"), Value::Null)]);
+    assert_eq!(v[1]["code"], 253);
+    assert_eq!(r.world.count("scope_abort_slew"), 0);
+}

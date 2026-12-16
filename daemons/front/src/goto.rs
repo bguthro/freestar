@@ -100,11 +100,6 @@ impl Goto {
         json!({"Event": "AutoGoto", "state": state, "lapse_ms": self.lapse(), "count": self.count, "hint": false, "route": ["View"]})
     }
 
-    /// The `AutoGoto` preview page's.
-    fn page(&self, state: &str) -> Value {
-        json!({"Event": "AutoGoto", "page": "preview", "tag": "Exposure", "func": "goto_ra_dec", "state": state})
-    }
-
     fn solving(&self, state: &str, error: Option<(i64, &str)>) {
         let mut page = json!({"Event": "PlateSolve", "page": "preview", "tag": "Exposure-AutoGoto", "ac_count": self.count, "state": state});
         let mut whole = json!({"Event": "PlateSolve", "state": if state == "start" { "working" } else { state }, "lapse_ms": 0, "route": ["View", "AutoGoto"]});
@@ -148,7 +143,7 @@ impl Goto {
             return End::Failed(207, "fail to operate");
         }
         self.event(self.auto("working"));
-        let mut start = self.page("start");
+        let mut start = page("start");
         start["target_ra_dec"] = self.params["target_ra_dec"].clone();
         start["target_name"] = self.params["target_name"].clone();
         self.event(start);
@@ -156,7 +151,7 @@ impl Goto {
         loop {
             self.count += 1;
             self.event(self.auto("working"));
-            let mut page = self.page("working");
+            let mut page = page("working");
             page["count"] = json!(self.count);
             self.event(page);
             // the mount ignores a slew while it clears backlash after a stop
@@ -219,21 +214,18 @@ impl Goto {
     fn finish(&self, end: End) {
         match end {
             End::Centred => {
-                self.event(self.page("complete"));
+                self.event(page("complete"));
                 self.event(self.auto("complete"));
             }
             End::Failed(code, error) => {
-                for mut e in [self.page("fail"), self.auto("fail")] {
+                for mut e in [page("fail"), self.auto("fail")] {
                     e["code"] = json!(code);
                     e["error"] = json!(error);
                     self.event(e);
                 }
             }
             End::Cancelled => {
-                let mut page = self.page("fail");
-                page["code"] = json!(253);
-                page["error"] = json!("aborted");
-                self.event(page);
+                self.event(aborted());
                 self.event(self.auto("cancel"));
             }
         }
@@ -284,20 +276,40 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
     answer(request, json!({"code": 0, "result": 0}))
 }
 
+/// The `AutoGoto` preview page's event.
+fn page(state: &str) -> Value {
+    json!({"Event": "AutoGoto", "page": "preview", "tag": "Exposure", "func": "goto_ra_dec", "state": state})
+}
+
+fn aborted() -> Value {
+    let mut e = page("fail");
+    e["code"] = json!(253);
+    e["error"] = json!("aborted");
+    e
+}
+
 /// The app's stop. A running goto is cancelled and its slew aborted; with `stage` `AutoGoto` the view goes on, so it is answered
 /// here. `None` leaves the request to the ordinary path.
+/// After a goto that failed, the app leaves its screen only by this stop, and waits for the events a stop sends: with no goto to
+/// send them, they go with the reply.
 pub(crate) fn stop(request: &Value, mount: Mount, hub: &Hub) -> Option<Vec<String>> {
     let stage = request["params"]["stage"].as_str();
     if stage.is_some_and(|s| s != "AutoGoto") {
         return None;
     }
-    if hub.goto_running.load(Ordering::SeqCst) {
+    let running = hub.goto_running.load(Ordering::SeqCst);
+    if running {
         let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
         hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
         mount.abort();
     }
     stage?;
-    answer(request, json!({"code": 0, "result": 0}))
+    let mut lines = answer(request, json!({"code": 0, "result": 0}))?;
+    if !running {
+        let cancel = json!({"Event": "AutoGoto", "state": "cancel", "lapse_ms": 0, "count": 0, "hint": false, "route": ["View"]});
+        lines.extend([aborted(), cancel].iter().filter_map(event_line));
+    }
+    Some(lines)
 }
 
 #[cfg(test)]
