@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `merge_view_state`: stock's `get_view_state` reply with the `Stack` and `View` members taken from the daemons.
+//! `merge_view_state`: stock's `get_view_state` (and `iscope_get_app_state`) reply with the `View` member from the daemons.
 use freestar_front::backend::merge_view_state;
 use serde_json::{json, Value};
 
@@ -10,41 +10,47 @@ fn stock() -> Value {
     .unwrap()
 }
 
-#[test]
-fn stack_and_view_members_come_from_the_daemons_and_the_rest_from_stock() {
-    let m = merge_view_state(stock(), Some(json!({"state": "working", "n": 3})), Some(json!({"state": "idle"})));
-    assert_eq!(m["result"]["Stack"], json!({"state": "working", "n": 3}));
-    assert_eq!(m["result"]["View"], json!({"state": "idle"}));
-    assert_eq!((m["result"]["Compass"].clone(), m["result"]["Focuser"].clone()), (json!({"x": 1}), json!(7)));
-    assert_eq!((m["id"].clone(), m["code"].clone(), m["method"].clone()), (json!(9), json!(0), json!("get_view_state")));
+fn viewing() -> Value {
+    json!({"View": {"state": "working", "mode": "star", "ContinuousExposure": {"state": "working"}, "stage": "ContinuousExposure"}})
+}
+
+fn stacking() -> Value {
+    json!({"state": "working", "stacking": true, "lapse_ms": 20968, "frame_errcode": 263, "stacked_frame": 0, "dropped_frame": 1, "can_annotate": false, "dark": "x"})
 }
 
 #[test]
-fn a_down_daemon_leaves_stocks_member() {
-    let m = merge_view_state(stock(), None, Some(json!({"state": "idle"})));
-    assert_eq!(m["result"]["Stack"], json!({"state": "stock"}));
-    assert_eq!(m["result"]["View"], json!({"state": "idle"}));
-    let m = merge_view_state(stock(), Some(json!("not an object")), None);
-    assert_eq!(m, stock(), "a daemon reply that is not an object changes nothing");
+fn the_view_member_is_the_view_daemons_view() {
+    let m = merge_view_state(stock(), Some(json!({"state": "cancel", "stacking": false})), Some(viewing()));
+    assert_eq!(m["result"]["View"], viewing()["View"], "not nested one level down");
+    assert_eq!((m["result"]["Compass"].clone(), m["result"]["Focuser"].clone(), m["id"].clone()), (json!({"x": 1}), json!(7), json!(9)));
 }
 
 #[test]
-fn the_merge_does_not_change_key_order_or_other_members() {
-    let m = merge_view_state(stock(), Some(json!({"a": 1})), Some(json!({"b": 2})));
-    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
-    assert_eq!(keys(&m), keys(&stock()));
-    assert_eq!(keys(&m["result"]), ["Compass", "View", "Stack", "Focuser"]);
+fn a_stack_is_reported_inside_view_as_stock_does() {
+    let m = merge_view_state(stock(), Some(stacking()), Some(viewing()));
+    assert_eq!(
+        m["result"]["View"],
+        json!({"state": "working", "lapse_ms": 20968, "mode": "star", "cam_id": 0, "lp_filter": false, "gain": 80,
+               "Stack": {"state": "working", "lapse_ms": 20968, "frame_errcode": 263, "stacked_frame": 0, "dropped_frame": 1, "can_annotate": false},
+               "stage": "Stack"})
+    );
 }
 
 #[test]
-fn an_empty_daemon_state_drops_a_member_and_adds_none() {
-    let m = merge_view_state(stock(), Some(json!({})), Some(json!({})));
-    assert!(m["result"].get("Stack").is_none() && m["result"].get("View").is_none());
-    let bare = json!({"jsonrpc": "2.0", "method": "get_view_state", "result": {"Focuser": 7}, "code": 0, "id": 1});
-    assert_eq!(merge_view_state(bare.clone(), Some(json!({})), Some(json!({}))), bare);
+fn a_down_view_daemon_leaves_stocks_member_and_one_that_never_ran_drops_it() {
+    assert_eq!(merge_view_state(stock(), None, None), stock());
+    let m = merge_view_state(stock(), None, Some(json!({})));
+    assert!(m["result"].get("View").is_none());
     // a stock reply that is an error, or has no object result, is returned untouched
     let err = json!({"jsonrpc": "2.0", "method": "get_view_state", "error": "x", "code": 207, "id": 1});
-    assert_eq!(merge_view_state(err.clone(), Some(json!({"a": 1})), Some(json!({"b": 1}))), err);
+    assert_eq!(merge_view_state(err.clone(), Some(stacking()), Some(viewing())), err);
+}
+
+#[test]
+fn the_merge_does_not_change_key_order() {
+    let m = merge_view_state(stock(), None, Some(viewing()));
+    let keys = |v: &Value| v.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(keys(&m["result"]), keys(&stock()["result"]));
 }
 
 // The camera ranges stock leaves out of `get_setting` while it has no camera (the hand-over).

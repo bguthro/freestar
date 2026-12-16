@@ -214,6 +214,19 @@ pub(crate) fn stop(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -
     Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
 }
 
+/// A start of the live view while a stack runs ends the stack and goes back to the view, as stock does. The stack daemon lets
+/// the camera go only when the exposure in flight returns, so the app is answered at once and the view is started when it can be.
+pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -> Option<Vec<String>> {
+    let state = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).ok()?;
+    if state["result"]["stacking"] != true {
+        return None;
+    }
+    hub.view_stopped(); // the opening steps of a stack, if still running, give up
+    let _ = call(stack, "iscope_stop_stack", &json!({}), START_TIMEOUT);
+    restart_view(view.to_path_buf(), hub.clone());
+    Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
+}
+
 #[cfg(test)]
 #[path = "initialise_tests.rs"]
 mod tests;

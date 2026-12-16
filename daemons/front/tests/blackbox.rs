@@ -895,7 +895,7 @@ fn fake_camera_at(name: &'static str, log: Log, path: std::path::PathBuf, queue:
                 }
                 let mut reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("{name}:{method}")});
                 if method == "get_stack_state" || method == "get_view_state" {
-                    reply["result"] = json!({"from": name});
+                    reply["result"] = if method == "get_view_state" { json!({"View": {"from": name}}) } else { json!({"from": name}) };
                 }
                 if method == "start_auto_focuse" {
                     reply["events"] = json!([{"Event": "AutoFocus", "state": "working"}]);
@@ -1146,7 +1146,7 @@ fn with_the_hand_over_on_get_view_state_has_the_daemons_stack_and_view() {
     let mut s = c.handshake();
     let r = c.call(&mut s, 4, "get_view_state");
     assert_eq!(r["id"], 4);
-    assert_eq!((r["result"]["Stack"].clone(), r["result"]["View"].clone()), (json!({"from": "stack"}), json!({"from": "view"})));
+    assert_eq!((r["result"]["Stack"].clone(), r["result"]["View"].clone()), (json!({"state": "stock"}), json!({"from": "view"})));
     assert_eq!(r["result"]["Compass"], json!({"x": 1}), "the rest is stock's");
     // stock was asked, and so was the view daemon (the stack daemon answers get_stack_state, not this)
     let seen = received(&up.log, "get_view_state");
@@ -1191,7 +1191,7 @@ fn the_app_session_end_to_end() {
     let ev = c.recv_sealed(&mut s);
     assert_eq!((ev["Event"].clone(), ev["state"].clone()), (json!("Stack"), json!("working")));
     let st = c.call(&mut s, 4, "get_view_state");
-    assert_eq!((st["result"]["Stack"].clone(), st["result"]["View"].clone()), (json!({"from": "stack"}), json!({"from": "view"})));
+    assert_eq!((st["result"]["Stack"].clone(), st["result"]["View"].clone()), (json!({"state": "stock"}), json!({"from": "view"})));
     assert_eq!(c.call(&mut s, 5, "iscope_stop_stack")["result"], "stack:iscope_stop_stack");
     assert_eq!(c.call(&mut s, 6, "iscope_stop_view")["result"], "view:iscope_stop_view");
     // nothing a camera step sends reached the stock imager

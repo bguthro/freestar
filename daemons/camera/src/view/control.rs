@@ -66,8 +66,9 @@ impl ViewService {
             return Err(("unsupported_mode", 207));
         }
         let mut guard = self.view.lock().unwrap();
+        // stock answers success to a start of the view that is already running
         if guard.is_working() {
-            return Err(("already_working", 203));
+            return Ok(vec![]);
         }
         let mut source = (self.open)().map_err(|_| ("camera_unavailable", 207))?;
         let events = guard.start(self.now_ms()).ok_or(("already_working", 203))?;
@@ -176,7 +177,9 @@ mod tests {
         let svc = ViewService::new(Arc::new(Hub::default()), fake_open());
         assert_eq!(svc.call("iscope_start_view", &json!({"mode": "moon"}), 1)["code"], 207);
         assert_eq!(svc.call("iscope_start_view", &json!({"mode": "star"}), 2)["code"], 0);
-        assert_eq!(svc.call("iscope_start_view", &json!({"mode": "star"}), 3)["code"], 203);
+        // stock answers success to a start of the view that is already running
+        let again = svc.call("iscope_start_view", &json!({"mode": "star"}), 3);
+        assert_eq!((again["code"].clone(), again["events"].clone()), (json!(0), json!([])), "{again}");
         assert_eq!(svc.call("nope", &json!({}), 4)["code"], 103);
         svc.shutdown();
     }

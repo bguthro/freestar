@@ -934,3 +934,14 @@ fn a_normal_stack_sends_the_events_stocks_record_button_shows() {
     assert_eq!(tail, vec![("Exposure".into(), "fail".into()), ("Exposure".into(), "cancel".into()), ("Stack".into(), "cancel".into())], "{after:?}");
     assert_eq!(after.last().unwrap()["route"], json!(["View"]));
 }
+
+#[test]
+fn the_stack_state_says_whether_a_stack_is_running() {
+    let svc = StackService::new(album("stacking-flag"), camera(), Box::new(|_, _| Err("no_match")));
+    let stacking = |svc: &StackService| svc.call("get_stack_state", &json!({}), 9)["result"]["stacking"].clone();
+    assert_eq!(stacking(&svc), json!(false));
+    svc.call("iscope_start_stack", &json!({"exposure_ms": 10}), 1);
+    assert_eq!(stacking(&svc), json!(true));
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    assert_eq!(stacking(&svc), json!(false));
+}

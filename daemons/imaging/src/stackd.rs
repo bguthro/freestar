@@ -221,7 +221,7 @@ impl StackService {
         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
         json!({"state": if s.working { "working" } else if s.failed { "fail" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
                "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
-               "dark": s.dark_name})
+               "dark": s.dark_name, "stacking": s.working && s.job == "stack"})
     }
 
     pub fn call(&self, method: &str, params: &Value, id: u64) -> Value {

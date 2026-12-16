@@ -122,29 +122,41 @@ pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], prelude: &[(PathBu
 /// How long the merge waits for a daemon: it holds up only the stock replies behind it, so it is short.
 const MERGE_TIMEOUT: Duration = Duration::from_secs(1);
 
-/// Stock's `get_view_state` reply with its `result.Stack` and `result.View` members taken from the stack and view daemons. A daemon
-/// that is down (`None`) or answers something other than an object leaves stock's member; an empty object removes the member (that
-/// daemon has nothing to show). Everything else, and the order of every key, is stock's. A reply with no object `result` is unchanged.
+/// Stock's `View` member while a stack runs: the stack inside it, as seen on a stock boot (2026-12-16).
+fn stacking_view(stack: &Value) -> Value {
+    let lapse = stack["lapse_ms"].clone();
+    json!({"state": "working", "lapse_ms": lapse, "mode": "star", "cam_id": 0, "lp_filter": false, "gain": 80,
+        "Stack": {"state": "working", "lapse_ms": lapse, "frame_errcode": stack["frame_errcode"], "stacked_frame": stack["stacked_frame"],
+            "dropped_frame": stack["dropped_frame"], "can_annotate": stack["can_annotate"]},
+        "stage": "Stack"})
+}
+
+/// Stock's `get_view_state` or `iscope_get_app_state` reply with its `result.View` replaced by ours: the stack daemon's while a
+/// stack runs, else the view daemon's (which drops the member when no view has run). With neither to go on, stock's stays.
+/// Everything else, and the order of every key, is stock's. A reply with no object `result` is unchanged.
 pub fn merge_view_state(mut stock: Value, stack: Option<Value>, view: Option<Value>) -> Value {
     let Some(result) = stock.get_mut("result").and_then(Value::as_object_mut) else { return stock };
-    for (member, daemon) in [("Stack", stack), ("View", view)] {
-        match daemon {
-            Some(Value::Object(o)) if o.is_empty() => {
-                result.shift_remove(member);
+    let ours = match (stack.filter(|s| s["stacking"] == true), view) {
+        (Some(stack), _) => Some(stacking_view(&stack)),
+        (None, Some(Value::Object(mut o))) => match o.remove("View") {
+            Some(v) => Some(v),
+            None => {
+                result.shift_remove("View");
+                None
             }
-            Some(o @ Value::Object(_)) => {
-                result.insert(member.to_owned(), o);
-            }
-            _ => {}
-        }
+        },
+        _ => None,
+    };
+    if let Some(v) = ours {
+        result.insert("View".to_owned(), v);
     }
     stock
 }
 
-/// The line to deliver in place of a stock reply to `get_view_state`, merged with the daemons' state; None if the line is not one.
+/// The line to deliver in place of one of those two stock replies, merged with the daemons' state; None if the line is not one.
 pub(crate) fn merged_view_state_line(line: &str, stack: &Path, view: &Path) -> Option<String> {
     let v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
-    if v.get("method").and_then(Value::as_str) != Some("get_view_state")
+    if !matches!(v.get("method").and_then(Value::as_str), Some("get_view_state" | "iscope_get_app_state"))
         || v.get("code").and_then(Value::as_i64) != Some(0)
         || !v.get("result").is_some_and(Value::is_object)
     {

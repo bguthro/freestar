@@ -19,6 +19,7 @@ struct World {
     wheel_stuck: bool,
     continuous: bool,
     answers_prepare: bool,
+    stacking: bool,
     /// Events waiting in the daemon's queue, handed out by the first `poll_events`.
     queued: Arc<Mutex<Vec<Value>>>,
 }
@@ -55,6 +56,7 @@ impl World {
                     "prepare_stack" if !w.continuous && !w.answers_prepare => json!({"code": 103, "error": "method not found"}),
                     "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
                     "poll_events" => json!({"code": 0, "result": std::mem::take(&mut *w.queued.lock().unwrap())}),
+                    "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
                     "get_job_state" => json!({"code": 0, "result": {"working": w.job_hangs && !w.log.lock().unwrap().iter().any(|l| l == "stop_create_dark")}}),
                     "start_create_dark" if !w.dark_fails => {
                         w.queued.lock().unwrap().push(json!({"Event": "DarkLibrary", "state": "complete"}));
@@ -340,4 +342,31 @@ fn a_normal_stack_with_a_master_goes_straight_to_stacking() {
     let (_, lines, log) = run(&w, "straight");
     assert_eq!(log, vec!["prepare_stack", "iscope_start_stack"]);
     assert_eq!(seen(&lines), vec!["Stack working"]);
+}
+
+#[test]
+fn a_view_start_during_a_stack_ends_the_stack_and_brings_the_view_up() {
+    // Stock does this; ours answered "camera service unavailable" (the app: "target switch failed").
+    let w = World { stacking: true, ..World::new() };
+    let (sock, _) = w.start("viewstart");
+    let (hub, _lines) = hub();
+    let request = json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "star"}});
+    let reply = start_view(&request, &sock, &sock, &hub).expect("handled");
+    let v: Value = serde_json::from_str(&reply[0]).unwrap();
+    assert_eq!((v["code"].clone(), v["id"].clone()), (json!(0), json!(3)));
+    let t = Instant::now();
+    while !w.log().iter().any(|l| l == "iscope_start_view") {
+        assert!(t.elapsed() < Duration::from_secs(10), "{:?}", w.log());
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(w.log(), vec!["get_stack_state", "iscope_stop_stack", "iscope_start_view"]);
+}
+
+#[test]
+fn a_view_start_with_no_stack_goes_the_ordinary_way() {
+    let w = World::new();
+    let (sock, _) = w.start("viewidle");
+    let (hub, _lines) = hub();
+    assert!(start_view(&json!({"id": 3, "method": "iscope_start_view"}), &sock, &sock, &hub).is_none());
+    assert_eq!(w.log(), vec!["get_stack_state"]);
 }
