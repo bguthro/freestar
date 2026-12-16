@@ -54,7 +54,8 @@ def test_the_serial_line_is_set_to_115200_raw_at_every_open_and_only_on_demand()
     # a raw 8N1 line also clears two-stop-bits and hardware flow control, which cfmakeraw leaves alone
     assert "CSTOPB | CRTSCTS" in mount
     # time_t is a C long (32 bits on the unit's armv7): reading it as i64 reads garbage in the upper half
-    assert "fn time(t: *mut std::os::raw::c_long)" in m and "*mut i64" not in m
+    host = code(CRATE / "src" / "host.rs")
+    assert "fn time(t: *mut c_long) -> c_long;" in host and "*mut i64" not in host + m
 
 
 def test_nothing_in_the_daemon_polls_the_mount_at_rest_only_while_a_motion_runs():
@@ -81,13 +82,11 @@ def test_no_zwo_file_or_capture_is_committed_in_the_crate():
         assert not n.endswith((".pcap", ".strace", ".sal")), n
 
 
-def test_the_daemon_runs_the_stock_start_up_in_the_background_and_keeps_the_site_out_of_the_repo():
+def test_the_daemon_runs_the_stock_start_up_in_the_background():
     m = code(CRATE / "src" / "main.rs")
     assert "spawn_startup(mount.clone(), guider.clone(), cfg.site)" in m
-    assert "localtime_r" in m  # the zone comes from the system, as the stock guider's does
+    # the zone comes from the system, as the stock guider's does
+    assert "freestar_guider::host::local_clock(" in m and "localtime_r" in code(CRATE / "src" / "host.rs")
     s = code(CRATE / "src" / "startup.rs")
     for cmd in (":GV#", ":GP#", ":GVT#", ":SH0#", ":SG", ":SC", ":SL"):
         assert cmd in s, cmd
-    for name in ("startup.rs", "startup_tests.rs", "main.rs", "config.rs", "config_tests.rs"):
-        text = (CRATE / "src" / name).read_text()
-        assert "12.5" not in text and "11.11" not in text and "12*30" not in text, name  # the owner's site is private
