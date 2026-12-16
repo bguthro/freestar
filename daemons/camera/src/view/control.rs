@@ -26,6 +26,10 @@ use std::time::{Duration, Instant};
 pub type Source = Box<dyn FnMut(Option<(u64, u32)>) -> Result<RawFrame, CaptureError> + Send>;
 /// Opens the camera stream for a view of the given mode.
 pub type Opener = Box<dyn Fn(&str) -> Result<Source, CaptureError> + Send + Sync>;
+/// The star view's exposure (stock's).
+pub const STAR_EXPOSURE_US: u64 = 500_000;
+/// How long `save_frame` waits for its frame.
+const FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Degrees C from the camera's temperature chip.
 pub type Thermometer = Box<dyn Fn() -> Option<f64> + Send + Sync>;
 /// Makes an encoder for a picture of the given width and height.
@@ -60,6 +64,21 @@ pub struct ViewService {
     thermometer: Option<Thermometer>,
     /// The zoom the app last chose, which stock would remember but cannot be told.
     chosen_zoom: Mutex<Option<u32>>,
+    /// Where `save_frame` writes, for the stacking daemon to solve. Never taken from a request.
+    frame_file: Option<std::path::PathBuf>,
+    frame_ask: Arc<FrameAsk>,
+}
+
+/// A star view's frame being asked for: the frames still to pass over, then whether it was written.
+#[derive(Default)]
+struct FrameAsk {
+    state: Mutex<Option<Ask>>,
+    done: std::sync::Condvar,
+}
+
+enum Ask {
+    Wanted(u32),
+    Done(bool),
 }
 
 impl ViewService {
@@ -78,6 +97,8 @@ impl ViewService {
             controls: Arc::default(),
             thermometer: None,
             chosen_zoom: Mutex::new(None),
+            frame_file: None,
+            frame_ask: Arc::default(),
             clock: Instant::now(),
             worker: Mutex::new(None),
             focuser: None,
@@ -96,6 +117,30 @@ impl ViewService {
     pub fn with_thermometer(mut self, thermometer: Thermometer) -> ViewService {
         self.thermometer = Some(thermometer);
         self
+    }
+
+    /// Where `save_frame` writes a star view's frame (without one, that method answers 207).
+    pub fn with_frame_file(mut self, file: std::path::PathBuf) -> ViewService {
+        self.frame_file = Some(file);
+        self
+    }
+
+    /// Writes a frame whose exposure began after this call: the one in flight may have seen the mount moving.
+    fn save_frame(&self) -> Result<Value, i64> {
+        let star = {
+            let v = self.view.lock().unwrap();
+            v.is_working() && v.mode() == MODE_STAR
+        };
+        if !star || self.frame_file.is_none() {
+            return Err(207);
+        }
+        let mut state = self.frame_ask.state.lock().unwrap();
+        *state = Some(Ask::Wanted(1));
+        let (mut state, _) = self.frame_ask.done.wait_timeout_while(state, FRAME_WAIT, |s| matches!(s, Some(Ask::Wanted(_)))).unwrap();
+        match state.take() {
+            Some(Ask::Done(true)) => Ok(json!({"exposure_ms": STAR_EXPOSURE_US / 1000})),
+            _ => Err(207),
+        }
     }
 
     /// Where `save_image` and recordings go (without one, they answer 207).
@@ -201,6 +246,10 @@ impl ViewService {
                 let _ = self.focus.compare_exchange(FOCUS_WANTED, FOCUS_IDLE, Ordering::SeqCst, Ordering::SeqCst);
                 (json!(0), 0, vec![])
             }
+            "save_frame" => match self.save_frame() {
+                Ok(v) => (v, 0, vec![]),
+                Err(code) => (Value::Null, code, vec![]),
+            },
             "save_image" => match self.save_image() {
                 Ok(ev) => (json!(0), 0, ev),
                 Err(code) => (Value::Null, code, vec![]),
@@ -291,6 +340,8 @@ impl ViewService {
             wanted: self.wanted.clone(),
             controls: self.controls.clone(),
             encoders: self.encoder.clone(),
+            frame_file: self.frame_file.clone(),
+            frame_ask: self.frame_ask.clone(),
         };
         let hub = self.hub.clone();
         let handle = std::thread::spawn(move || match encoder {
@@ -331,6 +382,8 @@ struct Worker {
     wanted: Arc<Mutex<Wanted>>,
     controls: Arc<Mutex<Controls>>,
     encoders: Arc<EncoderFactory>,
+    frame_file: Option<std::path::PathBuf>,
+    frame_ask: Arc<FrameAsk>,
 }
 
 impl Worker {
@@ -350,10 +403,31 @@ impl Worker {
     fn star(&self, mut source: Source, hub: &Hub) {
         while !self.flag.load(Ordering::SeqCst) {
             let Ok(raw) = source(None) else { return self.failed() };
+            self.hand_over(&raw);
             let turned = rotate_cw(&raw);
             hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data }));
             self.view.lock().unwrap().frame(self.now_ms());
         }
+    }
+
+    /// Writes the frame `save_frame` waits for: LE u16 width and height, then the words as the sensor gave them, beside the file
+    /// and renamed.
+    fn hand_over(&self, raw: &RawFrame) {
+        let mut state = self.frame_ask.state.lock().unwrap();
+        match *state {
+            Some(Ask::Wanted(0)) => {}
+            Some(Ask::Wanted(n)) => return *state = Some(Ask::Wanted(n - 1)),
+            _ => return,
+        }
+        let Some(file) = &self.frame_file else { return };
+        let mut out = Vec::with_capacity(4 + raw.data.len() * 2);
+        out.extend_from_slice(&(raw.width as u16).to_le_bytes());
+        out.extend_from_slice(&(raw.height as u16).to_le_bytes());
+        out.extend(raw.data.iter().flat_map(|w| w.to_le_bytes()));
+        let part = file.with_extension("part");
+        let written = std::fs::write(&part, out).and_then(|()| std::fs::rename(&part, file)).is_ok();
+        *state = Some(Ask::Done(written));
+        self.frame_ask.done.notify_all();
     }
 
     fn report(&self, state: &str, body: Value) {
@@ -1247,6 +1321,36 @@ mod tests {
         let r = svc.call("iscope_start_view", &json!({"mode": "scenery"}), 4);
         assert_eq!(r["events"][1]["roi_index"], 1, "{r}");
         svc.shutdown();
+    }
+
+    #[test]
+    fn save_frame_writes_a_frame_exposed_after_the_request() {
+        let file = std::env::temp_dir().join(format!("freestar-solveraw-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let made = Arc::new(AtomicU32::new(0));
+        let count = made.clone();
+        let open: Opener = Box::new(move |_| {
+            let count = count.clone();
+            Ok(Box::new(move |_| {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                let n = count.fetch_add(1, Ordering::SeqCst) + 1;
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n as u16; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            }))
+        });
+        let svc = service(Arc::new(Hub::default()), open).with_frame_file(file.clone());
+        assert_eq!(svc.call("save_frame", &json!({}), 1)["code"], 207, "no view");
+        svc.call("iscope_start_view", &json!({"mode": "star"}), 2);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let before = made.load(Ordering::SeqCst);
+        let r = svc.call("save_frame", &json!({}), 3);
+        assert_eq!((r["code"].clone(), r["result"]["exposure_ms"].clone()), (json!(0), json!(500)), "{r}");
+        let b = std::fs::read(&file).unwrap();
+        let word = |i: usize| u16::from_le_bytes([b[i * 2], b[i * 2 + 1]]);
+        assert_eq!((u32::from(word(0)), u32::from(word(1))), (SENSOR_WIDTH, SENSOR_HEIGHT));
+        assert_eq!(b.len(), 4 + (SENSOR_WIDTH * SENSOR_HEIGHT) as usize * 2);
+        assert!(u32::from(word(2)) >= before + 2, "frame {} was exposing when asked ({before})", word(2));
+        svc.shutdown();
+        let _ = std::fs::remove_file(&file);
     }
 
     #[test]

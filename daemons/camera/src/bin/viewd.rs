@@ -44,7 +44,7 @@ fn thermometer() -> Option<f64> {
 fn main() -> ExitCode {
     use freestar_camera::client::Stream;
     use freestar_camera::sensor::sensor_gain_for_stock;
-    use freestar_camera::view::control::{serve_control, Opener, Source, ViewService, SCENERY_START};
+    use freestar_camera::view::control::{serve_control, Opener, Source, ViewService, SCENERY_START, STAR_EXPOSURE_US};
     use freestar_camera::view::encode::{Encoder, X264};
     use freestar_camera::view::video::VideoHub;
     use freestar_camera::view::focus::Focuser;
@@ -116,7 +116,7 @@ fn main() -> ExitCode {
     let _ = std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o660));
     let open: Opener = Box::new(move |mode| {
         // Stock's star view: 0.5 s frames. Scenery: where auto exposure starts from.
-        let (exposure_us, gain) = if mode == MODE_SCENERY { SCENERY_START } else { (500_000, gain) };
+        let (exposure_us, gain) = if mode == MODE_SCENERY { SCENERY_START } else { (STAR_EXPOSURE_US, gain) };
         let mut s = Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))?;
         if mode == MODE_SCENERY {
             // ten pictures a second: a little under 100 ms, so a frame that comes a hair early is not skipped
@@ -148,7 +148,7 @@ fn main() -> ExitCode {
     }
     let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders).with_focuser(Box::new(StockFocuser))
         // the album, as the stack daemon has it
-        .with_thermometer(Box::new(thermometer)).with_album(std::path::PathBuf::from("/boot/Image"))
+        .with_thermometer(Box::new(thermometer)).with_frame_file("/run/freestar/solve.raw".into()).with_album(std::path::PathBuf::from("/boot/Image"))
         // the app's zoom is a stock setting: read it where stock keeps it
         .with_zoom(Box::new(|| stock("get_setting", serde_json::json!({}))?["rtsp_roi_index"].as_u64().map(|v| v as u32))));
     let stop = Arc::new(AtomicBool::new(false));
