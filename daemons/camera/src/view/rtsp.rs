@@ -11,8 +11,9 @@ use std::time::{Duration, Instant};
 const MAX_CLIENTS: usize = 2;
 const MAX_LINE: u64 = 4096;
 const MAX_HEADERS: usize = 32;
-/// How long a DESCRIBE waits for the encoder's first key unit.
-const FIRST_UNIT: Duration = Duration::from_secs(2);
+/// How long a DESCRIBE waits for the encoder's first key unit: a restarted stream (a zoom) shows it a whole exposure after the
+/// restart, and a very dark scene runs at the 1 s maximum (1.9 s was measured on the unit), so this is three of those.
+const FIRST_UNIT: Duration = Duration::from_secs(6);
 /// A client that has not started playing may be silent this long; one that takes nothing this long while playing is gone.
 const IDLE: Duration = Duration::from_secs(10);
 const SESSION: &str = "f5ee57a5";
@@ -278,6 +279,21 @@ mod tests {
         assert!(code == 200 && head.contains("Content-Type: application/sdp"), "{head}");
         assert!(sdp.contains("a=rtpmap:96 H264/90000") && sdp.contains("profile-level-id=64002a"), "{sdp}");
         assert!(sdp.contains("sprop-parameter-sets=Z2QAKgk=,aO48"), "{sdp}");
+    }
+
+    #[test]
+    fn describe_waits_for_the_first_frame_of_a_restarted_stream_in_a_very_dark_scene() {
+        // after a zoom the stream is made anew, and the first key unit comes a whole exposure later: up to 1 s a frame at the
+        // darkest, and on the unit the answer took 1.9 s at 1 s exposures
+        let s = server();
+        let hub = s.hub.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2500));
+            hub.publish(key(0));
+        });
+        let (code, _, sdp) = ask(&mut connect(&s), "DESCRIBE", "/stream", "");
+        assert_eq!(code, 200, "a client that is told 503 gives up on the stream");
+        assert!(sdp.contains("sprop-parameter-sets"), "{sdp}");
     }
 
     #[test]
