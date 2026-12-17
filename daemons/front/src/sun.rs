@@ -24,6 +24,14 @@ pub fn separation(a: (f64, f64), b: (f64, f64)) -> f64 {
     cos.clamp(-1.0, 1.0).acos().to_degrees()
 }
 
+/// The Sun's altitude in degrees (its centre, no refraction) at a site, latitude and longitude east. The daylight check of a plan.
+pub fn altitude(unix_secs: f64, lat_deg: f64, lon_deg: f64) -> f64 {
+    let (ra, dec) = position(unix_secs);
+    let gmst = 280.460_618_37 + 360.985_647_366_29 * (unix_secs / 86_400.0 + 2_440_587.5 - 2_451_545.0);
+    let (lat, dec, ha) = (lat_deg.to_radians(), dec.to_radians(), (gmst + lon_deg - ra).to_radians());
+    (lat.sin() * dec.sin() + lat.cos() * dec.cos() * ha.cos()).clamp(-1.0, 1.0).asin().to_degrees()
+}
+
 /// Whether a target (RA in hours, as the app and the mount give it) is too close to the Sun to slew to.
 pub fn near_sun(ra_hours: f64, dec: f64, unix_secs: f64) -> bool {
     separation((ra_hours * 15.0, dec), position(unix_secs)) < KEEP_AWAY
@@ -32,6 +40,15 @@ pub fn near_sun(ra_hours: f64, dec: f64, unix_secs: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_altitude_follows_the_hour_angle() {
+        // March equinox 14:46 UTC: local noon at 40 degrees west, local midnight at 140 degrees east (made-up sites)
+        assert!(altitude(1_774_017_960.0, 0.0, -40.0) > 87.0);
+        assert!(altitude(1_774_017_960.0, 0.0, 140.0) < -87.0);
+        // June solstice 08:24 UTC at the Greenwich meridian on the equator: hour angle about -54 degrees, declination 23.4
+        assert!((altitude(1_782_030_240.0, 0.0, 0.0) - 32.6).abs() < 1.5);
+    }
 
     #[test]
     fn the_sun_is_where_the_almanac_has_it() {
