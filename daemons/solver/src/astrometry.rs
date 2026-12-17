@@ -93,7 +93,8 @@ pub fn solve(a: &Astrometry, stars: &[(f64, f64)], size: (u32, u32), hint: (f64,
     } else {
         Command::new(a.root.join("usr/bin/solve-field"))
     };
-    cmd.args(["--no-plots", "--overwrite", "--cpulimit", "20", "--scale-units", "arcsecperpix", "-N", "none", "--corr", "none", "--rdls", "none", "--match", "none", "--index-xyls", "none", "--solved", "none"])
+    // our star list is already extracted and brightest first: skipping solve-field's own line removal and uniformising takes a solve from 8 s to 0.7 s
+    cmd.args(["--no-plots", "--overwrite", "--no-remove-lines", "--uniformize", "0", "--cpulimit", "20", "--scale-units", "arcsecperpix", "-N", "none", "--corr", "none", "--rdls", "none", "--match", "none", "--index-xyls", "none", "--solved", "none"])
         .arg("-D").arg(&there)
         .args(["-w", &size.0.to_string(), "-e", &size.1.to_string(), "-3", &hint.0.to_string(), "-4", &hint.1.to_string(), "-5", "15"])
         .args(["-L", &format!("{lo:.3}"), "-H", &format!("{hi:.3}")])
@@ -150,6 +151,7 @@ mod tests {
         assert!(text.contains("XTENSION= 'BINTABLE'") && text.contains("NAXIS2  =                   30"), "{}", &text[..text.len().min(600)]);
         assert_eq!(seen.len() % 2880, 0);
         let args = std::fs::read_to_string(a.root.join("usr/bin/args")).unwrap();
+        assert!(args.contains("--no-remove-lines") && args.contains("--uniformize 0"), "the star list is ours already: {args}");
         assert!(args.contains("-w 1080") && args.contains("-e 1920") && args.contains("-3 10") && args.contains("-4 41"), "{args}");
         assert_eq!(std::fs::read_dir(a.root.join("tmp")).unwrap().count(), 0, "the scratch directory is removed");
     }
