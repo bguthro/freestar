@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A hinted frame with no tile for its sky is solved by stock's astrometry.net, and never when a tile exists.
+
+use freestar_solver::astrometry::Astrometry;
+use freestar_solver::fits::{Frame, Header};
+use freestar_solver::solve::{RunOptions, SolveReport, Solver};
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::time::Duration;
+
+fn dir(name: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("freestar-fallback-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// An index with one tile, around (0, 60) (its file does not exist, so a frame there fails to load it).
+fn tiles(d: &std::path::Path) {
+    std::fs::write(
+        d.join("tiles.json"),
+        r#"{"version": 1, "catalog": "Gaia DR3", "mag_limit": 12.0, "fov_min_deg": 0.6, "fov_max_deg": 1.4,
+        "tiles": [{"id": "n8-0001", "ra_deg": 0.0, "dec_deg": 60.0, "radius_deg": 8.5, "file": "n8-0001.npz"}]}"#,
+    )
+    .unwrap();
+}
+
+/// A `solve-field` that answers a field at (200.5, -30.25) and notes that it ran.
+fn astrometry(d: &std::path::Path) -> Astrometry {
+    let root = d.join("stock");
+    std::fs::create_dir_all(root.join("usr/bin")).unwrap();
+    std::fs::create_dir_all(root.join("tmp")).unwrap();
+    let script = root.join("usr/bin/solve-field");
+    std::fs::write(&script, "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\necho 'Field center: (RA,Dec) = (200.5, -30.25) deg.'\necho 'Field rotation angle: up is 3 degrees E of N'\n").unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    Astrometry { root, chroot: false, limit: Duration::from_secs(5) }
+}
+
+/// 960 x 540 sensor pixels with a grid of bright stars on a quiet background.
+fn frame() -> Frame {
+    let (w, h) = (960usize, 540usize);
+    let mut pixels = vec![400u16; w * h];
+    let mut seed = 12345u32;
+    for p in pixels.iter_mut() {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        *p += ((seed >> 24) % 7) as u16;
+    }
+    for i in 0..30usize {
+        let (cx, cy) = (60 + (i % 6) * 150, 60 + (i / 6) * 90);
+        for dy in -6i32..=6 {
+            for dx in -6i32..=6 {
+                let v = 9000.0 * (-f64::from(dx * dx + dy * dy) / 6.0).exp();
+                let idx = (cy as i32 + dy) as usize * w + (cx as i32 + dx) as usize;
+                pixels[idx] = pixels[idx].saturating_add(v as u16);
+            }
+        }
+    }
+    Frame { width: w, height: h, pixels, header: Header { bayer: Some("GRBG".into()), ..Header::default() } }
+}
+
+fn opts(d: &std::path::Path, hint: (f64, f64), a: Option<Astrometry>) -> RunOptions {
+    RunOptions { tiles_dir: d.to_path_buf(), hint: Some(hint), astrometry: a, ..RunOptions::default() }
+}
+
+#[test]
+fn a_frame_with_no_tile_is_solved_by_astrometry_when_it_is_on() {
+    let d = dir("on");
+    tiles(&d);
+    let a = astrometry(&d);
+    let mut s = Solver::new(&d).unwrap();
+    let SolveReport::Solved(got) = s.solve_frame(&frame(), &opts(&d, (200.0, -30.0), Some(a.clone()))) else { panic!("not solved") };
+    assert_eq!((got.ra_deg, got.dec_deg, got.roll_deg), (200.5, -30.25, 3.0));
+    assert_eq!(got.tile, "astrometry.net");
+    assert!(got.stars >= 8);
+    assert!(a.root.join("usr/bin/ran").exists());
+}
+
+#[test]
+fn without_it_a_frame_with_no_tile_is_no_tile_as_before() {
+    let d = dir("off");
+    tiles(&d);
+    let mut s = Solver::new(&d).unwrap();
+    assert_eq!(s.solve_frame(&frame(), &opts(&d, (200.0, -30.0), None)).reason(), Some("no_tile"));
+}
+
+#[test]
+fn a_frame_that_has_a_tile_never_calls_astrometry() {
+    let d = dir("tile");
+    tiles(&d);
+    let a = astrometry(&d);
+    let mut s = Solver::new(&d).unwrap();
+    // the tile is there but its file is not: the failure is the tile's, and astrometry is not asked
+    assert_eq!(s.solve_frame(&frame(), &opts(&d, (0.0, 60.0), Some(a.clone()))).reason(), Some("tile_load_failed"));
+    assert!(!a.root.join("usr/bin/ran").exists());
+}
+
+#[test]
+fn a_frame_with_too_few_stars_is_not_sent_to_astrometry() {
+    let d = dir("few");
+    tiles(&d);
+    let a = astrometry(&d);
+    let mut s = Solver::new(&d).unwrap();
+    let mut blank = frame();
+    blank.pixels = vec![400; blank.width * blank.height];
+    assert_eq!(s.solve_frame(&blank, &opts(&d, (200.0, -30.0), Some(a.clone()))).reason(), Some("too_few_stars"));
+    assert!(!a.root.join("usr/bin/ran").exists());
+}

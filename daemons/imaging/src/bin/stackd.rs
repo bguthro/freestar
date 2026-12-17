@@ -5,14 +5,18 @@ use freestar_camera::client::Stream;
 use freestar_camera::sensor::sensor_gain_for_stock;
 use freestar_imaging::register::Pose;
 use freestar_imaging::stackd::{serve_control, Opener, Solve, Source, StackService};
+use freestar_solver::astrometry::Astrometry;
 use freestar_solver::solve::{RunOptions, SolveReport, Solver};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+/// Where stock's root is mounted read-only under a Freestar boot (its astrometry.net and index files are read there).
+const STOCK_ROOT: &str = "/run/freestar/stock-world";
 
 const USAGE: &str = "usage: freestar-stackd [--album DIR] [--tiles DIR] [--camera SOCKET] [--control SOCKET] [--metrics ADDR] [--otlp URL]";
 
@@ -151,8 +155,10 @@ fn main() -> ExitCode {
         }
     };
     let opts_tiles = tiles.clone();
+    // stock's astrometry.net, read in place, for the sky our tiles do not cover (present when the stock world is mounted)
+    let astrometry = Path::new(STOCK_ROOT).join("usr/bin/solve-field").exists().then(|| Astrometry::stock(Path::new(STOCK_ROOT)));
     let solve: Solve = Box::new(move |frame, hint| {
-        let opts = RunOptions { tiles_dir: opts_tiles.clone(), hint, ..RunOptions::default() };
+        let opts = RunOptions { tiles_dir: opts_tiles.clone(), hint, astrometry: astrometry.clone(), ..RunOptions::default() };
         match solver.solve_frame(frame, &opts) {
             SolveReport::Solved(s) => Ok(Pose::from(&s)),
             SolveReport::Failed(f) => Err(f.reason),

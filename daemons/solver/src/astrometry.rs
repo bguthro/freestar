@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// Where stock's astrometry.net is, and how to run it.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Astrometry {
     /// Stock's root (`/run/freestar/stock-world`).
     pub root: PathBuf,

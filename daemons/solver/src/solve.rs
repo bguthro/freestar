@@ -11,7 +11,8 @@ use serde::Serialize;
 use tetra3::{SolveOptions, SolveStatus, Solver as Db};
 
 use crate::annotate::{catalog, near, place, Object, Placed};
-use crate::extract::extract_binned;
+use crate::astrometry::{self, Astrometry};
+use crate::extract::{extract_binned, extract_stars};
 use crate::fits::{read_frame, Frame};
 use crate::luma::bin_bayer;
 use crate::tiles::{angular_sep_deg, field_width_deg, load_index, Tile, TileError, TileIndex};
@@ -67,11 +68,13 @@ pub struct RunOptions {
     pub max_stars: usize,
     /// Name the catalogue objects in the field (Task 6).
     pub annotate: bool,
+    /// Where stock's astrometry.net is: a frame with no tile for its sky is solved with it. Off when `None`.
+    pub astrometry: Option<Astrometry>,
 }
 
 impl Default for RunOptions {
     fn default() -> Self {
-        RunOptions { tiles_dir: PathBuf::from(DEFAULT_TILES_DIR), hint: None, max_stars: DEFAULT_MAX_STARS, annotate: false }
+        RunOptions { tiles_dir: PathBuf::from(DEFAULT_TILES_DIR), hint: None, max_stars: DEFAULT_MAX_STARS, annotate: false, astrometry: None }
     }
 }
 
@@ -195,7 +198,10 @@ impl Solver {
         let width_deg = field_width_deg(&frame.header, frame.width);
         let radius = field_radius_deg(width_deg, frame.width, frame.height);
         let Some(tile) = self.pick_tile(ra, dec, radius) else {
-            return failed("no_tile", 0, None, times);
+            return match &opts.astrometry {
+                Some(a) => by_astrometry(a, frame, opts.max_stars, hint, width_deg),
+                None => failed("no_tile", 0, None, times),
+            };
         };
         let tile_id = Some(tile.id.clone());
         if frame.width < MIN_FRAME_PX || frame.height < MIN_FRAME_PX {
@@ -304,6 +310,47 @@ struct Times {
 
 fn ms(t0: Instant) -> f64 {
     t0.elapsed().as_secs_f64() * 1000.0
+}
+
+/// A frame with no tile, solved by stock's astrometry.net on the stars our extractor finds.
+fn by_astrometry(a: &Astrometry, frame: &Frame, max_stars: usize, hint: (f64, f64), width_deg: f64) -> SolveReport {
+    let mut times = Times::default();
+    if frame.width < MIN_FRAME_PX || frame.height < MIN_FRAME_PX {
+        return failed("bad_fits", 0, None, times);
+    }
+    let t0 = Instant::now();
+    let stars = extract_stars(&bin_bayer(frame), max_stars);
+    times.extract = ms(t0);
+    if stars.len() < MIN_STARS {
+        return failed("too_few_stars", stars.len(), None, times);
+    }
+    let scale = width_deg * 3600.0 / frame.width as f64;
+    let points: Vec<(f64, f64)> = stars.iter().map(|s| (s.x, s.y)).collect();
+    let t0 = Instant::now();
+    let solved = astrometry::solve(a, &points, (frame.width as u32, frame.height as u32), hint, scale);
+    times.solve = ms(t0);
+    match solved {
+        Ok((ra, dec, roll)) => SolveReport::Solved(Solved {
+            ok: true,
+            file: String::new(),
+            ra_deg: ra,
+            dec_deg: dec,
+            roll_deg: roll,
+            fov_deg: width_deg,
+            scale_arcsec_per_px: scale,
+            stars: stars.len(),
+            matches: 0,
+            prob: f64::NAN,
+            rmse_arcsec: f64::NAN,
+            hint_sep_deg: angular_sep_deg(hint.0, hint.1, ra, dec),
+            tile: "astrometry.net".to_owned(),
+            t_extract_ms: times.extract,
+            t_load_ms: times.load,
+            t_solve_ms: times.solve,
+            objects: None,
+        }),
+        Err(reason) => failed(reason, stars.len(), None, times),
+    }
 }
 
 fn failed(reason: &'static str, stars: usize, tile: Option<String>, times: Times) -> SolveReport {
