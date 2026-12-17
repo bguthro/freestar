@@ -86,11 +86,13 @@ struct Goto {
     count: u64,
     /// How far the mount has been moved by syncs to solves so far, in degrees.
     synced_deg: f64,
+    /// A caller that runs the goto as a step of its own (a plan) can end it too.
+    outside: Box<dyn Fn() -> bool + Send>,
 }
 
 impl Goto {
     fn cancelled(&self) -> bool {
-        self.hub.stops() != self.stops || self.hub.goto_cancels.load(Ordering::SeqCst) != self.cancels
+        self.hub.stops() != self.stops || self.hub.goto_cancels.load(Ordering::SeqCst) != self.cancels || (self.outside)()
     }
 
     fn event(&self, event: Value) {
@@ -230,7 +232,11 @@ impl Goto {
     }
 
     fn finish(&self, end: End) {
-        match end {
+        self.finish_with(&end);
+    }
+
+    fn finish_with(&self, end: &End) {
+        match *end {
             End::Centred => {
                 self.event(page("complete"));
                 self.event(self.auto("complete"));
@@ -255,19 +261,36 @@ fn answer(request: &Value, reply: Value) -> Option<Vec<String>> {
     Some(vec![reply_parts(request, &Ok(reply)).0])
 }
 
+/// The refusals before a goto starts, and the claim on the camera and the mount that a running one holds. `Err` is the reply's code.
+fn claim(target: (f64, f64), stack: &Path, hub: &Hub) -> Result<(), i64> {
+    if near_sun(target.0, target.1, unix_now()) {
+        return Err(207);
+    }
+    let stacking = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true);
+    if stacking || hub.initialising.swap(true, Ordering::SeqCst) {
+        return Err(203);
+    }
+    hub.goto_running.store(true, Ordering::SeqCst);
+    Ok(())
+}
+
+fn refusal(code: i64) -> Value {
+    json!({"code": code, "error": if code == 207 { "too close to the sun" } else { "equipment is busy" }})
+}
+
+fn release(hub: &Hub) {
+    hub.goto_running.store(false, Ordering::SeqCst);
+    hub.initialising.store(false, Ordering::SeqCst);
+}
+
 /// A view start with a target: answered at once, as stock does, and run on a thread of its own. `None` for any other request.
 pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>) -> Option<Vec<String>> {
     let target = target(request)?;
     // taken before anything else: a stop or a park from here on cancels
     let (stops, cancels) = (hub.stops(), hub.goto_cancels.load(Ordering::SeqCst));
-    if near_sun(target.0, target.1, unix_now()) {
-        return answer(request, json!({"code": 207, "error": "too close to the sun"}));
+    if let Err(code) = claim(target, stack, hub) {
+        return answer(request, refusal(code));
     }
-    let stacking = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true);
-    if stacking || hub.initialising.swap(true, Ordering::SeqCst) {
-        return answer(request, json!({"code": 203, "error": "equipment is busy"}));
-    }
-    hub.goto_running.store(true, Ordering::SeqCst);
     let mut goto = Goto {
         view: view.to_path_buf(),
         stack: stack.to_path_buf(),
@@ -280,12 +303,12 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         began: Instant::now(),
         count: 0,
         synced_deg: 0.0,
+        outside: Box::new(|| false),
     };
     let work = move || {
         let end = goto.run();
         // free before the end is told, so what the app does on hearing it is not refused
-        goto.hub.goto_running.store(false, Ordering::SeqCst);
-        goto.hub.initialising.store(false, Ordering::SeqCst);
+        release(&goto.hub);
         let view_up = goto.hub.stops() == goto.stops && !matches!(end, End::Failed(_, "no view"));
         goto.finish(end);
         if view_up {
@@ -293,11 +316,51 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         }
     };
     if std::thread::Builder::new().name("front-goto".into()).spawn(work).is_err() {
-        hub.goto_running.store(false, Ordering::SeqCst);
-        hub.initialising.store(false, Ordering::SeqCst);
+        release(hub);
         return answer(request, json!({"code": 207, "error": "fail to operate"}));
     }
     answer(request, json!({"code": 0, "result": 0}))
+}
+
+#[allow(dead_code)] // until the plan runner uses it (plan task 4)
+/// How a goto that was run as a step of something else ended.
+pub(crate) enum Outcome {
+    Centred,
+    Failed(i64),
+    Cancelled,
+}
+
+/// The goto on the calling thread, for a plan: the same job and the same events as the app's, but the caller is told how it
+/// ended instead of the app being answered, and the view is not announced as running again (the plan stacks next).
+#[allow(dead_code)] // until the plan runner uses it (plan task 4)
+pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>, outside: Box<dyn Fn() -> bool + Send>) -> Outcome {
+    let Some(target) = target(&json!({"method": "iscope_start_view", "params": params})) else { return Outcome::Failed(207) };
+    let (stops, cancels) = (hub.stops(), hub.goto_cancels.load(Ordering::SeqCst));
+    if let Err(code) = claim(target, stack, hub) {
+        return Outcome::Failed(code);
+    }
+    let mut goto = Goto {
+        view: view.to_path_buf(),
+        stack: stack.to_path_buf(),
+        mount,
+        hub: hub.clone(),
+        target,
+        params: params.clone(),
+        stops,
+        cancels,
+        began: Instant::now(),
+        count: 0,
+        synced_deg: 0.0,
+        outside,
+    };
+    let end = goto.run();
+    release(hub);
+    goto.finish_with(&end);
+    match end {
+        End::Centred => Outcome::Centred,
+        End::Failed(code, _) => Outcome::Failed(code),
+        End::Cancelled => Outcome::Cancelled,
+    }
 }
 
 /// The `AutoGoto` preview page's event.

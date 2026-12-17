@@ -32,6 +32,11 @@ pub(crate) struct Hub {
     pub(crate) goto_running: AtomicBool,
     pub(crate) goto_cancels: AtomicU64,
     pub(crate) slew: Mutex<()>,
+    /// A view plan runs; how many times one has been told to stop or been replaced.
+    #[allow(dead_code)] // until the plan runner uses them (plan task 4)
+    pub(crate) plan_running: AtomicBool,
+    #[allow(dead_code)]
+    pub(crate) plan_cancels: AtomicU64,
     /// Held from asking a daemon for its events to sending the last of them.
     relaying: Mutex<()>,
     /// `Some` while a dark's `complete` event is being kept back (stock sends it once the wheel is open again).

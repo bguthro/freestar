@@ -498,3 +498,48 @@ fn solves_that_each_pull_the_mount_a_little_cannot_add_up_to_a_long_way() {
     assert_eq!(r.world.count("scope_sync"), 1);
     assert_eq!((r.end()["state"].clone(), r.end()["code"].clone()), (json!("fail"), json!(251)));
 }
+
+impl Rig {
+    fn go_blocking(&self, ra: f64, dec: f64, outside: Box<dyn Fn() -> bool + Send>) -> Outcome {
+        go(&json!({"mode": "star", "target_ra_dec": [ra, dec], "target_name": "T"}), &self.view, &self.stack, self.mount, &self.hub, outside)
+    }
+}
+
+#[test]
+fn go_returns_centred_on_a_clean_solve() {
+    let r = rig(World::solving(&[Some(0.0)]), "go-centre");
+    let (ra, dec) = far();
+    assert!(matches!(r.go_blocking(ra, dec, Box::new(|| false)), Outcome::Centred));
+    assert!(!r.hub.goto_running.load(Ordering::SeqCst) && !r.hub.initialising.load(Ordering::SeqCst));
+    assert_eq!(r.end()["state"], "complete");
+    // the view is not announced as running again: a plan stacks next
+    assert!(!r.lines.0.lock().unwrap().iter().any(|l| l.contains("ContinuousExposure")));
+}
+
+#[test]
+fn go_near_the_sun_fails_207_without_a_slew() {
+    let r = rig(World::solving(&[Some(0.0)]), "go-sun");
+    let (ra, dec) = crate::sun::position(unix_now());
+    assert!(matches!(r.go_blocking(ra / 15.0, dec, Box::new(|| false)), Outcome::Failed(207)));
+    assert_eq!(r.world.count("scope_goto"), 0);
+}
+
+#[test]
+fn go_ended_from_outside_aborts_the_slew() {
+    let world = World::solving(&[Some(0.0)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "go-outside");
+    let (ra, dec) = far();
+    let world = r.world.clone();
+    let outside: Box<dyn Fn() -> bool + Send> = Box::new(move || world.count("scope_goto") > 0);
+    assert!(matches!(r.go_blocking(ra, dec, outside), Outcome::Cancelled));
+    assert_eq!(r.world.count("scope_abort_slew"), 1);
+}
+
+#[test]
+fn go_while_stacking_fails_203() {
+    let r = rig(World { stacking: true, ..World::solving(&[Some(0.0)]) }, "go-stacking");
+    let (ra, dec) = far();
+    assert!(matches!(r.go_blocking(ra, dec, Box::new(|| false)), Outcome::Failed(203)));
+    assert_eq!(r.world.count("scope_goto"), 0);
+}
