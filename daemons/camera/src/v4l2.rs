@@ -22,6 +22,9 @@ const CID_ANALOGUE_GAIN: u32 = 0x009e_0903; // V4L2_CID_IMAGE_SOURCE_CLASS_BASE 
 const CID_VBLANK: u32 = 0x009e_0901;
 
 /// Set by a SIGINT or SIGTERM handler; the frame wait gives up when it is set, and the camera's drop stops the stream.
+/// How often a wait for a frame looks at whether to give up.
+const ABORT_LOOK_MS: c_int = 100;
+
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 extern "C" fn on_signal(_: c_int) {
@@ -181,6 +184,8 @@ pub struct Camera {
     /// The driver's compact memory mode: 12-bit pixels packed two in three bytes (the default on this chip), not 16-bit words.
     compact: bool,
     wait_ms: c_int,
+    /// Whether to give up the wait for a frame (the client has gone), asked every `ABORT_LOOK_MS`.
+    abort: Option<Box<dyn Fn() -> bool + Send>>,
     /// The black-level sysfs file (`cam_s_off`) when found, and whether we changed it from the default.
     black: Option<std::path::PathBuf>,
     black_changed: bool,
@@ -207,7 +212,7 @@ impl Camera {
                 return Err(e);
             }
         };
-        let mut cam = Camera { video, subdev: sub, maps: Vec::new(), streaming: false, stride: 0, compact: false, wait_ms: 10_000, black: find_black_level(), black_changed: false };
+        let mut cam = Camera { video, subdev: sub, maps: Vec::new(), streaming: false, stride: 0, compact: false, wait_ms: 10_000, abort: None, black: find_black_level(), black_changed: false };
         cam.set_format()?;
         Ok(cam)
     }
@@ -286,13 +291,18 @@ impl Camera {
     /// Waits until the driver has a frame to take.
     fn wait_for_frame(&mut self) -> Result<(), CaptureError> {
         let mut pfd = libc::pollfd { fd: self.video, events: libc::POLLIN, revents: 0 };
+        let end = std::time::Instant::now() + Duration::from_millis(self.wait_ms as u64);
         loop {
-            if INTERRUPTED.load(Ordering::SeqCst) {
+            if INTERRUPTED.load(Ordering::SeqCst) || self.abort.as_ref().is_some_and(|a| a()) {
                 return Err(CaptureError::CaptureFailed);
             }
-            let r = unsafe { libc::poll(&mut pfd, 1, self.wait_ms) };
+            let left = end.saturating_duration_since(std::time::Instant::now()).as_millis() as c_int;
+            let r = unsafe { libc::poll(&mut pfd, 1, left.min(ABORT_LOOK_MS)) };
             if r > 0 {
                 break;
+            }
+            if r == 0 && left > ABORT_LOOK_MS {
+                continue;
             }
             if r == 0 || std::io::Error::last_os_error().raw_os_error() != Some(libc::EINTR) {
                 if std::env::var_os("FREESTAR_CAPTURE_DEBUG").is_some() {
@@ -306,6 +316,10 @@ impl Camera {
 }
 
 impl Device for Camera {
+    fn set_abort(&mut self, abort: Box<dyn Fn() -> bool + Send>) {
+        self.abort = Some(abort);
+    }
+
     fn set_black_offset(&mut self, offset: u32) {
         if let Some(p) = &self.black {
             let ok = std::fs::write(p, offset.to_string()).is_ok();

@@ -11,7 +11,7 @@ use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 const USAGE: &str = "usage: freestar-stackd [--album DIR] [--tiles DIR] [--camera SOCKET] [--control SOCKET] [--metrics ADDR] [--otlp URL]";
@@ -158,10 +158,14 @@ fn main() -> ExitCode {
             SolveReport::Failed(f) => Err(f.reason),
         }
     });
+    // the connection to the camera daemon, kept so a stop can cut it
+    let live: Arc<Mutex<Option<std::os::unix::net::UnixStream>>> = Arc::new(Mutex::new(None));
+    let slot = live.clone();
     let open: Opener = Box::new(move |exposure_us, stock_gain| {
         let gain = sensor_gain_for_stock(stock_gain)?;
         let wait = Duration::from_micros(exposure_us * 2) + Duration::from_secs(20);
         let mut s = Stream::open(&camera, exposure_us, gain, wait)?;
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = s.cancel_handle().ok();
         let source: Source = Box::new(move || s.next_frame());
         Ok(source)
     });
@@ -194,7 +198,12 @@ fn main() -> ExitCode {
     // the picture the app is shown, which the view daemon serves on 4800
     .with_preview(PathBuf::from("/run/freestar/stacked.rgb"))
     .with_dbe(|| dbe_enabled("127.0.0.1:4700", Duration::from_secs(2)))
-    .with_lp_filter(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)));
+    .with_lp_filter(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)))
+    .with_camera_cancel(move || {
+        if let Some(s) = live.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = s.shutdown(std::net::Shutdown::Both);
+        }
+    });
     if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {
         service = service.with_tracer(tracer);
     }

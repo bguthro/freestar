@@ -1068,3 +1068,36 @@ fn with_the_light_pollution_filter_on_the_frames_and_the_stack_are_named_lp() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_stop_does_not_wait_for_the_exposure_in_flight() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = album("stopfast");
+    let solve: Solve = Box::new(|_, _| Ok(Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 }));
+    let cancelled = std::sync::Arc::new(AtomicBool::new(false));
+    // a camera whose exposure takes until the connection to it is cut
+    let seen = cancelled.clone();
+    let open: Opener = Box::new(move |_, _| {
+        let seen = seen.clone();
+        seen.store(false, Ordering::SeqCst);
+        let source: Source = Box::new(move || {
+            while !seen.load(Ordering::SeqCst) {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(freestar_camera::error::CaptureError::CaptureFailed)
+        });
+        Ok(source)
+    });
+    let hang_up = cancelled.clone();
+    let svc = StackService::new(dir.clone(), open, solve).with_camera_cancel(move || hang_up.store(true, Ordering::SeqCst));
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "T", "exposure_ms": 10000}), 1)["code"], 0);
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    assert!(cancelled.load(Ordering::SeqCst), "the camera connection was not cut");
+    // the worker leaves quietly: a stack that was stopped did not fail
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let events = svc.call("poll_events", &json!({}), 3);
+    let failed = events["result"].as_array().map(|e| e.iter().any(|e| e["error"] == "camera failed")).unwrap_or(false);
+    assert!(!failed, "{events}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

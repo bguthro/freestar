@@ -97,6 +97,8 @@ pub struct StackService {
     dbe: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// The app's light-pollution filter (stock's `stack_lenhance`), for the frames' names.
     lp_filter: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// Cuts the connection to the camera daemon, so an exposure in flight is given up and a stop does not wait for it.
+    camera_cancel: Option<Arc<dyn Fn() + Send + Sync>>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
     free_space: FreeSpace,
     focuser: Option<FocuserOpener>,
@@ -209,6 +211,11 @@ impl StackService {
     }
 
     /// Reads the app's DBE setting at each start: true removes the background gradient from the picture it is shown.
+    pub fn with_camera_cancel(mut self, f: impl Fn() + Send + Sync + 'static) -> StackService {
+        self.camera_cancel = Some(Arc::new(f));
+        self
+    }
+
     pub fn with_lp_filter(mut self, f: impl Fn() -> bool + Send + Sync + 'static) -> StackService {
         self.lp_filter = Some(Arc::new(f));
         self
@@ -284,7 +291,7 @@ impl StackService {
             dark_name: None,
             filter: "",
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, preview: None, dbe: None, lp_filter: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, preview: None, dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -595,8 +602,11 @@ impl StackService {
         }
         let worker = self.worker.lock().unwrap().take();
         if let Some((flag, _handle)) = worker {
-            // Not joined: the exposure in flight may take seconds. The worker sees the flag when it returns and drops its frame.
+            // Not joined: the camera connection is cut so the exposure in flight is given up, and the worker sees the flag and drops it.
             flag.store(true, Ordering::SeqCst);
+            if let Some(cancel) = &self.camera_cancel {
+                cancel();
+            }
             drop(self.busy.lock().unwrap_or_else(|e| e.into_inner()));
         }
         let was_working = {

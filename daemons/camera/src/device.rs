@@ -16,6 +16,8 @@ pub trait Device {
     fn skip_frame(&mut self) -> Result<(), CaptureError> {
         self.next_frame().map(|_| ())
     }
+    /// A way to ask whether the wait for a frame should be given up (the client has gone). The default ignores it.
+    fn set_abort(&mut self, _abort: Box<dyn Fn() -> bool + Send>) {}
     /// Stops streaming. Called exactly once per capture, also after an error; harmless when not streaming.
     fn stop(&mut self);
 }

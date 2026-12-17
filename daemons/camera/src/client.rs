@@ -75,6 +75,11 @@ impl Stream {
         Ok(Stream { reader, exposure_us, gain, black_ok: head["black_ok"] == true })
     }
 
+    /// A handle that cuts this stream's connection from another thread: a read in progress ends at once.
+    pub fn cancel_handle(&self) -> Result<UnixStream, CaptureError> {
+        self.reader.get_ref().try_clone().map_err(|_| CaptureError::CaptureFailed)
+    }
+
     /// New exposure and gain for the running stream; they reach the frames a little later.
     pub fn set(&mut self, exposure_us: u64, gain: u32) -> Result<(), CaptureError> {
         let line = json!({"cmd": "set", "exposure_us": exposure_us, "gain": gain});

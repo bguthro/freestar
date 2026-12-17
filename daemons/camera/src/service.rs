@@ -136,6 +136,10 @@ fn run_stream<D: Device>(
         Ok(d) => d,
         Err(e) => return reply_failure(out, e),
     };
+    // an exposure in flight is given up when the client leaves, so the next client is not kept waiting for it
+    if let Ok(watch) = out.try_clone() {
+        dev.set_abort(Box::new(move || peer_gone(&watch)));
+    }
     if let Err(e) = begin(&mut dev) {
         dev.stop();
         return reply_failure(out, e);
@@ -183,6 +187,24 @@ fn run_stream<D: Device>(
         }
     }
     dev.stop();
+}
+
+/// Whether the client has closed its end. Data waiting (its settings) is not a hang-up, and on the unit (Linux) does not hide one.
+#[cfg(target_os = "linux")]
+fn peer_gone(s: &UnixStream) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut pfd = libc::pollfd { fd: s.as_raw_fd(), events: libc::POLLRDHUP, revents: 0 };
+    let n = unsafe { libc::poll(&mut pfd, 1, 0) };
+    n > 0 && pfd.revents & (libc::POLLRDHUP | libc::POLLHUP | libc::POLLERR) != 0
+}
+
+/// Elsewhere (the host tests): a peek that finds the end of the stream.
+#[cfg(not(target_os = "linux"))]
+fn peer_gone(s: &UnixStream) -> bool {
+    use std::os::fd::AsRawFd;
+    let mut byte = 0u8;
+    let n = unsafe { libc::recv(s.as_raw_fd(), (&mut byte as *mut u8).cast(), 1, libc::MSG_PEEK | libc::MSG_DONTWAIT) };
+    n == 0
 }
 
 /// Takes the `set` lines the client has sent since the last frame and changes exposure and gain while streaming. Anything
@@ -433,5 +455,67 @@ mod tests {
         };
         handle(&mut open, r#"{"cmd":"capture","exposure_us":10000,"gain":0}"#);
         assert_eq!(LIVE.with(|l| l.get()), 0, "the camera is released when the reply is built");
+    }
+
+    /// A camera whose second frame takes until the client lets go: a long exposure in flight.
+    struct Slow {
+        abort: Option<Box<dyn Fn() -> bool + Send>>,
+        frames: u32,
+    }
+    impl Device for Slow {
+        fn set_controls(&mut self, _: u32, _: u32) -> Result<(), CaptureError> {
+            Ok(())
+        }
+        fn start(&mut self) -> Result<(), CaptureError> {
+            Ok(())
+        }
+        fn set_abort(&mut self, abort: Box<dyn Fn() -> bool + Send>) {
+            self.abort = Some(abort);
+        }
+        fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+            self.frames += 1;
+            if self.frames > 1 {
+                let abort = self.abort.as_ref().expect("the service gave no way to abort");
+                let end = std::time::Instant::now() + Duration::from_secs(20);
+                while !abort() {
+                    if std::time::Instant::now() > end {
+                        return Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] });
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                return Err(CaptureError::CaptureFailed);
+            }
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        }
+        fn stop(&mut self) {}
+    }
+
+    #[test]
+    fn a_stream_gives_up_the_exposure_in_flight_when_its_client_hangs_up() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(Slow { abort: None, frames: 0 }), server, &|| false, None));
+        writeln!(client, r#"{{"cmd":"stream","exposure_us":10000,"gain":0}}"#).unwrap();
+        let mut head = String::new();
+        BufReader::new(client.try_clone().unwrap()).read_line(&mut head).unwrap();
+        // the header is out and the next exposure is under way; the client leaves, and the camera must come free long before it ends
+        std::thread::sleep(Duration::from_millis(100));
+        drop(client);
+        let t = std::time::Instant::now();
+        service.join().unwrap();
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_client_that_sends_a_setting_is_not_a_client_that_left() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        assert!(!peer_gone(&server));
+        writeln!(client, r#"{{"cmd":"set","period_us":1000}}"#).unwrap();
+        assert!(!peer_gone(&server), "data waiting is not a hang-up");
+        drop(client);
+        // only Linux sees a hang-up with data still unread; the host's fallback cannot
+        assert_eq!(peer_gone(&server), cfg!(target_os = "linux"));
+        let (client, server) = UnixStream::pair().unwrap();
+        drop(client);
+        assert!(peer_gone(&server));
     }
 }
