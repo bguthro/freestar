@@ -78,7 +78,7 @@ impl World {
         let addr = stock.local_addr().unwrap();
         let w = self.clone();
         std::thread::spawn(move || {
-            let position = Arc::new(AtomicUsize::new(1));
+            let position = Arc::new(AtomicUsize::new(if w.lp { 2 } else { 1 }));
             for c in stock.incoming().flatten() {
                 let (w, position) = (w.clone(), position.clone());
                 std::thread::spawn(move || {
@@ -99,7 +99,8 @@ impl World {
                             w.log.lock().unwrap().push(format!("track {}", q["params"]));
                             json!(0)
                         } else if q["method"] == "get_setting" {
-                            json!({"stack_lenhance": w.lp})
+                            // stock reports the filter from where the wheel is: with the wheel closed it says the filter is off
+                            json!({"stack_lenhance": w.lp && position.load(Ordering::SeqCst) == 2})
                         } else {
                             json!(position.load(Ordering::SeqCst))
                         };
