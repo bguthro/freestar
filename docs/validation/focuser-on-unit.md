@@ -70,3 +70,15 @@ OBSERVED:
 
 NOT seen: the lens physically moving (the camera sees nothing indoors); a full 9-position sweep and a fit (needs stars); the cancel path on
 the unit (host-tested only). The sweep stops at the first sample with no stars, so the later positions (up to 1723) were not visited.
+
+## The star autofocus under the hand-over (release 0.3.1-568, 2026-12-17)
+
+`freestar-stackd` now moves the focuser through the stock imager's `move_focuser` while stock answers (stock runs beside it under the
+hand-over, and the scenery focus does the same), waits by the clock after each move (0.8 s plus 1.5 ms a step), reaches every position from
+above (an upward move goes 80 steps past and comes back) and sends stock's graph after every sample (`AutoFocus` `working` with `result`:
+`x_scale`, `y_scale`, `points`, `status_flag`). Host-tested; the sweep's moves and the graph events have tests of their own.
+
+Indoors, arm parked, wheel open, `start_auto_focuse` through the front on 4705: code 0, then `AutoFocus` `working`, `start`, and after about
+7 s `fail` code 279 "no star is detected" at position 1403. Focuser positions read every 0.3 s: 1548, 1509, 1469, 1430, 1403 (down to the first
+position, from above), then 1406 to 1643 (back up past the origin) and 1619, 1578, 1563 (down onto it), and it stayed at 1563, where it began.
+Not seen: a sweep on stars, so the graph points, the best position and the app drawing the curve wait for a clear night.
