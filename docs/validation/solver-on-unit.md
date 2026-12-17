@@ -80,3 +80,14 @@ index that does not cover them, and compared with the tile solve of the same fra
 
 No scratch files were left in stock's `/tmp`. Not yet seen: the same through the stack daemon during a goto (host-tested with a
 fake `solve-field`) and under a clear sky.
+
+### Speed: 8 s to 0.8 s, release 0.3.1-554 (2026-12-17)
+
+The first release (552) took 8.3 s per solve. Timed on the unit with real star tables from saved frames, `solve-field`'s own line
+removal and uniformising took almost all of it, and they exist for star lists taken from raw images; ours is already extracted
+and ordered. Five frames, per variant: default 8.0 to 8.2 s; `--no-remove-lines` 4.4 s; `--uniformize 0` 4.4 s; both 0.7 s; all five
+solved in every variant. Release 554 passes both options.
+
+Rerun of the comparison on twelve saved frames (every 50th of `MyWorks`), forced through the fallback and compared with the tile
+solve: 11 solved, 1 unsolvable by any solver (`no_hint`, no position in the header). Separation from the tile solve: min 0.4,
+median 1.0, max 1.8 arcsec. Whole tool run (process start, extraction, solve): median 0.84 s, max 1.58 s. No scratch files left.
