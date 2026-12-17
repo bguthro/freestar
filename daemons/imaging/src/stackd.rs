@@ -427,6 +427,7 @@ impl StackService {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let busy = self.busy.clone();
+        let camera_cancel = self.camera_cancel.clone();
         let preview = self.preview.clone();
         let dbe = self.dbe.as_ref().is_some_and(|f| f());
         let exposure_s = exposure_ms as f64 / 1000.0;
@@ -461,6 +462,14 @@ impl StackService {
                 let _frame = busy.lock().unwrap_or_else(|e| e.into_inner());
                 if flag.load(Ordering::SeqCst) {
                     break;
+                }
+                // The last frame of a continuous capture is in: the camera is not needed again, and its daemon serves one client at a
+                // time, waiting on this connection (the stream drops here, but a second handle kept for stop holds it open) until it is
+                // cut. The live view starts again when the terminal event is seen, so cut it now, before processing the frame.
+                if cont.is_some_and(|n| done_frames + 1 >= n) {
+                    if let Some(cancel) = &camera_cancel {
+                        cancel();
+                    }
                 }
                 metrics.capture(waited.elapsed());
                 drop(capture_span);

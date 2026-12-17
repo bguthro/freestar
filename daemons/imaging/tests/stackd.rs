@@ -762,6 +762,28 @@ fn tup(e: &str, s: &str, n: i64) -> (String, String, i64) {
 }
 
 #[test]
+fn a_continuous_capture_gives_the_camera_back_before_its_last_event_is_seen() {
+    // The camera daemon serves one client at a time and waits on this connection until it is cut; the live view starts again the moment
+    // the capture's terminal event is seen, so the connection must already be cut then (it was held about 30 s, 2026-12-17).
+    let cuts = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let counter = cuts.clone();
+    let svc = StackService::new(album("cont-release"), camera(), solved()).with_capture_mode(|| Some(2)).with_camera_cancel(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    assert_eq!(svc.call("iscope_start_stack", &json!({"restart": true, "exposure_ms": 10}), 1)["code"], 0);
+    let t = Instant::now();
+    loop {
+        let events = svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone();
+        if events.iter().any(|e| e["Event"] == "Stack" && matches!(e["state"].as_str(), Some("fail" | "complete")) && e.get("cont_capt_frame").is_some()) {
+            assert!(cuts.load(Ordering::SeqCst) >= 1, "the terminal event was seen with the camera connection still open");
+            break;
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "never finished");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
 fn a_continuous_capture_of_n_frames_sends_stocks_events_and_stops_after_n() {
     // Stock, indoors, 5 frames (docs/validation/continuous-capture-on-stock.md): per frame working n and frame_complete. Initialise
     // (and the dark and focus before it) is the front's job, which is the only one that can move the wheel.
