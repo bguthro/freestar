@@ -4,13 +4,16 @@ Description=Freestar: the camera owner (not started at boot: it takes the camera
 # stock imager holds the camera (handover.sh claim); `systemctl start freestar-stock-world` stops this unit again and gives it back
 # (handover.sh release).
 # Close the filter wheel first if the frames need to be dark (`set_wheel_position "[0]"` while stock still runs).
-# Its metrics are on loopback only: freestar-system serves them on its own port, 9479, when that is switched on.
+# Its metrics are on loopback only: freestar-system serves them on its own port, 9479, when that is switched on. For traces, put
+#   FREESTAR_CAMERAD_ARGS=--otlp http://HOST:4318
+# in /home/pi/freestar/camerad.env, which a release does not erase.
 After=freestar-camera.service home-pi.mount
 # The stock imager holds the camera, so the start hook below stops the stock world first, unless the camera hand-over is on (then the
 # stock world runs without the camera nodes). Not a static conflict: an empty one in a drop-in cannot clear it.
 
 [Service]
 ExecStartPre=+/usr/lib/freestar/handover.sh claim
-ExecStart=/usr/lib/freestar/freestar-camerad --metrics 127.0.0.1:9478
+EnvironmentFile=-/home/pi/freestar/camerad.env
+ExecStart=/usr/lib/freestar/freestar-camerad --metrics 127.0.0.1:9478 $FREESTAR_CAMERAD_ARGS
 Restart=on-failure
 RestartSec=2

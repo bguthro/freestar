@@ -16,6 +16,8 @@ use crate::frame::append_le_bytes;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
+use freestar_telemetry::Tracer;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The most frames one request takes (8 frames are about 33 MB; a client asks again for more).
@@ -125,7 +127,8 @@ fn run_stream<D: Device>(
     gain: u32,
     stop: &dyn Fn() -> bool,
     metrics: Option<&CameraMetrics>,
-) {
+) -> u64 {
+    let mut frames_out = 0u64;
     let begin = |dev: &mut D| -> Result<(), CaptureError> {
         dev.set_black_offset(black_offset_for_gain(gain));
         dev.set_controls(exposure_lines(exposure_us)?, gain)?;
@@ -134,7 +137,10 @@ fn run_stream<D: Device>(
     };
     let mut dev = match open() {
         Ok(d) => d,
-        Err(e) => return reply_failure(out, e),
+        Err(e) => {
+            reply_failure(out, e);
+            return 0;
+        }
     };
     // an exposure in flight is given up when the client leaves, so the next client is not kept waiting for it
     if let Ok(watch) = out.try_clone() {
@@ -142,7 +148,8 @@ fn run_stream<D: Device>(
     }
     if let Err(e) = begin(&mut dev) {
         dev.stop();
-        return reply_failure(out, e);
+        reply_failure(out, e);
+        return 0;
     }
     let size = (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize;
     let head = json!({"ok": true, "width": SENSOR_WIDTH, "height": SENSOR_HEIGHT, "frame_bytes": size, "exposure_us": exposure_us,
@@ -184,9 +191,11 @@ fn run_stream<D: Device>(
             if out.write_all(&bytes).is_err() {
                 break;
             }
+            frames_out += 1;
         }
     }
     dev.stop();
+    frames_out
 }
 
 /// Whether the client has closed its end. Data waiting (its settings) is not a hang-up, and on the unit (Linux) does not hide one.
@@ -246,7 +255,13 @@ fn reply_failure(out: &mut UnixStream, e: CaptureError) {
     let _ = writeln!(out, "{}", failure(e).header);
 }
 
-fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut stream: UnixStream, stop: &dyn Fn() -> bool, metrics: Option<&CameraMetrics>) {
+fn serve_one<D: Device>(
+    open: &mut dyn FnMut() -> Result<D, CaptureError>,
+    mut stream: UnixStream,
+    stop: &dyn Fn() -> bool,
+    metrics: Option<&CameraMetrics>,
+    tracer: Option<&Arc<Tracer>>,
+) {
     // The accepted stream must block (the listener is non-blocking); a client that sends nothing gives up after 5 s.
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
@@ -257,10 +272,30 @@ fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut s
     };
     let reply = match read {
         Ok(n) if n > 0 && line.ends_with('\n') => {
-            if let Ok(Request::Stream { exposure_us, gain }) = parse_request(line.trim()) {
-                return run_stream(open, &mut stream, exposure_us, gain, stop, metrics);
+            let parsed = parse_request(line.trim());
+            if let Ok(Request::Stream { exposure_us, gain }) = parsed {
+                // one span for the whole stream (a span per frame would be thousands a minute): its settings and how many frames it gave
+                let mut span = tracer.map(|t| t.root("stream"));
+                let frames = run_stream(open, &mut stream, exposure_us, gain, stop, metrics);
+                if let Some(sp) = span.as_mut() {
+                    sp.attr_int("exposure_us", exposure_us as i64);
+                    sp.attr_int("gain", i64::from(gain));
+                    sp.attr_int("frames", frames as i64);
+                }
+                return;
             }
-            handle(open, line.trim())
+            // a capture is a span; a ping or a bad line is not worth one
+            let mut span = tracer.filter(|_| matches!(parsed, Ok(Request::Capture { .. }))).map(|t| t.root("capture"));
+            let reply = handle(open, line.trim());
+            if let (Some(sp), Ok(Request::Capture { exposure_us, gain, count })) = (span.as_mut(), &parsed) {
+                sp.attr_int("exposure_us", *exposure_us as i64);
+                sp.attr_int("gain", i64::from(*gain));
+                sp.attr_int("count", i64::from(*count));
+                if reply.header["ok"] != true {
+                    sp.error("capture failed");
+                }
+            }
+            reply
         }
         _ => failure(CaptureError::BadRequest),
     };
@@ -270,19 +305,36 @@ fn serve_one<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, mut s
 
 /// Serves until `stop()` is true: one connection at a time, so two clients are answered in turn. Never logs a request.
 pub fn serve<D: Device>(listener: &UnixListener, open: &mut dyn FnMut() -> Result<D, CaptureError>, stop: &dyn Fn() -> bool) {
-    serve_inner(listener, open, stop, None);
+    serve_inner(listener, open, stop, None, None);
 }
 
 /// `serve`, counting the stream's frames and failures in `metrics`.
 pub fn serve_with_metrics<D: Device>(listener: &UnixListener, open: &mut dyn FnMut() -> Result<D, CaptureError>, stop: &dyn Fn() -> bool, metrics: &CameraMetrics) {
-    serve_inner(listener, open, stop, Some(metrics));
+    serve_inner(listener, open, stop, Some(metrics), None);
 }
 
-fn serve_inner<D: Device>(listener: &UnixListener, open: &mut dyn FnMut() -> Result<D, CaptureError>, stop: &dyn Fn() -> bool, metrics: Option<&CameraMetrics>) {
+/// `serve_with_metrics`, and a span for each capture and each stream sent to the collector `tracer` writes to.
+pub fn serve_traced<D: Device>(
+    listener: &UnixListener,
+    open: &mut dyn FnMut() -> Result<D, CaptureError>,
+    stop: &dyn Fn() -> bool,
+    metrics: &CameraMetrics,
+    tracer: Option<&Arc<Tracer>>,
+) {
+    serve_inner(listener, open, stop, Some(metrics), tracer);
+}
+
+fn serve_inner<D: Device>(
+    listener: &UnixListener,
+    open: &mut dyn FnMut() -> Result<D, CaptureError>,
+    stop: &dyn Fn() -> bool,
+    metrics: Option<&CameraMetrics>,
+    tracer: Option<&Arc<Tracer>>,
+) {
     let _ = listener.set_nonblocking(true);
     while !stop() {
         match listener.accept() {
-            Ok((stream, _)) => serve_one(open, stream, stop, metrics),
+            Ok((stream, _)) => serve_one(open, stream, stop, metrics, tracer),
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }
@@ -337,7 +389,7 @@ mod tests {
         let (mut client, server) = UnixStream::pair().unwrap();
         let device = Logged::default();
         let log = device.0.clone();
-        let service = std::thread::spawn(move || serve_one(&mut || Ok(device.clone()), server, &|| false, None));
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(device.clone()), server, &|| false, None, None));
         writeln!(client, r#"{{"cmd":"stream","exposure_us":10000,"gain":0}}"#).unwrap();
         let mut reader = BufReader::new(client.try_clone().unwrap());
         let mut head = String::new();
@@ -359,7 +411,7 @@ mod tests {
         let (mut client, server) = UnixStream::pair().unwrap();
         let device = Logged::default();
         let log = device.0.clone();
-        let service = std::thread::spawn(move || serve_one(&mut || Ok(device.clone()), server, &|| false, None));
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(device.clone()), server, &|| false, None, None));
         writeln!(client, r#"{{"cmd":"stream","exposure_us":10000,"gain":0}}"#).unwrap();
         let mut reader = BufReader::new(client.try_clone().unwrap());
         let mut head = String::new();
@@ -493,7 +545,7 @@ mod tests {
     #[test]
     fn a_stream_gives_up_the_exposure_in_flight_when_its_client_hangs_up() {
         let (mut client, server) = UnixStream::pair().unwrap();
-        let service = std::thread::spawn(move || serve_one(&mut || Ok(Slow { abort: None, frames: 0 }), server, &|| false, None));
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(Slow { abort: None, frames: 0 }), server, &|| false, None, None));
         writeln!(client, r#"{{"cmd":"stream","exposure_us":10000,"gain":0}}"#).unwrap();
         let mut head = String::new();
         BufReader::new(client.try_clone().unwrap()).read_line(&mut head).unwrap();
@@ -503,6 +555,108 @@ mod tests {
         let t = std::time::Instant::now();
         service.join().unwrap();
         assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    }
+
+    /// A collector that answers 200 to every request and keeps the bodies it was sent.
+    fn collector() -> (std::net::SocketAddr, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let bodies: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
+        let out = bodies.clone();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 8192];
+                loop {
+                    let n = s.read(&mut chunk).unwrap_or(0);
+                    if n == 0 {
+                        break;
+                    }
+                    buf.extend_from_slice(&chunk[..n]);
+                    let Some(i) = buf.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                    let head = String::from_utf8_lossy(&buf[..i]).to_ascii_lowercase();
+                    let length: usize = head.lines().find_map(|l| l.strip_prefix("content-length:")).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
+                    if buf.len() >= i + 4 + length {
+                        out.lock().unwrap().push(String::from_utf8_lossy(&buf[i + 4..i + 4 + length]).to_string());
+                        break;
+                    }
+                }
+                let _ = s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}");
+            }
+        });
+        (addr, bodies)
+    }
+
+    fn spans_of(bodies: &std::sync::Mutex<Vec<String>>) -> Vec<Value> {
+        bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .flat_map(|b| serde_json::from_str::<Value>(b).unwrap()["resourceSpans"][0]["scopeSpans"][0]["spans"].as_array().unwrap().clone())
+            .collect()
+    }
+
+    fn attr<'a>(span: &'a Value, key: &str) -> Option<&'a Value> {
+        span["attributes"].as_array()?.iter().find(|a| a["key"] == key).map(|a| &a["value"])
+    }
+
+    #[test]
+    fn a_capture_is_a_span_with_its_settings_and_a_failed_one_is_marked() {
+        let (addr, bodies) = collector();
+        let tracer = freestar_telemetry::Tracer::from_endpoint(Some(&format!("http://{addr}")), "freestar-camerad", "test").unwrap();
+        for open_ok in [true, false] {
+            let (mut client, server) = UnixStream::pair().unwrap();
+            let t = tracer.clone();
+            let service = std::thread::spawn(move || {
+                if open_ok {
+                    serve_one(&mut || Ok(Fake { value: 1 }), server, &|| false, None, Some(&t))
+                } else {
+                    serve_one(&mut || -> Result<Fake, CaptureError> { Err(CaptureError::NoNode) }, server, &|| false, None, Some(&t))
+                }
+            });
+            writeln!(client, r#"{{"cmd":"capture","exposure_us":10000,"gain":0,"count":2}}"#).unwrap();
+            let mut all = Vec::new();
+            client.read_to_end(&mut all).unwrap();
+            service.join().unwrap();
+        }
+        tracer.flush();
+        let spans = spans_of(&bodies);
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        assert!(spans.iter().all(|s| s["name"] == "capture" && attr(s, "exposure_us").is_some_and(|v| v["intValue"] == "10000") && attr(s, "count").is_some_and(|v| v["intValue"] == "2")), "{spans:?}");
+        assert_eq!(spans.iter().filter(|s| s["status"]["code"] == 2).count(), 1, "only the capture that could not open is failed: {spans:?}");
+    }
+
+    #[test]
+    fn a_stream_is_one_span_with_its_frame_count_and_a_ping_is_none() {
+        let (addr, bodies) = collector();
+        let tracer = freestar_telemetry::Tracer::from_endpoint(Some(&format!("http://{addr}")), "freestar-camerad", "test").unwrap();
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let t = tracer.clone();
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(Fake { value: 1 }), server, &|| false, None, Some(&t)));
+        writeln!(client, r#"{{"cmd":"stream","exposure_us":10000,"gain":0}}"#).unwrap();
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+        let mut head = String::new();
+        reader.read_line(&mut head).unwrap();
+        let mut frame = vec![0u8; (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize];
+        for _ in 0..3 {
+            reader.read_exact(&mut frame).unwrap();
+        }
+        drop(reader);
+        drop(client);
+        service.join().unwrap();
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let t = tracer.clone();
+        let ping = std::thread::spawn(move || serve_one(&mut || Ok(Fake { value: 1 }), server, &|| false, None, Some(&t)));
+        writeln!(client, r#"{{"cmd":"ping"}}"#).unwrap();
+        let mut all = Vec::new();
+        client.read_to_end(&mut all).unwrap();
+        ping.join().unwrap();
+        tracer.flush();
+        let spans = spans_of(&bodies);
+        assert_eq!(spans.len(), 1, "{spans:?}");
+        assert_eq!(spans[0]["name"], "stream");
+        assert!(attr(&spans[0], "frames").is_some_and(|v| v["intValue"].as_str().unwrap().parse::<i64>().unwrap() >= 3), "{spans:?}");
+        assert!(attr(&spans[0], "gain").is_some() && attr(&spans[0], "exposure_us").is_some());
     }
 
     #[test]

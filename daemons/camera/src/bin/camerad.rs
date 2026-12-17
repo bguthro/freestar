@@ -5,11 +5,11 @@
 use std::process::ExitCode;
 
 #[cfg(target_os = "linux")]
-const USAGE: &str = "usage: freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH] [--metrics ADDR]";
+const USAGE: &str = "usage: freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH] [--metrics ADDR] [--otlp URL]";
 
 #[cfg(target_os = "linux")]
 fn main() -> ExitCode {
-    use freestar_camera::{service::serve_with_metrics, v4l2};
+    use freestar_camera::{service::serve_traced, v4l2};
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
@@ -17,6 +17,7 @@ fn main() -> ExitCode {
     let mut node = PathBuf::from("/dev/video1");
     let mut subdev = PathBuf::from("/dev/v4l-subdev2");
     let mut metrics: Option<String> = None;
+    let mut otlp: Option<String> = None;
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -28,6 +29,13 @@ fn main() -> ExitCode {
             }
             "--metrics" => match it.next() {
                 Some(v) => metrics = Some(v.clone()),
+                None => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::from(2);
+                }
+            },
+            "--otlp" => match it.next() {
+                Some(v) => otlp = Some(v.clone()),
                 None => {
                     eprintln!("{USAGE}");
                     return ExitCode::from(2);
@@ -79,7 +87,12 @@ fn main() -> ExitCode {
     let registry = freestar_telemetry::Registry::new();
     freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-camerad");
     let counters = freestar_camera::metrics::CameraMetrics::new(&registry);
-    serve_with_metrics(&listener, &mut open, &v4l2::interrupted, &counters);
+    // a span for each capture and each stream, when a collector is given
+    let tracer = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-camerad", "freestar-camerad");
+    serve_traced(&listener, &mut open, &v4l2::interrupted, &counters, tracer.as_ref());
+    if let Some(t) = &tracer {
+        t.flush();
+    }
     let _ = std::fs::remove_file(&socket);
     ExitCode::SUCCESS
 }

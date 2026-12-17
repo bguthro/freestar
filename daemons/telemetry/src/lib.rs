@@ -144,3 +144,9 @@ impl Registry {
 
 #[cfg(test)]
 mod tests;
+
+/// `value` when it is one of `set`, else `"other"`: spans take only `&'static str`, so a method name a client sent reaches one only
+/// through a fixed set like this, and an unknown or hostile name never does.
+pub fn known(value: &str, set: &[&'static str]) -> &'static str {
+    set.iter().find(|k| **k == value).copied().unwrap_or("other")
+}

@@ -38,3 +38,12 @@ fn the_same_name_and_labels_share_one_series() {
     r.counter("freestar_z_total", "Z.", &[("a", "1")]).inc();
     assert!(r.render().contains("freestar_z_total{a=\"1\"} 2"));
 }
+
+#[test]
+fn only_a_name_from_the_fixed_set_reaches_a_span() {
+    const SET: &[&str] = &["scope_goto", "test_connection"];
+    assert_eq!(crate::known("scope_goto", SET), "scope_goto");
+    assert_eq!(crate::known("scope_goto ", SET), "other");
+    assert_eq!(crate::known("anything a client typed", SET), "other");
+    assert_eq!(crate::known("", SET), "other");
+}

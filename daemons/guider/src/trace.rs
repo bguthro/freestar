@@ -49,6 +49,87 @@ impl Handler for Traced {
     }
 }
 
+/// The methods the guider answers, as span attributes: spans take only fixed names, so a method a client made up is "other".
+const METHODS: &[&str] = &[
+    "can_goto", "get_app_state", "get_connected", "get_flip_calibration",
+    "get_mount_list", "get_pixel_scale", "get_setting", "scan_am5",
+    "scope_abort_slew", "scope_axis_rate", "scope_fine_move", "scope_get_axis_rates",
+    "scope_get_axle_coord", "scope_get_beep_volume", "scope_get_cap", "scope_get_equ_coord",
+    "scope_get_guide_rate", "scope_get_horiz_coord", "scope_get_location", "scope_get_mode",
+    "scope_get_pierside", "scope_get_ra_dec", "scope_get_slew_rate", "scope_get_state",
+    "scope_get_status", "scope_get_time", "scope_get_track_mode", "scope_get_track_state",
+    "scope_goto", "scope_is_moving", "scope_move", "scope_move_left_by_angle",
+    "scope_move_to_horizon", "scope_park", "scope_set_beep_volume", "scope_set_eq_mode",
+    "scope_set_guide_rate", "scope_set_location", "scope_set_slew_rate", "scope_set_time",
+    "scope_set_track_mode", "scope_set_track_state", "scope_speed_move", "scope_sync",
+    "set_setting", "speed_move_ratio", "test_connection",
+];
+
+/// Wraps a handler so that each request is a span (`request`: the method, the reply code, failed or not), exported to the collector.
+/// Never the parameters or the reply.
+pub struct Spanned {
+    inner: Arc<dyn Handler>,
+    tracer: Arc<freestar_telemetry::Tracer>,
+}
+
+impl Spanned {
+    pub fn new(inner: Arc<dyn Handler>, tracer: Arc<freestar_telemetry::Tracer>) -> Spanned {
+        Spanned { inner, tracer }
+    }
+
+    fn record(&self, req: &Request, out: &Result<Success, Failure>, mut span: freestar_telemetry::Span) {
+        span.attr_str("method", freestar_telemetry::known(&req.method, METHODS));
+        match out {
+            Ok(_) => span.attr_int("code", 0),
+            Err((code, _)) => {
+                span.attr_int("code", *code);
+                span.error("refused");
+            }
+        }
+    }
+}
+
+impl Handler for Spanned {
+    fn call_conn(&self, req: &Request, hub: &Hub, conn: &ConnInfo) -> Result<Success, Failure> {
+        let span = self.tracer.root("request");
+        let out = self.inner.call_conn(req, hub, conn);
+        self.record(req, &out, span);
+        out
+    }
+
+    fn closed(&self, conn: &ConnInfo) {
+        self.inner.closed(conn);
+    }
+
+    fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure> {
+        let span = self.tracer.root("request");
+        let out = self.inner.call(req, hub);
+        self.record(req, &out, span);
+        out
+    }
+}
+
+#[cfg(test)]
+mod method_list_tests {
+    #[test]
+    fn every_method_the_guider_dispatches_is_in_the_span_list() {
+        let source = include_str!("methods.rs");
+        let mut seen = 0;
+        for line in source.lines() {
+            // a dispatch arm: twelve spaces, then one or more quoted names, then `=>`
+            let Some(rest) = line.strip_prefix("            \"") else { continue };
+            let Some((names, _)) = rest.split_once("\" =>") else { continue };
+            for name in names.split("\" | \"") {
+                if name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') {
+                    seen += 1;
+                    assert!(super::METHODS.contains(&name), "{name} is dispatched but not in METHODS (it would show as other)");
+                }
+            }
+        }
+        assert!(seen > 40, "the scan found only {seen} arms");
+    }
+}
+
 #[cfg(test)]
 #[path = "trace_tests.rs"]
 mod tests;

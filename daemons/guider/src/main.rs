@@ -39,6 +39,7 @@ const O_NOCTTY: i32 = 0;
 fn main() {
     let (mut json, mut control, mut raw) = ("0.0.0.0:4400".to_string(), "0.0.0.0:4040".to_string(), "0.0.0.0:4030".to_string());
     let mut cfg_path = PathBuf::from("/home/pi/freestar/guider.json");
+    let mut otlp: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let v = args.next().unwrap_or_else(|| usage(&a));
@@ -47,6 +48,7 @@ fn main() {
             "--control" => control = v,
             "--bridge" => raw = v,
             "--config" => cfg_path = PathBuf::from(v),
+            "--otlp" => otlp = Some(v),
             _ => usage(&a),
         }
     }
@@ -92,11 +94,16 @@ fn main() {
     } else {
         guider
     };
+    // a span for each request, when a collector is given (`--otlp http://HOST:4318`)
+    let handler: Arc<dyn freestar_guider::server::Handler> = match freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-guider", "freestar-guider") {
+        Some(tracer) => Arc::new(freestar_guider::trace::Spanned::new(handler, tracer)),
+        None => handler,
+    };
     serve(l_json, handler, hub, Options::default());
 }
 
 fn usage(bad: &str) -> ! {
-    eprintln!("freestar-guider: bad argument {bad}\nusage: freestar-guider [--listen ADDR:PORT] [--control ADDR:PORT] [--bridge ADDR:PORT] [--config FILE]");
+    eprintln!("freestar-guider: bad argument {bad}\nusage: freestar-guider [--listen ADDR:PORT] [--control ADDR:PORT] [--bridge ADDR:PORT] [--config FILE] [--otlp URL]");
     std::process::exit(2);
 }
 

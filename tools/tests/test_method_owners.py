@@ -20,9 +20,14 @@ def owners():
     return set(stack_view), system, refuse
 
 
+# `set_setting` is split by its parameters: the front sends it to the view service only when it carries a single view setting
+# (`VIEW_SETTINGS` in daemons/front/src/route.rs) and otherwise lets the system daemon or stock have it, so it is in both lists on purpose.
+SPLIT = {"set_setting"}
+
+
 def test_no_method_is_in_two_owner_lists():
     stack, system, refuse = owners()
-    assert not stack & system, sorted(stack & system)
+    assert not (stack & system) - SPLIT, sorted(stack & system)
     assert not stack & refuse, sorted(stack & refuse)
     assert not system & refuse, sorted(system & refuse)
 

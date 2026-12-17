@@ -157,6 +157,7 @@ dependencies = [
  "base64",
  "freestar-sdnotify",
  "freestar-sun",
+ "freestar-telemetry",
  "rsa",
  "seestar-crypto",
  "serde_json",
@@ -170,6 +171,13 @@ version = "0.1.0"
 [[package]]
 name = "freestar-sun"
 version = "0.1.0"
+
+[[package]]
+name = "freestar-telemetry"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "generic-array"

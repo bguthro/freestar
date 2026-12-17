@@ -18,8 +18,11 @@ NoNewPrivileges=yes
 AmbientCapabilities=CAP_SYS_TIME
 CapabilityBoundingSet=CAP_SYS_TIME
 ProtectSystem=full
-# Its optional config is read from /home/pi/freestar/guider.json; nothing is written.
-ExecStart=/usr/lib/freestar/freestar-guider
+# Its optional config is read from /home/pi/freestar/guider.json; nothing is written. For request traces, put
+#   FREESTAR_GUIDER_ARGS=--otlp http://HOST:4318
+# in /home/pi/freestar/guider.env, which a release does not erase (method and reply code only).
+EnvironmentFile=-/home/pi/freestar/guider.env
+ExecStart=/usr/lib/freestar/freestar-guider $FREESTAR_GUIDER_ARGS
 # It must come back after a crash and never give up, but a crash loop must not flood the journal.
 Restart=always
 RestartSec=2
