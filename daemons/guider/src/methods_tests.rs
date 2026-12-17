@@ -478,6 +478,20 @@ fn the_az_mode_is_named_alt_az() {
 }
 
 #[test]
+fn a_goto_near_the_sun_is_refused_before_anything_is_sent_to_the_mount() {
+    // March equinox 2026: the Sun is at RA 0h, Dec 0
+    let (m, log) = scripted(&[]);
+    let g = Guider::new(m, "Seestar S50").with_time(1_774_017_960.0);
+    let near = call(&g, "scope_goto", json!({"ra": 0.5, "dec": 2.0})).unwrap_err();
+    assert_eq!(near, (207, "too close to the sun".to_string()));
+    assert_eq!(call(&g, "scope_goto", json!([23.9, -10.0])).unwrap_err().0, 207, "the other side of 0h is just as near");
+    assert!(log.lock().unwrap().is_empty(), "the mount was written to: {:?}", log.lock().unwrap());
+    // far from it the goto goes on to the mount (which here has nothing scripted, so it fails there, not at the Sun)
+    assert_ne!(call(&g, "scope_goto", json!({"ra": 12.0, "dec": 0.0})).unwrap_err(), near);
+    assert!(!log.lock().unwrap().is_empty());
+}
+
+#[test]
 fn goto_writes_the_observed_sequence_then_reports_working_track_on_and_complete() {
     let (m, log) = scripted(&[(":CD#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"]), (":GU#", &["nhZW018009992#", "NhZ018101221#"])]);
     let (hub, c) = hub_with_listener();

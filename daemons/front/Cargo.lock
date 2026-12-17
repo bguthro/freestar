@@ -156,6 +156,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "freestar-sdnotify",
+ "freestar-sun",
  "rsa",
  "seestar-crypto",
  "serde",
@@ -166,6 +167,10 @@ dependencies = [
 
 [[package]]
 name = "freestar-sdnotify"
+version = "0.1.0"
+
+[[package]]
+name = "freestar-sun"
 version = "0.1.0"
 
 [[package]]

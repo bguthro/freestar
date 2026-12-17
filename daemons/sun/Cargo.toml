@@ -1,0 +1,10 @@
+[package]
+name = "freestar-sun"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Where the Sun is, shared by the front and the guider so there is one copy of the keep-away rule"
+
+[lib]
+name = "freestar_sun"
+path = "src/lib.rs"

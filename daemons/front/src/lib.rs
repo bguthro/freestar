@@ -13,7 +13,7 @@ pub mod net;
 pub mod recorder;
 pub mod route;
 pub mod session;
-pub mod sun;
+pub use freestar_sun as sun;
 
 use std::collections::HashSet;
 use std::sync::Mutex;

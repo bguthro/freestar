@@ -15,6 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 freestar-sdnotify = { path = "../sdnotify" }
+# where the Sun is: one copy of the keep-away rule, shared with the front
+freestar-sun = { path = "../sun" }
 serde_json = { version = "1", features = ["preserve_order"] }
 # signed bridge admission: challenge and SHA1withRSA check live in the shared crate
 seestar-crypto = { path = "../seestar-crypto" }

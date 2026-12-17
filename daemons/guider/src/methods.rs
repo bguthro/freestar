@@ -34,6 +34,8 @@ pub struct Guider {
     poll: Duration,
     /// The movement the watcher is running, so `scope_is_moving` can name it while it runs.
     moving: Arc<Mutex<Option<&'static str>>>,
+    /// Unix seconds now, for the Sun's position (a goto never goes near it).
+    now: Box<dyn Fn() -> f64 + Send + Sync>,
 }
 
 /// `+HH:MM` (west-positive) as hours.
@@ -170,7 +172,13 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)) }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), now: Box::new(unix_now) }
+    }
+
+    /// The clock the Sun's position is taken from, fixed (tests).
+    pub fn with_time(mut self, unix_secs: f64) -> Guider {
+        self.now = Box::new(move || unix_secs);
+        self
     }
 
     /// Register `pi_set_time`, `set_user_location` and `get_user_location`, saving the site in `config_file`.
@@ -648,6 +656,10 @@ impl Handler for Guider {
                     _ => (None, None),
                 };
                 let (ra, dec) = ra.zip(dec).filter(|(r, d)| (0.0..24.0).contains(r) && d.abs() <= 90.0).ok_or((108, "expected float param".to_string()))?;
+                // whoever asks (the front, a bridge client): the Sun is not a target, and the mount is not written to
+                if freestar_sun::near_sun(ra, dec, (self.now)()) {
+                    return Err((207, "too close to the sun".into()));
+                }
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
                 if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
                     return Err((203, "equipment is moving".into()));
@@ -861,3 +873,11 @@ mod guiding_tests;
 #[cfg(test)]
 #[path = "methods_host_tests.rs"]
 mod host_tests;
+
+/// Unix seconds now. Under test the clock stands at a December, when the Sun is far from the targets the tests use.
+fn unix_now() -> f64 {
+    #[cfg(test)]
+    return 1_797_000_000.0;
+    #[cfg(not(test))]
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
