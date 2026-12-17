@@ -165,3 +165,9 @@ socket, then `get_stacked_img` from a test client on the LAN.
 
 **Not proven:** the app showing it (stock's header fields for this message are not known, and the app may expect a deflated zip), a star
 field, and the DBE switch on a real sky.
+
+**Asking stock for its header indoors (2026-12-17, release 561, hand-over off): not possible.** With the wheel closed and a star view
+running, `iscope_start_stack {restart: true}` ran 80 s and `get_stacked_img` on 4800 answered `there is no image now` (header
+`03c3 0002 0050`, payload 21 bytes, code 0) every 10 s: a dark scene has no stars, so stock stacks nothing, as in
+`continuous-capture-on-stock.md`. Stock's real stacked-picture header and compression can only be read on a clear night, with a stock
+stack that has stars. The unit was put back (view stopped, wheel open, hand-over on, arm parked); nothing was saved.
