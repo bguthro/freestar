@@ -64,7 +64,7 @@ Guards:
   also closes a silent non-loopback connection after 15 s).
 - If the guider itself dies, the mount stops within 2 s: every timed move is 2 s.
 
-Not yet run on a unit (see `docs/STATUS.md`).
+Run on a unit 2026-12-17 (release 561): `docs/validation/axis-rates-on-unit.md`.
 
 ## The serial bridge
 
