@@ -171,3 +171,27 @@ running, `iscope_start_stack {restart: true}` ran 80 s and `get_stacked_img` on 
 `03c3 0002 0050`, payload 21 bytes, code 0) every 10 s: a dark scene has no stars, so stock stacks nothing, as in
 `continuous-capture-on-stock.md`. Stock's real stacked-picture header and compression can only be read on a clear night, with a stock
 stack that has stars. The unit was put back (view stopped, wheel open, hand-over on, arm parked); nothing was saved.
+
+## Stock's stack is sharper than ours, not only brighter on bright stars (2026-12-17, host analysis)
+
+The same Double Cluster night as above: our `freestar-stack` of the 40 sub-frames (run on the unit, `--no-gradient`, scratch output removed
+after) against stock's 36-frame stack, ours resampled into stock's frame by the rigid fit (3.88 degrees, 155 stars, 0.18 px residual).
+Background removed from both. Results on isolated stars (no neighbour within 13 px):
+
+| | star half-flux diameter (median, px) |
+|---|---|
+| one of our sub-frames, stacked alone | 4.8 (noisy) |
+| ours, 40 frames | 3.82 |
+| stock, 36 frames | 2.63 |
+
+- **Stock's stars are about 30% narrower**, with the same aperture flux (stock / ours: 1.0 to 1.1 for stars of flux up to about 2000, radius 10), but
+  a peak 2.6 to 2.8 times higher. Averaging more frames does not narrow ours, so this is not seeing: stock **sharpens** (a deconvolution or
+  unsharp step in its stack stage) and keeps the flux. Our debayer and warp add blur; the warp here is bilinear.
+- **Above flux 5000 stock gains on top of that**: flux 1.33 times ours at about 5700, 1.8 to 2.0 at about 29000, and its brightest cores are
+  clipped at 64830 where ours reach 40000 to 64000. So there is also a nonlinear lift on bright stars, as noted on 2026-12-12; part of what that
+  note measured as a tone curve is the sharpening, which raises the peaks that the small apertures are sensitive to.
+- Pixel by pixel, a single curve from our value to stock's is a poor fit (median log spread 0.37 on star pixels), and blurring either image
+  to match does not tighten it (0.40 at best): the relation is not a point curve, which fits a sharpening filter and not a tone curve.
+- **Not decided:** whether to match it. Faint-star signal-to-noise is already at stock's (0.92 on mid stars), so this is a look, not depth: our
+  stars would look softer next to stock's in the app. A deconvolution step is a design question (kernel, noise amplification, a
+  switch to turn it off); it goes to the owner, with the measurements above, before any code. Data and scripts were scratch, not committed.
