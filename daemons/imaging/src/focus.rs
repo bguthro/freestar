@@ -113,6 +113,17 @@ impl<F: Focuser + ?Sized> Focuser for Box<F> {
     }
 }
 
+/// How far past a position an upward move goes before it comes back (stock goes 80 to 120 steps past; the gears have play).
+const PLAY: i64 = 80;
+
+/// Moves from `from` to `to`, and always arrives from above: an upward move goes `PLAY` steps past first.
+fn arrive(focuser: &mut dyn Focuser, from: i64, to: i64) -> Result<(), &'static str> {
+    if to > from {
+        focuser.move_to((to + PLAY).min(crate::focuser::MAX_POSITION))?;
+    }
+    focuser.move_to(to)
+}
+
 /// Why a sweep gave up.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FocusError {
@@ -140,8 +151,15 @@ pub fn sweep(
     end: i64,
     step: i64,
     stopped: impl Fn() -> bool,
+    mut on_point: impl FnMut(&[(i64, f64)]),
 ) -> Result<Sweep, FocusError> {
     let origin = focuser.position().map_err(FocusError::Focuser)?;
+    let mut at = origin;
+    let mut go = |focuser: &mut dyn Focuser, to: i64| {
+        let r = arrive(focuser, at, to);
+        at = to;
+        r
+    };
     let step = step.abs().max(1) * if end >= start { 1 } else { -1 };
     let mut samples = Vec::new();
     let mut p = start;
@@ -149,7 +167,7 @@ pub fn sweep(
         if stopped() {
             break Err(FocusError::Stopped);
         }
-        if let Err(e) = focuser.move_to(p) {
+        if let Err(e) = go(focuser, p) {
             break Err(FocusError::Focuser(e));
         }
         let m = match grab().map_err(FocusError::Focuser).and_then(|f| measure(&f).ok_or(FocusError::NoStars(p))) {
@@ -157,6 +175,7 @@ pub fn sweep(
             Err(e) => break Err(e),
         };
         samples.push((p, m.hfd));
+        on_point(&samples.iter().map(|&(p, h)| (p, h)).collect::<Vec<_>>());
         if p == end || (step > 0 && p + step > end) || (step < 0 && p + step < end) {
             break Ok(());
         }
@@ -168,11 +187,11 @@ pub fn sweep(
     });
     match done {
         Ok(best) => {
-            focuser.move_to(best).map_err(FocusError::Focuser)?;
+            go(focuser, best).map_err(FocusError::Focuser)?;
             Ok(Sweep { best, samples })
         }
         Err(e) => {
-            let _ = focuser.move_to(origin);
+            let _ = go(focuser, origin);
             Err(e)
         }
     }
@@ -259,10 +278,28 @@ mod tests {
     fn a_sweep_finds_the_focus_and_leaves_the_focuser_there() {
         let mut f = Fake::new(1500);
         let at = f.at.clone();
-        let result = sweep(&mut f, || Ok(field(1.5 + (at.get() - 1000).abs() as f64 / 150.0, 7)), 700, 1300, 100, || false).unwrap();
+        let result = sweep(&mut f, || Ok(field(1.5 + (at.get() - 1000).abs() as f64 / 150.0, 7)), 700, 1300, 100, || false, |_| {}).unwrap();
         assert!((result.best - 1000).abs() <= 25, "{result:?}");
         assert_eq!(result.samples.len(), 7);
         assert_eq!((f.at.get(), *f.moves.last().unwrap()), (result.best, result.best));
+    }
+
+    #[test]
+    fn a_sweep_reaches_every_position_from_above_and_reports_each_point() {
+        // the gears have play: stock goes 80 to 120 steps past a position and comes back, so each one is reached from above
+        for origin in [1500, 600] {
+            let mut f = Fake::new(origin);
+            let at = f.at.clone();
+            let mut seen = Vec::new();
+            let result = sweep(&mut f, || Ok(field(1.5 + (at.get() - 1000).abs() as f64 / 150.0, 7)), 700, 1300, 100, || false, |pts| seen.push(pts.len())).unwrap();
+            assert_eq!(seen, (1..=7).collect::<Vec<_>>(), "the curve after every sample, growing by one");
+            let landed: Vec<i64> = result.samples.iter().map(|s| s.0).chain([result.best]).collect();
+            for (i, m) in f.moves.iter().enumerate().filter(|(_, m)| landed.contains(m)) {
+                let before = if i == 0 { origin } else { f.moves[i - 1] };
+                assert!(before > *m, "move {i} to {m} came from {before}, below it: {:?}", f.moves);
+            }
+            assert!(f.moves.iter().all(|m| (0..=2600).contains(m)), "{:?}", f.moves);
+        }
     }
 
     #[test]
@@ -270,13 +307,13 @@ mod tests {
         let mut f = Fake::new(1500);
         let at = f.at.clone();
         // The focus lies beyond the swept range: size falls all the way to the end.
-        let r = sweep(&mut f, || Ok(field(1.5 + (2000 - at.get()) as f64 / 200.0, 3)), 700, 1300, 100, || false);
+        let r = sweep(&mut f, || Ok(field(1.5 + (2000 - at.get()) as f64 / 200.0, 3)), 700, 1300, 100, || false, |_| {});
         assert_eq!(r, Err(FocusError::NoMinimum));
         assert_eq!(f.at.get(), 1500);
-        assert_eq!(sweep(&mut f, || Ok(field(2.0, 3)), 700, 1300, 100, || true), Err(FocusError::Stopped));
+        assert_eq!(sweep(&mut f, || Ok(field(2.0, 3)), 700, 1300, 100, || true, |_| {}), Err(FocusError::Stopped));
         assert_eq!(f.at.get(), 1500);
         let blank = || Ok(Frame { width: W, height: H, pixels: vec![500; W * H], header: Header::default() });
-        assert_eq!(sweep(&mut f, blank, 700, 1300, 100, || false), Err(FocusError::NoStars(700)));
+        assert_eq!(sweep(&mut f, blank, 700, 1300, 100, || false, |_| {}), Err(FocusError::NoStars(700)));
         assert_eq!(f.at.get(), 1500);
     }
 }

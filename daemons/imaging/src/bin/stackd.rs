@@ -85,12 +85,21 @@ fn bind_control(control: &std::path::Path) -> Result<UnixListener, String> {
 /// Asks the stock imager one parameterless request and gives the `result` of its reply, skipping events that come first. None when the
 /// imager is not there, does not answer within `timeout`, or answers with a nonzero code. Never logs the reply.
 fn stock_result(addr: &str, method: &str, timeout: Duration) -> Option<serde_json::Value> {
+    stock_call(addr, method, None, timeout)
+}
+
+/// As `stock_result`, with the request's `params` when there are any.
+fn stock_call(addr: &str, method: &str, params: Option<serde_json::Value>, timeout: Duration) -> Option<serde_json::Value> {
     use std::io::{BufRead, BufReader, Write};
     let sock = addr.parse::<std::net::SocketAddr>().ok()?;
     let mut s = std::net::TcpStream::connect_timeout(&sock, timeout).ok()?;
     let end = std::time::Instant::now() + timeout;
     s.set_write_timeout(Some(timeout)).ok()?;
-    s.write_all(format!("{{\"id\":1,\"method\":\"{method}\"}}\r\n").as_bytes()).ok()?;
+    let mut request = serde_json::json!({"id": 1, "method": method});
+    if let Some(p) = params {
+        request["params"] = p;
+    }
+    s.write_all(format!("{request}\r\n").as_bytes()).ok()?;
     let mut r = BufReader::new(s);
     let mut line = String::new();
     loop {
@@ -107,6 +116,28 @@ fn stock_result(addr: &str, method: &str, timeout: Duration) -> Option<serde_jso
         if v.get("method").and_then(|m| m.as_str()) == Some(method) {
             return (v.get("code").and_then(|c| c.as_i64()) == Some(0)).then(|| v["result"].clone());
         }
+    }
+}
+
+/// The focuser as the stock imager drives it, which is what the app's manual focus and the scenery autofocus use: the stock imager
+/// is running beside us under the hand-over, so a second driver on `/dev/eaf-misc` would race it.
+struct StockFocuser;
+
+impl StockFocuser {
+    const STOCK: &'static str = "127.0.0.1:4700";
+}
+
+impl freestar_imaging::focus::Focuser for StockFocuser {
+    fn position(&mut self) -> Result<i64, &'static str> {
+        stock_result(Self::STOCK, "get_focuser_position", Duration::from_secs(3)).and_then(|v| v.as_i64()).ok_or("focuser")
+    }
+    fn move_to(&mut self, position: i64) -> Result<(), &'static str> {
+        let from = self.position()?;
+        stock_call(Self::STOCK, "move_focuser", Some(serde_json::json!({"step": position, "ret_step": true})), Duration::from_secs(5)).ok_or("focuser")?;
+        // the reply comes before the motor has arrived, and frames already on their way still show the old place: the clock
+        // (measured on the unit for the scenery focus: 0.8 s and 1.5 ms a step) says when a frame counts
+        std::thread::sleep(Duration::from_millis(800 + from.abs_diff(position) * 3 / 2));
+        Ok(())
     }
 }
 
@@ -189,6 +220,10 @@ fn main() -> ExitCode {
     let registry = freestar_telemetry::Registry::new();
     freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-stackd");
     let mut service = StackService::new(album, open, solve).with_metrics(registry).with_focuser(|| {
+        // The stock imager runs beside us under the hand-over: ask it to move the focuser. With it stopped, drive the node ourselves.
+        if stock_result(StockFocuser::STOCK, "get_focuser_position", Duration::from_secs(2)).is_some() {
+            return Ok(Box::new(StockFocuser) as Box<dyn freestar_imaging::focus::Focuser + Send>);
+        }
         // Opened for each auto-focus run, so the driver node is held only while one runs. The position is stock's own file.
         let device = freestar_imaging::focuser::EafDevice::open("/dev/eaf-misc")?;
         let store = freestar_imaging::focuser::EafXml(PathBuf::from("/home/pi/.ZWO/eaf.xml"));

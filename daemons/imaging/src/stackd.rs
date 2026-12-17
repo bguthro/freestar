@@ -33,6 +33,13 @@ pub type Solve = Box<dyn FnMut(&Frame, Option<(f64, f64)>) -> Result<Pose, &'sta
 const DEFAULT_EXPOSURE_MS: u64 = 10_000;
 const STOCK_GAIN: u32 = 80;
 /// The filter in a frame's file name, as stock names it.
+/// The sweep's points as stock's focus graph has them (what the app draws).
+fn curve_of(points: &[(i64, f64)]) -> Value {
+    let (x0, x1) = points.iter().fold((i64::MAX, i64::MIN), |(a, b), p| (a.min(p.0), b.max(p.0)));
+    let (y0, y1) = points.iter().fold((f64::MAX, f64::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+    json!({"x_scale": [x0 - 10, x1 + 10], "y_scale": [y0 - 5.0, y1 + 5.0], "points": points, "status_flag": 1})
+}
+
 fn filter_name(lp: bool) -> &'static str {
     if lp { "LP" } else { "IRCUT" }
 }
@@ -949,9 +956,11 @@ impl StackService {
                         let _ = source();
                         source().map(|raw| solver_frame(&raw, FOCUS_EXPOSURE_MS as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
                     };
+                    // stock's graph: the curve so far, after every sample
+                    let graph = |points: &[(i64, f64)]| Self::event(&shared, "AutoFocus", "working", routed(json!({"result": curve_of(points)})));
                     sweep(&mut focuser, grab, (centre - FOCUS_RANGE).max(MIN_POSITION), (centre + FOCUS_RANGE).min(MAX_POSITION), FOCUS_STEP, || {
                         stop.load(Ordering::SeqCst)
-                    })
+                    }, graph)
                 }
             };
             match outcome {

@@ -554,7 +554,44 @@ fn auto_focus_sweeps_and_leaves_the_focuser_at_the_sharpest_position() {
     let best = done["position"].as_i64().unwrap();
     assert!((best - 1460).abs() <= 30, "{done}");
     assert_eq!(at.load(Ordering::SeqCst), best);
-    assert_eq!(moves.lock().unwrap().len(), 10, "nine sweep positions, then the best");
+    let m = moves.lock().unwrap().clone();
+    assert_eq!(m.last(), Some(&best), "the focuser ends at the best position: {m:?}");
+    // every position is reached from above: an upward move is only the run past it, and is at once followed by the move back down
+    let mut at = 1500;
+    for (i, p) in m.iter().enumerate() {
+        if *p > at {
+            assert!(m.get(i + 1).is_some_and(|next| next < p), "an upward move to {p} was the last arrival: {m:?}");
+        }
+        at = *p;
+    }
+}
+
+#[test]
+fn auto_focus_sends_the_graph_after_every_sample_as_stock_does() {
+    let (svc, _, _) = focus_service("af-graph", 1500, 1460, true, Duration::ZERO);
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    let mut curves: Vec<serde_json::Value> = vec![];
+    let t = Instant::now();
+    while !curves.last().is_some_and(|c| c["done"] == true) {
+        for e in svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone() {
+            if e["Event"] == "AutoFocus" && e["state"] == "working" && e.get("result").is_some() {
+                curves.push(e["result"].clone());
+            }
+            if e["Event"] == "AutoFocus" && e["state"] == "complete" {
+                curves.push(json!({"done": true}));
+            }
+        }
+        assert!(t.elapsed() < Duration::from_secs(60), "{curves:?}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    curves.pop();
+    assert_eq!(curves.len(), 9, "one graph per sweep position: {curves:?}");
+    for (i, c) in curves.iter().enumerate() {
+        assert_eq!(c["points"].as_array().unwrap().len(), i + 1);
+        assert_eq!(c["status_flag"], 1);
+        assert!(c["x_scale"][0].as_i64().unwrap() < c["x_scale"][1].as_i64().unwrap());
+        assert!(c["y_scale"][0].as_f64().unwrap() < c["y_scale"][1].as_f64().unwrap());
+    }
 }
 
 #[test]
@@ -567,7 +604,8 @@ fn auto_focus_sweeps_around_the_factory_focus_when_there_is_one() {
     assert!((done["position"].as_i64().unwrap() - 1100).abs() <= 30, "{done}");
     let m = moves.lock().unwrap().clone();
     assert_eq!(m[0], 940, "{m:?}");
-    assert!(m[..9].iter().all(|p| (940..=1260).contains(p)), "{m:?}");
+    let positions: Vec<i64> = done["samples"].as_array().unwrap().iter().map(|s| s[0].as_i64().unwrap()).collect();
+    assert_eq!(positions, (0..9).map(|i| 940 + 40 * i).collect::<Vec<_>>(), "{done}");
     assert_eq!(at.load(Ordering::SeqCst), done["position"].as_i64().unwrap());
 }
 
