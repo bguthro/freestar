@@ -118,3 +118,11 @@ So after a restart the first key unit comes a whole exposure later, and at the l
 slightly slower restart would have been a 503, which makes a player give up. The wait is now 6 s (three of the longest frames), with
 a host test where the first unit arrives 2.5 s late. Not repeated on the unit after the change (the fix needs a release); the wheel was
 reopened and the arm was left parked.
+
+## A photo no longer stops the stream, release 0.3.1-558 (2026-12-17)
+
+A photo (develop at the sensor size, JPEG, write, thumbnail) ran in the stream loop: its `SaveImage` took 730 ms on release 554 and the
+picture stood still that long. It now runs on a thread of its own. On the unit, scenery view at a 50 ms manual exposure, RTSP over TCP,
+three photos: about 22 pictures in each 2.5 s window around the photo, longest gap between pictures 0.16 to 0.17 s against a typical
+0.10 to 0.11 s. The DESCRIBE wait of 6 s was also seen: 1.89 s after a zoom change at a 1000 ms exposure, answered 200. The test
+photos (3 and their thumbnails) were removed by name; the arm is parked and the wheel open.
