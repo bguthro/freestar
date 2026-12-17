@@ -36,6 +36,36 @@ the rest answers 210 rather than a guessed rate). Anything else is `103 method n
 The mount is touched only when a request needs it; nothing polls the line at rest. While a motion runs, the goto and park watcher reads the status every 500 ms until it ends, the move-by-angle worker reads the axis angle (`:GDr#`), and a fine move waits for the stop (as stock does). With no mount (the device is absent or
 held by another process) a mount request answers 315.
 
+## Freestar additions: per-axis velocity and a status snapshot
+
+Not stock guider methods (a stock guider answers them 103). They exist so that a client such as an ASCOM Alpaca
+`MoveAxis`, a satellite tracker or a jog control can drive each axis at a constant rate with one request, and so a
+poller can read the mount in one call. Code: `src/axis.rs`; tests: `src/axis_tests.rs`.
+
+| method | params | reply |
+|---|---|---|
+| `scope_get_axis_rates` | none | `{"path":"openmount"\|"stock","axes":[{"min","max"},{"min","max"}]}`, degrees per second |
+| `scope_axis_rate` | `{"axis":0\|1,"rate":deg/s}` | `0`; rate 0 stops that axis only; 204 outside `scope_get_axis_rates`; 207 if another connection holds non-zero rates; 527 if the open firmware says the motion would cross a soft limit |
+| `scope_get_soft_limits` | none | `{"axis0":[lo,hi],"axis1":[lo,hi]}` degrees (open firmware only, else 210) |
+| `scope_set_soft_limits` | `{"axis0":[lo,hi],"axis1":[lo,hi]}` | `0`; can only tighten the firmware's own limits (209 otherwise) |
+| `scope_reset_soft_limits` | none | `0`; back to the firmware's own limits |
+| `scope_get_status` | none | `{"path","status"(:GU),"alt","az","commanded":[r0,r1],"fault"}`, plus `counts`, `rates`, `mode`, `err` from `:ZPG#` on the open firmware |
+| `scope_z_command` | `{"cmd":":ZTP…#"}` | the open firmware's reply without `#` (`1`, `0`, `e23`, or a getter's text). Only table, clock, correction and read verbs (`ZQ ZCG ZTS ZOG ZPG ZWO ZOW` bare; `ZCS ZCA ZCR ZTB ZTP ZTR ZTF ZTE ZO`); `:ZM`, `:ZWD`, `:ZB`, `:ZR`, `:ZLR` are refused. The connection that sent `:ZTB` owns the table (others get 207 on writes); when it closes the guider sends `:ZTE#`. 210 on a stock mount |
+
+Axis 0 is the base, axis 1 the arm. The first of these requests finds out which motor firmware answers:
+
+- **open firmware** (`:ZV#` answers `openmount-…`): reads `:ZQ#` for counts per degree and the rate ceiling, sets its
+  host-silence watchdog to 2 s (`:ZWD2000#`), and sends `:ZM<r0>,<r1>#` in counts per second, re-sent every 500 ms
+  while any rate is non-zero.
+- **stock firmware** (anything else): `:Rvr<x>#`/`:Rvd<x>#` in multiples of sidereal (1x to 400x) and a 2 s timed move
+  `:MT<w|e|n|s>02#`, re-sent every second; positive rate = west on the base (sign on the stock firmware not yet
+  checked on the bench), up on the arm; an axis set to 0 gets `:Qe#` (base) or `:Qn#` (arm).
+
+Safety: the connection that set a non-zero rate owns it, and **when that connection closes the guider stops both axes**
+(a non-loopback connection that sends nothing for 15 s is closed by the server, so a vanished client stops the
+mount too). If the guider itself dies, the open firmware's 2 s watchdog or the stock 2 s timed move stops the
+mount. `scope_abort_slew` (`:Q#`) ends any rate motion.
+
 ## The serial bridge
 
 4030 passes raw bytes between clients and the mount line; 4040 takes `set_settings` and `disconnect`. **With the default

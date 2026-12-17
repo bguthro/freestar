@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The 4400 method table. Reply texts are those observed on a stock guider (`docs/validation/guider-reference.md`).
+use crate::axis::Drive;
 use crate::guiding::Engine;
 use crate::mount::{Mount, MountError, parse_dms};
 use crate::protocol::{self, Request};
-use crate::server::{Failure, Handler, Hub, Success};
+use crate::server::{ConnInfo, Failure, Handler, Hub, Success};
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -36,6 +37,8 @@ pub struct Guider {
     moving: Arc<Mutex<Option<&'static str>>>,
     /// Unix seconds now, for the Sun's position (a goto never goes near it).
     now: Box<dyn Fn() -> f64 + Send + Sync>,
+    /// Per-axis velocity (Freestar addition; `axis.rs`).
+    pub drive: Arc<Drive>,
 }
 
 /// `+HH:MM` (west-positive) as hours.
@@ -172,7 +175,8 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), now: Box::new(unix_now) }
+        let drive = Drive::new(mount.clone());
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), now: Box::new(unix_now), drive }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
@@ -191,6 +195,49 @@ impl Guider {
     pub fn with_site(self, site: Option<(f64, f64)>) -> Guider {
         *self.site.lock().unwrap_or_else(|e| e.into_inner()) = site;
         self
+    }
+
+    /// Replace the axis drive (tests use short keep-alive periods).
+    pub fn with_drive(mut self, drive: Arc<Drive>) -> Guider {
+        self.drive = drive;
+        self
+    }
+
+    /// The Freestar per-axis velocity methods (not stock guider methods). `None` for any other method.
+    fn axis_method(&self, req: &Request, conn: u64) -> Option<Result<Success, Failure>> {
+        let d = &self.drive;
+        Some(match req.method.as_str() {
+            "scope_get_axis_rates" => d.axis_rates_json().map(Success::new),
+            "scope_axis_rate" => (|| {
+                let o = object(&req.params)?;
+                let axis = o.get("axis").and_then(|v| v.as_i64()).ok_or((104, "expected int param".to_string()))?;
+                let rate = number(o, "rate")?;
+                if !(0..=1).contains(&axis) {
+                    return Err((209, "invalid value".into()));
+                }
+                d.set_rate(conn, axis as usize, rate).map(|_| Success::new("0"))
+            })(),
+            "scope_get_soft_limits" => d.soft_limits_json().map(Success::new),
+            "scope_set_soft_limits" => (|| {
+                let o = object(&req.params)?;
+                let pair = |k: &str| -> Result<(f64, f64), Failure> {
+                    let a = o.get(k).and_then(|v| v.as_array()).filter(|a| a.len() == 2).ok_or((108, "expected float param".to_string()))?;
+                    let f = |i: usize| a[i].as_f64().ok_or((108, "expected float param".to_string()));
+                    Ok((f(0)?, f(1)?))
+                };
+                let (a, b) = (pair("axis0")?, pair("axis1")?);
+                d.set_soft_limits([a.0, a.1, b.0, b.1]).map(|_| Success::new("0"))
+            })(),
+            "scope_reset_soft_limits" => d.reset_soft_limits().map(|_| Success::new("0")),
+            "scope_get_status" => d.status_json().map(Success::new),
+            "scope_z_command" => (|| {
+                let o = object(&req.params)?;
+                let cmd = o.get("cmd").and_then(|v| v.as_str()).ok_or((105, "expected string param".to_string()))?;
+                let reply = d.z_command(conn, cmd)?;
+                Ok(Success::new(serde_json::Value::String(reply).to_string()))
+            })(),
+            _ => return None,
+        })
     }
 
     pub fn with_engine(mut self, engine: Arc<Engine>) -> Guider {
@@ -345,7 +392,22 @@ impl Guider {
 }
 
 impl Handler for Guider {
+    fn call_conn(&self, req: &Request, hub: &Hub, conn: &ConnInfo) -> Result<Success, Failure> {
+        if let Some(r) = self.axis_method(req, conn.id) {
+            return r;
+        }
+        self.call(req, hub)
+    }
+
+    /// A connection that held axis rates closed: stop the mount (the deadman an Alpaca client cannot give).
+    fn closed(&self, conn: &ConnInfo) {
+        self.drive.released(conn.id);
+    }
+
     fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure> {
+        if let Some(r) = self.axis_method(req, 0) {
+            return r;
+        }
         let m = &self.mount;
         match req.method.as_str() {
             "scope_get_equ_coord" => {
@@ -429,6 +491,7 @@ impl Handler for Guider {
                     return Err((315, "mount is not connected".into()));
                 }
                 let _ = m.send_only(":Q#"); // spec: the driver result is ignored; the reply is 0 even when the write fails
+                self.drive.forget(); // `:Q#` also ends the open firmware's velocity mode
                 Ok(Success::new("0"))
             }
             "scope_speed_move" => {
@@ -470,6 +533,7 @@ impl Handler for Guider {
                     "west" => 'w',
                     "none" => {
                         m.send_only(":Q#").map_err(fail)?;
+                        self.drive.forget();
                         *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         return Ok(Success::new("0"));
                     }
