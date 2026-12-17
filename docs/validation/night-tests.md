@@ -95,5 +95,7 @@ that it stops at dawn, and that it parks at the end with `viewplan_gohome`.
 
 ## Done
 
+- 2026-12-17, the first clear night under the hand-over: tracking and goto, live stack, auto-focus, a two-item plan, the header words (a frame counter), stock's Moon and mosaic starts. `docs/validation/night-2026-12-17.md`. Still open: the strace trace (owner's window), mosaic panels, the planet view.
+
 - Test 3, the header words, partly: read on sky 2026-12-12; `03e8 0001` constant, the last word looks like a frame index (`ffff` on alternate frames). The word kept counting across wheel positions, so it does not depend on the wheel. Only the app run is open. Details in `docs/validation/sky-night-2026-12-13.md`.
 - Test 2, dense Milky Way field and a sparser one: 61 single 10 s frames solved 61 of 61, median RMS under 1 arcsec, 15 ms per solve, 2026-12-11. Details in `docs/validation/sky-night-2026-12-11.md`. Still open from test 2: 2 s frames from the stock path, and seeded versus blind timing.

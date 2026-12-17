@@ -1,6 +1,6 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-17
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-17 (night run: docs/validation/night-2026-12-17.md)
 current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map.
 
 ## What Freestar is
