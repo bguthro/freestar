@@ -175,13 +175,14 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        let drive = Drive::new(mount.clone());
+        let drive = Drive::new(mount.clone(), Box::new(unix_now));
         Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), now: Box::new(unix_now), drive }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
     pub fn with_time(mut self, unix_secs: f64) -> Guider {
         self.now = Box::new(move || unix_secs);
+        self.drive = Drive::new(self.mount.clone(), Box::new(move || unix_secs));
         self
     }
 
@@ -203,11 +204,43 @@ impl Guider {
         self
     }
 
-    /// The Freestar per-axis velocity methods (not stock guider methods). `None` for any other method.
+    /// Another motion is running (goto, park, a timed or fine move, a move by angle, opening the arm): its name.
+    fn motion_busy(&self) -> Option<String> {
+        if let Some(name) = *self.moving.lock().unwrap_or_else(|e| e.into_inner()) {
+            return Some(name.into());
+        }
+        if self.motion.try_lock().is_err() {
+            return Some("move".into());
+        }
+        match self.mount.status().map(|s| Self::move_name(&s)) {
+            Ok("none") | Err(_) => None,
+            Ok(name) => Some(name.into()),
+        }
+    }
+
+    /// The motions that must not run while axis rates do, except their stop forms.
+    fn moves_the_mount(req: &Request) -> bool {
+        let p = &req.params;
+        match req.method.as_str() {
+            "scope_goto" | "scope_park" | "scope_fine_move" | "scope_move_left_by_angle" | "scope_move_to_horizon" => true,
+            "scope_move" => {
+                let dir = match p {
+                    Value::Array(a) => a.first().and_then(|v| v.as_str()),
+                    Value::Object(o) => o.get("direction").and_then(|v| v.as_str()),
+                    _ => None,
+                };
+                dir != Some("none")
+            }
+            "scope_speed_move" => p.get("percent").and_then(|v| v.as_f64()).is_none_or(|v| v.abs() >= 0.01),
+            _ => false,
+        }
+    }
+
+    /// The per-axis rate methods (a Freestar capability, not stock guider methods; `axis.rs`). `None` for any other.
     fn axis_method(&self, req: &Request, conn: u64) -> Option<Result<Success, Failure>> {
         let d = &self.drive;
         Some(match req.method.as_str() {
-            "scope_get_axis_rates" => d.axis_rates_json().map(Success::new),
+            "scope_get_axis_rates" => Ok(Success::new(d.axis_rates_json())),
             "scope_axis_rate" => (|| {
                 let o = object(&req.params)?;
                 let axis = o.get("axis").and_then(|v| v.as_i64()).ok_or((104, "expected int param".to_string()))?;
@@ -215,27 +248,18 @@ impl Guider {
                 if !(0..=1).contains(&axis) {
                     return Err((209, "invalid value".into()));
                 }
+                if !self.mount.is_connected() {
+                    return Err((315, "mount is not connected".into()));
+                }
+                // exclusive with the guider's other motion: a rate does not start while one runs
+                if rate != 0.0 && !d.active() {
+                    if let Some(name) = self.motion_busy() {
+                        return Err((207, format!("mount is busy: {name}")));
+                    }
+                }
                 d.set_rate(conn, axis as usize, rate).map(|_| Success::new("0"))
             })(),
-            "scope_get_soft_limits" => d.soft_limits_json().map(Success::new),
-            "scope_set_soft_limits" => (|| {
-                let o = object(&req.params)?;
-                let pair = |k: &str| -> Result<(f64, f64), Failure> {
-                    let a = o.get(k).and_then(|v| v.as_array()).filter(|a| a.len() == 2).ok_or((108, "expected float param".to_string()))?;
-                    let f = |i: usize| a[i].as_f64().ok_or((108, "expected float param".to_string()));
-                    Ok((f(0)?, f(1)?))
-                };
-                let (a, b) = (pair("axis0")?, pair("axis1")?);
-                d.set_soft_limits([a.0, a.1, b.0, b.1]).map(|_| Success::new("0"))
-            })(),
-            "scope_reset_soft_limits" => d.reset_soft_limits().map(|_| Success::new("0")),
             "scope_get_status" => d.status_json().map(Success::new),
-            "scope_z_command" => (|| {
-                let o = object(&req.params)?;
-                let cmd = o.get("cmd").and_then(|v| v.as_str()).ok_or((105, "expected string param".to_string()))?;
-                let reply = d.z_command(conn, cmd)?;
-                Ok(Success::new(serde_json::Value::String(reply).to_string()))
-            })(),
             _ => return None,
         })
     }
@@ -408,6 +432,10 @@ impl Handler for Guider {
         if let Some(r) = self.axis_method(req, 0) {
             return r;
         }
+        // exclusive with axis rates: no goto, park or move while one runs (stop forms and aborts still pass)
+        if self.drive.active() && Self::moves_the_mount(req) {
+            return Err((207, "axis rates are running; stop them first".into()));
+        }
         let m = &self.mount;
         match req.method.as_str() {
             "scope_get_equ_coord" => {
@@ -505,6 +533,7 @@ impl Handler for Guider {
                     for c in [":Qe#", ":Qn#", ":Qe#", ":Qn#"] {
                         m.send_only(c).map_err(fail)?;
                     }
+                    self.drive.forget();
                     return Ok(Success::new("0"));
                 }
                 // Each axis is its own rate and timed move, or a stop when the stick has no part in it (observed for angles and

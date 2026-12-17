@@ -220,10 +220,6 @@ impl Mount {
     }
 
     fn read_reply(&self, link: &mut dyn Serial) -> Result<String, MountError> {
-        self.read_reply_max(link, REPLY_MAX)
-    }
-
-    fn read_reply_max(&self, link: &mut dyn Serial, max: usize) -> Result<String, MountError> {
         let deadline = Instant::now() + self.timeout;
         let mut out = Vec::new();
         let mut byte = [0u8; 1];
@@ -240,7 +236,7 @@ impl Mount {
                 break;
             }
             out.push(byte[0]);
-            if out.len() >= max {
+            if out.len() >= REPLY_MAX {
                 return Err(MountError::BufferFull);
             }
         }
@@ -263,16 +259,6 @@ impl Mount {
             out.push(self.read_reply(link.as_mut())?);
         }
         Ok(out)
-    }
-
-    /// One exchange whose reply may be longer than the stock 32-byte limit (up to `max` bytes): the open firmware's
-    /// `:ZV#`, `:ZQ#`, `:ZL#` and `:ZPG#`.
-    pub fn exchange_long(&self, cmd: &str, max: usize) -> Result<String, MountError> {
-        let mut guard = self.link.lock().unwrap_or_else(|e| e.into_inner());
-        let link = self.ensure_open(&mut guard)?;
-        discard_pending(link.as_mut());
-        link.write_all(cmd.as_bytes()).map_err(|_| MountError::Write)?;
-        self.read_reply_max(link.as_mut(), max)
     }
 
     fn one(&self, cmd: &str) -> Result<String, MountError> {
