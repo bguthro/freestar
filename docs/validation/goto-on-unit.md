@@ -28,4 +28,4 @@ A goto that solves and centres, and what the app shows (`night-tests.md`). No st
   events (host-tested; the app check of the fix is pending).
 - On 521 the app still could not leave: it got the cancel events and kept sending the stage stop (seen with the session recorder). It
   holds itself in the goto until stock's `ContinuousExposure` `working`; 523 sends it whenever a goto ends with the view up, and no
-  longer counts the stage stop as a stop of the view. App check pending.
+  longer counts the stage stop as a stop of the view. On 523 the owner ran the goto from the app and could leave it.
