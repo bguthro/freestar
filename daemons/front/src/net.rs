@@ -18,7 +18,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// The guider daemon's own port, for a goto's slews.
-const GUIDER: crate::mount::Mount = crate::mount::Mount(SocketAddr::V4(std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 4400)));
+const GUIDER: crate::mount::Mount = crate::mount::Mount(SocketAddr::V4(std::net::SocketAddrV4::new(std::net::Ipv4Addr::LOCALHOST, 4400)), crate::mount::SLEW_LIMIT);
 
 /// The longest line either side may send, without its CRLF: the largest `rpc1:` record (a 2,097,204-byte decoded record
 /// in base64). A longer line closes the connection.

@@ -3,7 +3,7 @@
 //! correct. Stock's events (`docs/validation/goto-stock.md`); the ends it was not seen to send are ours in its shape.
 use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
 use crate::events::Hub;
-use crate::mount::{Mount, Slew, IDLE_LIMIT, SLEW_LIMIT};
+use crate::mount::{Mount, Slew, IDLE_LIMIT};
 use crate::sun::{near_sun, separation};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -42,8 +42,14 @@ fn target(request: &Value) -> Option<(f64, f64)> {
 /// A client's request on its way to stock: one that moves the mount ends a goto before it can slew again. The guider refuses a
 /// park or a move while a slew runs, so that one is stopped and waited out before the request is let through.
 pub(crate) fn interrupted(hub: &Hub, mount: Mount, line: &str) {
-    let method = serde_json::from_str::<Value>(line).ok().and_then(|v| v["method"].as_str().map(str::to_owned));
-    let Some(method) = method.filter(|m| INTERRUPTS.contains(&m.as_str())) else { return };
+    // a batch is an array of requests: the first that moves the mount is the one that counts
+    let parsed = serde_json::from_str::<Value>(line).ok();
+    let methods: Vec<String> = match &parsed {
+        Some(Value::Array(a)) => a.iter().filter_map(|v| v["method"].as_str().map(str::to_owned)).collect(),
+        Some(v) => v["method"].as_str().map(str::to_owned).into_iter().collect(),
+        None => vec![],
+    };
+    let Some(method) = methods.into_iter().find(|m| INTERRUPTS.contains(&m.as_str())) else { return };
     let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
     // counted whether or not a goto is running yet: one that is still starting must see it
     hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
@@ -78,6 +84,8 @@ struct Goto {
     cancels: u64,
     began: Instant,
     count: u64,
+    /// How far the mount has been moved by syncs to solves so far, in degrees.
+    synced_deg: f64,
 }
 
 impl Goto {
@@ -172,7 +180,7 @@ impl Goto {
                     return End::Failed(code, "fail to operate");
                 }
             }
-            match self.mount.wait_idle(SLEW_LIMIT, &|| self.cancelled()) {
+            match self.mount.wait_idle(self.mount.1, &|| self.cancelled()) {
                 Slew::Done => {}
                 Slew::Cancelled => {
                     // a park or abort from the app has the mount (and counts as a cancel); a stop of the view does not move it
@@ -181,7 +189,10 @@ impl Goto {
                     }
                     return End::Cancelled;
                 }
-                Slew::TooLong => return End::Failed(207, "fail to operate"),
+                Slew::TooLong => {
+                    self.mount.abort();
+                    return End::Failed(207, "fail to operate");
+                }
             }
             self.event(json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": self.lapse(), "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]}));
             self.solving("start", None);
@@ -193,12 +204,19 @@ impl Goto {
                 self.solving("fail", Some((251, "solve failed")));
                 return End::Failed(251, "solve failed");
             };
-            self.solving("complete", None);
             let off = separation((solved.0 * 15.0, solved.1), (ra * 15.0, dec));
+            // a solve that far from the target is not believed, and not reported as a good one
+            if off > WRONG_SOLVE_DEG {
+                self.solving("fail", Some((251, "solve failed")));
+                return End::Failed(251, "solve failed");
+            }
+            self.solving("complete", None);
             if off <= CENTRED_DEG {
                 return End::Centred;
             }
-            if off > WRONG_SOLVE_DEG || self.count > CORRECTIONS {
+            // each sync moves the mount's idea of where it points: together they may not move it further than one wrong solve may
+            self.synced_deg += off;
+            if self.synced_deg > WRONG_SOLVE_DEG || self.count > CORRECTIONS {
                 return End::Failed(251, "solve failed");
             }
             let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
@@ -261,6 +279,7 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         cancels,
         began: Instant::now(),
         count: 0,
+        synced_deg: 0.0,
     };
     let work = move || {
         let end = goto.run();

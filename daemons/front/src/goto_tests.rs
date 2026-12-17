@@ -26,6 +26,10 @@ struct World {
     /// The slew does not end by itself.
     hangs: Arc<AtomicBool>,
     stacking: bool,
+    /// How many aborts the guider refuses before it takes one.
+    abort_refusals: Arc<AtomicUsize>,
+    /// How long the front waits for a slew to end (0: the default).
+    slew_limit: Duration,
     /// How many more looks find the mount moving after an abort (the guider clears its watch on its next poll).
     settling: Arc<AtomicUsize>,
     /// Looks an abort leaves the mount busy for (0: the usual 3); on the unit it clears backlash for about ten seconds.
@@ -85,7 +89,7 @@ impl World {
 
     fn mount(&self) -> Mount {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let mount = Mount(listener.local_addr().unwrap());
+        let mount = Mount(listener.local_addr().unwrap(), if self.slew_limit.is_zero() { crate::mount::SLEW_LIMIT } else { self.slew_limit });
         let w = self.clone();
         std::thread::spawn(move || {
             for c in listener.incoming().flatten() {
@@ -107,6 +111,7 @@ impl World {
                         let settling = w.settling.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
                         (0, json!(if settling || (w.hangs.load(Ordering::SeqCst) && w.count("scope_goto") > 0) { "ScopeGoto" } else { "none" }))
                     }
+                    "scope_abort_slew" if w.abort_refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() => (207, json!(0)),
                     "scope_abort_slew" => {
                         w.hangs.store(false, Ordering::SeqCst);
                         w.settling.store(if w.backlash == 0 { 3 } else { w.backlash }, Ordering::SeqCst);
@@ -231,6 +236,10 @@ fn a_wrong_solve_is_not_synced() {
     r.settle();
     assert_eq!(r.world.count("scope_sync"), 0);
     assert_eq!(r.end()["state"], "fail");
+    // a solve that is not believed is not reported as a good one
+    let lines = r.lines.0.lock().unwrap();
+    let solves: Vec<Value> = lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|e| e["Event"] == "PlateSolve").collect();
+    assert!(solves.iter().all(|e| e["state"] != "complete") && solves.iter().any(|e| e["state"] == "fail" && e["code"] == 251), "{solves:?}");
 }
 
 #[test]
@@ -441,4 +450,51 @@ fn a_stop_of_the_goto_alone_is_not_a_stop_of_the_view() {
     assert!(stops_the_view(&json!({"method": "iscope_stop_view"})));
     assert!(stops_the_view(&json!({"method": "iscope_stop_view", "params": {"stage": "Stack"}})));
     assert!(!stops_the_view(&json!({"method": "iscope_start_view"})));
+}
+
+#[test]
+fn a_slew_that_overruns_is_aborted() {
+    let world = World { slew_limit: Duration::from_millis(400), ..World::solving(&[Some(0.0)]) };
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "overrun");
+    r.go();
+    r.settle();
+    assert_eq!(r.world.count("scope_abort_slew"), 1);
+    assert_eq!(r.end()["state"], "fail");
+}
+
+#[test]
+fn an_abort_the_guider_refuses_is_asked_again() {
+    let world = World::solving(&[Some(0.5)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    world.abort_refusals.store(1, Ordering::SeqCst);
+    let r = rig(world, "retry");
+    r.go();
+    r.until_slewing();
+    stop(&json!({"id": 8, "method": "iscope_stop_view", "params": {"stage": "AutoGoto"}}), r.mount, &r.hub);
+    r.settle();
+    assert_eq!(r.world.count("scope_abort_slew"), 2);
+    assert!(!r.world.hangs.load(Ordering::SeqCst), "the slew was never stopped");
+}
+
+#[test]
+fn a_park_in_a_batch_is_seen_by_a_running_goto() {
+    let world = World::solving(&[Some(0.5)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "batch");
+    r.go();
+    r.until_slewing();
+    interrupted(&r.hub, r.mount, r#"[{"id":1,"method":"test_connection"},{"id":2,"method":"scope_park"}]"#);
+    r.settle();
+    assert_eq!((r.world.count("scope_goto"), r.end()["state"].clone()), (1, json!("cancel")));
+}
+
+#[test]
+fn solves_that_each_pull_the_mount_a_little_cannot_add_up_to_a_long_way() {
+    let r = rig(World::solving(&[Some(3.0)]), "drift");
+    r.go();
+    r.settle();
+    // 3 degrees is believed once; a second 3 would have moved the mount 6 degrees by syncs
+    assert_eq!(r.world.count("scope_sync"), 1);
+    assert_eq!((r.end()["state"].clone(), r.end()["code"].clone()), (json!("fail"), json!(251)));
 }

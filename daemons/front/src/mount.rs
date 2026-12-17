@@ -10,6 +10,8 @@ const ID: u64 = 9_000_002;
 /// How long an aborted slew may take to be over: the mount then clears backlash (about ten seconds on the unit) and ignores what it
 /// is sent meanwhile.
 pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(30);
+const ABORT_TRIES: u32 = 3;
+const ABORT_GAP: Duration = Duration::from_millis(300);
 const POLL: Duration = Duration::from_millis(200);
 /// How long a slew may take (the guider's own watch gives up then too).
 pub(crate) const SLEW_LIMIT: Duration = Duration::from_secs(120);
@@ -23,7 +25,7 @@ pub(crate) enum Slew {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Mount(pub(crate) SocketAddr);
+pub(crate) struct Mount(pub(crate) SocketAddr, pub(crate) Duration);
 
 impl Mount {
     /// One request on a connection of its own: the result, or the guider's code (207 when it cannot be asked).
@@ -65,8 +67,17 @@ impl Mount {
         self.call("scope_sync", json!({"ra": ra_hours, "dec": dec})).map(|_| ())
     }
 
+    /// Asks for the slew to stop, again if the guider refuses: nothing else stops it.
     pub(crate) fn abort(&self) {
-        let _ = self.call("scope_abort_slew", json!({}));
+        for attempt in 0..ABORT_TRIES {
+            if self.call("scope_abort_slew", json!({})).is_ok() {
+                return;
+            }
+            if attempt + 1 < ABORT_TRIES {
+                std::thread::sleep(ABORT_GAP);
+            }
+        }
+        crate::warn_once("abort-slew", "the guider did not take scope_abort_slew");
     }
 
     /// Waits for the mount to stop moving, asking `cancelled` between looks.
