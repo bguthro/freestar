@@ -36,6 +36,36 @@ the rest answers 210 rather than a guessed rate). Anything else is `103 method n
 The mount is touched only when a request needs it; nothing polls the line at rest. While a motion runs, the goto and park watcher reads the status every 500 ms until it ends, the move-by-angle worker reads the axis angle (`:GDr#`), and a fine move waits for the stop (as stock does). With no mount (the device is absent or
 held by another process) a mount request answers 315.
 
+## Per-axis rates and a status snapshot (a Freestar capability)
+
+Not stock guider methods (a stock guider answers them 103) and not needed for parity with the stock app: they generalise the
+app's joystick (`scope_speed_move`, a timed move) into a rate the guider keeps going, for clients such as an ASCOM Alpaca
+`MoveAxis` layer, a satellite tracker or a jog control. Code: `src/axis.rs`; tests: `src/axis_tests.rs`.
+
+| method | params | reply |
+|---|---|---|
+| `scope_get_axis_rates` | none | `{"axes":[{"min","max"},{"min","max"}],"renew_sec":10}`, degrees per second (1x to 400x sidereal) |
+| `scope_axis_rate` | `{"axis":0\|1,"rate":deg/s}` | `0`. Axis 0 is the base, 1 the arm; rate 0 stops that axis only; sending a rate again renews it. 204 outside the range; 207 if another connection holds non-zero rates, if another motion runs (`mount is busy: <name>`) or near the Sun (`too close to the sun`); 270 for a downward arm rate at or below the horizon |
+| `scope_get_status` | none | `{"status"(:GU),"alt","az","ra","dec","rates":[r0,r1],"stopped"}`; `stopped` says why the last rate ended by itself (`lapsed`, `too close to the sun`, `below horizon`, `client closed`, `mount`) |
+
+Mount commands are the ones `scope_fine_move` sends: per axis `:Rvr<x>#` / `:Rvd<x>#` (multiples of sidereal) and a 2 s timed
+move `:MT<e|w|n|s>02#`, re-sent every second while the rate holds; `:Qe#` / `:Qn#` stop one axis. Directions follow
+`scope_fine_move`: a positive base rate is `e`, a positive arm rate `n`.
+
+Guards:
+
+- **Exclusive with the other motions, both ways.** While a rate runs, `scope_goto`, `scope_park`, `scope_move`,
+  `scope_speed_move`, `scope_fine_move`, `scope_move_left_by_angle` and `scope_move_to_horizon` answer 207 (their stop forms,
+  `scope_move` `none` and `scope_speed_move` at 0 percent, and `scope_abort_slew` still work and end the rates). A rate does not
+  start while a goto, park or move runs (the watcher, the motion lock or the `:GU#` status says so).
+- **Never near the Sun.** The pointing is checked with `scope_goto`'s test before a rate starts and before every re-send.
+- **Not below the horizon.** A downward arm rate stops when the altitude is at or below 0; upward is allowed.
+- **A lease.** A rate lapses if its client does not renew it within 10 s, and stops when the client's connection closes (the server
+  also closes a silent non-loopback connection after 15 s).
+- If the guider itself dies, the mount stops within 2 s: every timed move is 2 s.
+
+Not yet run on a unit (see `docs/STATUS.md`).
+
 ## The serial bridge
 
 4030 passes raw bytes between clients and the mount line; 4040 takes `set_settings` and `disconnect`. **With the default

@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Per-axis constant rates ("move axis") on 4400: a new capability, not a stock guider method. A client such as an ASCOM
+//! Alpaca `MoveAxis` layer, a satellite tracker or a jog control sets a rate in degrees per second on the base (axis 0)
+//! or the arm (axis 1) and the guider keeps it going, instead of the client re-sending timed moves itself.
+//!
+//! Mount commands: only the shapes `scope_fine_move` already sends, per axis a rate `:Rvr<x>#` (base) / `:Rvd<x>#` (arm)
+//! in multiples of sidereal and a timed move `:MT<e|w|n|s><ss>#`, with `:Qe#` / `:Qn#` to stop one axis. The direction
+//! letters follow `scope_fine_move`: a positive base rate is `e`, a positive arm rate is `n`.
+//!
+//! Guards (a rate is refused, or stopped while running):
+//! - exclusive with the guider's other motion, both ways (see `Guider::motion_busy` and the callers of `Drive::active`);
+//! - never near the Sun: the pointing is checked with the same test as `scope_goto`, before a rate starts and on every
+//!   re-send;
+//! - never down below the horizon: a downward arm rate stops when the altitude is at or below 0;
+//! - a lease: a rate lapses unless its client renews it (sends `scope_axis_rate` again) within `RENEW`; it also stops
+//!   when the client's connection closes;
+//! - the mount stops by itself within 2 s if the guider dies, since every timed move is 2 s.
+use crate::mount::Mount;
+use crate::server::Failure;
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+/// Sidereal rate in degrees per second (15.041 arcsec/s).
+pub const SIDEREAL_DEG_S: f64 = 15.041_067 / 3600.0;
+/// Rates allowed, in multiples of sidereal. The base was seen to stall above about 400x.
+pub const MIN_X: f64 = 1.0;
+pub const MAX_X: f64 = 400.0;
+/// A rate not renewed within this time lapses.
+pub const RENEW: Duration = Duration::from_secs(10);
+/// Each re-send is a timed move of this many seconds, so the mount stops on its own if the guider stops sending.
+const MOVE_SECS: u32 = 2;
+
+pub type Clock = Box<dyn Fn() -> f64 + Send + Sync>;
+
+#[derive(Default)]
+struct State {
+    /// Commanded rate per axis, degrees per second.
+    rate: [f64; 2],
+    /// The connection that set a non-zero rate; only it may change the rates while they are non-zero.
+    owner: Option<u64>,
+    /// When the owner last set or renewed a rate.
+    renewed: Option<Instant>,
+    /// Why the last rate stopped by itself (sun, horizon, lapsed, mount), cleared by the next accepted rate.
+    stopped: Option<&'static str>,
+    thread: bool,
+}
+
+pub struct Drive {
+    mount: Arc<Mount>,
+    state: Mutex<State>,
+    wake: Condvar,
+    period: Duration,
+    renew: Duration,
+    now: Clock,
+}
+
+fn range() -> (f64, f64) {
+    (MIN_X * SIDEREAL_DEG_S, MAX_X * SIDEREAL_DEG_S)
+}
+
+impl Drive {
+    pub fn new(mount: Arc<Mount>, now: Clock) -> Arc<Drive> {
+        Arc::new(Drive { mount, state: Mutex::new(State::default()), wake: Condvar::new(), period: Duration::from_secs(1), renew: RENEW, now })
+    }
+
+    /// Shorter re-send period and lease, for tests.
+    pub fn with_timing(mount: Arc<Mount>, now: Clock, period: Duration, renew: Duration) -> Arc<Drive> {
+        Arc::new(Drive { mount, state: Mutex::new(State::default()), wake: Condvar::new(), period, renew, now })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// True while any axis has a non-zero rate: the guider's other motions are refused meanwhile.
+    pub fn active(&self) -> bool {
+        let s = self.lock();
+        s.rate[0] != 0.0 || s.rate[1] != 0.0
+    }
+
+    /// `scope_get_axis_rates`: `{"axes":[{"min":..,"max":..},{"min":..,"max":..}],"renew_sec":..}` (degrees per second).
+    pub fn axis_rates_json(&self) -> String {
+        let (lo, hi) = range();
+        let one = format!("{{\"min\":{lo:.8},\"max\":{hi:.6}}}");
+        format!("{{\"axes\":[{one},{one}],\"renew_sec\":{}}}", self.renew.as_secs_f64())
+    }
+
+    /// The pointing is near the Sun, or an arm rate `arm` would take it below the horizon: the reason, or `None`.
+    fn guard(&self, arm: f64) -> Result<Option<&'static str>, Failure> {
+        let (ra, dec) = self.mount.equ_coord().map_err(|e| e.failure())?;
+        if freestar_sun::near_sun(ra, dec, (self.now)()) {
+            return Ok(Some("too close to the sun"));
+        }
+        if arm < 0.0 {
+            let (alt, _) = self.mount.horiz_coord().map_err(|e| e.failure())?;
+            if alt <= 0.0 {
+                return Ok(Some("below horizon"));
+            }
+        }
+        Ok(None)
+    }
+
+    /// `scope_axis_rate {axis, rate}`: set one axis, leave the other as it is; rate 0 stops that axis. Sending the same
+    /// rate again renews the lease. The caller has already checked that no other motion is running.
+    pub fn set_rate(self: &Arc<Self>, conn: u64, axis: usize, rate: f64) -> Result<(), Failure> {
+        if axis > 1 {
+            return Err((209, "invalid value".into()));
+        }
+        if !rate.is_finite() {
+            return Err((108, "expected float param".into()));
+        }
+        let (lo, hi) = range();
+        if rate != 0.0 && (rate.abs() < lo * 0.999_999 || rate.abs() > hi * 1.000_001) {
+            return Err((204, "out of limit".into()));
+        }
+        let old = {
+            let s = self.lock();
+            if s.owner.is_some_and(|o| o != conn) && (s.rate[0] != 0.0 || s.rate[1] != 0.0) {
+                return Err((207, "axis rates are held by another connection".into()));
+            }
+            s.rate
+        };
+        let mut new = old;
+        new[axis] = rate;
+        let moving = new[0] != 0.0 || new[1] != 0.0;
+        if moving {
+            if let Some(why) = self.guard(new[1])? {
+                return Err(if why == "below horizon" { (270, why.into()) } else { (207, why.into()) });
+            }
+        }
+        self.send(new, old)?;
+        let mut s = self.lock();
+        s.rate = new;
+        s.stopped = None;
+        s.owner = if moving { Some(conn) } else { None };
+        s.renewed = if moving { Some(Instant::now()) } else { None };
+        if moving && !s.thread {
+            s.thread = true;
+            drop(s);
+            let me = self.clone();
+            if std::thread::Builder::new().name("axis-rate".into()).spawn(move || me.keepalive()).is_err() {
+                self.lock().thread = false;
+                self.stop_all(None);
+                return Err((207, "fail to operate".into()));
+            }
+        } else {
+            drop(s);
+        }
+        self.wake.notify_all();
+        Ok(())
+    }
+
+    /// The commands for rates `r`; `old` is what was in force, so only an axis that has just gone to zero is stopped.
+    fn send(&self, r: [f64; 2], old: [f64; 2]) -> Result<(), Failure> {
+        for (a, (letter, plus, minus, stop)) in [('r', 'e', 'w', ":Qe#"), ('d', 'n', 's', ":Qn#")].into_iter().enumerate() {
+            if r[a] == 0.0 {
+                if old[a] != 0.0 {
+                    self.mount.send_only(stop).map_err(|e| e.failure())?;
+                }
+                continue;
+            }
+            let x = (r[a].abs() / SIDEREAL_DEG_S).clamp(MIN_X, MAX_X);
+            let dir = if r[a] > 0.0 { plus } else { minus };
+            self.mount.send_only(&format!(":Rv{letter}{x:.2}#")).map_err(|e| e.failure())?;
+            self.mount.send_only(&format!(":MT{dir}{MOVE_SECS:02}#")).map_err(|e| e.failure())?;
+        }
+        Ok(())
+    }
+
+    /// Re-send every period while a rate runs; stop on a lapsed lease, the Sun, the horizon or a mount error.
+    fn keepalive(self: Arc<Self>) {
+        loop {
+            let (r, lapsed) = {
+                let s = self.lock();
+                let (mut s, _) = self.wake.wait_timeout(s, self.period).unwrap_or_else(|e| e.into_inner());
+                if s.rate[0] == 0.0 && s.rate[1] == 0.0 {
+                    s.thread = false;
+                    return;
+                }
+                (s.rate, s.renewed.is_none_or(|t| t.elapsed() > self.renew))
+            };
+            let why = if lapsed {
+                Some("lapsed")
+            } else {
+                match self.guard(r[1]) {
+                    Ok(Some(w)) => Some(w),
+                    Ok(None) => self.send(r, r).err().map(|_| "mount"),
+                    Err(_) => Some("mount"),
+                }
+            };
+            if let Some(w) = why {
+                self.stop_all(Some(w));
+            }
+        }
+    }
+
+    /// Stop both axes now (abort, owner gone, a guard tripped).
+    pub fn stop_all(&self, why: Option<&'static str>) {
+        let old = {
+            let mut s = self.lock();
+            let old = s.rate;
+            s.rate = [0.0, 0.0];
+            s.owner = None;
+            s.renewed = None;
+            if why.is_some() {
+                s.stopped = why;
+            }
+            old
+        };
+        self.wake.notify_all();
+        if old[0] != 0.0 {
+            let _ = self.mount.send_only(":Qe#");
+        }
+        if old[1] != 0.0 {
+            let _ = self.mount.send_only(":Qn#");
+        }
+    }
+
+    /// The connection `conn` closed: if it held the rates, stop.
+    pub fn released(&self, conn: u64) {
+        let held = {
+            let s = self.lock();
+            s.owner == Some(conn) && (s.rate[0] != 0.0 || s.rate[1] != 0.0)
+        };
+        if held {
+            self.stop_all(Some("client closed"));
+        }
+    }
+
+    /// `:Q#` was sent (abort): it stops every axis, so forget the rates without sending more.
+    pub fn forget(&self) {
+        let mut s = self.lock();
+        s.rate = [0.0, 0.0];
+        s.owner = None;
+        s.renewed = None;
+        drop(s);
+        self.wake.notify_all();
+    }
+
+    /// The commanded rates and why the last rate stopped by itself, if it did.
+    pub fn commanded(&self) -> ([f64; 2], Option<&'static str>) {
+        let s = self.lock();
+        (s.rate, s.stopped)
+    }
+
+    /// `scope_get_status`: one snapshot for pollers (`:GU#`, altitude and azimuth, RA and Dec, commanded rates).
+    pub fn status_json(&self) -> Result<String, Failure> {
+        let (rate, stopped) = self.commanded();
+        let status = self.mount.status().map_err(|e| e.failure())?;
+        let (alt, az) = self.mount.horiz_coord().map_err(|e| e.failure())?;
+        let (ra, dec) = self.mount.equ_coord().map_err(|e| e.failure())?;
+        Ok(format!(
+            "{{\"status\":\"{}\",\"alt\":{alt:.6},\"az\":{az:.6},\"ra\":{ra:.6},\"dec\":{dec:.6},\"rates\":[{:.8},{:.8}],\"stopped\":{}}}",
+            status.replace(['"', '\\'], ""),
+            rate[0],
+            rate[1],
+            stopped.map(|w| format!("\"{w}\"")).unwrap_or_else(|| "null".into())
+        ))
+    }
+}
+
+#[cfg(test)]
+#[path = "axis_tests.rs"]
+mod tests;

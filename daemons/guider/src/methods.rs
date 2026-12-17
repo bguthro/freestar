@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The 4400 method table. Reply texts are those observed on a stock guider (`docs/validation/guider-reference.md`).
+use crate::axis::Drive;
 use crate::guiding::Engine;
 use crate::mount::{Mount, MountError, parse_dms};
 use crate::protocol::{self, Request};
-use crate::server::{Failure, Handler, Hub, Success};
+use crate::server::{ConnInfo, Failure, Handler, Hub, Success};
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -36,6 +37,8 @@ pub struct Guider {
     moving: Arc<Mutex<Option<&'static str>>>,
     /// Unix seconds now, for the Sun's position (a goto never goes near it).
     now: Box<dyn Fn() -> f64 + Send + Sync>,
+    /// Per-axis velocity (Freestar addition; `axis.rs`).
+    pub drive: Arc<Drive>,
 }
 
 /// `+HH:MM` (west-positive) as hours.
@@ -172,12 +175,14 @@ fn fail(e: MountError) -> Failure {
 
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), now: Box::new(unix_now) }
+        let drive = Drive::new(mount.clone(), Box::new(unix_now));
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), now: Box::new(unix_now), drive }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
     pub fn with_time(mut self, unix_secs: f64) -> Guider {
         self.now = Box::new(move || unix_secs);
+        self.drive = Drive::new(self.mount.clone(), Box::new(move || unix_secs));
         self
     }
 
@@ -191,6 +196,72 @@ impl Guider {
     pub fn with_site(self, site: Option<(f64, f64)>) -> Guider {
         *self.site.lock().unwrap_or_else(|e| e.into_inner()) = site;
         self
+    }
+
+    /// Replace the axis drive (tests use short keep-alive periods).
+    pub fn with_drive(mut self, drive: Arc<Drive>) -> Guider {
+        self.drive = drive;
+        self
+    }
+
+    /// Another motion is running (goto, park, a timed or fine move, a move by angle, opening the arm): its name.
+    fn motion_busy(&self) -> Option<String> {
+        if let Some(name) = *self.moving.lock().unwrap_or_else(|e| e.into_inner()) {
+            return Some(name.into());
+        }
+        if self.motion.try_lock().is_err() {
+            return Some("move".into());
+        }
+        match self.mount.status().map(|s| Self::move_name(&s)) {
+            Ok("none") | Err(_) => None,
+            Ok(name) => Some(name.into()),
+        }
+    }
+
+    /// The motions that must not run while axis rates do, except their stop forms.
+    fn moves_the_mount(req: &Request) -> bool {
+        let p = &req.params;
+        match req.method.as_str() {
+            "scope_goto" | "scope_park" | "scope_fine_move" | "scope_move_left_by_angle" | "scope_move_to_horizon" => true,
+            "scope_move" => {
+                let dir = match p {
+                    Value::Array(a) => a.first().and_then(|v| v.as_str()),
+                    Value::Object(o) => o.get("direction").and_then(|v| v.as_str()),
+                    _ => None,
+                };
+                dir != Some("none")
+            }
+            "scope_speed_move" => p.get("percent").and_then(|v| v.as_f64()).is_none_or(|v| v.abs() >= 0.01),
+            _ => false,
+        }
+    }
+
+    /// The per-axis rate methods (a Freestar capability, not stock guider methods; `axis.rs`). `None` for any other.
+    fn axis_method(&self, req: &Request, conn: u64) -> Option<Result<Success, Failure>> {
+        let d = &self.drive;
+        Some(match req.method.as_str() {
+            "scope_get_axis_rates" => Ok(Success::new(d.axis_rates_json())),
+            "scope_axis_rate" => (|| {
+                let o = object(&req.params)?;
+                let axis = o.get("axis").and_then(|v| v.as_i64()).ok_or((104, "expected int param".to_string()))?;
+                let rate = number(o, "rate")?;
+                if !(0..=1).contains(&axis) {
+                    return Err((209, "invalid value".into()));
+                }
+                if !self.mount.is_connected() {
+                    return Err((315, "mount is not connected".into()));
+                }
+                // exclusive with the guider's other motion: a rate does not start while one runs
+                if rate != 0.0 && !d.active() {
+                    if let Some(name) = self.motion_busy() {
+                        return Err((207, format!("mount is busy: {name}")));
+                    }
+                }
+                d.set_rate(conn, axis as usize, rate).map(|_| Success::new("0"))
+            })(),
+            "scope_get_status" => d.status_json().map(Success::new),
+            _ => return None,
+        })
     }
 
     pub fn with_engine(mut self, engine: Arc<Engine>) -> Guider {
@@ -345,7 +416,26 @@ impl Guider {
 }
 
 impl Handler for Guider {
+    fn call_conn(&self, req: &Request, hub: &Hub, conn: &ConnInfo) -> Result<Success, Failure> {
+        if let Some(r) = self.axis_method(req, conn.id) {
+            return r;
+        }
+        self.call(req, hub)
+    }
+
+    /// A connection that held axis rates closed: stop the mount (the deadman an Alpaca client cannot give).
+    fn closed(&self, conn: &ConnInfo) {
+        self.drive.released(conn.id);
+    }
+
     fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure> {
+        if let Some(r) = self.axis_method(req, 0) {
+            return r;
+        }
+        // exclusive with axis rates: no goto, park or move while one runs (stop forms and aborts still pass)
+        if self.drive.active() && Self::moves_the_mount(req) {
+            return Err((207, "axis rates are running; stop them first".into()));
+        }
         let m = &self.mount;
         match req.method.as_str() {
             "scope_get_equ_coord" => {
@@ -429,6 +519,7 @@ impl Handler for Guider {
                     return Err((315, "mount is not connected".into()));
                 }
                 let _ = m.send_only(":Q#"); // spec: the driver result is ignored; the reply is 0 even when the write fails
+                self.drive.forget(); // `:Q#` also ends the open firmware's velocity mode
                 Ok(Success::new("0"))
             }
             "scope_speed_move" => {
@@ -442,6 +533,7 @@ impl Handler for Guider {
                     for c in [":Qe#", ":Qn#", ":Qe#", ":Qn#"] {
                         m.send_only(c).map_err(fail)?;
                     }
+                    self.drive.forget();
                     return Ok(Success::new("0"));
                 }
                 // Each axis is its own rate and timed move, or a stop when the stick has no part in it (observed for angles and
@@ -470,6 +562,7 @@ impl Handler for Guider {
                     "west" => 'w',
                     "none" => {
                         m.send_only(":Q#").map_err(fail)?;
+                        self.drive.forget();
                         *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         return Ok(Success::new("0"));
                     }

@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+use super::*;
+use crate::mount::StreamSerial;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+
+type Script = Arc<Mutex<HashMap<String, String>>>;
+type Log = Arc<Mutex<Vec<String>>>;
+
+/// A scripted mount whose answers can change while a test runs (the pointing moves near the Sun, below the horizon).
+fn fake(pairs: &[(&str, &str)]) -> (Arc<Mount>, Script, Log) {
+    let (a, mut b) = UnixStream::pair().unwrap();
+    let script: Script = Arc::new(Mutex::new(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()));
+    let log: Log = Arc::new(Mutex::new(Vec::new()));
+    let (s, l) = (script.clone(), log.clone());
+    std::thread::spawn(move || {
+        let mut pending = String::new();
+        let mut buf = [0u8; 256];
+        loop {
+            let n = match b.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => n,
+            };
+            pending.push_str(&String::from_utf8_lossy(&buf[..n]));
+            while let Some(i) = pending.find('#') {
+                let cmd: String = pending.drain(..=i).collect();
+                l.lock().unwrap().push(cmd.clone());
+                if let Some(reply) = s.lock().unwrap().get(&cmd) {
+                    let _ = b.write_all(reply.as_bytes());
+                }
+            }
+        }
+    });
+    (Arc::new(Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(150))), script, log)
+}
+
+/// Pointing far from the Sun (the test clock stands in December) and above the horizon.
+const SKY: &[(&str, &str)] = &[
+    (":GR#", "03:11:16#"),
+    (":GD#", "+45*00:00#"),
+    (":GFR2#", "0#"),
+    (":GFD2#", "-921600#"),
+    (":GA#", "+40*00:00#"),
+    (":GZ#", "180*00:00#"),
+    (":GU#", "nhG018001990#"),
+];
+
+const DEC_2026: f64 = 1_797_000_000.0;
+
+fn drive(renew: Duration) -> (Arc<Drive>, Script, Log) {
+    let (m, s, l) = fake(SKY);
+    (Drive::with_timing(m, Box::new(|| DEC_2026), Duration::from_millis(40), renew), s, l)
+}
+
+fn count(log: &Log, cmd: &str) -> usize {
+    log.lock().unwrap().iter().filter(|c| *c == cmd).count()
+}
+
+fn settle() {
+    std::thread::sleep(Duration::from_millis(30)); // send-only commands: let the fake log them
+}
+
+const X300: f64 = 300.0 * SIDEREAL_DEG_S;
+
+#[test]
+fn the_rate_range_is_1x_to_400x_sidereal_on_both_axes() {
+    let (d, _, _) = drive(RENEW);
+    let j: serde_json::Value = serde_json::from_str(&d.axis_rates_json()).unwrap();
+    for a in 0..2 {
+        assert!((j["axes"][a]["min"].as_f64().unwrap() - SIDEREAL_DEG_S).abs() < 1e-8);
+        assert!((j["axes"][a]["max"].as_f64().unwrap() - 400.0 * SIDEREAL_DEG_S).abs() < 1e-6);
+    }
+    assert_eq!(j["renew_sec"], 10.0);
+    assert_eq!(d.set_rate(1, 0, 401.0 * SIDEREAL_DEG_S).unwrap_err().0, 204);
+    assert_eq!(d.set_rate(1, 0, 0.5 * SIDEREAL_DEG_S).unwrap_err().0, 204);
+    assert_eq!(d.set_rate(1, 2, X300).unwrap_err().0, 209);
+    assert_eq!(d.set_rate(1, 0, f64::NAN).unwrap_err().0, 108);
+}
+
+#[test]
+fn a_rate_is_resent_as_two_second_timed_moves_and_the_other_axis_is_left_alone() {
+    let (d, _, log) = drive(RENEW);
+    d.set_rate(7, 1, X300).unwrap();
+    std::thread::sleep(Duration::from_millis(250));
+    settle();
+    assert!(count(&log, ":Rvd300.00#") >= 3, "{:?}", log.lock().unwrap());
+    assert!(count(&log, ":MTn02#") >= 3);
+    assert!(!log.lock().unwrap().iter().any(|c| c.starts_with(":Rvr") || c == ":Qe#"), "the base is not touched");
+    d.set_rate(7, 0, -10.0 * SIDEREAL_DEG_S).unwrap();
+    d.set_rate(7, 0, 10.0 * SIDEREAL_DEG_S).unwrap();
+    settle();
+    assert!(count(&log, ":MTw02#") >= 1 && count(&log, ":MTe02#") >= 1, "the base follows scope_fine_move: + is e, - is w");
+    d.set_rate(7, 1, 0.0).unwrap();
+    settle();
+    assert_eq!(count(&log, ":Qn#"), 1, "only the arm is stopped");
+    assert_eq!(count(&log, ":Qe#"), 0);
+    d.set_rate(7, 0, 0.0).unwrap();
+    settle();
+    assert_eq!(count(&log, ":Qe#"), 1);
+    std::thread::sleep(Duration::from_millis(120));
+    let n = log.lock().unwrap().len();
+    std::thread::sleep(Duration::from_millis(120));
+    assert_eq!(log.lock().unwrap().len(), n, "nothing is sent once both axes are at rest");
+    assert!(!d.active());
+}
+
+#[test]
+fn a_rate_lapses_unless_renewed() {
+    let (d, _, log) = drive(Duration::from_millis(150));
+    d.set_rate(1, 0, X300).unwrap();
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(80));
+        d.set_rate(1, 0, X300).unwrap(); // renew
+    }
+    assert!(d.active(), "renewed in time");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!d.active());
+    assert_eq!(d.commanded().1, Some("lapsed"));
+    settle();
+    assert_eq!(count(&log, ":Qe#"), 1);
+}
+
+#[test]
+fn a_rate_never_starts_or_continues_near_the_sun() {
+    let (d, script, log) = drive(RENEW);
+    d.set_rate(1, 0, X300).unwrap();
+    // the pointing comes within 30 degrees of the December Sun
+    script.lock().unwrap().insert(":GR#".into(), "17:20:00#".into());
+    script.lock().unwrap().insert(":GD#".into(), "-23*00:00#".into());
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(!d.active());
+    assert_eq!(d.commanded().1, Some("too close to the sun"));
+    settle();
+    assert_eq!(count(&log, ":Qe#"), 1);
+    let before = count(&log, ":Rvr300.00#");
+    let e = d.set_rate(1, 0, X300).unwrap_err();
+    assert_eq!(e, (207, "too close to the sun".to_string()));
+    settle();
+    assert_eq!(count(&log, ":Rvr300.00#"), before, "nothing sent");
+}
+
+#[test]
+fn the_arm_does_not_go_down_below_the_horizon() {
+    let (d, script, log) = drive(RENEW);
+    d.set_rate(1, 1, -X300).unwrap();
+    script.lock().unwrap().insert(":GA#".into(), "-00*30:00#".into());
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(d.commanded().1, Some("below horizon"));
+    settle();
+    assert_eq!(count(&log, ":Qn#"), 1);
+    assert_eq!(d.set_rate(1, 1, -X300).unwrap_err().0, 270);
+    d.set_rate(1, 1, X300).unwrap(); // up is allowed
+    d.forget();
+}
+
+#[test]
+fn only_the_owner_may_change_moving_rates_and_its_close_stops_the_mount() {
+    let (d, _, log) = drive(RENEW);
+    d.set_rate(1, 0, X300).unwrap();
+    assert_eq!(d.set_rate(2, 0, 0.0).unwrap_err().0, 207);
+    d.released(2);
+    settle();
+    assert_eq!(count(&log, ":Qe#"), 0);
+    d.released(1);
+    settle();
+    assert_eq!(count(&log, ":Qe#"), 1);
+    assert_eq!(d.commanded(), ([0.0, 0.0], Some("client closed")));
+}
+
+#[test]
+fn status_is_one_snapshot() {
+    let (d, _, _) = drive(RENEW);
+    let j: serde_json::Value = serde_json::from_str(&d.status_json().unwrap()).unwrap();
+    assert!((j["alt"].as_f64().unwrap() - 40.0).abs() < 1e-9);
+    assert!((j["dec"].as_f64().unwrap() - 45.0).abs() < 1e-9);
+    assert_eq!(j["rates"][0], 0.0);
+    assert!(j["stopped"].is_null());
+}
+
+mod guider {
+    use super::*;
+    use crate::methods::Guider;
+    use crate::protocol::Request;
+    use crate::server::{ConnInfo, Handler, Hub};
+
+    fn req(method: &str, params: serde_json::Value) -> Request {
+        Request { method: method.into(), id: serde_json::json!(1), params }
+    }
+
+    fn guider() -> (Guider, Script, Log) {
+        let (m, s, l) = fake(&[SKY, &[(":Q#", "")]].concat());
+        let g = Guider::new(m.clone(), "Seestar S50").with_drive(Drive::with_timing(m, Box::new(|| DEC_2026), Duration::from_millis(40), RENEW));
+        (g, s, l)
+    }
+
+    #[test]
+    fn rates_and_other_motion_exclude_each_other() {
+        let (g, script, _) = guider();
+        let hub = Hub::default();
+        let conn = ConnInfo { id: 9, peer: "127.0.0.1".parse().unwrap() };
+        let rate = |r: f64| req("scope_axis_rate", serde_json::json!({"axis": 0, "rate": r}));
+        g.call_conn(&rate(X300), &hub, &conn).unwrap();
+        for (m, p) in [
+            ("scope_goto", serde_json::json!([3.0, 45.0])),
+            ("scope_park", serde_json::Value::Null),
+            ("scope_move", serde_json::json!(["north", 2])),
+            ("scope_fine_move", serde_json::json!({"speed": [1.0, 0.0], "dur_sec": 1})),
+            ("scope_speed_move", serde_json::json!({"percent": 50.0, "level": 1, "angle": 0, "dur_sec": 3})),
+        ] {
+            assert_eq!(g.call_conn(&req(m, p), &hub, &conn).unwrap_err().0, 207, "{m} is refused while a rate runs");
+        }
+        // a stop form passes and ends the rates
+        g.call_conn(&req("scope_move", serde_json::json!(["none"])), &hub, &conn).unwrap();
+        assert!(!g.drive.active());
+        // and a rate does not start while another motion runs (status: goto)
+        script.lock().unwrap().insert(":GU#".into(), "nhG018001992#".into());
+        let e = g.call_conn(&rate(X300), &hub, &conn).unwrap_err();
+        assert_eq!(e, (207, "mount is busy: ScopeGoto".to_string()));
+    }
+
+    #[test]
+    fn a_close_stops_and_abort_forgets() {
+        let (g, _, log) = guider();
+        let hub = Hub::default();
+        let conn = ConnInfo { id: 9, peer: "127.0.0.1".parse().unwrap() };
+        let rate = req("scope_axis_rate", serde_json::json!({"axis": 0, "rate": X300}));
+        g.call_conn(&rate, &hub, &conn).unwrap();
+        g.closed(&conn);
+        settle();
+        assert_eq!(count(&log, ":Qe#"), 1, "closing the owner connection stops the base");
+        g.call_conn(&rate, &hub, &conn).unwrap();
+        g.call(&req("scope_abort_slew", serde_json::Value::Null), &hub).unwrap();
+        assert!(!g.drive.active(), ":Q# stops every axis, so the rates are forgotten");
+        assert!(g.call_conn(&req("scope_get_axis_rates", serde_json::Value::Null), &hub, &conn).unwrap().result.contains("renew_sec"));
+    }
+}
