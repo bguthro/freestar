@@ -103,3 +103,18 @@ Through the front from a test client: brightness 0, 100 and 50 gave mean picture
 exposure 1 ms was nearly black and 1 s nearly white; gain 0 to 400 ran from black to visible. At 1 s the stream is one
 picture a second; on 495 a player that does not probe gets its first in about 3 s. Very dim manual pictures had a purple
 tint (red equal to blue, green low). Not yet tried from the app.
+
+## DESCRIBE after a zoom in a very dark scene (2026-12-17, release 0.3.1-554)
+
+A `DESCRIBE` waited 2 s for the encoder's first key unit and answered 503 after that. Timed on the unit with the wheel closed (a black
+scene), a scenery view and a client that asks every 0.3 s, as the app does:
+
+| Exposure | `DESCRIBE` answered 200 after |
+|---|---|
+| automatic (the black scene) | 0.04 s at the start; 0.02 to 0.19 s after each zoom change |
+| manual 1000 ms (the longest) | 0.03 s at the start; 0.02 and 0.07 s after two zoom changes (the old stream's parameters, answered before it restarted); **1.88 s** after the third |
+
+So after a restart the first key unit comes a whole exposure later, and at the longest exposure that is within 0.12 s of the old limit; a
+slightly slower restart would have been a 503, which makes a player give up. The wait is now 6 s (three of the longest frames), with
+a host test where the first unit arrives 2.5 s late. Not repeated on the unit after the change (the fix needs a release); the wheel was
+reopened and the arm was left parked.
