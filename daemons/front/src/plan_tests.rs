@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::goto::tests::{far, rig, Rig, World};
 use serde_json::json;
+use std::sync::Mutex;
 
 fn item(name: &str, start: i64, duration: i64, lp: bool) -> Value {
     json!({"alias_name": name, "ai_generated": true, "duration_min": duration, "target_id": 1, "skip": false, "wide_stack_total_sec": 0,
@@ -18,7 +20,7 @@ fn the_recorded_shape_parses_in_order() {
     let p = parse(&plan(list)).unwrap();
     assert_eq!((p.items.len(), p.go_home), (13, true));
     assert_eq!((p.items[0].name.as_str(), p.items[0].exposure_ms, p.items[0].lp, p.items[1].lp), ("T0", 10_000, false, true));
-    assert_eq!(p.items[2].ra_dec, (5.5, 10.25));
+    assert_eq!(p.items[2].params["target_ra_dec"], json!([5.5, 10.25]));
 }
 
 #[test]
@@ -54,4 +56,327 @@ fn a_window_past_midnight_is_open_after_it() {
     // start values of 1440 and over mean the next day: 1500 is 01:00
     assert_eq!(win(1500, 60, 3600 + 600), Window::Open(3000));
     assert_eq!(win(1500, 60, 600), Window::Waiting(3000));
+}
+
+// ---- the runner ----
+
+fn unix_now() -> f64 {
+    crate::goto::unix_now()
+}
+
+/// A made-up site where the Sun is well below the horizon now, and one where it is well above.
+fn site(dark: bool) -> (f64, f64) {
+    let now = unix_now();
+    let altitude = |lon: i32| crate::sun::altitude(now, 0.0, f64::from(lon));
+    let lon = (0..360).step_by(10).find(|&lon| if dark { altitude(lon) < -30.0 } else { altitude(lon) > 30.0 }).unwrap();
+    (0.0, f64::from(lon))
+}
+
+struct PRig {
+    r: Rig,
+    clock: Arc<Mutex<u64>>,
+    site: Arc<Mutex<Option<(f64, f64)>>>,
+    stacked: Arc<Mutex<Vec<(String, bool, u64)>>>,
+    stack_starts: Arc<Mutex<bool>>,
+}
+
+fn prig(world: World, name: &str, start: u64) -> PRig {
+    PRig {
+        r: rig(world, name),
+        clock: Arc::new(Mutex::new(start)),
+        site: Arc::new(Mutex::new(Some(site(true)))),
+        stacked: Arc::default(),
+        stack_starts: Arc::new(Mutex::new(true)),
+    }
+}
+
+impl PRig {
+    fn env(&self) -> Env {
+        let (clock, site, stacked, ok) = (self.clock.clone(), self.site.clone(), self.stacked.clone(), self.stack_starts.clone());
+        Env {
+            view: self.r.view.clone(),
+            stack: self.r.stack.clone(),
+            mount: self.r.mount,
+            clock: Arc::new(move || (*clock.lock().unwrap(), unix_now())),
+            site: Arc::new(move || *site.lock().unwrap()),
+            start_stack: Arc::new(move |i: &Item| {
+                stacked.lock().unwrap().push((i.name.clone(), i.lp, i.exposure_ms));
+                *ok.lock().unwrap()
+            }),
+            pause: Duration::from_millis(10),
+        }
+    }
+
+    fn start(&self, list: Vec<Value>, home: bool) -> Value {
+        let mut params = plan(list);
+        params["viewplan_gohome"] = json!(home);
+        let request = json!({"id": 5, "method": "set_view_plan", "params": params});
+        serde_json::from_str(&begin(&request, self.env(), &self.r.hub).unwrap()[0]).unwrap()
+    }
+
+    fn set_clock(&self, secs: u64) {
+        *self.clock.lock().unwrap() = secs;
+    }
+
+    fn ended(&self) {
+        let t = Instant::now();
+        while self.r.hub.plan_running.load(Ordering::SeqCst) {
+            assert!(t.elapsed() < Duration::from_secs(30), "the plan never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    fn until(&self, what: &str, f: impl Fn(&PRig) -> bool) {
+        let t = Instant::now();
+        while !f(self) {
+            assert!(t.elapsed() < Duration::from_secs(30), "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The plan's own events, as (event, state, code).
+    fn events(&self) -> Vec<(String, String, i64)> {
+        let lines = self.r.lines.0.lock().unwrap();
+        lines
+            .iter()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .filter(|e| e["Event"] == "ViewPlan" || e["Event"] == "Target")
+            .map(|e| (e["Event"].as_str().unwrap().to_owned(), e["state"].as_str().unwrap().to_owned(), e["code"].as_i64().unwrap_or(0)))
+            .collect()
+    }
+}
+
+fn ev(e: &str, s: &str, c: i64) -> (String, String, i64) {
+    (e.to_owned(), s.to_owned(), c)
+}
+
+/// An item whose window is open from 20:00 for an hour, aimed away from the Sun.
+fn tonight(name: &str, lp: bool) -> Value {
+    let (ra, dec) = far();
+    let mut i = item(name, 1200, 60, lp);
+    i["target_ra_dec"] = json!([ra, dec]);
+    i
+}
+
+const EIGHT_PM: u64 = 20 * 3600;
+
+#[test]
+fn items_run_in_order_with_the_recorded_events() {
+    let p = prig(World::solving(&[Some(0.0)]), "order", EIGHT_PM);
+    let mut second = tonight("B", true);
+    second["start_min"] = json!(1260);
+    assert_eq!(p.start(vec![tonight("A", false), second], false)["code"], 0);
+    p.until("the first stack", |p| p.stacked.lock().unwrap().len() == 1);
+    // the first window closes as the second opens
+    p.set_clock(EIGHT_PM + 3600);
+    p.until("the second stack", |p| p.stacked.lock().unwrap().len() == 2);
+    p.set_clock(EIGHT_PM + 7200);
+    p.ended();
+    assert_eq!(*p.stacked.lock().unwrap(), vec![("A".into(), false, 10_000), ("B".into(), true, 10_000)]);
+    assert_eq!(
+        p.events(),
+        [ev("ViewPlan", "working", 0), ev("Target", "working", 0), ev("Target", "complete", 0), ev("Target", "working", 0), ev("Target", "complete", 0), ev("ViewPlan", "complete", 0)]
+    );
+    assert_eq!(p.r.world.count("iscope_stop_stack"), 2);
+    assert_eq!(p.r.world.count("scope_park"), 0, "no park unless the plan asks");
+}
+
+#[test]
+fn a_skipped_item_is_not_run() {
+    let p = prig(World::solving(&[Some(0.0)]), "skip", EIGHT_PM);
+    let mut skipped = tonight("S", false);
+    skipped["skip"] = json!(true);
+    p.start(vec![skipped, tonight("A", false)], false);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+    assert_eq!(p.stacked.lock().unwrap().iter().map(|s| s.0.clone()).collect::<Vec<_>>(), ["A"]);
+}
+
+#[test]
+fn a_passed_window_fails_513_and_the_next_runs() {
+    let p = prig(World::solving(&[Some(0.0)]), "passed", EIGHT_PM + 1800);
+    let mut old = tonight("Old", false);
+    old["start_min"] = json!(1020);
+    p.start(vec![old, tonight("A", false)], false);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+    assert_eq!(&p.events()[..4], [ev("ViewPlan", "working", 0), ev("Target", "working", 0), ev("Target", "fail", 513), ev("Target", "working", 0)]);
+}
+
+#[test]
+fn a_future_window_waits_then_runs() {
+    let p = prig(World::solving(&[Some(0.0)]), "future", EIGHT_PM - 600);
+    p.start(vec![tonight("A", false)], false);
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!((p.events(), p.r.world.count("scope_goto")), (vec![ev("ViewPlan", "working", 0)], 0));
+    p.set_clock(EIGHT_PM);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+}
+
+#[test]
+fn a_refused_goto_fails_the_target_and_the_plan_goes_on() {
+    let p = prig(World::solving(&[Some(0.0)]), "sun", EIGHT_PM);
+    let mut sun = tonight("Sun", false);
+    let (ra, dec) = crate::sun::position(unix_now());
+    sun["target_ra_dec"] = json!([ra / 15.0, dec]);
+    p.start(vec![sun, tonight("A", false)], false);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+    assert_eq!(&p.events()[1..3], [ev("Target", "working", 0), ev("Target", "fail", 207)]);
+    assert_eq!(p.stacked.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn daylight_fails_the_target_and_an_unreadable_site_counts_as_daylight() {
+    for (name, site) in [("day", Some(site(false))), ("nosite", None)] {
+        let p = prig(World::solving(&[Some(0.0)]), name, EIGHT_PM);
+        *p.site.lock().unwrap() = site;
+        p.start(vec![tonight("A", false)], false);
+        p.until("the target to fail", |p| p.events().contains(&ev("Target", "fail", 207)));
+        p.ended();
+        assert!(p.stacked.lock().unwrap().is_empty(), "{name}: a stack was started in daylight");
+    }
+}
+
+#[test]
+fn a_stack_that_does_not_start_fails_the_target() {
+    let p = prig(World::solving(&[Some(0.0)]), "nostack", EIGHT_PM);
+    *p.stack_starts.lock().unwrap() = false;
+    p.start(vec![tonight("A", false)], false);
+    p.ended();
+    assert_eq!(p.events().last(), Some(&ev("ViewPlan", "complete", 0)));
+    assert!(p.events().contains(&ev("Target", "fail", 207)));
+}
+
+#[test]
+fn the_arm_is_parked_at_the_end_only_when_asked() {
+    let p = prig(World::solving(&[Some(0.0)]), "home", EIGHT_PM);
+    p.start(vec![tonight("A", false)], true);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    assert_eq!(p.r.world.count("scope_park"), 0, "parked before the end");
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+    assert_eq!(p.r.world.count("scope_park"), 1);
+}
+
+#[test]
+fn a_bad_plan_is_refused_207_and_starts_nothing() {
+    let p = prig(World::solving(&[Some(0.0)]), "bad", EIGHT_PM);
+    assert_eq!(p.start(vec![], false)["code"], 207);
+    assert!(!p.r.hub.plan_running.load(Ordering::SeqCst));
+    assert!(p.events().is_empty());
+}
+
+#[test]
+fn a_request_that_is_not_a_plan_start_is_left_alone() {
+    let p = prig(World::solving(&[Some(0.0)]), "other", EIGHT_PM);
+    assert!(begin(&json!({"id": 1, "method": "iscope_start_view", "params": {}}), p.env(), &p.r.hub).is_none());
+}
+
+#[test]
+fn a_cancel_while_waiting_ends_with_the_cancel_event_and_no_park() {
+    let p = prig(World::solving(&[Some(0.0)]), "cancel-wait", EIGHT_PM - 600);
+    p.start(vec![tonight("A", false)], true);
+    std::thread::sleep(Duration::from_millis(100));
+    p.r.hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
+    p.ended();
+    assert_eq!(p.events(), [ev("ViewPlan", "working", 0), ev("ViewPlan", "cancel", 0)]);
+    assert_eq!((p.r.world.count("scope_park"), p.r.world.count("scope_goto")), (0, 0));
+}
+
+#[test]
+fn a_cancel_mid_stack_stops_the_stack_and_does_not_park() {
+    let p = prig(World::solving(&[Some(0.0)]), "cancel-stack", EIGHT_PM);
+    p.start(vec![tonight("A", false)], true);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    p.r.hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
+    p.ended();
+    assert_eq!(p.r.world.count("iscope_stop_stack"), 1);
+    assert_eq!(&p.events()[2..], [ev("Target", "cancel", 0), ev("ViewPlan", "cancel", 0)]);
+    assert_eq!(p.r.world.count("scope_park"), 0);
+}
+
+#[test]
+fn a_cancel_mid_goto_aborts_the_slew_and_ends_the_plan() {
+    let world = World::solving(&[Some(0.0)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let p = prig(world, "cancel-goto", EIGHT_PM);
+    p.start(vec![tonight("A", false)], true);
+    p.r.until_slewing();
+    p.r.hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
+    p.ended();
+    assert_eq!(p.r.world.count("scope_abort_slew"), 1);
+    assert_eq!(&p.events()[2..], [ev("Target", "cancel", 0), ev("ViewPlan", "cancel", 0)]);
+    assert!(p.stacked.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_second_plan_replaces_the_first() {
+    let p = prig(World::solving(&[Some(0.0)]), "replace", EIGHT_PM);
+    p.start(vec![tonight("A", false)], true);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    assert_eq!(p.start(vec![tonight("B", false)], false)["code"], 0);
+    p.until("B stacked", |p| p.stacked.lock().unwrap().iter().any(|s| s.0 == "B"));
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+    let e = p.events();
+    // the old plan ends before the new one begins, and the old one never parks
+    let (cancel, second) = (e.iter().position(|x| *x == ev("ViewPlan", "cancel", 0)).unwrap(), e.iter().rposition(|x| *x == ev("ViewPlan", "working", 0)).unwrap());
+    assert!(cancel < second, "{e:?}");
+    assert_eq!(p.r.world.count("scope_park"), 0);
+}
+
+#[test]
+fn stop_func_ends_a_running_plan_with_the_recorded_cancel_events() {
+    let p = prig(World::solving(&[Some(0.0)]), "stop-func", EIGHT_PM);
+    p.start(vec![tonight("A", false)], true);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    let reply = stop(&json!({"id": 9, "method": "stop_func", "params": {"name": "ViewPlan"}}), &p.r.hub).unwrap();
+    assert!(reply[0].contains("\"code\":0"), "{reply:?}");
+    p.ended();
+    assert_eq!(&p.events()[2..], [ev("Target", "cancel", 0), ev("ViewPlan", "cancel", 0)]);
+}
+
+#[test]
+fn clear_view_plan_ends_it_too_and_another_stop_func_is_not_ours() {
+    let p = prig(World::solving(&[Some(0.0)]), "clear", EIGHT_PM - 600);
+    p.start(vec![tonight("A", false)], false);
+    assert!(stop(&json!({"id": 1, "method": "stop_func", "params": {"name": "Exposure"}}), &p.r.hub).is_none());
+    assert!(p.r.hub.plan_running.load(Ordering::SeqCst));
+    assert!(stop(&json!({"id": 2, "method": "clear_view_plan"}), &p.r.hub).is_some());
+    p.ended();
+    assert_eq!(p.events().last(), Some(&ev("ViewPlan", "cancel", 0)));
+}
+
+#[test]
+fn a_park_or_a_stop_of_the_view_from_the_app_ends_a_running_plan() {
+    for (i, line) in [r#"{"id":1,"method":"scope_park"}"#, r#"{"id":1,"method":"iscope_stop_view"}"#, r#"[{"id":1,"method":"get_device_state"},{"id":2,"method":"iscope_stop_stack"}]"#].iter().enumerate() {
+        let p = prig(World::solving(&[Some(0.0)]), &format!("interrupt{i}"), EIGHT_PM - 600);
+        p.start(vec![tonight("A", false)], true);
+        interrupted(&p.r.hub, r#"{"id":1,"method":"get_device_state"}"#);
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(p.r.hub.plan_running.load(Ordering::SeqCst), "an ordinary request ended the plan");
+        interrupted(&p.r.hub, line);
+        p.ended();
+        assert_eq!(p.events().last(), Some(&ev("ViewPlan", "cancel", 0)), "{line}");
+    }
+}
+
+#[test]
+fn the_app_cannot_take_the_camera_from_a_running_plan() {
+    let p = prig(World::solving(&[Some(0.0)]), "busy", EIGHT_PM - 600);
+    p.start(vec![tonight("A", false)], false);
+    let ask = vec![(p.r.stack.clone(), json!({"id": 3, "method": "iscope_start_stack"}))];
+    let prelude = vec![(p.r.view.clone(), json!({"id": 0, "method": "iscope_stop_view"}))];
+    let refused = crate::goto::busy(&p.r.hub, &ask, &prelude).unwrap();
+    assert!(refused[0].contains("203"), "{refused:?}");
+    assert!(crate::goto::busy(&p.r.hub, &ask, &[]).is_none(), "a request that takes no camera is let through");
+    stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
 }

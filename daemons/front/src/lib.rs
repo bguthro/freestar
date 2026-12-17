@@ -8,7 +8,6 @@ mod events;
 mod goto;
 mod initialise;
 mod mount;
-#[allow(dead_code)] // until the runner uses it (plan task 4)
 mod plan;
 pub mod net;
 pub mod recorder;

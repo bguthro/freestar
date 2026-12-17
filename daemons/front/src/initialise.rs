@@ -24,7 +24,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(40);
 const STOCK_ID: u64 = 9_000_001;
 
 /// One request to stock on a connection of its own. The result of a code 0 reply.
-fn stock_call(stock: SocketAddr, method: &str, params: Value) -> Option<Value> {
+pub(crate) fn stock_call(stock: SocketAddr, method: &str, params: Value) -> Option<Value> {
     let mut s = TcpStream::connect_timeout(&stock, CALL_TIMEOUT).ok()?;
     s.set_read_timeout(Some(CALL_TIMEOUT)).ok()?;
     s.set_write_timeout(Some(CALL_TIMEOUT)).ok()?;

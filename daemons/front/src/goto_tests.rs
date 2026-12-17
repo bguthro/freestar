@@ -8,7 +8,7 @@ use std::os::unix::net::UnixListener;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Mutex;
 
-struct Lines(Mutex<Vec<String>>);
+pub(crate) struct Lines(pub(crate) Mutex<Vec<String>>);
 impl Listener for Lines {
     fn deliver(&self, line: &str) -> bool {
         self.0.lock().unwrap().push(line.to_string());
@@ -17,41 +17,41 @@ impl Listener for Lines {
 }
 
 #[derive(Clone, Default)]
-struct World {
-    log: Arc<Mutex<Vec<String>>>,
+pub(crate) struct World {
+    pub(crate) log: Arc<Mutex<Vec<String>>>,
     /// How far in Dec each solve finds the mount from the target, in turn (the last repeats); `None` in it does not solve.
-    offsets: Arc<Mutex<Vec<Option<f64>>>>,
+    pub(crate) offsets: Arc<Mutex<Vec<Option<f64>>>>,
     /// The mount's code for a goto (0 accepts).
-    refuse: i64,
+    pub(crate) refuse: i64,
     /// The slew does not end by itself.
-    hangs: Arc<AtomicBool>,
-    stacking: bool,
+    pub(crate) hangs: Arc<AtomicBool>,
+    pub(crate) stacking: bool,
     /// How many aborts the guider refuses before it takes one.
-    abort_refusals: Arc<AtomicUsize>,
+    pub(crate) abort_refusals: Arc<AtomicUsize>,
     /// How long the front waits for a slew to end (0: the default).
-    slew_limit: Duration,
+    pub(crate) slew_limit: Duration,
     /// How many more looks find the mount moving after an abort (the guider clears its watch on its next poll).
-    settling: Arc<AtomicUsize>,
+    pub(crate) settling: Arc<AtomicUsize>,
     /// Looks an abort leaves the mount busy for (0: the usual 3); on the unit it clears backlash for about ten seconds.
-    backlash: usize,
+    pub(crate) backlash: usize,
     /// A slew was sent while the mount was still busy: the real mount ignores it.
-    ignored: Arc<AtomicBool>,
+    pub(crate) ignored: Arc<AtomicBool>,
     /// How long the stack daemon takes to answer for its state.
-    slow_state: Duration,
+    pub(crate) slow_state: Duration,
 }
 
 /// Opposite the Sun, so it is never near it whenever the tests run.
-fn far() -> (f64, f64) {
+pub(crate) fn far() -> (f64, f64) {
     let (ra, dec) = crate::sun::position(unix_now());
     ((ra + 180.0).rem_euclid(360.0) / 15.0, -dec)
 }
 
 impl World {
-    fn solving(offsets: &[Option<f64>]) -> World {
+    pub(crate) fn solving(offsets: &[Option<f64>]) -> World {
         World { offsets: Arc::new(Mutex::new(offsets.to_vec())), ..World::default() }
     }
 
-    fn daemon(&self, name: &str) -> PathBuf {
+    pub(crate) fn daemon(&self, name: &str) -> PathBuf {
         let sock = std::env::temp_dir().join(format!("fs-goto-{name}-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&sock);
         let listener = UnixListener::bind(&sock).unwrap();
@@ -87,7 +87,7 @@ impl World {
         sock
     }
 
-    fn mount(&self) -> Mount {
+    pub(crate) fn mount(&self) -> Mount {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let mount = Mount(listener.local_addr().unwrap(), if self.slew_limit.is_zero() { crate::mount::SLEW_LIMIT } else { self.slew_limit });
         let w = self.clone();
@@ -126,25 +126,25 @@ impl World {
         mount
     }
 
-    fn log(&self) -> Vec<String> {
+    pub(crate) fn log(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
     }
 
-    fn count(&self, method: &str) -> usize {
+    pub(crate) fn count(&self, method: &str) -> usize {
         self.log().iter().filter(|m| *m == method).count()
     }
 }
 
-struct Rig {
-    world: World,
-    view: PathBuf,
-    stack: PathBuf,
-    mount: Mount,
-    hub: Arc<Hub>,
-    lines: Arc<Lines>,
+pub(crate) struct Rig {
+    pub(crate) world: World,
+    pub(crate) view: PathBuf,
+    pub(crate) stack: PathBuf,
+    pub(crate) mount: Mount,
+    pub(crate) hub: Arc<Hub>,
+    pub(crate) lines: Arc<Lines>,
 }
 
-fn rig(world: World, name: &str) -> Rig {
+pub(crate) fn rig(world: World, name: &str) -> Rig {
     let (view, stack, mount) = (world.daemon(&format!("{name}-v")), world.daemon(&format!("{name}-s")), world.mount());
     let hub = Arc::new(Hub::default());
     let lines = Arc::new(Lines(Mutex::new(Vec::new())));
@@ -167,7 +167,7 @@ impl Rig {
         self.begin(&goto_to(ra, dec)).unwrap()
     }
 
-    fn settle(&self) {
+    pub(crate) fn settle(&self) {
         let t = Instant::now();
         while self.hub.initialising.load(Ordering::SeqCst) {
             assert!(t.elapsed() < Duration::from_secs(20), "the goto never ended");
@@ -177,7 +177,7 @@ impl Rig {
         std::thread::sleep(Duration::from_millis(50));
     }
 
-    fn until_slewing(&self) {
+    pub(crate) fn until_slewing(&self) {
         let t = Instant::now();
         while self.world.count("scope_goto") == 0 {
             assert!(t.elapsed() < Duration::from_secs(20), "no slew");
@@ -186,7 +186,7 @@ impl Rig {
     }
 
     /// The last overall `AutoGoto` event.
-    fn end(&self) -> Value {
+    pub(crate) fn end(&self) -> Value {
         let lines = self.lines.0.lock().unwrap();
         lines.iter().rev().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "AutoGoto" && e["page"].is_null()).unwrap()
     }

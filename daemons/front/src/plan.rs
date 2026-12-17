@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The app's view plan under the hand-over (design `2026-12-16-view-plan-design.md`): targets with clock windows, run one after the other.
+use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
+use crate::events::Hub;
+use crate::goto::{self, Outcome};
+use crate::mount::Mount;
 use serde_json::{json, Value};
+use crate::initialise::{self, stock_call};
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const DAY: u64 = 86_400;
 
 /// One target of a plan.
 pub(crate) struct Item {
     pub(crate) name: String,
-    pub(crate) ra_dec: (f64, f64),
     pub(crate) start_min: i64,
     pub(crate) duration_min: i64,
     pub(crate) exposure_ms: u64,
@@ -37,7 +46,6 @@ pub(crate) fn parse(params: &Value) -> Result<Plan, i64> {
             Ok(Item {
                 params: json!({"target_ra_dec": [ra_dec.0, ra_dec.1], "target_name": name, "lp_filter": lp, "mode": "star"}),
                 name,
-                ra_dec,
                 start_min: i["start_min"].as_i64().ok_or(207)?,
                 duration_min,
                 exposure_ms,
@@ -73,6 +81,259 @@ pub(crate) fn window(item: &Item, now: u64) -> Window {
     } else {
         Window::Passed
     }
+}
+
+/// The Sun must be this far below the horizon at the site before a plan stacks.
+const NIGHT_ALTITUDE: f64 = -6.0;
+/// A plan being replaced is given this long to end before the new one is refused.
+/// The opening steps of a stack (a dark, a focus) take minutes.
+const STACK_START_LIMIT: Duration = Duration::from_secs(600);
+/// Where the guider keeps the site, which a plan reads for the daylight check.
+const GUIDER_FILE: &str = "/home/pi/freestar/guider.json";
+const REPLACE_LIMIT: Duration = Duration::from_secs(10);
+
+/// What the runner reaches. The clock gives (seconds into the local day, unix seconds), the site (latitude, longitude east) is read
+/// when it is needed and never kept, and `start_stack` returns once the stack of an item is taking frames (false: it did not).
+pub(crate) struct Env {
+    pub(crate) view: PathBuf,
+    pub(crate) stack: PathBuf,
+    pub(crate) mount: Mount,
+    pub(crate) clock: Arc<dyn Fn() -> (u64, f64) + Send + Sync>,
+    pub(crate) site: Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>,
+    pub(crate) start_stack: Arc<dyn Fn(&Item) -> bool + Send + Sync>,
+    pub(crate) pause: Duration,
+}
+
+struct Runner {
+    env: Env,
+    plan: Plan,
+    hub: Arc<Hub>,
+    cancels: u64,
+    began: Instant,
+}
+
+/// What a plan's own events carry, in the shapes recorded from stock.
+fn target(state: &str, lapse: u64, error: Option<(i64, &str)>) -> Value {
+    let mut e = json!({"Event": "Target", "state": state, "lapse_ms": lapse, "route": ["ViewPlan"]});
+    if let Some((code, error)) = error {
+        e["code"] = json!(code);
+        e["error"] = json!(error);
+    }
+    e
+}
+
+impl Runner {
+    fn send(&self, event: Value) {
+        if let Some(line) = event_line(&event) {
+            self.hub.broadcast(&line);
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.hub.plan_cancels.load(Ordering::SeqCst) != self.cancels
+    }
+
+    fn plan_event(&self, state: &str) {
+        self.send(json!({"Event": "ViewPlan", "state": state, "lapse_ms": self.began.elapsed().as_millis() as u64, "route": []}));
+    }
+
+    /// The plan ends because it was told to: what is running is stopped, the arm is left where it is.
+    fn cancel(&self, target_open: Option<Instant>, stacking: bool) {
+        if stacking {
+            let _ = call(&self.env.stack, "iscope_stop_stack", &json!({}), CALL_TIMEOUT);
+        }
+        if let Some(began) = target_open {
+            self.send(target("cancel", began.elapsed().as_millis() as u64, None));
+        }
+        self.plan_event("cancel");
+    }
+
+    fn run(&self) {
+        self.plan_event("working");
+        for item in self.plan.items.iter().filter(|i| !i.skip) {
+            if self.cancelled() {
+                return self.cancel(None, false);
+            }
+            let began = Instant::now();
+            let fail = |code: i64, error: &str| {
+                self.send(target("fail", began.elapsed().as_millis() as u64, Some((code, error))));
+            };
+            if !item.tele {
+                self.send(target("working", 0, None));
+                fail(207, "fail to operate");
+                continue;
+            }
+            loop {
+                match window(item, (self.env.clock)().0) {
+                    Window::Open(_) => break,
+                    Window::Passed => {
+                        self.send(target("working", 0, None));
+                        fail(513, "target time out");
+                        break;
+                    }
+                    Window::Waiting(_) if self.cancelled() => return self.cancel(None, false),
+                    Window::Waiting(_) => std::thread::sleep(self.env.pause),
+                }
+            }
+            if !matches!(window(item, (self.env.clock)().0), Window::Open(_)) {
+                continue;
+            }
+            self.send(target("working", 0, None));
+            let (hub, cancels) = (self.hub.clone(), self.cancels);
+            let outside = Box::new(move || hub.plan_cancels.load(Ordering::SeqCst) != cancels);
+            match goto::go(&item.params, &self.env.view, &self.env.stack, self.env.mount, &self.hub, outside) {
+                Outcome::Centred => {}
+                Outcome::Failed(code) => {
+                    fail(code, "fail to operate");
+                    continue;
+                }
+                Outcome::Cancelled => return self.cancel(Some(began), false),
+            }
+            // never image in daylight; a site that cannot be read is not known to be dark
+            let (_, unix) = (self.env.clock)();
+            if (self.env.site)().is_none_or(|(lat, lon)| crate::sun::altitude(unix, lat, lon) > NIGHT_ALTITUDE) {
+                fail(207, "fail to operate");
+                continue;
+            }
+            if !(self.env.start_stack)(item) {
+                if self.cancelled() {
+                    return self.cancel(Some(began), true);
+                }
+                fail(207, "fail to operate");
+                continue;
+            }
+            while matches!(window(item, (self.env.clock)().0), Window::Open(_)) {
+                if self.cancelled() {
+                    return self.cancel(Some(began), true);
+                }
+                std::thread::sleep(self.env.pause);
+            }
+            let _ = call(&self.env.stack, "iscope_stop_stack", &json!({}), CALL_TIMEOUT);
+            self.send(target("complete", began.elapsed().as_millis() as u64, None));
+        }
+        if self.cancelled() {
+            return self.cancel(None, false);
+        }
+        self.plan_event("complete");
+        if self.plan.go_home {
+            self.env.mount.park();
+        }
+    }
+}
+
+/// The stack of one item, as the app's own start would run it: the live view ends, the filter wheel goes where the item says, and the
+/// opening steps run before the frames. Returns once frames are being stacked; false if they never were or the plan was told to stop.
+fn stack_item(item: &Item, view: &Path, stack: &Path, stock: SocketAddr, hub: &Arc<Hub>) -> bool {
+    let cancels = hub.plan_cancels.load(Ordering::SeqCst);
+    stock_call(stock, "set_setting", json!({"stack_lenhance": item.lp}));
+    let request = json!({"id": 0, "method": "iscope_start_stack", "params": {"restart": true, "exposure_ms": item.exposure_ms, "target_name": item.name}});
+    let prelude = [(view.to_path_buf(), json!({"id": 0, "method": "iscope_stop_view"}))];
+    let started = initialise::begin(&request, stack, &prelude, stock, hub)
+        .and_then(|lines| serde_json::from_str::<Value>(lines.first()?).ok())
+        .is_some_and(|reply| reply["code"] == 0);
+    if !started {
+        return false;
+    }
+    // the opening steps (dark, focus) run on a thread of their own and hold this flag until the frames begin
+    let end = Instant::now() + STACK_START_LIMIT;
+    while hub.initialising.load(Ordering::SeqCst) && Instant::now() < end {
+        if hub.plan_cancels.load(Ordering::SeqCst) != cancels {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true)
+}
+
+/// Seconds into the local day and unix seconds. The offset from UTC comes from `date`, asked at most once a minute.
+fn local_clock() -> (u64, f64) {
+    static OFFSET: Mutex<Option<(Instant, i64)>> = Mutex::new(None);
+    let unix = crate::goto::unix_now();
+    let mut cached = OFFSET.lock().unwrap_or_else(|e| e.into_inner());
+    if cached.is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(60)) {
+        let text = std::process::Command::new("date").arg("+%z").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
+        let offset = text.filter(|t| t.len() == 5).and_then(|t| {
+            let (sign, digits) = t.split_at(1);
+            let secs = digits[..2].parse::<i64>().ok()? * 3600 + digits[2..].parse::<i64>().ok()? * 60;
+            Some(if sign == "-" { -secs } else { secs })
+        });
+        // shortcut: UTC when `date` cannot say; a plan then runs on the wrong clock, so the unit's zone must be set
+        *cached = Some((Instant::now(), offset.unwrap_or(0)));
+    }
+    let offset = cached.map_or(0, |c| c.1);
+    ((unix as i64 + offset).rem_euclid(DAY as i64) as u64, unix)
+}
+
+/// The site, latitude and longitude east, from the guider's file. Read when asked and never kept or logged.
+fn guider_site() -> Option<(f64, f64)> {
+    let text = std::fs::read_to_string(GUIDER_FILE).ok()?;
+    let v: Value = serde_json::from_str(&text).ok()?;
+    Some((v["site"]["lat"].as_f64()?, v["site"]["lon"].as_f64()?))
+}
+
+/// The runner's reach on the unit.
+pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAddr, hub: &Arc<Hub>) -> Env {
+    let (v, s, h) = (view.to_path_buf(), stack.to_path_buf(), hub.clone());
+    Env {
+        view: view.to_path_buf(),
+        stack: stack.to_path_buf(),
+        mount,
+        clock: Arc::new(local_clock),
+        site: Arc::new(guider_site),
+        start_stack: Arc::new(move |item: &Item| stack_item(item, &v, &s, stock, &h)),
+        pause: Duration::from_millis(500),
+    }
+}
+
+/// The app's stop of a plan (`stop_func` named `ViewPlan`, or `clear_view_plan`): the runner is told, and ends it with the cancel events.
+/// `None` for any other request.
+pub(crate) fn stop(request: &Value, hub: &Hub) -> Option<Vec<String>> {
+    let ours = request["method"] == "clear_view_plan" || (request["method"] == "stop_func" && request["params"]["name"] == "ViewPlan");
+    if !ours {
+        return None;
+    }
+    hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
+    Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
+}
+
+/// A client's line on its way to stock: what moves the mount, ends the session or stops the view or the stack ends a running plan
+/// (the mount's own abort is `goto::interrupted`'s).
+pub(crate) fn interrupted(hub: &Hub, line: &str) {
+    let stops = ["iscope_stop_view", "iscope_stop_stack"];
+    if hub.plan_running.load(Ordering::SeqCst) && goto::methods(line).iter().any(|m| goto::INTERRUPTS.contains(&m.as_str()) || stops.contains(&m.as_str())) {
+        hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+/// `set_view_plan`: answered at once, as stock does, and run on a thread of its own; a plan already running is ended first.
+/// `None` for any other request.
+pub(crate) fn begin(request: &Value, env: Env, hub: &Arc<Hub>) -> Option<Vec<String>> {
+    if request["method"] != "set_view_plan" {
+        return None;
+    }
+    let reply = |v: Value| Some(vec![reply_parts(request, &Ok(v)).0]);
+    let plan = match parse(&request["params"]) {
+        Ok(p) => p,
+        Err(code) => return reply(json!({"code": code, "error": "fail to operate"})),
+    };
+    hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
+    let end = Instant::now() + REPLACE_LIMIT;
+    while hub.plan_running.load(Ordering::SeqCst) && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if hub.plan_running.swap(true, Ordering::SeqCst) {
+        return reply(json!({"code": 203, "error": "equipment is busy"}));
+    }
+    let runner = Runner { env, plan, hub: hub.clone(), cancels: hub.plan_cancels.load(Ordering::SeqCst), began: Instant::now() };
+    let work = move || {
+        runner.run();
+        runner.hub.plan_running.store(false, Ordering::SeqCst);
+    };
+    if std::thread::Builder::new().name("front-plan".into()).spawn(work).is_err() {
+        hub.plan_running.store(false, Ordering::SeqCst);
+        return reply(json!({"code": 207, "error": "fail to operate"}));
+    }
+    reply(json!({"code": 0, "result": 0}))
 }
 
 #[cfg(test)]

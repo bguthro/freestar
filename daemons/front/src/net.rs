@@ -329,6 +329,10 @@ impl Shared {
                 (false, [(view, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_view") => {
                     self.dispatch.handover().and_then(|c| crate::goto::begin(request, view, &c.stack, GUIDER, &self.hub).or_else(|| crate::initialise::start_view(request, &c.stack, view, stock, &self.hub)))
                 }
+                (false, [(_, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("set_view_plan") => {
+                    self.dispatch.handover().and_then(|c| crate::plan::begin(request, crate::plan::live_env(&c.view, &c.stack, GUIDER, stock, &self.hub), &self.hub))
+                }
+                (false, [(_, request)], _) if matches!(request.get("method").and_then(|m| m.as_str()), Some("stop_func" | "clear_view_plan")) => crate::plan::stop(request, &self.hub),
                 (false, [(view, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view") => {
                     self.dispatch.handover().and_then(|c| crate::goto::stop(request, GUIDER, &self.hub).or_else(|| crate::initialise::stop(request, &c.stack, view, &self.hub)))
                 }
@@ -494,6 +498,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                     }
                 }
                 if !up.iter().all(|l| {
+                    crate::plan::interrupted(&shared.hub, l);
                     crate::goto::interrupted(&shared.hub, GUIDER, l);
                     shared.run(shared.dispatch.request(l))
                 }) {

@@ -20,12 +20,12 @@ const FRAME_TIMEOUT: Duration = Duration::from_secs(15);
 /// A solve may load a star tile first, and a failing one takes its time.
 const SOLVE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Requests that move the mount or end the session: a goto under way gives up, and leaves the mount to them.
-const INTERRUPTS: [&str; 10] = [
+pub(crate) const INTERRUPTS: [&str; 10] = [
     "scope_park", "scope_abort_slew", "scope_move", "scope_speed_move", "scope_move_to_horizon", "scope_goto", "scope_move_left_by_angle",
     "scope_fine_move", "pi_shutdown", "pi_reboot",
 ];
 
-fn unix_now() -> f64 {
+pub(crate) fn unix_now() -> f64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
@@ -39,17 +39,20 @@ fn target(request: &Value) -> Option<(f64, f64)> {
     (ra != -1.0 || dec != -1.0).then_some((ra, dec))
 }
 
+/// The methods of a client's line: one request, or the elements of a batch.
+pub(crate) fn methods(line: &str) -> Vec<String> {
+    match serde_json::from_str::<Value>(line).ok() {
+        Some(Value::Array(a)) => a.iter().filter_map(|v| v["method"].as_str().map(str::to_owned)).collect(),
+        Some(v) => v["method"].as_str().map(str::to_owned).into_iter().collect(),
+        None => vec![],
+    }
+}
+
 /// A client's request on its way to stock: one that moves the mount ends a goto before it can slew again. The guider refuses a
 /// park or a move while a slew runs, so that one is stopped and waited out before the request is let through.
 pub(crate) fn interrupted(hub: &Hub, mount: Mount, line: &str) {
     // a batch is an array of requests: the first that moves the mount is the one that counts
-    let parsed = serde_json::from_str::<Value>(line).ok();
-    let methods: Vec<String> = match &parsed {
-        Some(Value::Array(a)) => a.iter().filter_map(|v| v["method"].as_str().map(str::to_owned)).collect(),
-        Some(v) => v["method"].as_str().map(str::to_owned).into_iter().collect(),
-        None => vec![],
-    };
-    let Some(method) = methods.into_iter().find(|m| INTERRUPTS.contains(&m.as_str())) else { return };
+    let Some(method) = methods(line).into_iter().find(|m| INTERRUPTS.contains(&m.as_str())) else { return };
     let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
     // counted whether or not a goto is running yet: one that is still starting must see it
     hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
@@ -61,7 +64,7 @@ pub(crate) fn interrupted(hub: &Hub, mount: Mount, line: &str) {
 
 /// A request that would take the camera from a running goto: refused before anything stops the view. `None` lets it go on.
 pub(crate) fn busy(hub: &Hub, items: &[(PathBuf, Value)], prelude: &[(PathBuf, Value)]) -> Option<Vec<String>> {
-    if prelude.is_empty() || !hub.goto_running.load(Ordering::SeqCst) {
+    if prelude.is_empty() || !(hub.goto_running.load(Ordering::SeqCst) || hub.plan_running.load(Ordering::SeqCst)) {
         return None;
     }
     Some(items.iter().filter_map(|(_, r)| answer(r, json!({"code": 203, "error": "equipment is busy"}))).flatten().collect())
@@ -257,7 +260,7 @@ impl Goto {
     }
 }
 
-fn answer(request: &Value, reply: Value) -> Option<Vec<String>> {
+pub(crate) fn answer(request: &Value, reply: Value) -> Option<Vec<String>> {
     Some(vec![reply_parts(request, &Ok(reply)).0])
 }
 
@@ -322,7 +325,6 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
     answer(request, json!({"code": 0, "result": 0}))
 }
 
-#[allow(dead_code)] // until the plan runner uses it (plan task 4)
 /// How a goto that was run as a step of something else ended.
 pub(crate) enum Outcome {
     Centred,
@@ -332,7 +334,6 @@ pub(crate) enum Outcome {
 
 /// The goto on the calling thread, for a plan: the same job and the same events as the app's, but the caller is told how it
 /// ended instead of the app being answered, and the view is not announced as running again (the plan stacks next).
-#[allow(dead_code)] // until the plan runner uses it (plan task 4)
 pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>, outside: Box<dyn Fn() -> bool + Send>) -> Outcome {
     let Some(target) = target(&json!({"method": "iscope_start_view", "params": params})) else { return Outcome::Failed(207) };
     let (stops, cancels) = (hub.stops(), hub.goto_cancels.load(Ordering::SeqCst));
@@ -411,4 +412,4 @@ pub(crate) fn stop(request: &Value, mount: Mount, hub: &Hub) -> Option<Vec<Strin
 
 #[cfg(test)]
 #[path = "goto_tests.rs"]
-mod tests;
+pub(crate) mod tests;

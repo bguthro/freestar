@@ -141,6 +141,11 @@ impl Routes {
         if method == "get_control_value" && !req.get("params").and_then(|p| p.get("name").or_else(|| p.get(0))).is_some_and(|n| n == "temperature") {
             return None;
         }
+        // a view plan is the front's to run, and its stop is the only `stop_func` it takes
+        let plan_stop = method == "stop_func" && req.get("params").and_then(|p| p.get("name")).is_some_and(|n| n == "ViewPlan");
+        if plan_stop || matches!(method, "set_view_plan" | "clear_view_plan") {
+            return Some(Backend::View);
+        }
         self.stack.get(method).copied()
     }
 

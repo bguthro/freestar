@@ -67,6 +67,13 @@ impl Mount {
         self.call("scope_sync", json!({"ra": ra_hours, "dec": dec})).map(|_| ())
     }
 
+    /// Parks the arm and waits for it to stop; a park the guider refuses is left to the app to see.
+    pub(crate) fn park(&self) {
+        if self.call("scope_park", json!({})).is_ok() {
+            self.wait_idle(SLEW_LIMIT, &|| false);
+        }
+    }
+
     /// Asks for the slew to stop, again if the guider refuses: nothing else stops it.
     pub(crate) fn abort(&self) {
         for attempt in 0..ABORT_TRIES {

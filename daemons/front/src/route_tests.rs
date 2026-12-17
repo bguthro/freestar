@@ -258,6 +258,21 @@ fn with_handover_a_camera_method_routes_to_stack_and_a_view_method_to_view() {
 }
 
 #[test]
+fn a_view_plan_is_the_views_while_the_handover_is_on_and_stocks_otherwise() {
+    let r = routes_with_stack(r#"{"version":1,"routes":{"iscope_start_view":"view"}}"#);
+    for text in [
+        r#"{"id":1,"method":"set_view_plan","params":{"list":[]}}"#,
+        r#"{"id":1,"method":"clear_view_plan"}"#,
+        r#"{"id":1,"method":"stop_func","params":{"name":"ViewPlan"}}"#,
+    ] {
+        assert_eq!(r.target_with(text, true), Stack(Backend::View), "{text}");
+        assert_eq!(r.target_with(text, false), Stock, "{text}");
+    }
+    // another function's stop is stock's
+    assert_eq!(r.target_with(r#"{"id":1,"method":"stop_func","params":{"name":"Exposure"}}"#, true), Stock);
+}
+
+#[test]
 fn without_handover_every_method_routes_exactly_as_before() {
     let with = routes_with_stack(STACK_ROUTES);
     let without = routes(SMALL, &[]);
