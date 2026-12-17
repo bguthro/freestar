@@ -32,7 +32,10 @@ pub type Solve = Box<dyn FnMut(&Frame, Option<(f64, f64)>) -> Result<Pose, &'sta
 
 const DEFAULT_EXPOSURE_MS: u64 = 10_000;
 const STOCK_GAIN: u32 = 80;
-const FILTER: &str = "IRCUT";
+/// The filter in a frame's file name, as stock names it.
+fn filter_name(lp: bool) -> &'static str {
+    if lp { "LP" } else { "IRCUT" }
+}
 const KAPPA: f32 = 3.5;
 
 /// The state shared with the worker.
@@ -50,6 +53,8 @@ struct Shared {
     failed: bool,
     /// The master dark in use by the stack: its name relative to the album.
     dark_name: Option<String>,
+    /// The filter the stack began under, for its file name.
+    filter: &'static str,
 }
 
 /// Bytes free on the partition holding a directory, or `None` when unknown.
@@ -90,6 +95,8 @@ pub struct StackService {
     preview: Option<PathBuf>,
     /// The app's background-gradient removal (stock's `stack.dbe_enable`), for that picture only.
     dbe: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// The app's light-pollution filter (stock's `stack_lenhance`), for the frames' names.
+    lp_filter: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
     free_space: FreeSpace,
     focuser: Option<FocuserOpener>,
@@ -202,6 +209,15 @@ impl StackService {
     }
 
     /// Reads the app's DBE setting at each start: true removes the background gradient from the picture it is shown.
+    pub fn with_lp_filter(mut self, f: impl Fn() -> bool + Send + Sync + 'static) -> StackService {
+        self.lp_filter = Some(Arc::new(f));
+        self
+    }
+
+    fn filter(&self) -> &'static str {
+        filter_name(self.lp_filter.as_ref().is_some_and(|f| f()))
+    }
+
     pub fn with_dbe(mut self, f: impl Fn() -> bool + Send + Sync + 'static) -> StackService {
         self.dbe = Some(Arc::new(f));
         self
@@ -266,8 +282,9 @@ impl StackService {
             job: "stack",
             failed: false,
             dark_name: None,
+            filter: "",
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, preview: None, dbe: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, preview: None, dbe: None, lp_filter: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -365,6 +382,7 @@ impl StackService {
         let restart = params.get("restart").and_then(Value::as_bool).unwrap_or(true);
         let mut source = (self.open)(exposure_ms * 1000, STOCK_GAIN).map_err(|_| 207i64)?;
         let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
+        let filter = self.filter();
         {
             let mut s = self.shared.lock().unwrap();
             if restart || s.target != target {
@@ -380,6 +398,7 @@ impl StackService {
                 };
                 s.dark_name = dark.as_ref().map(|(e, _)| e.path.file_name().unwrap_or_default().to_string_lossy().to_string());
                 s.live.set_dark(dark.map(|(_, m)| m));
+                s.filter = filter;
             }
             s.job = "stack";
             s.failed = false;
@@ -459,7 +478,7 @@ impl StackService {
                     if let Ok(bytes) = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into() }) {
                         // Two frames in one second (short exposures) get a counter on the name; a file is never overwritten,
                         // and a nearly full partition is left alone (the stack still goes on).
-                        let head = format!("Light_{target}_{exposure_s:.1}s_{FILTER}");
+                        let head = format!("Light_{target}_{exposure_s:.1}s_{filter}");
                         match crate::subframe::save(&sub_dir, &head, &when, &bytes, &*free_space) {
                             crate::subframe::Saved::Yes => {}
                             crate::subframe::Saved::NoRoom => metrics.unsaved("no_room"),
@@ -609,14 +628,14 @@ impl StackService {
 
     /// Writes the stack so far as `MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`; the name, relative to the album.
     fn save(&self) -> Result<String, i64> {
-        let (snapshot, target, first) = {
+        let (snapshot, target, first, filter) = {
             let s = self.shared.lock().unwrap();
-            (s.live.snapshot(0.0, true), s.target.clone(), s.first_stamp.clone())
+            (s.live.snapshot(0.0, true), s.target.clone(), s.first_stamp.clone(), s.filter)
         };
         let (image, meta, _) = snapshot.ok_or(206i64)?;
         let dir = self.album.join("MyWorks").join(&target);
         std::fs::create_dir_all(&dir).map_err(|_| 208i64)?;
-        let name = format!("Stacked_{}_{target}_{:.1}s_{FILTER}_{first}.fit", meta.stack_count, meta.exposure_s);
+        let name = format!("Stacked_{}_{target}_{:.1}s_{filter}_{first}.fit", meta.stack_count, meta.exposure_s);
         match write_new(&dir.join(&name), &to_bytes(&image, &Meta { ..meta })) {
             Ok(()) => {}
             // The same stack saved twice with no new frame in between: the earlier file stands.
@@ -855,12 +874,13 @@ impl StackService {
         let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
         let (shared, dir) = (self.shared.clone(), self.album.join("MyWorks").join("SingleExposure"));
         let exposure_s = exposure_ms as f64 / 1000.0;
+        let filter = self.filter();
         Self::event(&shared, "Exposure", "working", json!({}));
         self.spawn_job(move |stop| {
             let saved = source().ok().filter(|_| !stop.load(Ordering::SeqCst)).and_then(|raw| {
                 let bytes = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into() }).ok()?;
                 std::fs::create_dir_all(&dir).ok()?;
-                let name = format!("Light_{exposure_s:.1}s_{FILTER}_{}.fit", stamp(SystemTime::now()));
+                let name = format!("Light_{exposure_s:.1}s_{filter}_{}.fit", stamp(SystemTime::now()));
                 freestar_camera::fits::write_new(&dir.join(&name), &bytes).ok()?;
                 Some(format!("MyWorks/SingleExposure/{name}"))
             });

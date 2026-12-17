@@ -120,6 +120,11 @@ fn capture_mode(addr: &str, timeout: Duration) -> Option<u32> {
     (stack["cont_capt"].as_bool() == Some(true)).then(|| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
+/// Stock's `stack_lenhance`: the app's light-pollution filter. Off when it cannot be read.
+fn lp_filter_on(addr: &str, timeout: Duration) -> bool {
+    stock_result(addr, "get_setting", timeout).is_some_and(|v| v["stack_lenhance"] == true)
+}
+
 /// Stock's `stack.dbe_enable`: the app's switch for removing the background gradient. Off when it cannot be read.
 fn dbe_enabled(addr: &str, timeout: Duration) -> bool {
     stock_result(addr, "get_setting", timeout).is_some_and(|v| v["stack"]["dbe_enable"] == true)
@@ -188,7 +193,8 @@ fn main() -> ExitCode {
     .with_solve_file(PathBuf::from("/run/freestar/solve.raw"))
     // the picture the app is shown, which the view daemon serves on 4800
     .with_preview(PathBuf::from("/run/freestar/stacked.rgb"))
-    .with_dbe(|| dbe_enabled("127.0.0.1:4700", Duration::from_secs(2)));
+    .with_dbe(|| dbe_enabled("127.0.0.1:4700", Duration::from_secs(2)))
+    .with_lp_filter(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)));
     if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {
         service = service.with_tracer(tracer);
     }
@@ -343,6 +349,14 @@ mod tests {
         assert!(!dbe_enabled(&off.to_string(), Duration::from_secs(2)));
         let silent = fake_stock(vec![]);
         assert!(!dbe_enabled(&silent.to_string(), Duration::from_millis(150)));
+    }
+
+    #[test]
+    fn the_light_pollution_filter_is_on_only_when_stock_says_so() {
+        let reply = |v: bool| format!(r#"{{"jsonrpc":"2.0","method":"get_setting","result":{{"stack_lenhance":{v}}},"code":0,"id":1}}"#);
+        assert!(lp_filter_on(&fake_stock(vec![reply(true)]).to_string(), Duration::from_secs(2)));
+        assert!(!lp_filter_on(&fake_stock(vec![reply(false)]).to_string(), Duration::from_secs(2)));
+        assert!(!lp_filter_on(&fake_stock(vec![]).to_string(), Duration::from_millis(150)));
     }
 
     #[test]

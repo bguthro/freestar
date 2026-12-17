@@ -46,7 +46,14 @@ fn stock_call(stock: SocketAddr, method: &str, params: Value) -> Option<Value> {
     None
 }
 
-/// Move the filter wheel (0 closed, 1 open) and wait until it says it is there.
+/// Where the wheel belongs when it is not closed: the light-pollution filter while the app has it on (`stack_lenhance`, which the
+/// stock imager keeps), else the open position.
+fn open_position(stock: SocketAddr) -> u64 {
+    let lp = stock_call(stock, "get_setting", json!({})).is_some_and(|v| v["stack_lenhance"] == true);
+    if lp { 2 } else { 1 }
+}
+
+/// Move the filter wheel (0 closed, 1 open, 2 light-pollution filter) and wait until it says it is there.
 fn wheel(stock: SocketAddr, position: u64) -> bool {
     if stock_call(stock, "set_wheel_position", json!([position])).is_none() {
         return false;
@@ -145,7 +152,7 @@ impl Sequence {
             self.hub.hold_dark_complete();
             self.job("start_create_dark", json!({"exposure_ms": exposure, "count": DARK_FRAMES}), "stop_create_dark");
         }
-        let open = wheel(self.stock, 1);
+        let open = wheel(self.stock, open_position(self.stock));
         self.hub.release();
         if self.cancelled() {
             return;

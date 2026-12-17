@@ -1048,3 +1048,23 @@ fn an_unsolved_or_missing_frame_answers_251() {
     assert_eq!(svc.call("solve_frame", &json!({}), 4)["code"], 207, "no hint");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn with_the_light_pollution_filter_on_the_frames_and_the_stack_are_named_lp() {
+    let dir = album("lpnames");
+    let solve: Solve = Box::new(|_, _| Ok(Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 }));
+    let svc = StackService::new(dir.clone(), camera(), solve).with_lp_filter(|| true);
+    assert_eq!(svc.call("start_single_expose", &json!({"exposure_ms": 1}), 1)["code"], 0);
+    wait_event(&svc, "Exposure", "complete");
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "TestField", "exposure_ms": 1, "register": "identity"}), 2)["code"], 0);
+    wait_for(&svc, 1);
+    svc.call("iscope_stop_stack", &json!({}), 3);
+    let names = |d: &str| -> Vec<String> {
+        std::fs::read_dir(dir.join("MyWorks").join(d)).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect()
+    };
+    for d in ["SingleExposure", "TestField_sub", "TestField"] {
+        let n = names(d);
+        assert!(!n.is_empty() && n.iter().filter(|n| n.ends_with(".fit")).all(|n| n.contains("_LP_")), "{d}: {n:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

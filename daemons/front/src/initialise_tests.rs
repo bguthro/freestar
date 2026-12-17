@@ -18,6 +18,8 @@ struct World {
     job_hangs: bool,
     wheel_stuck: bool,
     continuous: bool,
+    /// The app's light-pollution filter is on (stock's `stack_lenhance`).
+    lp: bool,
     answers_prepare: bool,
     stacking: bool,
     /// The view daemon reports a working scenery view.
@@ -96,6 +98,8 @@ impl World {
                         } else if q["method"] == "scope_set_track_state" {
                             w.log.lock().unwrap().push(format!("track {}", q["params"]));
                             json!(0)
+                        } else if q["method"] == "get_setting" {
+                            json!({"stack_lenhance": w.lp})
                         } else {
                             json!(position.load(Ordering::SeqCst))
                         };
@@ -444,4 +448,14 @@ fn a_start_while_the_view_is_coming_back_keeps_it_coming() {
     assert_eq!(serde_json::from_str::<Value>(&reply[0]).unwrap()["code"], 0);
     assert!(!hub.restart_cancelled(), "the stop before it no longer cancels the restart");
     assert!(w.log().is_empty(), "{:?}", w.log());
+}
+
+#[test]
+fn with_the_light_pollution_filter_on_the_wheel_goes_back_to_it_not_to_the_open_hole() {
+    for (name, dark) in [("lpnodark", false), ("lpdark", true)] {
+        let w = World { lp: true, dark, ..World::new() };
+        let (_, _, log) = run(&w, name);
+        let wheel: Vec<_> = log.iter().filter(|l| l.starts_with("wheel")).collect();
+        assert_eq!(wheel, ["wheel 0", "wheel 2"], "{name}");
+    }
 }
