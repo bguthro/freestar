@@ -84,6 +84,15 @@ With `handover.sh on`: `app_session.py --steps connect,status,view,stack,events`
 Needs solver tiles for the target (`deferred.md`). See whether the goto centres (within 0.1 degrees), whether 0.5 s star-view frames
 solve, and what the app shows during and at the end of it (stock's ends were not recorded, `goto-stock.md`).
 
+## View plans and mosaic, recorded through the app (hand-over off, `handover.sh record on`)
+
+Run a real two-item plan (windows opening within minutes, 60 s each, one item with the LP filter) and a small 2 x 2 mosaic from the app.
+Keep from the recording only method names, event names and states. Needed: the stack stage events inside a plan; the `Target` and
+`ViewPlan` completion states (ours are guesses: `Target complete`, `ViewPlan complete`); what stock does for a window still in the
+future; and the whole mosaic panel sequence (its request carries only angle, scale and map angle) for the mosaic design.
+Then with the hand-over on: the same plan under Freestar, checking the stack takes frames, the LP filter and wheel steps per item,
+that it stops at dawn, and that it parks at the end with `viewplan_gohome`.
+
 ## Done
 
 - Test 3, the header words, partly: read on sky 2026-12-12; `03e8 0001` constant, the last word looks like a frame index (`ffff` on alternate frames). The word kept counting across wheel positions, so it does not depend on the wheel. Only the app run is open. Details in `docs/validation/sky-night-2026-12-13.md`.
