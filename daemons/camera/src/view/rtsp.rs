@@ -56,6 +56,9 @@ fn line(r: &mut BufReader<TcpStream>) -> Option<String> {
 }
 
 /// The next request, skipping the client's interleaved (RTCP) frames; None ends the connection.
+/// The most of a request's body that is read; more ends the connection.
+const MAX_BODY: u64 = 4096;
+
 fn request(r: &mut BufReader<TcpStream>) -> Option<Request> {
     while r.fill_buf().ok()?.first() == Some(&b'$') {
         let mut head = [0u8; 4];
@@ -68,15 +71,19 @@ fn request(r: &mut BufReader<TcpStream>) -> Option<Request> {
     let (method, url) = (parts.next()?.to_owned(), parts.next()?);
     let path = url.strip_prefix("rtsp://").and_then(|u| u.find('/').map(|i| u[i..].trim_end_matches('/').to_owned())).unwrap_or_default();
     let mut request = Request { method, path, cseq: String::new(), transport: String::new() };
+    let mut body = 0u64;
     for _ in 0..MAX_HEADERS {
         let header = line(r)?;
         if header.is_empty() {
+            // a body (a keep-alive's parameters, say) is part of this request, not the start of the next
+            std::io::copy(&mut r.by_ref().take(body.min(MAX_BODY)), &mut std::io::sink()).ok()?;
             return Some(request);
         }
         if let Some((name, value)) = header.split_once(':') {
             match name.to_ascii_lowercase().as_str() {
                 "cseq" => request.cseq = value.trim().to_owned(),
                 "transport" => request.transport = value.trim().to_owned(),
+                "content-length" => body = value.trim().parse().unwrap_or(0),
                 _ => {}
             }
         }
@@ -249,6 +256,16 @@ mod tests {
     }
 
     const TCP: &str = "Transport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n";
+
+    #[test]
+    fn a_request_with_a_body_is_answered_and_the_next_one_still_is() {
+        let s = server();
+        let mut c = connect(&s);
+        let (code, _, _) = ask(&mut c, "GET_PARAMETER", "/stream", "Content-Type: text/parameters\r\nContent-Length: 11\r\n\r\nkeepalive");
+        assert_eq!(code, 200);
+        let (code, _, _) = ask(&mut c, "OPTIONS", "/stream", "");
+        assert_eq!(code, 200, "the body was read as a request and ended the connection");
+    }
 
     #[test]
     fn describe_returns_sdp_with_the_parameter_sets() {

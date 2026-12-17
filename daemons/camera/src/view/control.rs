@@ -643,6 +643,12 @@ impl Worker {
     fn finish_recording(&self, recording: Option<Running>) {
         let Some((recording, name, began)) = recording else { return };
         let summary = recording.finish();
+        // a recording that was not kept leaves no picture of itself behind
+        if !summary.saved {
+            if let (Some(album), Some(stem)) = (&self.album, name.rsplit_once('.').map(|s| s.0)) {
+                let _ = std::fs::remove_file(album.join(format!("{stem}_thn.jpg")));
+            }
+        }
         let body = json!({"saved_frames": summary.frames, "file_saved": summary.saved, "duration_sec": summary.duration_sec, "name": name});
         self.pending.lock().unwrap().push(record_event("cancel", began.elapsed().as_millis() as u64, body));
     }
@@ -906,6 +912,38 @@ mod tests {
         let last = until(&svc, ended).pop().unwrap();
         assert_eq!(last["file_saved"], true, "{last}");
         svc.shutdown();
+        let _ = std::fs::remove_dir_all(a);
+    }
+
+    #[test]
+    fn a_recording_that_is_not_kept_leaves_no_thumbnail() {
+        let a = album("nothumb");
+        let svc = service(Arc::new(Hub::default()), fake_open()).with_album(a.clone());
+        let name = "MyWorks/Scenery_video/short-Scenery.mp4".to_string();
+        std::fs::create_dir_all(a.join("MyWorks/Scenery_video")).unwrap();
+        let thumb = a.join("MyWorks/Scenery_video/short-Scenery_thn.jpg");
+        std::fs::write(&thumb, b"jpeg").unwrap();
+        // no picture ever reached it: nothing to save
+        let video = Arc::new(VideoHub::default());
+        let worker = Worker {
+            flag: Arc::new(AtomicBool::new(false)),
+            view: svc.view.clone(),
+            pending: svc.pending.clone(),
+            video: svc.video.clone(),
+            clock: svc.clock,
+            focuser: None,
+            focus: svc.focus.clone(),
+            album: Some(a.clone()),
+            roi: svc.roi.clone(),
+            wanted: svc.wanted.clone(),
+            controls: svc.controls.clone(),
+            encoders: svc.encoder.clone(),
+            frame_file: None,
+            frame_ask: svc.frame_ask.clone(),
+        };
+        worker.finish_recording(Some((Recording::start(a.join(&name), &video, stream_size(0)), name, Instant::now())));
+        let ended = svc.pending.lock().unwrap().iter().any(|e| e["Event"] == "AviRecord" && e["file_saved"] == false);
+        assert!(ended && !thumb.exists(), "ended {ended}, thumbnail left {}", thumb.exists());
         let _ = std::fs::remove_dir_all(a);
     }
 
