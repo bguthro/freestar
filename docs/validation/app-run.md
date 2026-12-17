@@ -93,3 +93,13 @@ fill in the Record.
 
 This run settles the two open app questions from 2026-12-14: the app leaves the capture screen (the live-view restart, releases 422 to 433) and
 `get_setting` has all 48 members (release 433).
+
+
+## The live view's return after a continuous capture, timed (2026-12-17)
+
+Through the front on the unit, `stack.cont_capt` on with `capt_num` 2 (the settings restored after each run), the star view started first, then
+`iscope_start_stack`. On release 577 the view came back **30.8 s** after the terminal `Stack` event (twice), not the 10 s first noted. The camera
+daemon's socket showed one connection open from the stack's start until 31 s after the terminal event: the stack dropped its stream when the
+worker ended, but the second handle kept so a stop can cut it held the connection open, so the camera daemon, which serves one client at a
+time, waited on it until its write timed out. On release 579 stackd cuts the connection as the last frame is read; the view was back
+**0.87, 0.86 and 0.86 s** after the terminal event in three runs.
