@@ -140,6 +140,7 @@ fn main() -> ExitCode {
         args.kappa,
         if args.crop { CROP_COVER } else { 0.0 },
         args.method,
+        args.sharpen,
     );
     let mut stacked = match result {
         Ok(s) => s,
@@ -147,9 +148,6 @@ fn main() -> ExitCode {
     };
     if args.gradient {
         subtract_gradient(&mut stacked.image);
-    }
-    if args.sharpen {
-        freestar_imaging::sharpen::sharpen(&mut stacked.image);
     }
     if args.crop {
         match trim_uncovered(&stacked.image, CROP_EDGE) {

@@ -6,6 +6,8 @@ use crate::debayer::Rgb;
 /// The kernel's width in pixels and the number of iterations, from the host spike against stock's stack.
 const SIGMA: f32 = 1.2;
 const ITERATIONS: usize = 10;
+/// The pedestal under the signal, in background spreads.
+const PEDESTAL: f32 = 5.0;
 
 /// Sharpens every plane in place. Missing (NaN) pixels stay missing.
 pub fn sharpen(img: &mut Rgb) {
@@ -25,8 +27,14 @@ fn sharpen_plane(plane: &mut [f32], w: usize, h: usize) {
     }
     let mid = valid.len() / 2;
     let bg = *valid.select_nth_unstable_by(mid, f32::total_cmp).1;
-    // Work on the signal above the background, offset by one so the ratios stay finite; a missing pixel counts as background.
-    let x: Vec<f32> = plane.iter().map(|v| if v.is_nan() { 1.0 } else { (v - bg).max(0.0) + 1.0 }).collect();
+    // The background's spread (median absolute deviation). The work is on the signal above the background plus a pedestal of
+    // PEDESTAL spreads: the ratios stay finite, and the background noise below the median is kept instead of clipped (a clip
+    // flattens the background and loses faint signal).
+    let mut dev: Vec<f32> = valid.iter().map(|v| (v - bg).abs()).collect();
+    let spread = 1.4826 * *dev.select_nth_unstable_by(mid, f32::total_cmp).1;
+    let ped = PEDESTAL * spread + 1.0;
+    // a missing pixel counts as background
+    let x: Vec<f32> = plane.iter().map(|v| if v.is_nan() { ped } else { (v - bg + ped).max(1e-3) }).collect();
     let kernel = kernel();
     let mut est = x.clone();
     let (mut blurred, mut tmp) = (vec![0f32; w * h], vec![0f32; w * h]);
@@ -44,7 +52,7 @@ fn sharpen_plane(plane: &mut [f32], w: usize, h: usize) {
     }
     for (v, e) in plane.iter_mut().zip(&est) {
         if !v.is_nan() {
-            *v = e - 1.0 + bg;
+            *v = e - ped + bg;
         }
     }
 }
@@ -109,7 +117,7 @@ fn blur(src: &[f32], out: &mut [f32], tmp: &mut [f32], w: usize, h: usize, k: &[
 mod tests {
     use super::*;
 
-    fn plane(w: usize, h: usize, f: impl Fn(usize, usize) -> f32) -> Rgb {
+    fn plane(w: usize, h: usize, mut f: impl FnMut(usize, usize) -> f32) -> Rgb {
         let p: Vec<f32> = (0..w * h).map(|i| f(i % w, i / w)).collect();
         Rgb { width: w, height: h, planes: [p.clone(), p.clone(), p] }
     }
@@ -147,6 +155,24 @@ mod tests {
         let before = sum(&img);
         sharpen(&mut img);
         assert!((sum(&img) - before).abs() < before * 0.01, "{} then {}", before, sum(&img));
+    }
+
+    #[test]
+    fn the_noise_of_the_background_is_kept_not_flattened() {
+        // a noisy flat field with no star: the spread must stay about what it was (a clipped step would flatten it)
+        let mut seed = 12345u64;
+        let mut img = plane(64, 64, |_, _| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            700.0 + ((seed >> 33) as f32 / (1u64 << 31) as f32 - 0.5) * 12.0
+        });
+        let sd = |p: &[f32]| {
+            let m = p.iter().sum::<f32>() / p.len() as f32;
+            (p.iter().map(|v| (v - m).powi(2)).sum::<f32>() / p.len() as f32).sqrt()
+        };
+        let before = sd(&img.planes[0]);
+        sharpen(&mut img);
+        let after = sd(&img.planes[0]);
+        assert!(after > before * 0.9 && after < before * 2.0, "{before} then {after}");
     }
 
     #[test]

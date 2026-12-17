@@ -6,7 +6,6 @@ use crate::debayer::{debayer, Method, Rgb};
 use crate::error::StackError;
 use crate::fits::Meta;
 use crate::register::{self, Pose};
-use crate::sharpen::sharpen;
 use crate::stack::{balance_background, Counts, Stacker};
 use freestar_solver::fits::Frame;
 
@@ -22,6 +21,7 @@ pub struct LiveStack {
     kappa: f32,
     method: Method,
     dark: Option<Mosaic>,
+    sharpen: bool,
     /// Width, height, gain and exposure of the first frame offered; later frames must match.
     shape: Option<(usize, usize, Option<u32>, Option<f64>)>,
     reference: Option<Pose>,
@@ -32,12 +32,17 @@ pub struct LiveStack {
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, shape: None, reference: None, stacker: None, stacked: 0, dropped: 0 }
+        LiveStack { kappa, method, dark, sharpen: true, shape: None, reference: None, stacker: None, stacked: 0, dropped: 0 }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
     pub fn set_dark(&mut self, dark: Option<Mosaic>) {
         self.dark = dark;
+    }
+
+    /// Whether the picture is sharpened (the default) as it is made.
+    pub fn set_sharpen(&mut self, on: bool) {
+        self.sharpen = on;
     }
 
     pub fn stacked(&self) -> u32 {
@@ -108,13 +113,13 @@ impl LiveStack {
     /// `min_cover` of the frames is missing. `None` before the first frame is stacked. With `gradient`, the background gradient
     /// is subtracted.
     pub fn snapshot(&self, min_cover: f32, gradient: bool) -> Option<(Rgb, Meta, Counts)> {
-        self.clone_stacker()?.finish_with(self.meta(), min_cover, gradient)
+        self.clone_stacker()?.finish_with(self.meta(), min_cover, gradient, self.sharpen)
     }
 
     /// As `snapshot`, but only the copy is made now: the returned job does the work, away from whatever lock guards the stack.
     pub fn later(&self) -> Option<impl FnOnce(f32, bool) -> Snapshot> {
-        let (stacker, meta) = (self.clone_stacker()?, self.meta());
-        Some(move |min_cover, gradient| stacker.finish_with(meta, min_cover, gradient))
+        let (stacker, meta, sharpen) = (self.clone_stacker()?, self.meta(), self.sharpen);
+        Some(move |min_cover, gradient| stacker.finish_with(meta, min_cover, gradient, sharpen))
     }
 
     fn clone_stacker(&self) -> Option<StackerCopy> {
@@ -129,7 +134,7 @@ impl LiveStack {
     /// As `snapshot`, ending the stack (no copy).
     pub fn finish(self, min_cover: f32, gradient: bool) -> Result<(Rgb, Meta, Counts), StackError> {
         let meta = self.meta();
-        StackerCopy(self.stacker.ok_or(StackError::NoFrames)?).finish_with(meta, min_cover, gradient).ok_or(StackError::NoFrames)
+        StackerCopy(self.stacker.ok_or(StackError::NoFrames)?).finish_with(meta, min_cover, gradient, self.sharpen).ok_or(StackError::NoFrames)
     }
 }
 
@@ -139,7 +144,7 @@ struct StackerCopy(Stacker);
 pub type Snapshot = Option<(Rgb, Meta, Counts)>;
 
 impl StackerCopy {
-    fn finish_with(self, meta: Meta, min_cover: f32, gradient: bool) -> Option<(Rgb, Meta, Counts)> {
+    fn finish_with(self, meta: Meta, min_cover: f32, gradient: bool, sharpen: bool) -> Option<(Rgb, Meta, Counts)> {
         let (mut image, counts) = self.0.finish_covered(min_cover);
         if counts.frames == 0 {
             return None;
@@ -149,7 +154,9 @@ impl StackerCopy {
             subtract_gradient(&mut image);
         }
         // stock's stack is sharper than a plain mean of the same frames; this is what closes the gap
-        sharpen(&mut image);
+        if sharpen {
+            crate::sharpen::sharpen(&mut image);
+        }
         Some((image, meta, counts))
     }
 }

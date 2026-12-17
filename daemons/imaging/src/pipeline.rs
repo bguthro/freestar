@@ -35,7 +35,7 @@ pub fn stack_with(
     solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
     kappa: f32,
 ) -> Result<Stacked, StackError> {
-    stack_with_cover(inputs, dark, solve, kappa, 0.0, Method::Bilinear)
+    stack_with_cover(inputs, dark, solve, kappa, 0.0, Method::Bilinear, true)
 }
 
 /// As `stack_with`; a pixel seen in fewer than `min_cover` of the stacked frames is left missing (NaN).
@@ -46,9 +46,11 @@ pub fn stack_with_cover(
     kappa: f32,
     min_cover: f32,
     method: Method,
+    sharpen: bool,
 ) -> Result<Stacked, StackError> {
     let mut skipped = Vec::new();
     let mut live = LiveStack::new(kappa, method, dark.cloned());
+    live.set_sharpen(sharpen);
     for (name, frame) in inputs {
         let frame = match frame {
             Ok(f) => f,
@@ -90,6 +92,19 @@ mod tests {
 
     fn named(frames: Vec<Frame>) -> impl Iterator<Item = (String, Result<Frame, &'static str>)> {
         frames.into_iter().enumerate().map(|(i, f)| (format!("f{i}"), Ok(f)))
+    }
+
+    #[test]
+    fn sharpening_can_be_left_out_of_a_stack() {
+        let mut f = frame(100, 80);
+        for (x, y) in [(8, 6), (9, 6), (8, 7), (9, 7)] {
+            f.pixels[y * W + x] = 3000;
+        }
+        let peak = |sharpen| {
+            let s = stack_with_cover(named(vec![f.clone()]), None, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, sharpen).unwrap();
+            s.image.planes[1].iter().cloned().fold(f32::MIN, f32::max)
+        };
+        assert!(peak(true) > peak(false) * 1.05, "{} against {}", peak(true), peak(false));
     }
 
     #[test]
