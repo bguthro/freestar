@@ -28,9 +28,16 @@ pub struct Recording {
 impl Recording {
     /// Records `hub`'s pictures of `size` into `path`, from the next key unit on.
     pub fn start(path: PathBuf, hub: &VideoHub, size: (u32, u32)) -> Recording {
+        let dir = path.parent().map(Path::to_path_buf);
+        // looked at for every picture: a stack on the shared partition can fill it between two looks of a slower check
+        Recording::start_with(path, hub, size, Box::new(move || dir.as_deref().and_then(disk).is_none_or(|d| d.0 >= RESERVE)))
+    }
+
+    /// As `start`, with the question of whether there is room left to write a picture given by the caller.
+    pub fn start_with(path: PathBuf, hub: &VideoHub, size: (u32, u32), room: Box<dyn Fn() -> bool + Send>) -> Recording {
         let (units, stop) = (hub.subscribe(), Arc::new(AtomicBool::new(false)));
         let flag = stop.clone();
-        let handle = std::thread::spawn(move || write(&path, size, &units, &flag));
+        let handle = std::thread::spawn(move || write(&path, size, &units, &flag, &*room));
         Recording { stop, handle }
     }
 
@@ -76,7 +83,7 @@ fn append(writer: &mut Writer, unit: &AccessUnit, start: u64, duration: u32) -> 
     writer.write_sample(1, &sample).is_ok()
 }
 
-fn write(path: &Path, size: (u32, u32), units: &Receiver<Arc<AccessUnit>>, stop: &AtomicBool) -> Summary {
+fn write(path: &Path, size: (u32, u32), units: &Receiver<Arc<AccessUnit>>, stop: &AtomicBool, room: &dyn Fn() -> bool) -> Summary {
     let (mut writer, mut held): (Option<Writer>, Option<Arc<AccessUnit>>) = (None, None);
     let (mut frames, mut ms, mut last) = (0u64, 0u64, 100u32);
     // a picture is written when the next one says how long it lasted
@@ -93,7 +100,7 @@ fn write(path: &Path, size: (u32, u32), units: &Receiver<Arc<AccessUnit>>, stop:
                     ok = append(w, &before, ms, last);
                     (frames, ms) = (frames + u64::from(ok), ms + u64::from(last));
                 }
-                if frames % 50 == 49 && path.parent().and_then(disk).is_some_and(|d| d.0 < RESERVE) {
+                if !room() {
                     break;
                 }
             }
@@ -156,6 +163,23 @@ mod tests {
         assert_eq!((summary.frames, summary.saved), (10, true));
         assert!((summary.duration_sec - 1.0).abs() < 0.05, "{}", summary.duration_sec);
         assert_eq!(samples(&path), (10, 536, 960));
+    }
+
+    #[test]
+    fn a_disk_that_fills_between_pictures_ends_the_recording_and_keeps_the_file() {
+        let (hub, path) = (VideoHub::default(), file("full"));
+        let looks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = looks.clone();
+        // room for three looks, as a disk being filled by a stack would give
+        let recording = Recording::start_with(path.clone(), &hub, (16, 16), Box::new(move || seen.fetch_add(1, Ordering::SeqCst) < 3));
+        for n in 1..12 {
+            hub.publish(unit(n == 1, n));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(recording.ended(), "the writer went on with no room");
+        let summary = recording.finish();
+        assert!(summary.saved && summary.frames >= 1 && summary.frames < 6, "{summary:?}");
+        assert_eq!(samples(&path).0 as u64, summary.frames);
     }
 
     #[test]
