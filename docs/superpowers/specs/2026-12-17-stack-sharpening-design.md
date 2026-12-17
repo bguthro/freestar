@@ -14,8 +14,12 @@ on stars above flux 5000 (report what is left), a setting in the app (stock has 
 about 3. Chosen: Richardson-Lucy, sigma 1.2 px, 10 iterations (constants, not settings).
 
 **Design.**
-- `daemons/imaging/src/sharpen.rs`: `sharpen(&mut Rgb)`, per colour plane, in parallel. The background is the plane median; missing (NaN)
-  pixels are filled with it for the work and put back after. The separable Gaussian is applied with reflected edges.
+- `daemons/imaging/src/sharpen.rs`: `sharpen(&mut Rgb)`. Changed on the unit check (2026-12-17): the luminance (mean of the planes) is
+  deconvolved and the change is added to all three planes, because sharpening each plane alone gave bright stars magenta cores and blue rims
+  (red and blue stars are wider than green after a bilinear debayer, so they gained more). The work is on the signal above the background
+  median plus a pedestal of 5 background spreads, which keeps the noise below the median (a clip at the background flattened it, and
+  doubled sharpening in `freestar-stack` was a wiring slip, also fixed: the switch is on `LiveStack`). Seven iterations, not ten, match
+  stock's per-plane star widths. Missing (NaN) pixels are left as they are.
 - It runs at the end of `LiveStack::finish_with`, after the gradient step, so the live preview, the saved stack and `finish` all get it.
   `freestar-stack` runs it too, unless given `--no-sharpen`.
 - Tests first: a point source narrows, its flux is kept to 1%, a flat plane stays flat, NaN pixels stay NaN, a tiny image does not panic.

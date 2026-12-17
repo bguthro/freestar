@@ -5,19 +5,27 @@ use crate::debayer::Rgb;
 
 /// The kernel's width in pixels and the number of iterations, from the host spike against stock's stack.
 const SIGMA: f32 = 1.2;
-const ITERATIONS: usize = 10;
+const ITERATIONS: usize = 7;
 /// The pedestal under the signal, in background spreads.
 const PEDESTAL: f32 = 5.0;
 
-/// Sharpens every plane in place. Missing (NaN) pixels stay missing.
+/// Sharpens the picture in place: the luminance (the mean of the three planes) is deconvolved, and what that changes is added to every
+/// plane, so a star keeps its colour (sharpening each plane alone made bright cores magenta). A pixel missing (NaN) in any plane
+/// stays as it is in all of them.
 pub fn sharpen(img: &mut Rgb) {
     let (w, h) = (img.width, img.height);
-    // the three planes are independent: one thread each
-    std::thread::scope(|s| {
-        for plane in img.planes.iter_mut() {
-            s.spawn(move || sharpen_plane(plane, w, h));
+    let n = w * h;
+    let missing: Vec<bool> = (0..n).map(|i| img.planes.iter().any(|p| p[i].is_nan())).collect();
+    let luma: Vec<f32> = (0..n).map(|i| if missing[i] { f32::NAN } else { (img.planes[0][i] + img.planes[1][i] + img.planes[2][i]) / 3.0 }).collect();
+    let mut sharp = luma.clone();
+    sharpen_plane(&mut sharp, w, h);
+    for plane in img.planes.iter_mut() {
+        for i in 0..n {
+            if !missing[i] {
+                plane[i] += sharp[i] - luma[i];
+            }
         }
-    });
+    }
 }
 
 fn sharpen_plane(plane: &mut [f32], w: usize, h: usize) {
@@ -173,6 +181,21 @@ mod tests {
         sharpen(&mut img);
         let after = sd(&img.planes[0]);
         assert!(after > before * 0.9 && after < before * 2.0, "{before} then {after}");
+    }
+
+    #[test]
+    fn every_plane_gets_the_same_change_so_a_star_keeps_its_colour() {
+        // the planes differ (a reddish star, wider in red): what sharpening adds must be the same in all three
+        let (cx, cy) = (20.0f32, 20.0f32);
+        let blob = |sigma: f32, amp: f32| move |x: usize, y: usize| 100.0 + amp * (-((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)) / (2.0 * sigma * sigma)).exp();
+        let (r, g, b) = (plane(41, 41, blob(2.2, 6000.0)), plane(41, 41, blob(1.6, 4000.0)), plane(41, 41, blob(1.8, 3000.0)));
+        let mut img = Rgb { width: 41, height: 41, planes: [r.planes[0].clone(), g.planes[0].clone(), b.planes[0].clone()] };
+        let before = img.clone();
+        sharpen(&mut img);
+        for i in 0..41 * 41 {
+            let (dr, dg, db) = (img.planes[0][i] - before.planes[0][i], img.planes[1][i] - before.planes[1][i], img.planes[2][i] - before.planes[2][i]);
+            assert!((dr - dg).abs() < 0.01 && (dr - db).abs() < 0.01, "pixel {i}: {dr} {dg} {db}");
+        }
     }
 
     #[test]
