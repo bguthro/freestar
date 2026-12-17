@@ -64,7 +64,10 @@ pub(crate) fn interrupted(hub: &Hub, mount: Mount, line: &str) {
 
 /// A request that would take the camera from a running goto: refused before anything stops the view. `None` lets it go on.
 pub(crate) fn busy(hub: &Hub, items: &[(PathBuf, Value)], prelude: &[(PathBuf, Value)]) -> Option<Vec<String>> {
-    if prelude.is_empty() || !(hub.goto_running.load(Ordering::SeqCst) || hub.plan_running.load(Ordering::SeqCst)) {
+    let plan = hub.plan_running.load(Ordering::SeqCst);
+    // a goto of the app's own would take the mount from a plan that is waiting for its window
+    let goes = plan && items.iter().any(|(_, r)| target(r).is_some());
+    if !goes && (prelude.is_empty() || !(hub.goto_running.load(Ordering::SeqCst) || plan)) {
         return None;
     }
     Some(items.iter().filter_map(|(_, r)| answer(r, json!({"code": 203, "error": "equipment is busy"}))).flatten().collect())

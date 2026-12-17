@@ -12,7 +12,6 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const DAY: u64 = 86_400;
 
 /// One target of a plan.
 pub(crate) struct Item {
@@ -68,14 +67,13 @@ pub(crate) enum Window {
     Open(u64),
 }
 
-/// `now` is seconds into the local day. A start of 1440 minutes or more is the next day, and a window may run past midnight.
+/// `now` is seconds since local midnight of the day the plan started, so it passes 86400 after midnight. The app counts an after-midnight
+/// start on from 1440 minutes, as the same clock does. (An after-midnight item written as a small minute count has passed, as stock sees it.)
 pub(crate) fn window(item: &Item, now: u64) -> Window {
-    let start = (item.start_min.max(0) as u64 * 60) % DAY;
+    let start = item.start_min.max(0) as u64 * 60;
     let end = start + item.duration_min as u64 * 60;
     if now >= start && now < end {
         Window::Open(end - now)
-    } else if end > DAY && now + DAY < end {
-        Window::Open(end - now - DAY)
     } else if now < start {
         Window::Waiting(start - now)
     } else {
@@ -85,12 +83,12 @@ pub(crate) fn window(item: &Item, now: u64) -> Window {
 
 /// The Sun must be this far below the horizon at the site before a plan stacks.
 const NIGHT_ALTITUDE: f64 = -6.0;
-/// A plan being replaced is given this long to end before the new one is refused.
+/// A plan being replaced is given this long to end (a slew, a solve or a park under way) before the new one gives up.
 /// The opening steps of a stack (a dark, a focus) take minutes.
 const STACK_START_LIMIT: Duration = Duration::from_secs(600);
 /// Where the guider keeps the site, which a plan reads for the daylight check.
 const GUIDER_FILE: &str = "/home/pi/freestar/guider.json";
-const REPLACE_LIMIT: Duration = Duration::from_secs(10);
+const REPLACE_LIMIT: Duration = Duration::from_secs(150);
 
 /// What the runner reaches. The clock gives (seconds into the local day, unix seconds), the site (latitude, longitude east) is read
 /// when it is needed and never kept, and `start_stack` returns once the stack of an item is taking frames (false: it did not).
@@ -131,6 +129,12 @@ impl Runner {
 
     fn cancelled(&self) -> bool {
         self.hub.plan_cancels.load(Ordering::SeqCst) != self.cancels
+    }
+
+    /// The Sun is below the horizon enough at the site. A site that cannot be read is not known to be dark.
+    fn dark(&self) -> bool {
+        let (_, unix) = (self.env.clock)();
+        (self.env.site)().is_some_and(|(lat, lon)| crate::sun::altitude(unix, lat, lon) <= NIGHT_ALTITUDE)
     }
 
     fn plan_event(&self, state: &str) {
@@ -189,9 +193,8 @@ impl Runner {
                 }
                 Outcome::Cancelled => return self.cancel(Some(began), false),
             }
-            // never image in daylight; a site that cannot be read is not known to be dark
-            let (_, unix) = (self.env.clock)();
-            if (self.env.site)().is_none_or(|(lat, lon)| crate::sun::altitude(unix, lat, lon) > NIGHT_ALTITUDE) {
+            // never image in daylight
+            if !self.dark() {
                 fail(207, "fail to operate");
                 continue;
             }
@@ -202,7 +205,8 @@ impl Runner {
                 fail(207, "fail to operate");
                 continue;
             }
-            while matches!(window(item, (self.env.clock)().0), Window::Open(_)) {
+            // the window may run into dawn: what was stacked is kept, and the item ends there
+            while matches!(window(item, (self.env.clock)().0), Window::Open(_)) && self.dark() {
                 if self.cancelled() {
                     return self.cancel(Some(began), true);
                 }
@@ -215,7 +219,8 @@ impl Runner {
             return self.cancel(None, false);
         }
         self.plan_event("complete");
-        if self.plan.go_home {
+        // told to stop in the moment since the check above: the arm stays where it is
+        if self.plan.go_home && !self.cancelled() {
             self.env.mount.park();
         }
     }
@@ -234,15 +239,30 @@ fn stack_item(item: &Item, view: &Path, stack: &Path, stock: SocketAddr, hub: &A
     if !started {
         return false;
     }
-    // the opening steps (dark, focus) run on a thread of their own and hold this flag until the frames begin
-    let end = Instant::now() + STACK_START_LIMIT;
-    while hub.initialising.load(Ordering::SeqCst) && Instant::now() < end {
-        if hub.plan_cancels.load(Ordering::SeqCst) != cancels {
+    wait_for_start(hub, cancels, STACK_START_LIMIT, Duration::from_millis(200), &|| {
+        call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true)
+    })
+}
+
+/// The opening steps (dark, focus) run on a thread of their own and hold `initialising` until the frames begin. If the plan is stopped or
+/// they take too long, they are told to give up (the stop counter they watch), so no stack starts later with no plan behind it.
+fn wait_for_start(hub: &Hub, cancels: u64, limit: Duration, step: Duration, stacking: &dyn Fn() -> bool) -> bool {
+    let end = Instant::now() + limit;
+    while hub.initialising.load(Ordering::SeqCst) {
+        if hub.plan_cancels.load(Ordering::SeqCst) != cancels || Instant::now() >= end {
+            hub.view_stopped();
             return false;
         }
-        std::thread::sleep(Duration::from_millis(200));
+        std::thread::sleep(step);
     }
-    call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true)
+    stacking()
+}
+
+/// `date +%z` text (`+0100`, `-0530`) as seconds east of UTC.
+fn parse_offset(text: &str) -> Option<i64> {
+    let (sign, digits) = text.split_at_checked(1).filter(|(s, d)| matches!(*s, "+" | "-") && d.len() == 4)?;
+    let secs = digits[..2].parse::<i64>().ok()? * 3600 + digits[2..].parse::<i64>().ok()? * 60;
+    Some(if sign == "-" { -secs } else { secs })
 }
 
 /// Seconds into the local day and unix seconds. The offset from UTC comes from `date`, asked at most once a minute.
@@ -252,16 +272,12 @@ fn local_clock() -> (u64, f64) {
     let mut cached = OFFSET.lock().unwrap_or_else(|e| e.into_inner());
     if cached.is_none_or(|(at, _)| at.elapsed() > Duration::from_secs(60)) {
         let text = std::process::Command::new("date").arg("+%z").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned());
-        let offset = text.filter(|t| t.len() == 5).and_then(|t| {
-            let (sign, digits) = t.split_at(1);
-            let secs = digits[..2].parse::<i64>().ok()? * 3600 + digits[2..].parse::<i64>().ok()? * 60;
-            Some(if sign == "-" { -secs } else { secs })
-        });
+        let offset = text.as_deref().and_then(parse_offset);
         // shortcut: UTC when `date` cannot say; a plan then runs on the wrong clock, so the unit's zone must be set
         *cached = Some((Instant::now(), offset.unwrap_or(0)));
     }
     let offset = cached.map_or(0, |c| c.1);
-    ((unix as i64 + offset).rem_euclid(DAY as i64) as u64, unix)
+    ((unix as i64 + offset).rem_euclid(86_400) as u64, unix)
 }
 
 /// The site, latitude and longitude east, from the guider's file. Read when asked and never kept or logged.
@@ -278,7 +294,14 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
         view: view.to_path_buf(),
         stack: stack.to_path_buf(),
         mount,
-        clock: Arc::new(local_clock),
+        // seconds since local midnight of the day the plan started, so a window after midnight is ahead of one before it
+        clock: {
+            let (start, unix0) = local_clock();
+            Arc::new(move || {
+                let unix = crate::goto::unix_now();
+                (start + (unix - unix0).max(0.0) as u64, unix)
+            })
+        },
         site: Arc::new(guider_site),
         start_stack: Arc::new(move |item: &Item| stack_item(item, &v, &s, stock, &h)),
         pause: Duration::from_millis(500),
@@ -316,21 +339,27 @@ pub(crate) fn begin(request: &Value, env: Env, hub: &Arc<Hub>) -> Option<Vec<Str
         Ok(p) => p,
         Err(code) => return reply(json!({"code": code, "error": "fail to operate"})),
     };
-    hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
-    let end = Instant::now() + REPLACE_LIMIT;
-    while hub.plan_running.load(Ordering::SeqCst) && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    if hub.plan_running.swap(true, Ordering::SeqCst) {
-        return reply(json!({"code": 203, "error": "equipment is busy"}));
-    }
-    let runner = Runner { env, plan, hub: hub.clone(), cancels: hub.plan_cancels.load(Ordering::SeqCst), began: Instant::now() };
+    // a plan already running is told to end, and this one begins when it has: the app is answered now, not when the old one lets go
+    let cancels = hub.plan_cancels.fetch_add(1, Ordering::SeqCst) + 1;
+    let hub = hub.clone();
     let work = move || {
+        let end = Instant::now() + REPLACE_LIMIT;
+        while hub.plan_running.swap(true, Ordering::SeqCst) {
+            // a stop, or a newer plan, took over while this one waited: it never starts
+            if hub.plan_cancels.load(Ordering::SeqCst) != cancels || Instant::now() >= end {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if hub.plan_cancels.load(Ordering::SeqCst) != cancels {
+            hub.plan_running.store(false, Ordering::SeqCst);
+            return;
+        }
+        let runner = Runner { env, plan, hub: hub.clone(), cancels, began: Instant::now() };
         runner.run();
-        runner.hub.plan_running.store(false, Ordering::SeqCst);
+        hub.plan_running.store(false, Ordering::SeqCst);
     };
     if std::thread::Builder::new().name("front-plan".into()).spawn(work).is_err() {
-        hub.plan_running.store(false, Ordering::SeqCst);
         return reply(json!({"code": 207, "error": "fail to operate"}));
     }
     reply(json!({"code": 0, "result": 0}))

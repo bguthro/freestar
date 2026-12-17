@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use super::*;
+use crate::events::Hub;
 use crate::goto::tests::{far, rig, Rig, World};
 use serde_json::json;
 use std::sync::Mutex;
@@ -52,10 +53,20 @@ fn a_window_waits_opens_and_passes() {
 
 #[test]
 fn a_window_past_midnight_is_open_after_it() {
-    assert_eq!(win(1380, 120, 30 * 60), Window::Open(1800));
-    // start values of 1440 and over mean the next day: 1500 is 01:00
-    assert_eq!(win(1500, 60, 3600 + 600), Window::Open(3000));
-    assert_eq!(win(1500, 60, 600), Window::Waiting(3000));
+    const DAY: u64 = 86_400;
+    // seconds count from the midnight of the day the plan started, so the next day is 86400 and over
+    assert_eq!(win(1380, 120, DAY + 30 * 60), Window::Open(1800));
+    // start values of 1440 and over mean the next day: 1500 is 01:00 tomorrow, and reached at 22:00 tonight it is still ahead
+    assert_eq!(win(1500, 60, DAY + 3600 + 600), Window::Open(3000));
+    assert_eq!(win(1500, 60, DAY + 600), Window::Waiting(3000));
+    assert_eq!(win(1500, 60, 22 * 3600), Window::Waiting(3 * 3600));
+}
+
+#[test]
+fn the_unit_offset_from_utc_is_read_from_date() {
+    assert_eq!(parse_offset("+0100"), Some(3600));
+    assert_eq!(parse_offset("-0530"), Some(-19_800));
+    assert_eq!(parse_offset("bad"), None);
 }
 
 // ---- the runner ----
@@ -111,7 +122,13 @@ impl PRig {
         let mut params = plan(list);
         params["viewplan_gohome"] = json!(home);
         let request = json!({"id": 5, "method": "set_view_plan", "params": params});
-        serde_json::from_str(&begin(&request, self.env(), &self.r.hub).unwrap()[0]).unwrap()
+        let reply: Value = serde_json::from_str(&begin(&request, self.env(), &self.r.hub).unwrap()[0]).unwrap();
+        // the runner takes over from a plan it replaces on its own thread
+        let t = Instant::now();
+        while reply["code"] == 0 && !self.r.hub.plan_running.load(Ordering::SeqCst) && t.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        reply
     }
 
     fn set_clock(&self, secs: u64) {
@@ -378,5 +395,95 @@ fn the_app_cannot_take_the_camera_from_a_running_plan() {
     assert!(refused[0].contains("203"), "{refused:?}");
     assert!(crate::goto::busy(&p.r.hub, &ask, &[]).is_none(), "a request that takes no camera is let through");
     stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
+}
+
+#[test]
+fn a_plan_stops_stacking_when_the_sun_comes_up() {
+    let p = prig(World::solving(&[Some(0.0)]), "dawn", EIGHT_PM);
+    p.start(vec![tonight("A", false)], true);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    // the window is still open; the Sun is not
+    *p.site.lock().unwrap() = Some(site(false));
+    p.ended();
+    assert_eq!(p.r.world.count("iscope_stop_stack"), 1);
+    assert_eq!(&p.events()[2..], [ev("Target", "complete", 0), ev("ViewPlan", "complete", 0)]);
+}
+
+/// Tells the hub to stop the plan at the moment the plan says it is complete.
+struct StopOnComplete(Arc<Hub>);
+impl crate::events::Listener for StopOnComplete {
+    fn deliver(&self, line: &str) -> bool {
+        if line.contains("\"ViewPlan\"") && line.contains("\"complete\"") {
+            self.0.plan_cancels.fetch_add(1, Ordering::SeqCst);
+        }
+        true
+    }
+}
+
+#[test]
+fn a_late_stop_does_not_park() {
+    // told to stop after the last check and before the park: the arm stays where it is
+    let p = prig(World::solving(&[Some(0.0)]), "late", EIGHT_PM + 7200);
+    let stopper = Arc::new(StopOnComplete(p.r.hub.clone()));
+    let weak: std::sync::Weak<StopOnComplete> = Arc::downgrade(&stopper);
+    p.r.hub.add(weak);
+    let mut old = tonight("Old", false);
+    old["start_min"] = json!(1020);
+    p.start(vec![old], true);
+    p.ended();
+    assert!(p.events().contains(&ev("ViewPlan", "complete", 0)));
+    assert_eq!(p.r.world.count("scope_park"), 0);
+}
+
+#[test]
+fn the_opening_steps_of_a_stack_give_up_when_the_plan_is_stopped_or_they_run_too_long() {
+    let hub = Arc::new(Hub::default());
+    // stopped: the sequence is told to give up through the stop counter it watches, so it cannot start a stack later
+    hub.initialising.store(true, Ordering::SeqCst);
+    let cancels = hub.plan_cancels.load(Ordering::SeqCst);
+    hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
+    let before = hub.stops();
+    assert!(!wait_for_start(&hub, cancels, Duration::from_secs(5), Duration::from_millis(5), &|| true));
+    assert_eq!(hub.stops(), before + 1);
+    // too long
+    let before = hub.stops();
+    let cancels = hub.plan_cancels.load(Ordering::SeqCst);
+    assert!(!wait_for_start(&hub, cancels, Duration::from_millis(30), Duration::from_millis(5), &|| true));
+    assert_eq!(hub.stops(), before + 1);
+    // done in time: nothing is stopped
+    hub.initialising.store(false, Ordering::SeqCst);
+    let before = hub.stops();
+    assert!(wait_for_start(&hub, cancels, Duration::from_secs(1), Duration::from_millis(5), &|| true));
+    assert_eq!(hub.stops(), before);
+}
+
+#[test]
+fn a_replacement_does_not_hold_up_the_app_and_a_stop_during_it_wins() {
+    let world = World::solving(&[Some(0.0)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let p = prig(world, "replace-slow", EIGHT_PM);
+    p.start(vec![tonight("A", false)], false);
+    p.r.until_slewing();
+    // the old plan is mid-slew and takes a while to end: the app is still answered at once
+    let t = Instant::now();
+    assert_eq!(p.start(vec![tonight("B", false)], false)["code"], 0);
+    assert!(t.elapsed() < Duration::from_secs(3), "the replacement waited for the old plan");
+    // a stop that arrives before the new plan has begun ends it before it starts
+    stop(&json!({"id": 3, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(p.stacked.lock().unwrap().is_empty(), "a stopped replacement ran");
+}
+
+#[test]
+fn the_app_cannot_start_a_view_with_a_target_while_a_plan_runs() {
+    let p = prig(World::solving(&[Some(0.0)]), "busy-view", EIGHT_PM - 600);
+    p.start(vec![tonight("A", false)], false);
+    let go = vec![(p.r.view.clone(), json!({"id": 3, "method": "iscope_start_view", "params": {"target_ra_dec": [5.0, 10.0]}}))];
+    assert!(crate::goto::busy(&p.r.hub, &go, &[]).unwrap()[0].contains("203"));
+    let plain = vec![(p.r.view.clone(), json!({"id": 4, "method": "iscope_start_view", "params": {"mode": "star"}}))];
+    assert!(crate::goto::busy(&p.r.hub, &plain, &[]).is_none(), "a view start with no target is let through");
+    stop(&json!({"id": 5, "method": "clear_view_plan"}), &p.r.hub);
     p.ended();
 }
