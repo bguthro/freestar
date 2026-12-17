@@ -8,8 +8,54 @@ use std::os::unix::net::UnixStream;
 type Script = Arc<Mutex<HashMap<String, String>>>;
 type Log = Arc<Mutex<Vec<String>>>;
 
+/// Holds the write of a rate command (`:Rv..`) until opened, or fails it, so a test can look at the drive mid-send.
+#[derive(Default)]
+struct Gate {
+    state: Mutex<(bool, bool, bool)>, // (open, a write is waiting, writes fail)
+    changed: std::sync::Condvar,
+}
+
+impl Gate {
+    fn waiting(&self) {
+        let mut s = self.state.lock().unwrap();
+        while !s.1 {
+            s = self.changed.wait(s).unwrap();
+        }
+    }
+    fn open(&self) {
+        self.state.lock().unwrap().0 = true;
+        self.changed.notify_all();
+    }
+}
+
+struct Gated(StreamSerial, Arc<Gate>);
+
+impl crate::mount::Serial for Gated {
+    fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        if bytes.starts_with(b":Rv") {
+            let mut s = self.1.state.lock().unwrap();
+            s.1 = true;
+            self.1.changed.notify_all();
+            while !s.0 {
+                s = self.1.changed.wait(s).unwrap();
+            }
+            if s.2 {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+        }
+        self.0.write_all(bytes)
+    }
+    fn read_some(&mut self, buf: &mut [u8], timeout: Duration) -> std::io::Result<usize> {
+        self.0.read_some(buf, timeout)
+    }
+}
+
 /// A scripted mount whose answers can change while a test runs (the pointing moves near the Sun, below the horizon).
 fn fake(pairs: &[(&str, &str)]) -> (Arc<Mount>, Script, Log) {
+    fake_gated(pairs, None)
+}
+
+fn fake_gated(pairs: &[(&str, &str)], gate: Option<Arc<Gate>>) -> (Arc<Mount>, Script, Log) {
     let (a, mut b) = UnixStream::pair().unwrap();
     let script: Script = Arc::new(Mutex::new(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()));
     let log: Log = Arc::new(Mutex::new(Vec::new()));
@@ -32,7 +78,11 @@ fn fake(pairs: &[(&str, &str)]) -> (Arc<Mount>, Script, Log) {
             }
         }
     });
-    (Arc::new(Mount::new(Some(Box::new(StreamSerial(a)))).with_timeout(Duration::from_millis(150))), script, log)
+    let link: Box<dyn crate::mount::Serial> = match gate {
+        Some(g) => Box::new(Gated(StreamSerial(a), g)),
+        None => Box::new(StreamSerial(a)),
+    };
+    (Arc::new(Mount::new(Some(link)).with_timeout(Duration::from_millis(150))), script, log)
 }
 
 /// Pointing far from the Sun (the test clock stands in December) and above the horizon.
@@ -62,6 +112,38 @@ fn settle() {
 }
 
 const X300: f64 = 300.0 * SIDEREAL_DEG_S;
+
+#[test]
+fn a_rate_counts_as_running_while_its_commands_are_being_sent() {
+    // a goto that starts in the gap between the "nothing else is moving" check and the end of the send would pass its own
+    // check, and the re-sends would then fight it
+    let gate = Arc::new(Gate::default());
+    let (m, _, _) = fake_gated(SKY, Some(gate.clone()));
+    let d = Drive::with_timing(m, Box::new(|| DEC_2026), Duration::from_millis(40), RENEW);
+    let sender = d.clone();
+    let t = std::thread::spawn(move || sender.set_rate(1, 0, X300));
+    gate.waiting();
+    assert!(d.active(), "mid-send the rate was not yet counted, so a goto would have been let through");
+    gate.open();
+    t.join().unwrap().unwrap();
+    d.forget();
+}
+
+#[test]
+fn a_rate_whose_send_fails_is_not_left_running() {
+    let gate = Arc::new(Gate::default());
+    gate.state.lock().unwrap().2 = true;
+    let (m, _, _) = fake_gated(SKY, Some(gate.clone()));
+    let d = Drive::with_timing(m, Box::new(|| DEC_2026), Duration::from_millis(40), RENEW);
+    let sender = d.clone();
+    let t = std::thread::spawn(move || sender.set_rate(1, 0, X300));
+    gate.waiting();
+    gate.open();
+    assert!(t.join().unwrap().is_err());
+    assert!(!d.active(), "a rate the mount never took is not running");
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!d.active());
+}
 
 #[test]
 fn the_rate_range_is_1x_to_400x_sidereal_on_both_axes() {

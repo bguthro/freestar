@@ -113,14 +113,7 @@ impl Drive {
         if rate != 0.0 && (rate.abs() < lo * 0.999_999 || rate.abs() > hi * 1.000_001) {
             return Err((204, "out of limit".into()));
         }
-        let old = {
-            let s = self.lock();
-            if s.owner.is_some_and(|o| o != conn) && (s.rate[0] != 0.0 || s.rate[1] != 0.0) {
-                return Err((207, "axis rates are held by another connection".into()));
-            }
-            s.rate
-        };
-        let mut new = old;
+        let mut new = self.lock().rate;
         new[axis] = rate;
         let moving = new[0] != 0.0 || new[1] != 0.0;
         if moving {
@@ -128,12 +121,33 @@ impl Drive {
                 return Err(if why == "below horizon" { (270, why.into()) } else { (207, why.into()) });
             }
         }
-        self.send(new, old)?;
+        // the rate counts as running from here, before the commands go out: `active()` is what a goto, a park or a move asks, and a
+        // goto that began while the commands were being sent would otherwise be let through and then fought by the re-sends
+        let (old, before, moving) = {
+            let mut s = self.lock();
+            if s.owner.is_some_and(|o| o != conn) && (s.rate[0] != 0.0 || s.rate[1] != 0.0) {
+                return Err((207, "axis rates are held by another connection".into()));
+            }
+            let before = (s.owner, s.renewed, s.stopped);
+            let old = s.rate;
+            new[1 - axis] = old[1 - axis];
+            let moving = new[0] != 0.0 || new[1] != 0.0;
+            s.rate = new;
+            s.stopped = None;
+            s.owner = if moving { Some(conn) } else { None };
+            s.renewed = if moving { Some(Instant::now()) } else { None };
+            (old, before, moving)
+        };
+        if let Err(e) = self.send(new, old) {
+            // the mount did not take it: put back what was in force (a rate that came from an abort in the meantime stays gone)
+            let mut s = self.lock();
+            if s.rate == new {
+                s.rate = old;
+                (s.owner, s.renewed, s.stopped) = before;
+            }
+            return Err(e);
+        }
         let mut s = self.lock();
-        s.rate = new;
-        s.stopped = None;
-        s.owner = if moving { Some(conn) } else { None };
-        s.renewed = if moving { Some(Instant::now()) } else { None };
         if moving && !s.thread {
             s.thread = true;
             drop(s);
