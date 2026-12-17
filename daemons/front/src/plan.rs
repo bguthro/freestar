@@ -22,6 +22,8 @@ pub(crate) struct Item {
     pub(crate) lp: bool,
     pub(crate) skip: bool,
     pub(crate) tele: bool,
+    /// Stack for no longer than this, if the app set a time; else the window rules.
+    pub(crate) stack_cap: Option<Duration>,
     /// What the goto is asked with, in the shape of a view start.
     pub(crate) params: Value,
 }
@@ -50,6 +52,7 @@ pub(crate) fn parse(params: &Value) -> Result<Plan, i64> {
                 exposure_ms,
                 lp,
                 skip: i["skip"] == true,
+                stack_cap: i["stack_total_sec"].as_u64().filter(|s| *s > 0).map(Duration::from_secs),
                 tele: i["camera_mode"].as_str().is_none_or(|m| m == "tele"),
             })
         })
@@ -206,7 +209,8 @@ impl Runner {
                 continue;
             }
             // the window may run into dawn: what was stacked is kept, and the item ends there
-            while matches!(window(item, (self.env.clock)().0), Window::Open(_)) && self.dark() {
+            let stacking_since = Instant::now();
+            while matches!(window(item, (self.env.clock)().0), Window::Open(_)) && self.dark() && item.stack_cap.is_none_or(|cap| stacking_since.elapsed() < cap) {
                 if self.cancelled() {
                     return self.cancel(Some(began), true);
                 }

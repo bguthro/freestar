@@ -487,3 +487,20 @@ fn the_app_cannot_start_a_view_with_a_target_while_a_plan_runs() {
     stop(&json!({"id": 5, "method": "clear_view_plan"}), &p.r.hub);
     p.ended();
 }
+
+#[test]
+fn an_item_with_a_stacking_time_ends_when_it_is_reached_though_its_window_is_open() {
+    let p = prig(World::solving(&[Some(0.0)]), "cap", EIGHT_PM);
+    let mut capped = tonight("A", false);
+    capped["stack_total_sec"] = json!(1);
+    p.start(vec![capped, tonight("B", false)], false);
+    p.until("the first stack", |p| !p.stacked.lock().unwrap().is_empty());
+    let began = Instant::now();
+    // the window stays open (the clock does not move): only the cap ends the first item and lets the second begin
+    p.until("the second stack", |p| p.stacked.lock().unwrap().len() == 2);
+    assert!(began.elapsed() >= Duration::from_millis(900), "ended early: {:?}", began.elapsed());
+    assert_eq!(p.r.world.count("iscope_stop_stack"), 1);
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+    assert_eq!(p.events()[..4], [ev("ViewPlan", "working", 0), ev("Target", "working", 0), ev("Target", "complete", 0), ev("Target", "working", 0)]);
+}
