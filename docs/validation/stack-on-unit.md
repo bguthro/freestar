@@ -195,3 +195,29 @@ Background removed from both. Results on isolated stars (no neighbour within 13 
 - **Not decided:** whether to match it. Faint-star signal-to-noise is already at stock's (0.92 on mid stars), so this is a look, not depth: our
   stars would look softer next to stock's in the app. A deconvolution step is a design question (kernel, noise amplification, a
   switch to turn it off); it goes to the owner, with the measurements above, before any code. Data and scripts were scratch, not committed.
+
+## The sharpening step, checked on the unit (2026-12-17)
+
+`freestar-stack` cross-built for the unit and run there on the same 40 Double Cluster frames (hint at the cluster, `--no-gradient`), once with
+`--no-sharpen` and once with the step. Star width is the median half-flux diameter of isolated stars at the same positions (px):
+
+| | luma | red | green | blue |
+|---|---|---|---|---|
+| ours without the step | 3.82 | 4.10 | 3.56 | 4.13 |
+| ours with it (luminance, sigma 1.2 px, 7 iterations) | **2.67** | 2.76 | 2.68 | 2.66 |
+| stock | 2.63 | 3.12 | 2.66 | 3.20 |
+
+Cost on the unit: about 6 to 8 s on top of the stack's own 75 s. Registration, rejection and counts are unchanged.
+
+Three things the first tries got wrong, kept here so they are not repeated:
+- **A clip at the background flattened it.** The first version worked on `(v - background).max(0)`; the background's spread fell from about 6
+  to 0 and half the background became a flat floor. The host spike had called that "lower noise". It now works on the signal plus a pedestal of 5
+  background spreads, and a test pins that the background's spread is kept (it rises by about 1.5 times, as deconvolution does: stock's own
+  background spread is 5.4 against ours at 5.9 before and 8.9 after, per pixel, so ours is a little grainier than stock's).
+- **Sharpening each plane alone gave bright stars magenta cores and blue rims** (red and blue stars are wider after a bilinear debayer, so
+  they gained more). The luminance is deconvolved and the same change is added to all three planes; cores are white again and an orange star stays orange.
+- **`freestar-stack` sharpened twice** (it runs through the live stack's finish, which sharpens) and `--no-sharpen` skipped only the second
+  pass. The switch is on `LiveStack` now, and a test pins that it works.
+
+What is left against stock: stock's peaks are still 1.8 to 2 times ours at the same flux, and above flux 5000 its flux is 1.3 times ours (the
+bright-star lift); our faint stars look a little weaker next to stock's in the side-by-side (our picture is also resampled for that view).
