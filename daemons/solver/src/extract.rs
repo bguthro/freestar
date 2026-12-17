@@ -145,6 +145,16 @@ mod tests {
     }
 
     #[test]
+    fn the_cap_keeps_the_brightest_stars() {
+        let plane = synthetic_plane();
+        let all = extract_stars(&plane, 100);
+        assert!(all.len() > 3, "the synthetic plane needs more than three stars");
+        let capped = extract_stars(&plane, 3);
+        let fluxes = |s: &[Star]| s.iter().map(|s| s.flux).collect::<Vec<_>>();
+        assert_eq!(fluxes(&capped), fluxes(&all[..3]), "the three kept are the three brightest, in order");
+    }
+
+    #[test]
     fn blank_plane_has_no_stars() {
         let plane = Array2::<f32>::from_elem((540, 960), 100.0);
         assert!(extract_stars(&plane, 10).is_empty());

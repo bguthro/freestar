@@ -901,13 +901,20 @@ mod tests {
         assert!(units.recv_timeout(std::time::Duration::from_secs(4)).is_ok(), "no stream");
         photo::SAVE_DELAY_MS.store(1500, Ordering::SeqCst);
         svc.call("save_image", &json!({}), 2);
+        // The longest gap between pictures in the next 1.2 s: held up by the photo it would be about 1.5 s, and a busy machine only
+        // thins the pictures (counting them failed under load).
         let t = std::time::Instant::now();
-        let mut n = 0;
-        while t.elapsed() < std::time::Duration::from_millis(1000) {
-            n += usize::from(units.recv_timeout(std::time::Duration::from_millis(100)).is_ok());
+        let mut last = t;
+        let mut longest = std::time::Duration::ZERO;
+        while t.elapsed() < std::time::Duration::from_millis(1200) {
+            if units.recv_timeout(std::time::Duration::from_millis(100)).is_ok() {
+                longest = longest.max(last.elapsed());
+                last = std::time::Instant::now();
+            }
         }
+        longest = longest.max(last.elapsed());
         photo::SAVE_DELAY_MS.store(0, Ordering::SeqCst);
-        assert!(n >= 5, "{n} pictures in the second after the request: the photo held the stream up");
+        assert!(longest < std::time::Duration::from_millis(1000), "{longest:?} without a picture after the request: the photo held the stream up");
         let done = until(&svc, |e| e["Event"] == "SaveImage" && e["state"] == "complete");
         assert!(done.last().unwrap()["fullname"].is_string());
         svc.shutdown();
@@ -1316,7 +1323,13 @@ mod tests {
             assert!(t.elapsed().as_secs() < 20, "the view never failed");
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        let ev = svc.call("poll_events", &json!({}), 3)["result"].clone();
+        // the state flips a moment before the events are queued: wait for them (a loaded machine showed the gap)
+        let mut ev = json!([]);
+        while ev.as_array().unwrap().is_empty() {
+            assert!(t.elapsed().as_secs() < 20, "the view failed but sent no event");
+            ev = svc.call("poll_events", &json!({}), 3)["result"].clone();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         assert_eq!(ev.as_array().unwrap().iter().map(|e| e["state"].clone()).collect::<Vec<_>>(), vec![json!("fail"), json!("fail")]);
         assert_eq!(svc.call("poll_events", &json!({}), 4)["result"], json!([]));
         assert_eq!(svc.call("iscope_start_view", &json!({}), 5)["code"], 0, "a failed view can be started again");

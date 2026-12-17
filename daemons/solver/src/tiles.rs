@@ -34,10 +34,14 @@ pub struct Tile {
     pub file: String,
 }
 
+/// Why the tile index could not be used.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TileError {
+    /// The index file could not be read; carries the system's message.
     Io(String),
+    /// The file was read but is not a valid index; carries what was wrong.
     Parse(String),
+    /// A valid index of a version this build does not read; carries the version found.
     UnsupportedVersion(u64),
 }
 

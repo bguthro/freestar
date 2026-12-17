@@ -309,6 +309,14 @@ mod tests {
     }
 
     #[test]
+    fn with_bzero_0_a_negative_stored_value_reads_as_0() {
+        let mut cards = base_cards("16", 3, 1);
+        cards.push(card("BZERO", "0"));
+        let frame = read("bzero0.fit", &cards, &[-5, 0, 7]).unwrap();
+        assert_eq!(frame.pixels, vec![0, 0, 7]);
+    }
+
+    #[test]
     fn header_never_holds_site_keys() {
         let mut cards = base_cards("16", 2, 1);
         cards.extend([card("BZERO", "32768"), card("SITELAT", "12.3456"), card("SITELONG", "65.4321")]);

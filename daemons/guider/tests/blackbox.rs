@@ -43,6 +43,26 @@ impl Daemon {
         r.read_line(&mut out).unwrap();
         out
     }
+    /// `ask`, tried again for up to `within` while the daemon refuses or resets: just after a flood of connections its slots may still be
+    /// held by the last ones until the idle limit (15 s) closes them, which is a refusal, not a crash.
+    fn ask_eventually(&self, port: u16, line: &str, within: Duration) -> String {
+        let end = Instant::now() + within;
+        loop {
+            let attempt = (|| -> std::io::Result<String> {
+                let mut s = TcpStream::connect(("127.0.0.1", port))?;
+                s.set_read_timeout(Some(Duration::from_secs(3)))?;
+                s.write_all(line.as_bytes())?;
+                let mut out = String::new();
+                BufReader::new(s).read_line(&mut out)?;
+                Ok(out)
+            })();
+            match attempt {
+                Ok(out) if !out.is_empty() => return out,
+                _ if Instant::now() >= end => return String::new(),
+                _ => std::thread::sleep(Duration::from_millis(100)),
+            }
+        }
+    }
     fn stop(&mut self) -> String {
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -112,7 +132,7 @@ fn fuzzing_every_listener_never_panics_a_thread_and_the_daemon_still_answers() {
     for h in handles {
         h.join().unwrap();
     }
-    let r = d.ask(d.json, "{\"method\":\"test_connection\",\"id\":7}\n");
+    let r = d.ask_eventually(d.json, "{\"method\":\"test_connection\",\"id\":7}\n", Duration::from_secs(25));
     assert!(r.contains("\"id\":7"), "still answering after the fuzz: {r}");
     let err = d.stop();
     assert!(!err.contains("panicked"), "a thread panicked:\n{err}");
