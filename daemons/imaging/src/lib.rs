@@ -15,6 +15,7 @@ pub mod live;
 pub mod metrics;
 pub mod pipeline;
 pub mod register;
+pub mod sharpen;
 pub mod stack;
 pub mod subframe;
 pub mod stackd;

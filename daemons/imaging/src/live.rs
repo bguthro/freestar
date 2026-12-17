@@ -6,6 +6,7 @@ use crate::debayer::{debayer, Method, Rgb};
 use crate::error::StackError;
 use crate::fits::Meta;
 use crate::register::{self, Pose};
+use crate::sharpen::sharpen;
 use crate::stack::{balance_background, Counts, Stacker};
 use freestar_solver::fits::Frame;
 
@@ -147,6 +148,8 @@ impl StackerCopy {
         if gradient {
             subtract_gradient(&mut image);
         }
+        // stock's stack is sharper than a plain mean of the same frames; this is what closes the gap
+        sharpen(&mut image);
         Some((image, meta, counts))
     }
 }
@@ -184,6 +187,20 @@ mod tests {
         assert!((img.planes[1][5] - 100.0).abs() < 1.0);
         assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
         assert_eq!((s.stacked(), s.snapshot(0.0, false).unwrap().1.stack_count), (4, 4));
+    }
+
+    #[test]
+    fn the_picture_is_sharper_than_the_plain_mean_of_the_frames() {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        let mut f = frame(100, 80);
+        for (x, y) in [(8, 6), (9, 6), (8, 7), (9, 7)] {
+            f.pixels[y * W + x] = 3000;
+        }
+        let raw = crate::debayer::bilinear_grbg(&f.pixels, W, H);
+        s.add(f, |_| Ok(pose())).unwrap();
+        let (img, _, _) = s.snapshot(0.0, false).unwrap();
+        let peak = |i: &Rgb| i.planes[1].iter().cloned().fold(f32::MIN, f32::max);
+        assert!(peak(&img) > peak(&raw) * 1.05, "{} against {}", peak(&img), peak(&raw));
     }
 
     #[test]
