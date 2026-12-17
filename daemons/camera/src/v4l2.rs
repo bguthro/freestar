@@ -291,7 +291,7 @@ impl Camera {
     /// Waits until the driver has a frame to take.
     fn wait_for_frame(&mut self) -> Result<(), CaptureError> {
         let mut pfd = libc::pollfd { fd: self.video, events: libc::POLLIN, revents: 0 };
-        let end = std::time::Instant::now() + Duration::from_millis(self.wait_ms as u64);
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(self.wait_ms as u64);
         loop {
             if INTERRUPTED.load(Ordering::SeqCst) || self.abort.as_ref().is_some_and(|a| a()) {
                 return Err(CaptureError::CaptureFailed);
