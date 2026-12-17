@@ -81,7 +81,13 @@ pub fn thumbnail(album: &Path, name: &str, picture: &Picture) -> Option<()> {
 }
 
 /// Saves the picture and its thumbnail; the name relative to the album.
+/// Makes a photo slow, for the test that the stream does not wait for one.
+#[cfg(test)]
+pub(crate) static SAVE_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 pub fn save(album: &Path, picture: &Picture, stamp: &str) -> Option<String> {
+    #[cfg(test)]
+    std::thread::sleep(std::time::Duration::from_millis(SAVE_DELAY_MS.load(std::sync::atomic::Ordering::SeqCst)));
     let bytes = jpeg(picture, (picture.width, picture.height))?;
     let name = free_name(album, PHOTO_DIR, stamp, "jpg")?;
     if disk(album).is_some_and(|d| d.0 < RESERVE + bytes.len() as u64) {

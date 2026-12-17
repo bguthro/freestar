@@ -567,7 +567,7 @@ impl Worker {
                 if let Some((exposure_us, _)) = scene.change {
                     self.view.lock().unwrap().set_exposure(exposure_us as f64 / 1000.0);
                 }
-                self.requests(&mut recording, &raw, levels, scene.white_balance, roi, &picture);
+                self.requests(scope, &mut recording, &raw, levels, scene.white_balance, roi, &picture);
                 let pts_ms = started.elapsed().as_millis() as u64;
                 if to_encoder.send((std::mem::take(&mut picture.i420), pts_ms)).is_err() {
                     self.failed();
@@ -601,7 +601,8 @@ impl Worker {
     }
 
     /// Takes the photo and starts or ends the recording that the app has asked for.
-    fn requests(&self, recording: &mut Option<Running>, raw: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), roi: u32, picture: &Picture) {
+    #[allow(clippy::too_many_arguments)]
+    fn requests<'scope, 'env>(&'env self, scope: &'scope std::thread::Scope<'scope, 'env>, recording: &mut Option<Running>, raw: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), roi: u32, picture: &Picture) {
         let Some(album) = &self.album else { return };
         // a writer that gave up is reported at once, so the app does not go on showing a recording
         if recording.as_ref().is_some_and(|r| r.0.ended()) {
@@ -613,16 +614,21 @@ impl Worker {
             (std::mem::take(&mut w.photo), w.record)
         };
         if photo_wanted {
-            let began = Instant::now();
-            // at the sensor's own size, which the stream may be under
-            let mut full = Picture::default();
-            develop_window(raw, levels, white_balance, window(roi), window(roi), &mut full);
-            let name = photo::save(album, &full, &photo::stamp());
-            let mut event = json!({"Event": "SaveImage", "state": if name.is_some() { "complete" } else { "fail" }, "lapse_ms": began.elapsed().as_millis() as u64, "route": []});
-            if let Some(name) = name {
-                event["fullname"] = json!(name);
-            }
-            self.pending.lock().unwrap().push(event);
+            // on a thread of its own: developing, encoding and writing a full-size picture took 0.73 s on the unit, and the stream
+            // stood still that long when the loop did it
+            let (raw, album) = (raw.clone(), album.clone());
+            scope.spawn(move || {
+                let began = Instant::now();
+                // at the sensor's own size, which the stream may be under
+                let mut full = Picture::default();
+                develop_window(&raw, levels, white_balance, window(roi), window(roi), &mut full);
+                let name = photo::save(&album, &full, &photo::stamp());
+                let mut event = json!({"Event": "SaveImage", "state": if name.is_some() { "complete" } else { "fail" }, "lapse_ms": began.elapsed().as_millis() as u64, "route": []});
+                if let Some(name) = name {
+                    event["fullname"] = json!(name);
+                }
+                self.pending.lock().unwrap().push(event);
+            });
         }
         if record_wanted && recording.is_none() {
             match photo::free_name(album, photo::VIDEO_DIR, &photo::stamp(), "mp4") {
@@ -880,6 +886,30 @@ mod tests {
         let name = done.last().unwrap()["fullname"].as_str().unwrap().to_string();
         assert!(name.starts_with("MyWorks/Scenery_photo/") && name.ends_with("-Scenery.jpg"), "{name}");
         assert_eq!(jpeg_size(&a.join(&name)), (1080, 1920), "the sensor's size, not the stream's");
+        svc.shutdown();
+        let _ = std::fs::remove_dir_all(a);
+    }
+
+    #[test]
+    fn a_slow_photo_does_not_hold_up_the_stream() {
+        // on the unit a photo took 0.73 s of the stream loop (develop, encode, write): the picture stood still that long
+        let a = album("slowphoto");
+        let video = Arc::new(VideoHub::default());
+        let svc = ViewService::new(Arc::new(Hub::default()), fake_open(), video.clone(), encoders()).with_album(a.clone());
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        let units = video.subscribe();
+        assert!(units.recv_timeout(std::time::Duration::from_secs(4)).is_ok(), "no stream");
+        photo::SAVE_DELAY_MS.store(1500, Ordering::SeqCst);
+        svc.call("save_image", &json!({}), 2);
+        let t = std::time::Instant::now();
+        let mut n = 0;
+        while t.elapsed() < std::time::Duration::from_millis(1000) {
+            n += usize::from(units.recv_timeout(std::time::Duration::from_millis(100)).is_ok());
+        }
+        photo::SAVE_DELAY_MS.store(0, Ordering::SeqCst);
+        assert!(n >= 5, "{n} pictures in the second after the request: the photo held the stream up");
+        let done = until(&svc, |e| e["Event"] == "SaveImage" && e["state"] == "complete");
+        assert!(done.last().unwrap()["fullname"].is_string());
         svc.shutdown();
         let _ = std::fs::remove_dir_all(a);
     }
