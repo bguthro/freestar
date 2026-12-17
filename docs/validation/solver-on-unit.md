@@ -63,3 +63,20 @@ Release `0.3.1-242-g2639606` (deployed 2026-12-11, self-confirmed, adds `hint_se
 
 Night test 2 keeps open: single frames in a dense Milky Way field, 2 s frames, and seeded versus blind timing. A whole-sky tile budget is
 deferred (`docs/research/deferred.md`).
+
+## Solving without a tile: stock's astrometry.net, release 0.3.1-552 (2026-12-17)
+
+A frame with no star tile for its sky is solved by `solve-field` from stock's root, read in place at `/run/freestar/stock-world`
+(index files `4107` to `4112`, 334 MB, already on the unit; nothing copied). Freestar's own extractor finds the stars and hands
+them over as a star table; the answer is read from `solve-field`'s output.
+
+Proof on the unit: ten saved sub-frames (every 60th of `MyWorks`) were solved with `freestar-solve --astrometry` against a tile
+index that does not cover them, and compared with the tile solve of the same frame. Results hold only separations and times.
+
+| Result | Count | Detail |
+|---|---|---|
+| Solved by astrometry.net | 8 | within 0.5 to 1.4 arcsec of the tile solve; 8.2 to 8.4 s each (15 s for the first, index cold) |
+| Not solvable by either | 2 | `bad_fits` and `no_hint` frames, which fail before any solver |
+
+No scratch files were left in stock's `/tmp`. Not yet seen: the same through the stack daemon during a goto (host-tested with a
+fake `solve-field`) and under a clear sky.
