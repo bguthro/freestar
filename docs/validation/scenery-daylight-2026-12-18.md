@@ -59,3 +59,9 @@ Ours sent [360, 640], the middle of the 720 x 1280 stream, which the app takes t
 and in the Moon sequence's `AutoFocus fail` (the front sent the same wrong value; its stock original is unknown, so it now uses the zoom-0 middle). A star view's own focus events are stock's,
 relayed unchanged; ours sends none there.
 Stock's focus sweep also sends `FocuserMove` events (a move of 40 steps about every 0.4 s) and an `AutoFocus working` per point with `result {x_scale, y_scale, points, status_flag}`; ours is built and host-tested to send the same shape; compare the two on the unit once the fix is installed.
+
+## Release 606 on the unit (focus centre)
+
+Installed (current 606, previous 604); the arm was parked first and reopened to the horizon. Our autofocus in the scenery view sent `AutoFocus working` and `complete` both with `center_xy` [540, 960]
+(11 working events with `result {points, status_flag, x_scale, y_scale}`, 10 points). One difference from stock remains: stock also sends a `FocuserMove` (`working`, then `complete`, `route` View and AutoFocus)
+for each step of the sweep; ours sends none. Whether the app needs them is unknown (it draws the box from `AutoFocus`). The owner is to look at the box in the app: middle of the picture, red while it works, white when done.
