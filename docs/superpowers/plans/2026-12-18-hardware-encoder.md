@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - No ZWO binary or library, at build or at run time (nothing from `/run/freestar/stock-p6`). No MPP source, build output or captured frames committed; only `os/mpp/pin.env`, scripts and the shim.
-- Nothing under `mpp/codec/dec/` is compiled or shipped: the 12 files the DMCA notice names are all there. H.264 encoding only.
+- Nothing under `mpp/codec/dec/` except `dec/common` (the shared helper, not named in the notice, linked by the codec core) is compiled or shipped: the 12 files the DMCA notice names are all there. H.264 encoding only.
 - If the pinned MPP cannot be fetched or built, the image still builds and viewd runs on x264 as today.
 - `os/build.sh`: no apostrophes in comments. Release from a clean tree, `out/p3i/zImage`, built in the background; standing approval covers park, install and reopen to the horizon.
 - Rust: `cargo test` and `cargo clippy --all-targets -- -D warnings` clean in `daemons/camera` (the Mac build has no `mpp` feature); Python: `uv run pytest` in `tools/`.
@@ -22,7 +22,7 @@
 ## Review Focus
 
 - MPP opens but the DRM buffer allocator fails on this 4.19 kernel: the spike must say so and stop (Task 3 gate), not fall through to a guess.
-- A decoder object slips into the build: Task 1's check fails the build on any object path under `codec/dec/`.
+- A decoder object slips into the build: Task 1's check fails the build on any object path under `codec/dec/` other than `dec/common/`.
 - The hardware encoder fails mid-stream (device busy, packet error): viewd must end the view cleanly with the existing encoder-failure path, not hang the stream.
 - The first picture after a (re)start: it must be a key picture with SPS and PPS, or a late-joining app cannot play it.
 - Stream size changes at zoom: zoom crops stay at stock's sizes (536 x 960, 264 x 480); only zoom 0 grows.
@@ -39,7 +39,7 @@
 **Interfaces:**
 - Produces: `/opt/mpp-armhf/{include/rockchip/*.h,lib/librockchip_mpp.so*}` in the build image, `/opt/mpp-armhf/objects.txt` (every compiled object path), and `os/mpp/check-objects.sh FILE` exiting non-zero if any line contains `codec/dec/`.
 
-- [ ] **Step 1: Write the failing test** `tools/tests/test_mpp_build.py`: `check-objects.sh` passes on a list of `mpp/codec/enc/h264/h264e_api.c.o` style paths and fails (non-zero, message names the path) on one containing `mpp/codec/dec/h265/h265d_ps.c.o`; `pin.env` has a 40-hex commit and a 64-hex sha.
+- [ ] **Step 1: Write the failing test** `tools/tests/test_mpp_build.py`: `check-objects.sh` passes on a list of `mpp/codec/enc/h264/h264e_api.c.o` style paths and fails (non-zero, message names the path) on one containing `mpp/codec/dec/h265/h265d_ps.c.o`; `pin.env` has a 40-hex commit and a 64-hex sha. (Built 2026-12-18: 172 objects, only `dec/common` under `codec/dec/`; the library is ARMv7 hard-float and needs only libc and libm; no libdrm.)
 - [ ] **Step 2: Run it** (`cd tools && uv run pytest tests/test_mpp_build.py`); Expected: FAIL (files missing).
 - [ ] **Step 3: Write `check-objects.sh` and `pin.env`.** The commit is the current head of `develop` at <https://github.com/HermanChen/mpp>; record its SHA-256 from the downloaded tarball (`curl -L .../tar.gz/<commit>`).
 - [ ] **Step 4: Write `build-mpp.sh`**: download the tarball with the pinned hash check, cross-compile with `arm-linux-gnueabihf-gcc` via CMake. The decoders must not be in the build: first read the pinned tree's `mpp/codec/CMakeLists.txt` and `mpp/CMakeLists.txt` for the option that turns the decoder sources off (names are in the source, not assumed); if none exists, patch the source list in the build script (a sed on the unpacked tree, in the script, not committed). Write `objects.txt` from the build tree and run `check-objects.sh` on it.

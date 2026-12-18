@@ -31,7 +31,7 @@ included. The owner calls this a parity gap (it is on `docs/research/deferred.md
   ([the notice](https://github.com/github/dmca/blob/master/2025/12/2025-12-18-ffmpeg.md); [coverage](https://linuxiac.com/github-takes-down-rockchip-mpp-repository-after-ffmpeg-copyright-claim/)).
 - The notice names 12 files, all decoders: `mpp/codec/dec/av1/*` (4), `mpp/codec/dec/h265/*` (3: `h265d_codec.h`, `h265d_parser.c`, `h265d_ps.c`), `mpp/codec/dec/vp9/*` (5), "and possibly others". Its complaint
   is removed copyright notices, false authorship and relicensing of FFmpeg LGPL code.
-- **Our position:** we build the library with every decoder left out (nothing under `mpp/codec/dec/` is compiled or shipped) and with H.264 encoding only. The notice names no encoder file. That is not a legal opinion
+- **Our position:** we build the library with every decoder left out (nothing under `mpp/codec/dec/` is compiled or shipped, except `mpp/codec/dec/common`, the shared helper the codec core links, which the notice does not name) and with H.264 encoding only. The notice names no encoder file. That is not a legal opinion
   and "possibly others" stays open: the build records which files went into the binary, and the image carries the library's licence texts.
 - The source is not committed to this repository. A script fetches a pinned commit of the public `develop` repository at <https://github.com/HermanChen/mpp> (4,623 commits; it holds a `LICENSES` directory and
   a `debian` packaging directory), checks its hash and builds it under `out/`. If the pin cannot be fetched, the image builds without the library and the fallback runs.

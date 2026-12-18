@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""How Rockchip MPP is fetched and built for the hardware H.264 encoder (docs/superpowers/plans/2026-12-18-hardware-encoder.md, Task 1).
+The source is pinned and hash-checked, and no decoder is compiled: the DMCA notice names 12 files, all under mpp/codec/dec/."""
+import re
+import subprocess
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent.parent
+MPP = REPO / "os" / "mpp"
+CHECK = MPP / "check-objects.sh"
+
+
+def check(lines):
+    return subprocess.run(["sh", str(CHECK), "/dev/stdin"], input="\n".join(lines) + "\n", capture_output=True, text=True)
+
+
+def test_a_list_of_encoder_objects_passes():
+    r = check(["mpp/codec/enc/h264/CMakeFiles/codec_h264e.dir/h264e_api_v2.c.o", "osal/CMakeFiles/osal.dir/mpp_mem.c.o"])
+    assert r.returncode == 0, r.stderr
+
+
+def test_the_shared_decode_helper_is_allowed_it_is_not_in_the_notice_and_the_core_needs_it():
+    r = check(["mpp/codec/dec/common/CMakeFiles/dec_common.dir/mpp_dec_cfg.c.o"])
+    assert r.returncode == 0, r.stderr
+
+
+def test_any_object_under_the_decoders_fails_the_check_and_is_named():
+    r = check(["mpp/codec/enc/h264/h264e_api_v2.c.o", "mpp/codec/dec/h265/CMakeFiles/codec_h265d.dir/h265d_ps.c.o"])
+    assert r.returncode != 0
+    assert "h265d_ps.c.o" in r.stderr
+
+
+def test_the_pin_is_a_full_commit_and_a_tarball_hash():
+    env = dict(re.findall(r"^(\w+)=(\S+)$", (MPP / "pin.env").read_text(), re.M))
+    assert re.fullmatch(r"[0-9a-f]{40}", env["MPP_COMMIT"])
+    assert re.fullmatch(r"[0-9a-f]{64}", env["MPP_SHA256"])
+    assert env["MPP_REPO"].startswith("https://")
+
+
+def test_the_build_turns_every_decoder_off_and_keeps_h264_encoding():
+    s = (MPP / "build-mpp.sh").read_text()
+    for d in ("AVSD", "AVS2D", "H263D", "H264D", "H265D", "MPEG2D", "MPEG4D", "VP8D", "VP9D", "JPEGD", "AV1D"):
+        assert f"-DENABLE_{d}=OFF" in s, d
+    assert "-DENABLE_H264E=ON" in s
+    assert "check-objects.sh" in s and "sha256sum -c" in s
