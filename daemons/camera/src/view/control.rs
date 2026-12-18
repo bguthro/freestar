@@ -598,11 +598,16 @@ impl Worker {
             let started = Instant::now();
             let mut due = started;
             let mut next = None;
+            // where a picture's time goes, in milliseconds, summed over 100 pictures and then logged: frame (waiting for the camera and
+            // reading it), colour, the rest, and handing the picture to the encoder
+            let (mut spent, mut counted, mut mark) = ([0f64; 4], 0, Instant::now());
             while !self.flag.load(Ordering::SeqCst) {
                 let Ok(raw) = source(scene.change.take()) else {
                     self.failed();
                     break;
                 };
+                spent[0] += mark.elapsed().as_secs_f64() * 1e3;
+                mark = Instant::now();
                 let now = Instant::now();
                 // a little early is on time: the camera paces the frames too
                 if now + Duration::from_millis(15) < due {
@@ -621,6 +626,8 @@ impl Worker {
                 let levels = scene.levels.map_or(veil, |last| std::array::from_fn(|k| ((u32::from(last[k]) * 4 + u32::from(veil[k])) / 5) as u16));
                 scene.levels = Some(levels);
                 develop_window(&raw, levels, scene.white_balance, window(roi), stream_size(roi, self.hd), &mut picture);
+                spent[1] += mark.elapsed().as_secs_f64() * 1e3;
+                mark = Instant::now();
                 scene.white_balance = balance(scene.white_balance, picture.channels);
                 scene.change = self.expose(scene, picture.mean_luma, scene.sweep.is_some());
                 self.focusing(&mut scene.sweep, &picture);
@@ -629,9 +636,19 @@ impl Worker {
                 }
                 self.requests(scope, &mut recording, &raw, levels, scene.white_balance, roi, &picture);
                 let pts_ms = started.elapsed().as_millis() as u64;
+                spent[2] += mark.elapsed().as_secs_f64() * 1e3;
+                mark = Instant::now();
                 if to_encoder.send((std::mem::take(&mut picture.i420), pts_ms)).is_err() {
                     self.failed();
                     break;
+                }
+                spent[3] += mark.elapsed().as_secs_f64() * 1e3;
+                mark = Instant::now();
+                counted += 1;
+                if counted == 100 {
+                    let each = spent.map(|t| t / 100.0);
+                    eprintln!("freestar-viewd: a picture takes {:.1} ms: frame {:.1}, colour {:.1}, other {:.1}, encoder hand-off {:.1}", each.iter().sum::<f64>(), each[0], each[1], each[2], each[3]);
+                    (spent, counted) = ([0.0; 4], 0);
                 }
             }
             drop(to_encoder);
