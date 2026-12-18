@@ -207,13 +207,13 @@ fn main() -> ExitCode {
         }
     });
     // the connection to the camera daemon, kept so a stop can cut it
-    let live: Arc<Mutex<Option<std::os::unix::net::UnixStream>>> = Arc::new(Mutex::new(None));
+    let live: Arc<Mutex<Option<Arc<freestar_camera::client::Control>>>> = Arc::new(Mutex::new(None));
     let slot = live.clone();
     let open: Opener = Box::new(move |exposure_us, stock_gain| {
         let gain = sensor_gain_for_stock(stock_gain)?;
         let wait = Duration::from_micros(exposure_us * 2) + Duration::from_secs(20);
         let mut s = Stream::open(&camera, exposure_us, gain, wait)?;
-        *slot.lock().unwrap_or_else(|e| e.into_inner()) = s.cancel_handle().ok();
+        *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(s.control());
         let source: Source = Box::new(move || s.next_frame());
         Ok(source)
     });
@@ -257,7 +257,7 @@ fn main() -> ExitCode {
     .with_lp_filter(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)))
     .with_camera_cancel(move || {
         if let Some(s) = live.lock().unwrap_or_else(|e| e.into_inner()).take() {
-            let _ = s.shutdown(std::net::Shutdown::Both);
+            s.cut();
         }
     });
     if let Some(tracer) = freestar_telemetry::Tracer::from_endpoint(otlp.as_deref(), "freestar-stackd", "freestar-stackd") {

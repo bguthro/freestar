@@ -22,7 +22,7 @@ fn camera() -> Opener {
             n += 1;
             std::thread::sleep(Duration::from_millis(30));
             // A dim field with a little texture so the frames are not all one value.
-            let data = (0..SENSOR_WIDTH * SENSOR_HEIGHT).map(|i| 480 + ((i * 7 + n * 3) % 32) as u16).collect();
+            let data = (0..SENSOR_WIDTH * SENSOR_HEIGHT).map(|i| 480 + ((i * 7 + n * 3) % 32) as u16).collect::<Vec<u16>>().into();
             Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
         });
         Ok(source)
@@ -204,7 +204,7 @@ fn a_camera_that_dies_mid_stack_fails_the_stack_and_keeps_what_it_has() {
                 return Err(freestar_camera::error::CaptureError::NoNode);
             }
             left -= 1;
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         });
         Ok(source)
     });
@@ -292,7 +292,7 @@ fn a_failed_camera_and_a_dark_run_are_counted() {
                 return Err(freestar_camera::error::CaptureError::NoNode);
             }
             left -= 1;
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         });
         Ok(source)
     });
@@ -422,7 +422,7 @@ fn a_failed_camera_marks_the_capture_span() {
                 return Err(freestar_camera::error::CaptureError::NoNode);
             }
             left -= 1;
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         });
         Ok(source)
     });
@@ -517,7 +517,7 @@ fn starry(sigma: f64, seed: u64) -> RawFrame {
             }
         }
     }
-    RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: px.iter().map(|v| (500.0 + v + (next() - 0.5) * 8.0).clamp(0.0, 65535.0) as u16).collect() }
+    RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: px.iter().map(|v| (500.0 + v + (next() - 0.5) * 8.0).clamp(0.0, 65535.0) as u16).collect::<Vec<u16>>().into() }
 }
 
 /// A camera whose star size follows the focuser: sharpest at `best`. `stars` false gives an empty sky.
@@ -527,7 +527,7 @@ fn focus_camera(at: Arc<AtomicI64>, best: i64, stars: bool) -> Opener {
         let source: Source = Box::new(move || {
             std::thread::sleep(Duration::from_millis(5));
             if !stars {
-                return Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] });
+                return Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() });
             }
             Ok(starry(1.5 + (at.load(Ordering::SeqCst) - best).abs() as f64 / 150.0, 7))
         });
@@ -680,7 +680,7 @@ fn slow_camera(ms: u64, delivered: std::sync::Arc<std::sync::atomic::AtomicU32>)
         let source: Source = Box::new(move || {
             std::thread::sleep(Duration::from_millis(ms));
             delivered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         });
         Ok(source)
     })
@@ -924,7 +924,7 @@ fn a_dark_reports_fine_progress_while_it_exposes_as_stocks_does() {
     let slow: Opener = Box::new(|_, _| {
         let source: Source = Box::new(|| {
             std::thread::sleep(Duration::from_millis(600));
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![480; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![480; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         });
         Ok(source)
     });
@@ -1038,7 +1038,7 @@ fn the_apps_dbe_setting_removes_the_background_gradient_from_its_picture() {
         Box::new(|_, _| {
             let source: Source = Box::new(|| {
                 std::thread::sleep(Duration::from_millis(30));
-                let data = (0..SENSOR_HEIGHT).flat_map(|y| (0..SENSOR_WIDTH).map(move |x| (1000 + y * 4 + (x * 7) % 32) as u16)).collect();
+                let data = (0..SENSOR_HEIGHT).flat_map(|y| (0..SENSOR_WIDTH).map(move |x| (1000 + y * 4 + (x * 7) % 32) as u16)).collect::<Vec<u16>>().into();
                 Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
             });
             Ok(source)

@@ -60,7 +60,7 @@ impl Control {
     }
 
     /// Cuts the connection: a read in progress, on any thread, ends at once.
-    fn cut(&self) {
+    pub fn cut(&self) {
         if let Ok(s) = self.0.lock() {
             let _ = s.shutdown(std::net::Shutdown::Both);
         }

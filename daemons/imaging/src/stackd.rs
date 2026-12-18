@@ -143,7 +143,7 @@ fn solver_frame(raw: &RawFrame, exposure_s: f64, gain: u32, hint: Option<(f64, f
     Frame {
         width: turned.width as usize,
         height: turned.height as usize,
-        pixels: turned.data,
+        pixels: turned.data.into_vec(),
         header: Header {
             bayer: Some("GRBG".into()),
             ra_deg: hint.map(|h| h.0),
@@ -204,7 +204,7 @@ impl StackService {
         if data.len() != usize::from(*width) * usize::from(*height) || data.is_empty() {
             return Err(251);
         }
-        let raw = RawFrame { width: u32::from(*width), height: u32::from(*height), data: data.to_vec() };
+        let raw = RawFrame { width: u32::from(*width), height: u32::from(*height), data: data.to_vec().into() };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let hint = Some(crate::epoch::to_j2000(ra * 15.0, dec, now));
         let frame = solver_frame(&raw, exposure_s, STOCK_GAIN, hint);
@@ -853,7 +853,7 @@ impl StackService {
                 };
                 drop(capture);
                 let t = rotate_cw(&raw);
-                frames.push(Mosaic { width: t.width as usize, height: t.height as usize, data: t.data });
+                frames.push(Mosaic { width: t.width as usize, height: t.height as usize, data: t.data.into_vec() });
                 taken.store(frames.len(), Ordering::SeqCst);
                 progress.report(frames.len() as u64 * 100 / count, frames.len() as u64);
             }
