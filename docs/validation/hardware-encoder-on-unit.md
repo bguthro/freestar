@@ -116,3 +116,26 @@ The colour stage got slower because the cores are all busy. `top -H` during the 
 CPU pinning is not the next step: it moves work between cores but there is no idle core to move it to. The remaining levers, in order of size:
 the colour stage's inner loops in C with NEON (the Cortex-A7 is in-order, so lookup-and-store loops cost about 3 times their instruction count); the
 system time (22%, socket copies of 4 MB frames and the encoder's cache flushes); and asking whether stock's ISP can hand us debayered pictures.
+
+## NEON colour stage, camerad copy and send (2026-12-18, releases 633 to 636, scope outdoors in daylight, 1x)
+
+| Release | What changed | 1x stream | Per picture in viewd | Camerad per frame |
+|---|---|---|---|---|
+| 630 | | 9.4 a second | 108 ms (frame 44, colour 64) | |
+| 631 | frame read overlaps the colour work, shared work queues | about 11 | 89 ms (frame 2.5, colour 87) | |
+| 633 | colour stage in C with NEON (`colour_neon.c`) | 13.4 | 74 ms (frame 17, colour 57) | |
+| 634 | camerad sends the frame's own bytes, logs its split | 14.2 | 70 ms | copy 45 ms, send 24 ms |
+| 635 | camerad sends on its own thread | 13.2 | 76 ms (everything stretches under load) | copy 58, send 38 |
+| 636 | camerad copies the driver buffer 128 bytes at a time (`vldm`), 2 threads | **16.7** (336 pictures in 20 s) | 59 ms (frame 5, colour 54) | copy 31 ms, sensor wait 11, send 35 |
+
+- Colour stage alone on the idle unit: develop 46 to **25.0 ms** (haze 4.3 ms on top). The NEON kernels give the same pixels as the first
+  version (the frozen reference test, now with two odd-size windows so the plain-C tails are covered; the contrast stretch is integer maths,
+  floor((6 d + 2) / 5), checked against the float table for every brightness and mean). The kernels also run on the Mac's arm64 NEON, so the
+  suite tests them there; the unit ran the copy test on its own armv7 path.
+- Unpacking compact 12-bit costs 10.6 ms on ordinary memory; the rest of camerad's 45 ms was reading the driver's uncached buffer. Copy threads
+  (before the `vldm` change): 4 threads 57 ms, 2 threads 67 ms (but a faster stream, 15 against 12.8 a second), 1 thread 90 ms.
+  After `vldm`: 4 and 2 threads both 31 ms.
+- Left: the cores are still full. `top` during the stream shows 39.5% system time: the kernel copies each 4 MB frame into the socket and out
+  again (8 MB a frame), and fresh 4 MB buffers fault in on both sides. A shared-memory frame hand-off between camerad and viewd would remove
+  most of it. Viewd's colour stage takes 54 ms in the stream against 25 ms alone, because of that and the camera daemon. CPU pinning is not
+  the answer while no core is idle.
