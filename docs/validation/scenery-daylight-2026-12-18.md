@@ -65,3 +65,10 @@ Stock's focus sweep also sends `FocuserMove` events (a move of 40 steps about ev
 Installed (current 606, previous 604); the arm was parked first and reopened to the horizon. Our autofocus in the scenery view sent `AutoFocus working` and `complete` both with `center_xy` [540, 960]
 (11 working events with `result {points, status_flag, x_scale, y_scale}`, 10 points). One difference from stock remains: stock also sends a `FocuserMove` (`working`, then `complete`, `route` View and AutoFocus)
 for each step of the sweep; ours sends none. Whether the app needs them is unknown (it draws the box from `AutoFocus`). The owner is to look at the box in the app: middle of the picture, red while it works, white when done.
+
+## The focus box was still in the corner after 606: the second source
+
+The owner saw the box still in the upper left. The app also reads `center_xy` from the settings: stock's `get_setting` and the `setting` block of `get_device_state` hold [540, 960] with
+its camera open and **[0, 0] while it has none**, which is what the hand-over leaves, and (0, 0) is the corner. The front now fills that value (as it already fills the exposure and gain
+ranges stock lacks without a camera): a [0, 0] becomes [540, 960] in both replies; any other value stock reports is left alone. Tests in `daemons/front/tests/merge.rs`.
+The zoom-dependence of that setting on stock (the focus event follows the zoom) is not measured; the setting is filled with the zoom-0 middle.

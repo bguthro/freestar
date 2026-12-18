@@ -173,25 +173,48 @@ fn camera_settings() -> [(&'static str, Value); 3] {
     [("isp_range_exp_us", json!([30, 1_000_000])), ("isp_range_gain", json!([0, 400])), ("wide_cam", json!(false))]
 }
 
-/// The line to deliver in place of stock's `get_setting` reply with the camera members it lacks added; None if the line is not a
-/// successful `get_setting` reply with an object result, or has nothing missing. Members stock did report are never changed.
+/// Stock's focus box centre, the middle of the 1080 x 1920 picture: it reports [0, 0] while its camera is closed (the hand-over), and
+/// the app then draws the box in the corner.
+const PICTURE_CENTRE: [u32; 2] = [540, 960];
+
+/// Replaces a `center_xy` of [0, 0] in `setting`; true if it did.
+fn fill_centre(setting: &mut serde_json::Map<String, Value>) -> bool {
+    match setting.get_mut("center_xy").filter(|c| **c == json!([0, 0])) {
+        Some(c) => {
+            *c = json!(PICTURE_CENTRE);
+            true
+        }
+        None => false,
+    }
+}
+
+/// The line to deliver in place of stock's `get_setting` reply with the camera members it lacks added (and the same centre in
+/// `get_device_state`'s setting block); None if the line is not a successful reply of either with nothing missing. Members stock did
+/// report are never changed.
 pub fn fill_camera_settings_line(line: &str) -> Option<String> {
     let mut v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
-    if v.get("method").and_then(Value::as_str) != Some("get_setting") || v.get("code").and_then(Value::as_i64) != Some(0) {
+    if v.get("code").and_then(Value::as_i64) != Some(0) {
         return None;
     }
-    let result = v.get_mut("result")?.as_object_mut()?;
-    let mut added = false;
-    for (name, value) in camera_settings() {
-        if !result.contains_key(name) {
-            result.insert(name.to_owned(), value);
-            added = true;
+    let added = match v.get("method").and_then(Value::as_str) {
+        Some("get_device_state") => fill_centre(v.get_mut("result")?.get_mut("setting")?.as_object_mut()?),
+        Some("get_setting") => {
+            let result = v.get_mut("result")?.as_object_mut()?;
+            let mut added = fill_centre(result);
+            for (name, value) in camera_settings() {
+                if !result.contains_key(name) {
+                    result.insert(name.to_owned(), value);
+                    added = true;
+                }
+            }
+            // without a camera stock reports this range as [0, 1000000]; with one it is [30, 1000000]
+            if let Some(r) = result.get_mut("isp_range_exp_us_scenery").filter(|r| **r == json!([0, 1_000_000])) {
+                *r = json!([30, 1_000_000]);
+                added = true;
+            }
+            added
         }
-    }
-    // without a camera stock reports this range as [0, 1000000]; with one it is [30, 1000000]
-    if let Some(r) = result.get_mut("isp_range_exp_us_scenery").filter(|r| **r == json!([0, 1_000_000])) {
-        *r = json!([30, 1_000_000]);
-        added = true;
-    }
+        _ => return None,
+    };
     if added { serde_json::to_string(&v).ok() } else { None }
 }
