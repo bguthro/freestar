@@ -92,3 +92,27 @@ Still to do: the owner runs the app (live view, photo, a recording, zoom) and th
   shows the same shear and streaks, and is softer. Stock 4x: 0.47 Mbit/s; stock 1x: 30 a second at 2.1 Mbit/s. So the shear on fast-moving needles is
   the sensor's row-by-row readout, which stock has too, and not the encoder. Not proved with a controlled test (an x264 run of the same scene would
   settle encoder against source).
+
+## Daylight stream rate at 1x and 4x (2026-12-18, owner's scope outdoors, release 630 to 631)
+
+Measured with `ffmpeg -c copy` on the RTSP stream for 15 seconds, and viewd's own timing line (one per 100 pictures).
+
+| What | 1x (1080 x 1920) | 4x (264 x 480) |
+|---|---|---|
+| Stream rate, release 630 | 9.4 a second (141 pictures in 15 s) | 16.3 a second (245 in 15 s) |
+| Exposure | 0.8 to 0.9 ms | 1.4 ms |
+
+Where a 1x picture's time goes (milliseconds, release 630): 44.5 waiting for and reading the frame, 63.9 colour, nothing else. The frame read is a
+4 MB socket read and a byte-to-pixel pass, done on the same thread as the colour work.
+
+Changes in release 631: the frame is read straight into the 16-bit buffer (no second copy), the scenery view reads the next frame on a thread of its own
+(`client::Latest`, keeps only the newest), and the three colour passes take small chunks from one shared queue instead of equal bands.
+Result: frame wait 44.5 to 2.5 ms, colour 64 to 87 ms, total 108 to 89 ms, about 11 pictures a second.
+
+The colour stage got slower because the cores are all busy. `top -H` during the stream: 1.2% idle, 73.5% user, 21.7% system, clock at the maximum
+1.512 GHz, SoC 39.6 degrees C. So the limit is CPU, not a clock, heat or the encoder. The encoder uses about 10% of one core. The same stage ran in
+46 ms alone on the unit (colour benchmark), so it costs about twice that when the camera service, the reader and the RTSP server share the four cores.
+
+CPU pinning is not the next step: it moves work between cores but there is no idle core to move it to. The remaining levers, in order of size:
+the colour stage's inner loops in C with NEON (the Cortex-A7 is in-order, so lookup-and-store loops cost about 3 times their instruction count); the
+system time (22%, socket copies of 4 MB frames and the encoder's cache flushes); and asking whether stock's ISP can hand us debayered pictures.
