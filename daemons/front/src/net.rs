@@ -321,6 +321,9 @@ impl Shared {
             if !job.2.is_empty() || job.1.iter().any(|(_, r)| crate::goto::stops_the_view(r)) {
                 self.hub.view_stopped();
             }
+            for (_, r) in &job.1 {
+                self.hub.remember_target(r);
+            }
             // a continuous capture has a sequence of its own (wheel, dark or focus) before the frames
             let initialised = match (job.0, job.1.as_slice(), self.upstream.peer_addr()) {
                 (false, [(stack, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_stack") => {

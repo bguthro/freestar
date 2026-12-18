@@ -178,7 +178,12 @@ impl Sequence {
 /// For a stack start: answer at once, as stock does, and run the steps and the stack on a thread of their own.
 /// `None` leaves the request to the ordinary path (the stack daemon cannot say).
 pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)], stock: SocketAddr, hub: &Arc<Hub>) -> Option<Vec<String>> {
-    let params = request.get("params").cloned().unwrap_or(Value::Null);
+    let mut params = request.get("params").cloned().unwrap_or(Value::Null);
+    if params["target_name"].as_str().is_none_or(str::is_empty) {
+        if let (Some(name), Some(p)) = (hub.target_name(), params.as_object_mut()) {
+            p.insert("target_name".into(), name.into());
+        }
+    }
     let asked = call(stack, "prepare_stack", &params, CALL_TIMEOUT).ok()?;
     // every stack starts with stock's steps; a daemon that cannot say keeps the ordinary path
     // a resumed stack (`restart` false) goes straight on; a continuous capture always has its steps

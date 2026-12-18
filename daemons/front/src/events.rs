@@ -26,6 +26,8 @@ pub(crate) struct Hub {
     restart_since: AtomicU64,
     /// What the restart under way starts: the latest view a client asked for.
     wanted: std::sync::Mutex<Value>,
+    /// The target name of the latest `iscope_start_view` a client sent: a stack that comes without a name takes it, as stock's does from its view.
+    target_name: std::sync::Mutex<Option<String>>,
     /// A continuous capture's initialise sequence is under way (one at a time).
     pub(crate) initialising: AtomicBool,
     /// A goto is under way; how many times one has been told to give up; held while one of its slews is sent.
@@ -93,6 +95,21 @@ impl Hub {
     pub(crate) fn want(&self, params: Value) {
         *self.wanted.lock().unwrap_or_else(|e| e.into_inner()) = params;
         self.want_view();
+    }
+
+    /// Notes the name of a view start (any other request is ignored).
+    pub(crate) fn remember_target(&self, request: &Value) {
+        if request["method"] != "iscope_start_view" {
+            return;
+        }
+        if let Some(name) = request["params"]["target_name"].as_str().filter(|n| !n.is_empty()) {
+            *self.target_name.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.to_owned());
+        }
+    }
+
+    /// The name a stack without one is given.
+    pub(crate) fn target_name(&self) -> Option<String> {
+        self.target_name.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     fn wanted(&self) -> Value {

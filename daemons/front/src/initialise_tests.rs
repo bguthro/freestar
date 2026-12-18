@@ -26,6 +26,8 @@ struct World {
     scenery: bool,
     /// Events waiting in the daemon's queue, handed out by the first `poll_events`.
     queued: Arc<Mutex<Vec<Value>>>,
+    /// The params of each `iscope_start_stack` the daemon was sent.
+    started: Arc<Mutex<Vec<Value>>>,
 }
 
 struct Lines(Mutex<Vec<String>>);
@@ -68,7 +70,10 @@ impl World {
                         json!({"code": 0, "result": 0, "events": []})
                     }
                     "start_create_dark" if w.dark_fails => json!({"code": 207, "error": "fail to operate"}),
-                    "iscope_start_stack" => json!({"code": 0, "result": 0, "events": [{"Event": "Stack", "state": "working", "cont_capt_frame": 0}]}),
+                    "iscope_start_stack" => {
+                        w.started.lock().unwrap().push(q["params"].clone());
+                        json!({"code": 0, "result": 0, "events": [{"Event": "Stack", "state": "working", "cont_capt_frame": 0}]})
+                    }
                     _ => json!({"code": 0, "result": 0, "events": []}),
                 };
                 writeln!(&c, "{r}").unwrap();
@@ -459,4 +464,43 @@ fn with_the_light_pollution_filter_on_the_wheel_goes_back_to_it_not_to_the_open_
         let wheel: Vec<_> = log.iter().filter(|l| l.starts_with("wheel")).collect();
         assert_eq!(wheel, ["wheel 0", "wheel 2"], "{name}");
     }
+}
+
+fn start_view_of(name: &str) -> Value {
+    json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [5.5, -5.4], "target_name": name}})
+}
+
+fn started_with(w: &World, name: &str, view: Option<Value>, ask: Value) -> Vec<Value> {
+    let (sock, addr) = w.start(name);
+    let (hub, _lines) = hub();
+    if let Some(v) = view {
+        hub.remember_target(&v);
+    }
+    begin(&ask, &sock, &[], addr, &hub).expect("handled");
+    settle(&hub);
+    let started = w.started.lock().unwrap().clone();
+    started
+}
+
+#[test]
+fn a_stack_without_a_name_takes_the_one_the_view_was_started_on() {
+    let w = World { dark: true, ..World::new() };
+    let started = started_with(&w, "name-taken", Some(start_view_of("M42")), request());
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0]["target_name"], "M42");
+}
+
+#[test]
+fn a_stack_that_names_itself_keeps_its_name() {
+    let w = World { dark: true, ..World::new() };
+    let ask = json!({"id": 7, "method": "iscope_start_stack", "params": {"restart": true, "target_name": "M31"}});
+    let started = started_with(&w, "name-kept", Some(start_view_of("M42")), ask);
+    assert_eq!(started[0]["target_name"], "M31");
+}
+
+#[test]
+fn a_stack_with_no_view_before_it_is_left_unnamed() {
+    let w = World { dark: true, ..World::new() };
+    let started = started_with(&w, "name-none", None, request());
+    assert!(started[0].get("target_name").is_none(), "{started:?}");
 }
