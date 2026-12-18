@@ -135,6 +135,7 @@ impl View {
         }
         self.phase = Phase::Working { frames: 0, first_frame_ms: None };
         (self.started_ms, self.scenery, self.solar) = (now_ms, false, solar);
+        self.manual = false;
         Some(vec![
             json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": self.star_mode(), "cam_id": 0, "lp_filter": false, "gain": 0, "route": []}),
             json!({"Event": "ContinuousExposure", "state": "working", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}),
@@ -277,6 +278,16 @@ mod tests {
         let mut star = View::default();
         star.start(0);
         assert!(star.json(10)["View"].get("target_type").is_none());
+    }
+
+    #[test]
+    fn a_new_solar_sys_view_starts_with_manual_exposure_off() {
+        let mut v = View::default();
+        v.start_solar_sys(0, "moon");
+        v.set_manual(true);
+        v.stop(1);
+        v.start_solar_sys(2, "moon");
+        assert_eq!(v.json(3)["View"]["manual_exp"], false);
     }
 
     #[test]
