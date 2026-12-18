@@ -44,11 +44,11 @@ fn thermometer() -> Option<f64> {
 fn main() -> ExitCode {
     use freestar_camera::client::Stream;
     use freestar_camera::sensor::sensor_gain_for_stock;
-    use freestar_camera::view::control::{serve_control, Opener, Source, ViewService, SCENERY_START, STAR_EXPOSURE_US};
+    use freestar_camera::view::control::{serve_control, Opener, Source, ViewService, SCENERY_START, SOLAR_START, STAR_EXPOSURE_US};
     use freestar_camera::view::encode::{Encoder, X264};
     use freestar_camera::view::video::VideoHub;
     use freestar_camera::view::focus::Focuser;
-    use freestar_camera::view::{hub::Hub, rtsp, server, state::MODE_SCENERY, state::STOCK_GAIN};
+    use freestar_camera::view::{hub::Hub, rtsp, server, state::MODE_SCENERY, state::MODE_SOLAR_SYS, state::STOCK_GAIN};
     use std::net::TcpListener;
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
     use std::os::unix::net::UnixListener;
@@ -116,7 +116,11 @@ fn main() -> ExitCode {
     let _ = std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o660));
     let open: Opener = Box::new(move |mode| {
         // Stock's star view: 0.5 s frames. Scenery: where auto exposure starts from.
-        let (exposure_us, gain) = if mode == MODE_SCENERY { SCENERY_START } else { (STAR_EXPOSURE_US, gain) };
+        let (exposure_us, gain) = match mode {
+            MODE_SCENERY => SCENERY_START,
+            MODE_SOLAR_SYS => SOLAR_START,
+            _ => (STAR_EXPOSURE_US, gain),
+        };
         let mut s = Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))?;
         if mode == MODE_SCENERY {
             // ten pictures a second: a little under 100 ms, so a frame that comes a hair early is not skipped

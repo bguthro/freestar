@@ -12,7 +12,7 @@ use super::photo;
 use super::record::Recording;
 use super::hub::{Frame, Hub};
 use super::manual::Controls;
-use super::state::{View, MODE_SCENERY, MODE_STAR};
+use super::state::{View, MODE_SCENERY, MODE_SOLAR_SYS, MODE_STAR};
 use super::video::VideoHub;
 use crate::error::CaptureError;
 use crate::frame::{rotate_cw, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
@@ -28,6 +28,9 @@ pub type Source = Box<dyn FnMut(Option<(u64, u32)>) -> Result<RawFrame, CaptureE
 pub type Opener = Box<dyn Fn(&str) -> Result<Source, CaptureError> + Send + Sync>;
 /// The star view's exposure (stock's).
 pub const STAR_EXPOSURE_US: u64 = 500_000;
+/// The exposure (us) and sensor gain a `solar_sys` view opens at. A GUESS: the Moon saturates the star view's 500 ms, and stock's own values in this
+/// mode were never traced. Replace it once they are.
+pub const SOLAR_START: (u64, u32) = (10_000, 0);
 /// How long `save_frame` waits for its frame.
 const FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// Degrees C from the camera's temperature chip.
@@ -291,6 +294,7 @@ impl ViewService {
         let mode = match params.get("mode").and_then(Value::as_str).unwrap_or(MODE_STAR) {
             MODE_STAR => MODE_STAR,
             MODE_SCENERY => MODE_SCENERY,
+            MODE_SOLAR_SYS => MODE_SOLAR_SYS,
             _ => return Err(("unsupported_mode", 207)),
         };
         let (working, running) = {
@@ -319,6 +323,7 @@ impl ViewService {
             let mut v = self.view.lock().unwrap();
             match mode {
                 MODE_SCENERY => v.start_scenery(self.now_ms(), roi, SCENERY_START.0 as f64 / 1000.0),
+                MODE_SOLAR_SYS => v.start_solar_sys(self.now_ms()),
                 _ => v.start(self.now_ms()),
             }
         };
@@ -1290,6 +1295,33 @@ mod tests {
         let _ = rx.try_iter().count(); // frames queued before the stop
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(rx.try_iter().count(), 0, "no frames after the stop");
+    }
+
+    #[test]
+    fn a_solar_sys_start_answers_0_and_opens_the_source_in_that_mode() {
+        let modes = Arc::new(Mutex::new(Vec::<String>::new()));
+        let seen = modes.clone();
+        let open: Opener = Box::new(move |mode| {
+            seen.lock().unwrap().push(mode.to_string());
+            fake_open()(mode)
+        });
+        let hub = Arc::new(Hub::default());
+        let rx = hub.subscribe();
+        let svc = service(hub.clone(), open);
+        let r = svc.call("iscope_start_view", &json!({"mode": "solar_sys", "target_type": "moon"}), 1);
+        assert_eq!(r["code"], 0);
+        assert_eq!(names(&r), vec!["View working solar_sys", "ContinuousExposure working null"]);
+        assert_eq!(*modes.lock().unwrap(), vec!["solar_sys"]);
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok(), "frames flow");
+        assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"]["View"]["mode"], "solar_sys");
+        assert_eq!(svc.call("iscope_stop_view", &json!({}), 3)["code"], 0);
+    }
+
+    #[test]
+    fn a_solar_sys_start_with_a_target_is_still_refused_here() {
+        let svc = service(Arc::new(Hub::default()), fake_open());
+        let r = svc.call("iscope_start_view", &json!({"mode": "solar_sys", "target_ra_dec": [5.5, -5.4]}), 1);
+        assert_eq!(r["code"], 207);
     }
 
     #[test]
