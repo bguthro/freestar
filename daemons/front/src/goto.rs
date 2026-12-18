@@ -30,6 +30,22 @@ pub(crate) fn unix_now() -> f64 {
 }
 
 /// The target of a view start: RA in hours and Dec in degrees of date. `[-1, -1]` means where the scope points: no goto.
+/// What a view start points the scope at: a star field (solved and corrected) or the Moon (slewed to, never solved).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Body {
+    Star,
+    Moon,
+}
+
+/// `None` for a `solar_sys` start that is not the Moon (planets are not built).
+fn body(params: &Value) -> Option<Body> {
+    match (params["mode"].as_str(), params["target_type"].as_str()) {
+        (Some("solar_sys"), Some("moon")) => Some(Body::Moon),
+        (Some("solar_sys"), _) => None,
+        _ => Some(Body::Star),
+    }
+}
+
 fn target(request: &Value) -> Option<(f64, f64)> {
     if request["method"] != "iscope_start_view" {
         return None;
@@ -94,6 +110,7 @@ struct Goto {
     synced_deg: f64,
     /// A whole-sky solve is made once per goto, for a mount that does not know where it points.
     wide_tried: bool,
+    body: Body,
     /// A caller that runs the goto as a step of its own (a plan) can end it too.
     outside: Box<dyn Fn() -> bool + Send>,
 }
@@ -139,13 +156,23 @@ impl Goto {
 
     /// The view the goto runs in: the star view, with stock's `View` event carrying the target.
     fn start_view(&self) -> bool {
-        let Ok(reply) = call(&self.view, "iscope_start_view", &json!({"mode": "star"}), SOLVE_TIMEOUT) else { return false };
-        self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "target_ra_dec": self.params["target_ra_dec"],
-            "target_name": self.params["target_name"], "lp_filter": self.params["lp_filter"] == true, "gain": 80, "route": []}));
+        let mode = if self.body == Body::Moon { "solar_sys" } else { "star" };
+        let Ok(reply) = call(&self.view, "iscope_start_view", &json!({"mode": mode}), SOLVE_TIMEOUT) else { return false };
+        let mut view = json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": mode, "cam_id": 0, "target_ra_dec": self.params["target_ra_dec"],
+            "target_name": self.params["target_name"], "lp_filter": self.params["lp_filter"] == true, "gain": 80, "route": []});
+        if self.body == Body::Moon {
+            view["target_type"] = json!("moon");
+        }
+        self.event(view);
         for e in reply["events"].as_array().into_iter().flatten().filter(|e| e["Event"] != "View") {
             self.event(e.clone());
         }
         reply["code"] == 0
+    }
+
+    /// Stock's `AutoGotoStep` failure after a solve that found nothing.
+    fn step_failed(&self) {
+        self.event(json!({"Event": "AutoGotoStep", "state": "fail", "lapse_ms": self.lapse(), "error": "solve failed", "code": 251, "count": self.count, "func": "AutoGoto", "page": "preview", "tag": "AutoGoto"}));
     }
 
     /// Where the mount points, from a frame taken now.
@@ -205,6 +232,17 @@ impl Goto {
                 }
             }
             self.event(json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": self.lapse(), "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]}));
+            if self.body == Body::Moon {
+                // a Moon frame has no stars to solve: stock's solve fails once, it goes again, and the second pass ends the goto
+                self.solving("start", None);
+                if self.count == 1 {
+                    self.solving("fail", Some((251, "solve failed")));
+                    self.step_failed();
+                    continue;
+                }
+                self.solving("complete", None);
+                return End::Centred;
+            }
             self.solving("start", None);
             let mut solved = self.measure(false);
             if self.cancelled() {
@@ -215,7 +253,7 @@ impl Goto {
                 // the mount may be a long way from where it thinks it points (set down on another heading): as stock does, a failed
                 // step, then a solve of the whole sky, and the mount is synced to it however far that is
                 self.wide_tried = true;
-                self.event(json!({"Event": "AutoGotoStep", "state": "fail", "lapse_ms": self.lapse(), "error": "solve failed", "code": 251, "count": self.count, "func": "AutoGoto", "page": "preview", "tag": "AutoGoto"}));
+                self.step_failed();
                 let wide = self.measure(true);
                 if self.cancelled() {
                     return End::Cancelled;
@@ -316,6 +354,7 @@ fn release(hub: &Hub) {
 /// A view start with a target: answered at once, as stock does, and run on a thread of its own. `None` for any other request.
 pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>) -> Option<Vec<String>> {
     let target = target(request)?;
+    let Some(body) = body(&request["params"]) else { return answer(request, json!({"code": 207, "error": "fail to operate"})) };
     // taken before anything else: a stop or a park from here on cancels
     let (stops, cancels) = (hub.stops(), hub.goto_cancels.load(Ordering::SeqCst));
     if let Err(code) = claim(target, stack, hub) {
@@ -334,6 +373,7 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         count: 0,
         synced_deg: 0.0,
         wide_tried: false,
+        body,
         outside: Box::new(|| false),
     };
     let work = move || {
@@ -341,7 +381,12 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         // free before the end is told, so what the app does on hearing it is not refused
         release(&goto.hub);
         let view_up = goto.hub.stops() == goto.stops && !matches!(end, End::Failed(_, "no view"));
+        let centred = matches!(end, End::Centred);
         goto.finish(end);
+        if centred && goto.body == Body::Moon {
+            // stock's auto-focus fails on the Moon, and the app is told so
+            goto.event(json!({"Event": "AutoFocus", "state": "fail", "lapse_ms": 0, "center_xy": [360, 640], "route": ["View"], "code": 207, "error": "fail to operate"}));
+        }
         if view_up {
             goto.event(exposing());
         }
@@ -381,6 +426,7 @@ pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &
         count: 0,
         synced_deg: 0.0,
         wide_tried: false,
+        body: body(params).unwrap_or(Body::Star),
         outside,
     };
     let end = goto.run();

@@ -40,6 +40,8 @@ pub(crate) struct World {
     pub(crate) ignored: Arc<AtomicBool>,
     /// How long the stack daemon takes to answer for its state.
     pub(crate) slow_state: Duration,
+    /// The params of each `iscope_start_view` the view daemon was sent.
+    pub(crate) view_starts: Arc<Mutex<Vec<Value>>>,
 }
 
 /// Opposite the Sun, so it is never near it whenever the tests run.
@@ -69,6 +71,9 @@ impl World {
                 }
                 if m == "get_stack_state" {
                     std::thread::sleep(w.slow_state);
+                }
+                if m == "iscope_start_view" {
+                    w.view_starts.lock().unwrap().push(q["params"].clone());
                 }
                 let r = match m.as_str() {
                     "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
@@ -599,4 +604,97 @@ fn a_wide_solve_that_does_not_solve_leaves_the_mount_alone() {
     r.settle();
     assert_eq!((r.world.count("scope_sync"), r.world.count("scope_goto")), (0, 1));
     assert_eq!(r.end()["state"], "fail");
+}
+
+fn moon_to(ra: f64, dec: f64, kind: &str) -> Value {
+    json!({"id": 7, "method": "iscope_start_view", "params": {"mode": "solar_sys", "target_type": kind, "target_name": "Moon", "target_ra_dec": [ra, dec], "lp_filter": false}})
+}
+
+/// The events of the Moon sequence as `Event state` (the overall `AutoGoto` only when it ends).
+fn moon_events(r: &Rig) -> Vec<String> {
+    let lines = r.lines.0.lock().unwrap();
+    lines
+        .iter()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|e| {
+            let name = e["Event"].as_str().unwrap_or("");
+            (matches!(name, "ScopeGoto" | "PlateSolve") && e["page"].is_null())
+                || matches!(name, "AutoGotoStep" | "AutoFocus")
+                || (name == "AutoGoto" && e["page"].is_null() && e["state"] == "complete")
+        })
+        .map(|e| format!("{} {}", e["Event"].as_str().unwrap(), e["state"].as_str().unwrap_or("")))
+        .collect()
+}
+
+#[test]
+fn a_moon_goto_slews_twice_and_never_solves() {
+    let r = rig(World::solving(&[Some(0.0)]), "moon-slews");
+    let (ra, dec) = far();
+    assert_eq!(r.begin(&moon_to(ra, dec, "moon")).unwrap()["code"], 0);
+    r.settle();
+    assert_eq!(r.world.log(), ["iscope_start_view", "scope_goto", "scope_goto"]);
+    assert_eq!(r.end()["state"], "complete");
+}
+
+#[test]
+fn a_moon_goto_sends_stocks_events_in_order() {
+    let r = rig(World::solving(&[Some(0.0)]), "moon-events");
+    let (ra, dec) = far();
+    r.begin(&moon_to(ra, dec, "moon"));
+    r.settle();
+    assert_eq!(
+        moon_events(&r),
+        ["ScopeGoto complete", "PlateSolve working", "PlateSolve fail", "AutoGotoStep fail", "ScopeGoto complete", "PlateSolve working", "PlateSolve complete", "AutoGoto complete", "AutoFocus fail"]
+    );
+}
+
+#[test]
+fn a_moon_view_starts_in_solar_sys_mode_and_the_view_event_says_so() {
+    let r = rig(World::solving(&[Some(0.0)]), "moon-view");
+    let (ra, dec) = far();
+    r.begin(&moon_to(ra, dec, "moon"));
+    r.settle();
+    assert_eq!(*r.world.view_starts.lock().unwrap(), vec![json!({"mode": "solar_sys"})]);
+    let lines = r.lines.0.lock().unwrap();
+    let view = lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "View" && e["state"] == "working").unwrap();
+    assert_eq!((view["mode"].clone(), view["target_type"].clone()), (json!("solar_sys"), json!("moon")), "{view}");
+}
+
+#[test]
+fn a_moon_near_the_sun_is_refused() {
+    let r = rig(World::solving(&[Some(0.0)]), "moon-sun");
+    let (ra, dec) = crate::sun::position(unix_now());
+    assert_eq!(r.begin(&moon_to(ra / 15.0, dec, "moon")).unwrap()["code"], 207);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(r.world.log(), Vec::<String>::new());
+}
+
+#[test]
+fn a_planet_answers_207_and_moves_nothing() {
+    let r = rig(World::solving(&[Some(0.0)]), "planet");
+    let (ra, dec) = far();
+    assert_eq!(r.begin(&moon_to(ra, dec, "jupiter")).unwrap()["code"], 207);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(r.world.log(), Vec::<String>::new());
+}
+
+#[test]
+fn a_moon_while_stacking_is_busy() {
+    let r = rig(World { stacking: true, ..World::solving(&[Some(0.0)]) }, "moon-busy");
+    let (ra, dec) = far();
+    assert_eq!(r.begin(&moon_to(ra, dec, "moon")).unwrap()["code"], 203);
+}
+
+#[test]
+fn a_stop_during_a_moon_slew_releases_the_claim() {
+    let world = World::solving(&[Some(0.0)]);
+    world.hangs.store(true, Ordering::SeqCst);
+    let r = rig(world, "moon-stop");
+    let (ra, dec) = far();
+    r.begin(&moon_to(ra, dec, "moon"));
+    r.until_slewing();
+    stop(&json!({"id": 8, "method": "iscope_stop_view", "params": {"stage": "AutoGoto"}}), r.mount, &r.hub).expect("answered here");
+    r.settle();
+    assert!(!r.hub.goto_running.load(Ordering::SeqCst) && !r.hub.initialising.load(Ordering::SeqCst));
+    assert_eq!(r.end()["state"], "cancel");
 }
