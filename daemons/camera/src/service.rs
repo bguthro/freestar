@@ -156,53 +156,84 @@ fn run_stream<D: Device>(
                       "gain": gain, "black_ok": gain <= BLACK_OK_MAX_GAIN});
     let _ = out.set_write_timeout(Some(Duration::from_secs(10)));
     if writeln!(out, "{head}").is_ok() {
-        let mut lines = Vec::new();
-        let mut period = Duration::ZERO;
-        let mut due = std::time::Instant::now();
-        // milliseconds spent getting frames and sending them, over the last 100
-        let mut timing = (0.0f64, 0.0f64, 0u32);
-        while !stop() {
-            apply_settings(&mut dev, out, &mut lines, &mut period);
-            // a client that wants fewer frames than the sensor gives: the others are not worth unpacking
-            if std::time::Instant::now() < due {
-                if dev.skip_frame().is_err() {
+        // Frames are sent on a thread of their own, so that copying the next one out of the driver overlaps sending the last.
+        let Ok(mut writer) = out.try_clone() else {
+            dev.stop();
+            return 0;
+        };
+        let (to_sender, from_getter) = std::sync::mpsc::sync_channel::<crate::frame::RawFrame>(1);
+        frames_out = std::thread::scope(|scope| {
+            let sender = scope.spawn(move || {
+                let (mut sent, mut took, mut counted) = (0u64, 0.0f64, 0u32);
+                for frame in from_getter {
+                    let began = std::time::Instant::now();
+                    if write_all_through_blinks(&mut writer, &le_bytes(&frame.data)).is_err() {
+                        break;
+                    }
+                    sent += 1;
+                    took += began.elapsed().as_secs_f64() * 1e3;
+                    counted += 1;
+                    if counted == 100 {
+                        eprintln!("freestar-camerad: a frame takes {:.1} ms to send", took / 100.0);
+                        (took, counted) = (0.0, 0);
+                    }
+                }
+                sent
+            });
+            let mut lines = Vec::new();
+            let mut period = Duration::ZERO;
+            let mut due = std::time::Instant::now();
+            while !stop() {
+                apply_settings(&mut dev, out, &mut lines, &mut period);
+                // a client that wants fewer frames than the sensor gives: the others are not worth unpacking
+                if std::time::Instant::now() < due {
+                    if dev.skip_frame().is_err() {
+                        break;
+                    }
+                    continue;
+                }
+                due = std::time::Instant::now() + period;
+                let began = std::time::Instant::now();
+                let Ok(frame) = dev.next_frame() else {
+                    if let Some(m) = metrics {
+                        m.failed();
+                    }
+                    break;
+                };
+                if frame.width != SENSOR_WIDTH || frame.height != SENSOR_HEIGHT || frame.data.len() * 2 != size {
+                    if let Some(m) = metrics {
+                        m.failed();
+                    }
                     break;
                 }
-                continue;
-            }
-            due = std::time::Instant::now() + period;
-            let began = std::time::Instant::now();
-            let Ok(frame) = dev.next_frame() else {
                 if let Some(m) = metrics {
-                    m.failed();
+                    m.frame(began.elapsed());
                 }
-                break;
-            };
-            if frame.width != SENSOR_WIDTH || frame.height != SENSOR_HEIGHT || frame.data.len() * 2 != size {
-                if let Some(m) = metrics {
-                    m.failed();
+                // a sender that has stopped (the client left or the socket failed) ends the stream
+                if to_sender.send(frame).is_err() {
+                    break;
                 }
-                break;
             }
-            if let Some(m) = metrics {
-                m.frame(began.elapsed());
-            }
-            let sent = std::time::Instant::now();
-            if out.write_all(&le_bytes(&frame.data)).is_err() {
-                break;
-            }
-            frames_out += 1;
-            timing.0 += began.elapsed().as_secs_f64() * 1e3;
-            timing.1 += sent.elapsed().as_secs_f64() * 1e3;
-            timing.2 += 1;
-            if timing.2 == 100 {
-                eprintln!("freestar-camerad: a frame takes {:.1} ms to get and {:.1} ms to send", (timing.0 - timing.1) / 100.0, timing.1 / 100.0);
-                timing = (0.0, 0.0, 0);
-            }
-        }
+            drop(to_sender);
+            sender.join().unwrap_or(0)
+        });
     }
     dev.stop();
     frames_out
+}
+
+/// `write_all` that waits out `WouldBlock`: while the stream's reader looks for settings it switches the shared socket to non-blocking
+/// for a moment, and a write that lands in that moment is only told to try again.
+fn write_all_through_blinks(to: &mut UnixStream, mut bytes: &[u8]) -> std::io::Result<()> {
+    while !bytes.is_empty() {
+        match to.write(bytes) {
+            Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
+            Ok(n) => bytes = &bytes[n..],
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted) => std::thread::sleep(Duration::from_micros(200)),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }
 
 /// Whether the client has closed its end. Data waiting (its settings) is not a hang-up, and on the unit (Linux) does not hide one.
