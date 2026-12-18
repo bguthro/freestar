@@ -1,0 +1,13 @@
+Rockchip MPP (Media Process Platform), librockchip_mpp, used by Freestar for hardware H.264 encoding.
+
+Licence: Apache-2.0 (the library) and MIT (some files); the texts are in this directory.
+
+Source: the public develop repository https://github.com/HermanChen/mpp at the commit in pin.env, fetched and checked against the
+SHA-256 there, built for armv7 hard-float with the H.264 encoder only.
+
+No decoder is built: every decoder is switched off at configure time, and objects.txt lists each compiled object (the build fails if
+any is under mpp/codec/dec/ other than mpp/codec/dec/common, the shared helper the codec core links). The 12 source files named in the
+DMCA notice of 2025-12-18 (https://github.com/github/dmca/blob/master/2025/12/2025-12-18-ffmpeg.md) are all decoders under
+mpp/codec/dec/ (av1, h265, vp9) and are not part of this build.
+
+Nothing here comes from ZWO.

@@ -43,3 +43,27 @@ def test_the_build_turns_every_decoder_off_and_keeps_h264_encoding():
         assert f"-DENABLE_{d}=OFF" in s, d
     assert "-DENABLE_H264E=ON" in s
     assert "check-objects.sh" in s and "sha256sum -c" in s
+
+
+def mpp_block():
+    b = (REPO / "os" / "build.sh").read_text()
+    i = b.index("# Rockchip MPP")
+    return b[i:b.index("\n      fi\n", i)]
+
+
+def test_the_image_gets_the_library_its_licences_and_the_object_list_when_it_was_built():
+    blk = mpp_block()
+    assert "if [ -f /opt/mpp-armhf/lib/librockchip_mpp.so.0 ]" in blk
+    for want in ("/usr/lib/freestar/librockchip_mpp.so.0", "librockchip_mpp.so.1", "Apache-2.0", "MIT", "objects.txt", "/os/mpp/NOTICE"):
+        assert want in blk, want
+    assert "strip" in blk
+
+
+def test_the_added_build_lines_have_no_apostrophe_the_script_is_passed_quoted_to_mmdebstrap():
+    assert "'" not in mpp_block()
+
+
+def test_the_notice_says_what_was_built_and_what_was_left_out():
+    n = (MPP / "NOTICE").read_text()
+    for want in ("Apache-2.0", "decoder", "HermanChen/mpp", "codec/dec"):
+        assert want in n, want

@@ -170,6 +170,17 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
       # Moves the focuser by hand, with the stock imager stopped: a command, nothing enabled.
       install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-focus \
         "$1"/usr/lib/freestar/freestar-focus
+      # Rockchip MPP, built encoder-only in the build container (os/mpp); without it the camera daemon encodes with x264.
+      if [ -f /opt/mpp-armhf/lib/librockchip_mpp.so.0 ]; then
+        install -D -m 0644 /opt/mpp-armhf/lib/librockchip_mpp.so.0 "$1"/usr/lib/freestar/librockchip_mpp.so.0
+        arm-linux-gnueabihf-strip --strip-unneeded "$1"/usr/lib/freestar/librockchip_mpp.so.0
+        ln -s librockchip_mpp.so.0 "$1"/usr/lib/freestar/librockchip_mpp.so.1
+        install -D -m 0644 /opt/mpp-armhf/Apache-2.0 "$1"/usr/share/doc/freestar-mpp/Apache-2.0
+        install -m 0644 /opt/mpp-armhf/MIT "$1"/usr/share/doc/freestar-mpp/MIT
+        install -m 0644 /opt/mpp-armhf/objects.txt "$1"/usr/share/doc/freestar-mpp/objects.txt
+        install -m 0644 /os/mpp/NOTICE "$1"/usr/share/doc/freestar-mpp/NOTICE
+        install -m 0644 /os/mpp/pin.env "$1"/usr/share/doc/freestar-mpp/pin.env
+      fi
       # olive-solve (Apache-2.0) wants its LICENSE and NOTICE with the binary; OpenNGC (CC BY-SA 4.0) its attribution.
       install -D -m 0644 /daemons/solver/licenses/olive-solve-LICENSE.md \
         "$1"/usr/share/doc/freestar-solver/LICENSE.md
