@@ -139,3 +139,21 @@ system time (22%, socket copies of 4 MB frames and the encoder's cache flushes);
   again (8 MB a frame), and fresh 4 MB buffers fault in on both sides. A shared-memory frame hand-off between camerad and viewd would remove
   most of it. Viewd's colour stage takes 54 ms in the stream against 25 ms alone, because of that and the camera daemon. CPU pinning is not
   the answer while no core is idle.
+
+## Shared-memory frame hand-off (2026-12-18, release 639, scope outdoors in daylight, 1x)
+
+Design: `docs/superpowers/specs/2026-12-18-camera-shm-handoff-design.md`. Camerad unpacks the driver's buffer straight into one of 4 places in a
+tmpfs file and tells viewd the place; viewd reads the frame in place and gives the place back when the frame is dropped.
+
+| | 636 (socket) | 639 (shared memory) |
+|---|---|---|
+| 1x stream | 16.7 a second | **23.0** (460 pictures in 20 s) |
+| viewd, a picture | 59 ms (frame 5, colour 54) | 43.6 ms (frame 4, colour 39) |
+| camerad, a frame | copy 31 ms, sensor wait 11, send 35 | copy 19.5 ms, sensor wait 17.8 |
+
+- `/dev/shm` is empty when the view stops (the file goes with the stream), and the owner's app opened a live view on the new release and got
+  a stream (a frame file was in `/dev/shm` while it ran). One frame from the stream looks right: colour, orientation, exposure.
+- Found on the way: the imaging crate (stackd) also builds on the camera crate's `RawFrame`; the first build of release 637/638 failed there
+  because only the camera crate had been tested. Check `daemons/imaging` whenever the camera crate's public types change.
+- Still open: 23 a second against stock's 30. Viewd's colour stage takes 39 ms in the stream against 25 ms alone, so the cores are still
+  shared with camerad (the uncached copy), the encoder and the RTSP server.
