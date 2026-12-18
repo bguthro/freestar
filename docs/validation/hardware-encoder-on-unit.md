@@ -45,3 +45,32 @@ for now), a picture that is not a multiple of 16 in height (1080 is 1088 aligned
   207% of 400% CPU, camerad 64%, SoC 42.7 C. The encoder is not the limit (it does 94 a second); the colour stage is (Task 6).
 - The recording tests in `view::control` are load-flaky when run in parallel as debug builds on the Mac (they failed 2 of 3 runs on the
   commit before this work too); they pass single-threaded (`cargo test -- --test-threads=1`: 137 passed).
+
+## Task 6: the colour stage at full size (2026-12-18, releases 623 to 625)
+
+`colour_stage_time` (an ignored test in `colour.rs`, release build, run on the idle unit) times `haze` and `develop` on a synthetic
+1920 x 1080 frame. Develop is spread over the four cores already.
+
+| Version | 1080 x 1920 develop | 720 x 1280 develop |
+|---|---|---|
+| first version (release 623) | 92.9 ms (luma 39 + colour 27 per thread, stretch 6 single-threaded) | 41.0 ms |
+| tiles along the sensor row, tight luma loop, tiled colour, parallel stretch | 59.1 ms | 31.3 ms |
+| each sensor row weighed once for the two windows it is in | 48.7 ms | 28.4 ms |
+| unscaled pictures developed in the sensor's order, turned after in tiles with the contrast folded in, mean from the luma pass (release 625) | **46.1 ms** | 29.8 ms (the old path, used only without the hardware encoder) |
+
+`haze` costs 4.3 ms on top. Findings: the Cortex-A7 is in order, so long dependent chains (load, multiply, table, store) cost about
+3 times what an instruction count says; removing the colour arithmetic outright saved only 8 ms of 49, so the strided memory pattern and
+latency, not the arithmetic, dominated. Compiling for `cortex-a7` changed nothing measurable. Rust's NEON intrinsics for 32-bit ARM are
+not stable, so NEON would mean C in the shim (not done).
+
+The new path gives the same pixels as the first version (a frozen copy of it is in the tests: `the_developed_picture_equals_the_first_version_...`,
+4 sizes x 3 white balances, bytes equal; it fails if a tap or phase is wrong, checked by breaking one). One change: the exposure's mean
+brightness is over every pixel now, not every 7th (the test allows 2 levels; the cases tried were equal).
+
+Stream on the unit, release 625, indoors, scenery view, ffprobe + ffmpeg on `rtsp://<unit>:4554/stream`: 1080 x 1920 High, **116 pictures
+in 12.05 s = 9.6 a second** (6.7 before). The view settled on a 77 ms exposure in the room, which caps the camera at about 13 a second,
+so this indoor figure is the room, not the colour stage; viewd 171% and camerad 71% of 400% CPU, SoC 45.8 C. The stage alone allows about
+20 a second (develop 46 + haze 4 ms). Daylight shows the real number: **to be measured outdoors** (exposure of a few ms).
+
+Not done: NEON in C, the RGA unit, a lower fixed rate. If daylight shows well under 30, the choices are NEON for luma and colour, or a
+steady lower rate (never a smaller picture).
