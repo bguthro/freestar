@@ -654,7 +654,7 @@ fn a_moon_view_starts_in_solar_sys_mode_and_the_view_event_says_so() {
     let (ra, dec) = far();
     r.begin(&moon_to(ra, dec, "moon"));
     r.settle();
-    assert_eq!(*r.world.view_starts.lock().unwrap(), vec![json!({"mode": "solar_sys"})]);
+    assert_eq!(*r.world.view_starts.lock().unwrap(), vec![json!({"mode": "solar_sys", "target_type": "moon"})]);
     let lines = r.lines.0.lock().unwrap();
     let view = lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "View" && e["state"] == "working").unwrap();
     assert_eq!((view["mode"].clone(), view["target_type"].clone()), (json!("solar_sys"), json!("moon")), "{view}");

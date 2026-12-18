@@ -158,6 +158,11 @@ impl ViewService {
         self
     }
 
+    fn solar_working(&self) -> bool {
+        let v = self.view.lock().unwrap();
+        v.is_working() && v.mode() == MODE_SOLAR_SYS
+    }
+
     fn scenery_working(&self) -> bool {
         let v = self.view.lock().unwrap();
         v.is_working() && v.mode() == MODE_SCENERY
@@ -172,10 +177,12 @@ impl ViewService {
     /// The settings only a view can apply, which the front brings here: the zoom (stock refuses to store it without a view of
     /// its own), the brightness and the manual exposure.
     fn set_setting(&self, params: &Value) -> Result<(Value, Vec<Value>), i64> {
-        if !self.scenery_working() {
+        let scenery = self.scenery_working();
+        if !scenery && !self.solar_working() {
             return Err(207);
         }
-        if let Some(z) = params.get("rtsp_roi_index").and_then(Value::as_u64) {
+        // the zoom is the picture stream's; a solar view has none
+        if let Some(z) = params.get("rtsp_roi_index").and_then(Value::as_u64).filter(|_| scenery) {
             if z > 2 {
                 return Err(207);
             }
@@ -323,7 +330,7 @@ impl ViewService {
             let mut v = self.view.lock().unwrap();
             match mode {
                 MODE_SCENERY => v.start_scenery(self.now_ms(), roi, SCENERY_START.0 as f64 / 1000.0),
-                MODE_SOLAR_SYS => v.start_solar_sys(self.now_ms()),
+                MODE_SOLAR_SYS => v.start_solar_sys(self.now_ms(), params.get("target_type").and_then(Value::as_str).unwrap_or("moon")),
                 _ => v.start(self.now_ms()),
             }
         };
@@ -331,7 +338,7 @@ impl ViewService {
         let stop = Arc::new(AtomicBool::new(false));
         self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
         *self.wanted.lock().unwrap() = Wanted::default();
-        *self.controls.lock().unwrap() = Controls::default();
+        *self.controls.lock().unwrap() = if mode == MODE_SOLAR_SYS { Controls { now: SOLAR_START, ..Controls::default() } } else { Controls::default() };
         let worker = Worker {
             flag: stop.clone(),
             view: self.view.clone(),
@@ -407,7 +414,12 @@ impl Worker {
 
     fn star(&self, mut source: Source, hub: &Hub) {
         while !self.flag.load(Ordering::SeqCst) {
-            let Ok(raw) = source(None) else { return self.failed() };
+            // the app's exposure or gain for a solar_sys view (a star view never has a change pending)
+            let change = {
+                let mut c = self.controls.lock().unwrap();
+                std::mem::take(&mut c.change).then_some(c.now)
+            };
+            let Ok(raw) = source(change) else { return self.failed() };
             self.hand_over(&raw);
             let turned = rotate_cw(&raw);
             hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data }));
@@ -1315,6 +1327,70 @@ mod tests {
         assert!(rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok(), "frames flow");
         assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"]["View"]["mode"], "solar_sys");
         assert_eq!(svc.call("iscope_stop_view", &json!({}), 3)["code"], 0);
+    }
+
+    /// An opener whose source records every exposure change it is given.
+    fn recording_open(changes: Arc<Mutex<Vec<(u64, u32)>>>) -> Opener {
+        Box::new(move |_| {
+            let changes = changes.clone();
+            let source: Source = Box::new(move |change| {
+                if let Some(c) = change {
+                    changes.lock().unwrap().push(c);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![1; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            });
+            Ok(source)
+        })
+    }
+
+    fn wait_for(changes: &Arc<Mutex<Vec<(u64, u32)>>>, want: (u64, u32)) -> bool {
+        let t = std::time::Instant::now();
+        while t.elapsed() < std::time::Duration::from_secs(5) {
+            if changes.lock().unwrap().contains(&want) {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        false
+    }
+
+    #[test]
+    fn a_solar_sys_view_takes_the_apps_manual_exposure_and_gain() {
+        let changes = Arc::new(Mutex::new(Vec::new()));
+        let svc = service(Arc::new(Hub::default()), recording_open(changes.clone()));
+        svc.call("iscope_start_view", &json!({"mode": "solar_sys", "target_type": "moon"}), 1);
+        // turning it on answers with what is in use: the fixed start
+        let on = svc.call("set_setting", &json!({"manual_exp": true}), 2);
+        assert_eq!(on["code"], 0);
+        assert_eq!(on["result"]["isp_exp_ms"], SOLAR_START.0 as f64 / 1000.0);
+        assert_eq!(svc.call("set_setting", &json!({"isp_exp_ms": 2.0}), 3)["code"], 0);
+        assert!(wait_for(&changes, (2000, SOLAR_START.1)), "the exposure reached the source: {:?}", changes.lock().unwrap());
+        assert_eq!(svc.call("set_setting", &json!({"isp_gain": 140.0}), 4)["code"], 0);
+        assert!(wait_for(&changes, (2000, 48)), "the gain reached the source: {:?}", changes.lock().unwrap());
+        svc.call("iscope_stop_view", &json!({}), 5);
+    }
+
+    #[test]
+    fn a_new_solar_sys_view_starts_again_at_the_fixed_exposure() {
+        let changes = Arc::new(Mutex::new(Vec::new()));
+        let svc = service(Arc::new(Hub::default()), recording_open(changes.clone()));
+        svc.call("iscope_start_view", &json!({"mode": "solar_sys"}), 1);
+        svc.call("set_setting", &json!({"manual_exp": true}), 2);
+        svc.call("set_setting", &json!({"isp_exp_ms": 3.0}), 3);
+        svc.call("iscope_stop_view", &json!({}), 4);
+        svc.call("iscope_start_view", &json!({"mode": "solar_sys"}), 5);
+        let on = svc.call("set_setting", &json!({"manual_exp": true}), 6);
+        assert_eq!(on["result"]["isp_exp_ms"], SOLAR_START.0 as f64 / 1000.0);
+        svc.call("iscope_stop_view", &json!({}), 7);
+    }
+
+    #[test]
+    fn a_star_view_still_refuses_settings() {
+        let svc = service(Arc::new(Hub::default()), fake_open());
+        svc.call("iscope_start_view", &json!({"mode": "star"}), 1);
+        assert_eq!(svc.call("set_setting", &json!({"manual_exp": true}), 2)["code"], 207);
+        svc.call("iscope_stop_view", &json!({}), 3);
     }
 
     #[test]

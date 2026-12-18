@@ -26,8 +26,9 @@ pub struct View {
     /// Time (ms, from the caller's clock) the view started.
     started_ms: u64,
     scenery: bool,
-    /// A star-style view started as `solar_sys`.
+    /// A star-style view started as `solar_sys`, and what it points at (`moon`).
     solar: bool,
+    target_type: String,
     /// `rtsp_roi_index` and the exposure in ms, as a scenery view reports them.
     roi_index: u32,
     exp_ms: f64,
@@ -36,7 +37,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { phase: Phase::Idle, started_ms: 0, scenery: false, solar: false, roi_index: 0, exp_ms: 0.0, manual: false }
+        View { phase: Phase::Idle, started_ms: 0, scenery: false, solar: false, target_type: String::new(), roi_index: 0, exp_ms: 0.0, manual: false }
     }
 }
 
@@ -122,8 +123,10 @@ impl View {
     }
 
     /// Starts a `solar_sys` view: a star view's events and frames under the mode name `solar_sys`.
-    pub fn start_solar_sys(&mut self, now_ms: u64) -> Option<Vec<Value>> {
-        self.start_star_style(now_ms, true)
+    pub fn start_solar_sys(&mut self, now_ms: u64, target_type: &str) -> Option<Vec<Value>> {
+        let events = self.start_star_style(now_ms, true)?;
+        self.target_type = target_type.to_owned();
+        Some(events)
     }
 
     fn start_star_style(&mut self, now_ms: u64, solar: bool) -> Option<Vec<Value>> {
@@ -220,9 +223,17 @@ impl View {
             Phase::Idle => json!({}),
             Phase::Working { frames, first_frame_ms } => {
                 let lapse = now_ms.saturating_sub(self.started_ms);
-                json!({"View": {"state": "working", "lapse_ms": lapse, "mode": self.star_mode(), "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN,
+                let mut state = json!({"View": {"state": "working", "lapse_ms": lapse, "mode": self.star_mode(), "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN,
                     "ContinuousExposure": {"state": "working", "lapse_ms": lapse, "fps": Self::fps(*frames, *first_frame_ms, now_ms)},
-                    "stage": "ContinuousExposure"}})
+                    "stage": "ContinuousExposure"}});
+                if self.solar {
+                    // what stock's state held after a Moon goto; `planet_correction` and `scan_planet_tip` are reported, their meaning is not known
+                    state["View"]["target_type"] = json!(self.target_type);
+                    state["View"]["planet_correction"] = json!(false);
+                    state["View"]["scan_planet_tip"] = json!(true);
+                    state["View"]["manual_exp"] = json!(self.manual);
+                }
+                state
             }
             Phase::Failed { lapse_ms } => json!({"View": {"state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse_ms, "mode": "none",
                 "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN,
@@ -243,20 +254,35 @@ mod tests {
     #[test]
     fn a_solar_sys_view_reports_its_mode_in_start_cancel_and_state() {
         let mut v = View::default();
-        assert_eq!(modes(&v.start_solar_sys(0).unwrap()), vec!["solar_sys"]);
+        assert_eq!(modes(&v.start_solar_sys(0, "moon").unwrap()), vec!["solar_sys"]);
         assert_eq!(v.mode(), MODE_SOLAR_SYS);
         assert_eq!(v.json(10)["View"]["mode"], "solar_sys");
         // stock's cancel names the mode, then `none`
         assert_eq!(modes(&v.stop(20)), vec!["solar_sys", "none"]);
         let mut v = View::default();
-        v.start_solar_sys(0);
+        v.start_solar_sys(0, "moon");
         assert_eq!(modes(&v.fail(5)), vec!["solar_sys"]);
+    }
+
+    #[test]
+    fn a_working_solar_sys_state_carries_the_moon_fields_stocks_has() {
+        let mut v = View::default();
+        v.start_solar_sys(0, "moon");
+        let view = v.json(10)["View"].clone();
+        assert_eq!(
+            (view["target_type"].clone(), view["planet_correction"].clone(), view["scan_planet_tip"].clone(), view["manual_exp"].clone()),
+            (json!("moon"), json!(false), json!(true), json!(false))
+        );
+        // a star view has none of them
+        let mut star = View::default();
+        star.start(0);
+        assert!(star.json(10)["View"].get("target_type").is_none());
     }
 
     #[test]
     fn a_star_view_still_says_star_after_a_solar_sys_one() {
         let mut v = View::default();
-        v.start_solar_sys(0);
+        v.start_solar_sys(0, "moon");
         v.stop(1);
         assert_eq!(modes(&v.start(2).unwrap()), vec!["star"]);
         assert_eq!(v.mode(), MODE_STAR);

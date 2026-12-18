@@ -157,7 +157,11 @@ impl Goto {
     /// The view the goto runs in: the star view, with stock's `View` event carrying the target.
     fn start_view(&self) -> bool {
         let mode = if self.body == Body::Moon { "solar_sys" } else { "star" };
-        let Ok(reply) = call(&self.view, "iscope_start_view", &json!({"mode": mode}), SOLVE_TIMEOUT) else { return false };
+        let mut ask = json!({"mode": mode});
+        if self.body == Body::Moon {
+            ask["target_type"] = json!("moon");
+        }
+        let Ok(reply) = call(&self.view, "iscope_start_view", &ask, SOLVE_TIMEOUT) else { return false };
         let mut view = json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": mode, "cam_id": 0, "target_ra_dec": self.params["target_ra_dec"],
             "target_name": self.params["target_name"], "lp_filter": self.params["lp_filter"] == true, "gain": 80, "route": []});
         if self.body == Body::Moon {
