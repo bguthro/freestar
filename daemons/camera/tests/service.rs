@@ -21,7 +21,7 @@ impl Device for Counting {
     }
     fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
         let n = self.0.fetch_add(1, Ordering::SeqCst) + 1;
-        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
     }
     fn stop(&mut self) {}
 }
@@ -33,7 +33,7 @@ impl Device for Fake {
         Ok(())
     }
     fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
-        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![self.0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![self.0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
     }
     fn stop(&mut self) {}
 }
@@ -109,7 +109,7 @@ impl Device for Dying {
             return Err(CaptureError::NoNode);
         }
         self.0 -= 1;
-        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![7; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![7; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
     }
     fn stop(&mut self) {}
 }
@@ -169,6 +169,70 @@ fn a_latest_stream_hands_over_newer_and_newer_frames_takes_controls_and_lets_the
     drop(latest);
     // dropping it ended the stream: the next client is served
     assert_eq!(client::capture(&path, 10_000, 0, 1, wait).unwrap().len(), 1);
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+    std::fs::remove_file(&path).unwrap();
+}
+
+/// A service with the counting device on a private socket; frame n holds the value n.
+fn counting_service(name: &str) -> (std::path::PathBuf, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    let path = std::env::temp_dir().join(format!("freestar-camerad-{name}-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let counter = Arc::new(AtomicU16::new(0));
+    let (stop2, c2) = (stop.clone(), counter);
+    let server = std::thread::spawn(move || {
+        let mut open = || Ok(Counting(c2.clone()));
+        service::serve(&listener, &mut open, &|| stop2.load(Ordering::SeqCst));
+    });
+    (path, stop, server)
+}
+
+#[test]
+fn a_shared_stream_gives_frames_in_place_and_keeps_a_held_frame_as_it_was() {
+    let (path, stop, server) = counting_service("shared");
+    let wait = Duration::from_secs(10);
+    let mut s = client::Stream::open_shared(&path, 10_000, 0, wait).unwrap();
+    assert!(s.is_shared(), "the service offered shared memory");
+    let held = s.next_frame().unwrap();
+    assert!(matches!(held.data, freestar_camera::frame::FrameData::Shared(_)));
+    let first = held.data[0];
+    assert_eq!(first, 2, "the first frame the device gave is dropped");
+    assert!(held.data.iter().all(|&v| v == first), "the whole frame is the one value");
+    // many more frames come and go while one is held: its place is not reused
+    let mut last = first;
+    for _ in 0..12 {
+        let f = s.next_frame().unwrap();
+        assert!(f.data[0] > last, "frames keep coming in order");
+        last = f.data[0];
+    }
+    assert!(held.data.iter().all(|&v| v == first), "a held frame is not overwritten");
+    drop(held);
+    assert!(s.next_frame().is_ok());
+    drop(s);
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+    std::fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn with_every_place_held_the_service_skips_frames_and_goes_on_when_one_is_given_back() {
+    let (path, stop, server) = counting_service("full");
+    let wait = Duration::from_secs(10);
+    let mut s = client::Stream::open_shared(&path, 10_000, 0, wait).unwrap();
+    let mut held: Vec<_> = (0..freestar_camera::shm::SLOTS).map(|_| s.next_frame().unwrap()).collect();
+    let values: Vec<u16> = held.iter().map(|f| f.data[0]).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let released = held.remove(1);
+    let (released_value, newest) = (released.data[0], *values.iter().max().unwrap());
+    drop(released);
+    let next = s.next_frame().unwrap();
+    assert!(next.data[0] > newest, "the frame after the wait is a new one ({} after {released_value}, newest held {newest})", next.data[0]);
+    for (f, v) in held.iter().zip(values.iter().enumerate().filter(|(i, _)| *i != 1).map(|(_, v)| v)) {
+        assert!(f.data.iter().all(|x| x == v), "the frames still held are as they were");
+    }
+    drop((held, next, s));
     stop.store(true, Ordering::SeqCst);
     server.join().unwrap();
     std::fs::remove_file(&path).unwrap();

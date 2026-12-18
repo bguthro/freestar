@@ -9,7 +9,64 @@ pub const SENSOR_HEIGHT: u32 = 1080;
 pub struct RawFrame {
     pub width: u32,
     pub height: u32,
-    pub data: Vec<u16>,
+    pub data: FrameData,
+}
+
+/// Samples that live somewhere else (the camera service's shared memory); dropping them gives the place back.
+pub trait Words: Send + Sync {
+    fn words(&self) -> &[u16];
+}
+
+/// A frame's samples: its own, or a view of shared memory that is read in place.
+pub enum FrameData {
+    Owned(Vec<u16>),
+    Shared(Box<dyn Words>),
+}
+
+impl std::ops::Deref for FrameData {
+    type Target = [u16];
+    fn deref(&self) -> &[u16] {
+        match self {
+            FrameData::Owned(v) => v,
+            FrameData::Shared(w) => w.words(),
+        }
+    }
+}
+
+impl From<Vec<u16>> for FrameData {
+    fn from(v: Vec<u16>) -> Self {
+        FrameData::Owned(v)
+    }
+}
+
+impl FrameData {
+    /// The samples as a `Vec`: the frame's own, or a copy of the shared ones.
+    pub fn into_vec(self) -> Vec<u16> {
+        match self {
+            FrameData::Owned(v) => v,
+            FrameData::Shared(w) => w.words().to_vec(),
+        }
+    }
+}
+
+impl Clone for FrameData {
+    fn clone(&self) -> Self {
+        FrameData::Owned(self.to_vec())
+    }
+}
+
+impl PartialEq for FrameData {
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl Eq for FrameData {}
+
+impl std::fmt::Debug for FrameData {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FrameData({} samples, {})", self.len(), if matches!(self, FrameData::Owned(_)) { "own" } else { "shared" })
+    }
 }
 
 /// The frame turned 90 degrees clockwise: pixel (x, y) goes to (height - 1 - y, x). The sensor's RGGB becomes stock's GRBG.
@@ -22,7 +79,7 @@ pub fn rotate_cw(frame: &RawFrame) -> RawFrame {
             data[x * h + (h - 1 - y)] = frame.data[y * w + x];
         }
     }
-    RawFrame { width: frame.height, height: frame.width, data }
+    RawFrame { width: frame.height, height: frame.width, data: data.into() }
 }
 
 /// Unpacks one row of the driver's compact 12-bit memory mode: two pixels in three bytes, least significant bits first
@@ -57,8 +114,15 @@ fn unpack_compact12_into(row: &[u8], out: &mut [u16]) {
 /// The whole picture from the driver's buffer, `height` rows `stride` bytes apart, compact 12-bit or plain 16-bit.
 /// The rows go to two cores in bands: the buffer is uncached DMA memory, and one core takes over 100 ms for a frame.
 pub fn unpack_rows(src: &[u8], stride: usize, width: usize, height: usize, compact: bool) -> Vec<u16> {
-    let row_bytes = if compact { width * 3 / 2 } else { width * 2 };
     let mut out = vec![0u16; width * height];
+    unpack_rows_into(src, stride, width, height, compact, &mut out);
+    out
+}
+
+/// `unpack_rows` into a buffer of the caller's: `out` holds `width * height` samples.
+pub fn unpack_rows_into(src: &[u8], stride: usize, width: usize, height: usize, compact: bool, out: &mut [u16]) {
+    assert_eq!(out.len(), width * height);
+    let row_bytes = if compact { width * 3 / 2 } else { width * 2 };
     // two threads read the driver's buffer as fast as four (measured on the unit) and leave the cores to the colour stage
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(2);
     let band = height.div_ceil(cores).max(1);
@@ -79,7 +143,6 @@ pub fn unpack_rows(src: &[u8], stride: usize, width: usize, height: usize, compa
             });
         }
     });
-    out
 }
 
 /// Samples as they go on the camera socket. The unit and the build host are little-endian, so these are the samples' own bytes (no copy).
@@ -154,9 +217,37 @@ mod tests {
         println!("unpack {:.1} ms", t.elapsed().as_secs_f64() * 50.0);
     }
 
+    struct Held(Vec<u16>, std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl Words for Held {
+        fn words(&self) -> &[u16] {
+            &self.0
+        }
+    }
+    impl Drop for Held {
+        fn drop(&mut self) {
+            self.1.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn frame_data_reads_the_same_owned_or_shared_and_a_shared_one_is_given_back_when_dropped() {
+        let given_back = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let shared = FrameData::Shared(Box::new(Held(vec![5, 6, 7], given_back.clone())));
+        let owned = FrameData::from(vec![5, 6, 7]);
+        assert_eq!(shared, owned);
+        assert_eq!((shared[1], shared.len(), shared.iter().sum::<u16>()), (6, 3, 18));
+        // a clone is its own copy: dropping the original gives the place back and the clone still reads
+        let copy = shared.clone();
+        assert!(!given_back.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(shared.into_vec(), [5, 6, 7]);
+        assert!(given_back.load(std::sync::atomic::Ordering::SeqCst), "into_vec copies and lets the shared place go");
+        assert_eq!(copy, owned);
+        assert!(matches!(copy, FrameData::Owned(_)));
+    }
+
         fn tile() -> RawFrame {
         // An RGGB tile: R G / G B, as 1, 2, 3, 4.
-        RawFrame { width: 2, height: 2, data: vec![1, 2, 3, 4] }
+        RawFrame { width: 2, height: 2, data: vec![1, 2, 3, 4].into() }
     }
 
     #[test]
@@ -164,12 +255,12 @@ mod tests {
         let r = rotate_cw(&tile());
         assert_eq!((r.width, r.height), (2, 2));
         // G R / B G: the green that was at (0,1) is now top left.
-        assert_eq!(r.data, vec![3, 1, 4, 2]);
+        assert_eq!(*r.data, [3, 1, 4, 2]);
     }
 
     #[test]
     fn rotating_swaps_width_and_height_and_moves_the_corner() {
-        let f = RawFrame { width: 4, height: 2, data: (0..8).collect() };
+        let f = RawFrame { width: 4, height: 2, data: (0..8).collect::<Vec<u16>>().into() };
         let r = rotate_cw(&f);
         assert_eq!((r.width, r.height), (2, 4));
         // Pixel (0, 0) goes to (height - 1 - 0, 0) = (1, 0); pixel (3, 1) goes to (0, 3).
@@ -179,7 +270,7 @@ mod tests {
 
     #[test]
     fn four_rotations_are_the_identity() {
-        let f = RawFrame { width: 4, height: 2, data: (0..8).collect() };
+        let f = RawFrame { width: 4, height: 2, data: (0..8).collect::<Vec<u16>>().into() };
         let r = rotate_cw(&rotate_cw(&rotate_cw(&rotate_cw(&f))));
         assert_eq!(r, f);
     }
@@ -197,6 +288,6 @@ mod tests {
     #[test]
     fn mean_of_values() {
         assert_eq!(mean(&tile()), 2.5);
-        assert_eq!(mean(&RawFrame { width: 0, height: 0, data: vec![] }), 0.0);
+        assert_eq!(mean(&RawFrame { width: 0, height: 0, data: Vec::<u16>::new().into() }), 0.0);
     }
 }

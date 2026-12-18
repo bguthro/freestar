@@ -29,7 +29,8 @@ const MAX_REQUEST: u64 = 4096;
 pub enum Request {
     Ping,
     Capture { exposure_us: u64, gain: u32, count: u32 },
-    Stream { exposure_us: u64, gain: u32 },
+    /// `shm`: the client can read frames from shared memory (see `shm`) and asks for them there.
+    Stream { exposure_us: u64, gain: u32, shm: bool },
 }
 
 fn number(v: &Value, key: &str) -> Option<u64> {
@@ -54,7 +55,7 @@ pub fn parse_request(line: &str) -> Result<Request, CaptureError> {
             let gain = gain_of(&v)?;
             exposure_lines(exposure_us)?;
             check_gain(gain)?;
-            Ok(Request::Stream { exposure_us, gain })
+            Ok(Request::Stream { exposure_us, gain, shm: v.get("shm").and_then(Value::as_bool).unwrap_or(false) })
         }
         Some("capture") => {
             let exposure_us = number(&v, "exposure_us").ok_or(CaptureError::BadExposure)?;
@@ -104,7 +105,7 @@ pub fn handle<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, line
             };
             let mut payload = Vec::with_capacity(frames.len() * (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize);
             for f in &frames {
-                for w in &f.data {
+                for w in f.data.iter() {
                     payload.extend_from_slice(&w.to_le_bytes());
                 }
             }
@@ -125,6 +126,7 @@ fn run_stream<D: Device>(
     out: &mut UnixStream,
     exposure_us: u64,
     gain: u32,
+    shm: bool,
     stop: &dyn Fn() -> bool,
     metrics: Option<&CameraMetrics>,
 ) -> u64 {
@@ -152,74 +154,130 @@ fn run_stream<D: Device>(
         return 0;
     }
     let size = (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize;
-    let head = json!({"ok": true, "width": SENSOR_WIDTH, "height": SENSOR_HEIGHT, "frame_bytes": size, "exposure_us": exposure_us,
+    // a client that can read shared memory gets its frames there, if the place for them can be made
+    let mut ring = if shm { crate::shm::Ring::create(&crate::shm::dir()).ok() } else { None };
+    let mut head = json!({"ok": true, "width": SENSOR_WIDTH, "height": SENSOR_HEIGHT, "frame_bytes": size, "exposure_us": exposure_us,
                       "gain": gain, "black_ok": gain <= BLACK_OK_MAX_GAIN});
+    if let Some(r) = &ring {
+        head["shm"] = json!({"path": r.path().to_string_lossy(), "slots": crate::shm::SLOTS});
+    }
     let _ = out.set_write_timeout(Some(Duration::from_secs(10)));
     if writeln!(out, "{head}").is_ok() {
-        // Frames are sent on a thread of their own, so that copying the next one out of the driver overlaps sending the last.
-        let Ok(mut writer) = out.try_clone() else {
-            dev.stop();
-            return 0;
-        };
-        let (to_sender, from_getter) = std::sync::mpsc::sync_channel::<crate::frame::RawFrame>(1);
-        frames_out = std::thread::scope(|scope| {
-            let sender = scope.spawn(move || {
-                let (mut sent, mut took, mut counted) = (0u64, 0.0f64, 0u32);
-                for frame in from_getter {
+        if let Some(ring) = ring.as_mut() {
+            frames_out = stream_shared(&mut dev, out, ring, stop, metrics);
+        } else {
+            // Frames are sent on a thread of their own, so that copying the next one out of the driver overlaps sending the last.
+            let Ok(mut writer) = out.try_clone() else {
+                dev.stop();
+                return 0;
+            };
+            let (to_sender, from_getter) = std::sync::mpsc::sync_channel::<crate::frame::RawFrame>(1);
+            frames_out = std::thread::scope(|scope| {
+                let sender = scope.spawn(move || {
+                    let (mut sent, mut took, mut counted) = (0u64, 0.0f64, 0u32);
+                    for frame in from_getter {
+                        let began = std::time::Instant::now();
+                        if write_all_through_blinks(&mut writer, &le_bytes(&frame.data)).is_err() {
+                            break;
+                        }
+                        sent += 1;
+                        took += began.elapsed().as_secs_f64() * 1e3;
+                        counted += 1;
+                        if counted == 100 {
+                            eprintln!("freestar-camerad: a frame takes {:.1} ms to send", took / 100.0);
+                            (took, counted) = (0.0, 0);
+                        }
+                    }
+                    sent
+                });
+                let mut lines = Vec::new();
+                let mut period = Duration::ZERO;
+                let mut due = std::time::Instant::now();
+                while !stop() {
+                    apply_settings(&mut dev, out, &mut lines, &mut period, &mut Vec::new());
+                    // a client that wants fewer frames than the sensor gives: the others are not worth unpacking
+                    if std::time::Instant::now() < due {
+                        if dev.skip_frame().is_err() {
+                            break;
+                        }
+                        continue;
+                    }
+                    due = std::time::Instant::now() + period;
                     let began = std::time::Instant::now();
-                    if write_all_through_blinks(&mut writer, &le_bytes(&frame.data)).is_err() {
+                    let Ok(frame) = dev.next_frame() else {
+                        if let Some(m) = metrics {
+                            m.failed();
+                        }
+                        break;
+                    };
+                    if frame.width != SENSOR_WIDTH || frame.height != SENSOR_HEIGHT || frame.data.len() * 2 != size {
+                        if let Some(m) = metrics {
+                            m.failed();
+                        }
                         break;
                     }
-                    sent += 1;
-                    took += began.elapsed().as_secs_f64() * 1e3;
-                    counted += 1;
-                    if counted == 100 {
-                        eprintln!("freestar-camerad: a frame takes {:.1} ms to send", took / 100.0);
-                        (took, counted) = (0.0, 0);
+                    if let Some(m) = metrics {
+                        m.frame(began.elapsed());
+                    }
+                    // a sender that has stopped (the client left or the socket failed) ends the stream
+                    if to_sender.send(frame).is_err() {
+                        break;
                     }
                 }
-                sent
+                drop(to_sender);
+                sender.join().unwrap_or(0)
             });
-            let mut lines = Vec::new();
-            let mut period = Duration::ZERO;
-            let mut due = std::time::Instant::now();
-            while !stop() {
-                apply_settings(&mut dev, out, &mut lines, &mut period);
-                // a client that wants fewer frames than the sensor gives: the others are not worth unpacking
-                if std::time::Instant::now() < due {
-                    if dev.skip_frame().is_err() {
-                        break;
-                    }
-                    continue;
-                }
-                due = std::time::Instant::now() + period;
-                let began = std::time::Instant::now();
-                let Ok(frame) = dev.next_frame() else {
-                    if let Some(m) = metrics {
-                        m.failed();
-                    }
-                    break;
-                };
-                if frame.width != SENSOR_WIDTH || frame.height != SENSOR_HEIGHT || frame.data.len() * 2 != size {
-                    if let Some(m) = metrics {
-                        m.failed();
-                    }
-                    break;
-                }
-                if let Some(m) = metrics {
-                    m.frame(began.elapsed());
-                }
-                // a sender that has stopped (the client left or the socket failed) ends the stream
-                if to_sender.send(frame).is_err() {
-                    break;
-                }
-            }
-            drop(to_sender);
-            sender.join().unwrap_or(0)
-        });
+        }
     }
     dev.stop();
     frames_out
+}
+
+/// The shared-memory stream: each frame is unpacked into a free place of the ring and the client is told which (`{"slot":N}`). The client
+/// gives a place back with `{"cmd":"release","slot":N}` when it is done with the frame; while it holds every place the frames are skipped.
+fn stream_shared<D: Device>(dev: &mut D, out: &mut UnixStream, ring: &mut crate::shm::Ring, stop: &dyn Fn() -> bool, metrics: Option<&CameraMetrics>) -> u64 {
+    let mut free: Vec<usize> = (0..crate::shm::SLOTS).rev().collect();
+    let (mut lines, mut released, mut period) = (Vec::new(), Vec::new(), Duration::ZERO);
+    let (mut due, mut sent, mut took, mut counted) = (std::time::Instant::now(), 0u64, 0.0f64, 0u32);
+    while !stop() {
+        apply_settings(dev, out, &mut lines, &mut period, &mut released);
+        for slot in released.drain(..) {
+            if slot < crate::shm::SLOTS && !free.contains(&slot) {
+                free.push(slot);
+            }
+        }
+        // a client that wants fewer frames than the sensor gives, or holds every place: the others are not worth unpacking
+        if std::time::Instant::now() < due || free.is_empty() {
+            if dev.skip_frame().is_err() {
+                break;
+            }
+            continue;
+        }
+        due = std::time::Instant::now() + period;
+        let began = std::time::Instant::now();
+        let slot = free[free.len() - 1];
+        if dev.next_frame_into(ring.slot_mut(slot)).is_err() {
+            if let Some(m) = metrics {
+                m.failed();
+            }
+            break;
+        }
+        free.pop();
+        if let Some(m) = metrics {
+            m.frame(began.elapsed());
+        }
+        if writeln!(out, r#"{{"slot":{slot}}}"#).is_err() {
+            break;
+        }
+        sent += 1;
+        took += began.elapsed().as_secs_f64() * 1e3;
+        counted += 1;
+        if counted == 100 {
+            eprintln!("freestar-camerad: a frame takes {:.1} ms to get (shared memory)", took / 100.0);
+            (took, counted) = (0.0, 0);
+        }
+    }
+    sent
 }
 
 /// `write_all` that waits out `WouldBlock`: while the stream's reader looks for settings it switches the shared socket to non-blocking
@@ -254,9 +312,9 @@ fn peer_gone(s: &UnixStream) -> bool {
     n == 0
 }
 
-/// Takes the `set` lines the client has sent since the last frame and changes exposure and gain while streaming. Anything
+/// Takes the `set` and `release` lines the client has sent since the last frame and changes exposure and gain while streaming. Anything
 /// else is ignored. Never blocks.
-fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut Vec<u8>, period: &mut Duration) {
+fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut Vec<u8>, period: &mut Duration, released: &mut Vec<usize>) {
     if from.set_nonblocking(true).is_err() {
         return;
     }
@@ -271,6 +329,10 @@ fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut V
     while let Some(end) = pending.iter().position(|&b| b == b'\n') {
         let line: Vec<u8> = pending.drain(..=end).collect();
         let Ok(v) = serde_json::from_slice::<Value>(&line) else { continue };
+        if v.get("cmd").and_then(Value::as_str) == Some("release") {
+            released.extend(number(&v, "slot").and_then(|n| usize::try_from(n).ok()));
+            continue;
+        }
         if v.get("cmd").and_then(Value::as_str) != Some("set") {
             continue;
         }
@@ -311,10 +373,10 @@ fn serve_one<D: Device>(
     let reply = match read {
         Ok(n) if n > 0 && line.ends_with('\n') => {
             let parsed = parse_request(line.trim());
-            if let Ok(Request::Stream { exposure_us, gain }) = parsed {
+            if let Ok(Request::Stream { exposure_us, gain, shm }) = parsed {
                 // one span for the whole stream (a span per frame would be thousands a minute): its settings and how many frames it gave
                 let mut span = tracer.map(|t| t.root("stream"));
-                let frames = run_stream(open, &mut stream, exposure_us, gain, stop, metrics);
+                let frames = run_stream(open, &mut stream, exposure_us, gain, shm, stop, metrics);
                 if let Some(sp) = span.as_mut() {
                     sp.attr_int("exposure_us", exposure_us as i64);
                     sp.attr_int("gain", i64::from(gain));
@@ -395,7 +457,7 @@ mod tests {
             Ok(())
         }
         fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![self.value; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![self.value; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         }
         fn stop(&mut self) {}
     }
@@ -412,7 +474,7 @@ mod tests {
             Ok(())
         }
         fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         }
         fn skip_frame(&mut self) -> Result<(), CaptureError> {
             std::thread::sleep(Duration::from_millis(10));
@@ -569,13 +631,13 @@ mod tests {
                 let end = std::time::Instant::now() + Duration::from_secs(20);
                 while !abort() {
                     if std::time::Instant::now() > end {
-                        return Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] });
+                        return Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() });
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 return Err(CaptureError::CaptureFailed);
             }
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         }
         fn stop(&mut self) {}
     }

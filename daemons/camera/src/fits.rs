@@ -48,7 +48,7 @@ pub fn to_bytes(frame: &RawFrame, meta: &Meta) -> Result<Vec<u8>, CaptureError> 
     }
     out.extend_from_slice(format!("{:<80}", "END").as_bytes());
     out.resize(out.len().div_ceil(2880) * 2880, b' ');
-    for &v in &rotated.data {
+    for &v in rotated.data.iter() {
         // BZERO 32768: the stored signed value is the pixel value minus 32768.
         out.extend_from_slice(&((v as i32 - 32768) as i16).to_be_bytes());
     }
@@ -100,7 +100,7 @@ mod tests {
                 data.push(value(x, y));
             }
         }
-        RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data }
+        RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: data.into() }
     }
 
     fn meta() -> Meta {
@@ -170,9 +170,9 @@ mod tests {
 
     #[test]
     fn a_frame_of_another_size_is_refused() {
-        let f = RawFrame { width: 640, height: 480, data: vec![0; 640 * 480] };
+        let f = RawFrame { width: 640, height: 480, data: vec![0; 640 * 480].into() };
         assert_eq!(to_bytes(&f, &meta()), Err(CaptureError::BadFormat));
-        let short = RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; 10] };
+        let short = RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; 10].into() };
         assert_eq!(to_bytes(&short, &meta()), Err(CaptureError::BadFormat));
     }
 

@@ -79,7 +79,7 @@ mod tests {
             }
             let (w, h) = self.size.unwrap_or((SENSOR_WIDTH, SENSOR_HEIGHT));
             // Every frame's pixels carry its own number, so the test can see which were kept.
-            Ok(RawFrame { width: w, height: h, data: vec![self.served as u16; (w * h) as usize] })
+            Ok(RawFrame { width: w, height: h, data: vec![self.served as u16; (w * h) as usize].into() })
         }
         fn stop(&mut self) {
             self.stops += 1;

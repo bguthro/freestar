@@ -36,7 +36,7 @@ fn a_client_gets_done_then_frames_in_stocks_framing_until_it_stops_the_stream() 
             let source: Source = Box::new(move |_| {
                 n += 1;
                 std::thread::sleep(Duration::from_millis(20));
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0x0100 + n; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0x0100 + n; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
             });
             Ok(source)
         }),

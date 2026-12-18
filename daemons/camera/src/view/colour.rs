@@ -373,7 +373,7 @@ mod tests {
 
     /// A sensor frame (landscape, RGGB) with `f(x, y)` above black.
     fn raw(width: u32, height: u32, f: impl Fn(u32, u32) -> u16) -> RawFrame {
-        let data = (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).map(|(x, y)| BLACK + f(x, y)).collect();
+        let data = (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).map(|(x, y)| BLACK + f(x, y)).collect::<Vec<u16>>().into();
         RawFrame { width, height, data }
     }
 

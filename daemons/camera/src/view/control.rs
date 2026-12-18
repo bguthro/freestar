@@ -450,7 +450,7 @@ impl Worker {
             let Ok(raw) = source(change) else { return self.failed() };
             self.hand_over(&raw);
             let turned = rotate_cw(&raw);
-            hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data }));
+            hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data.into_vec() }));
             self.view.lock().unwrap().frame(self.now_ms());
         }
     }
@@ -860,7 +860,7 @@ mod tests {
             let source: Source = Box::new(move |_| {
                 n += 1;
                 std::thread::sleep(std::time::Duration::from_millis(5));
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
             });
             Ok(source)
         })
@@ -1147,7 +1147,7 @@ mod tests {
             Ok(Box::new(move |set| {
                 seen.lock().unwrap().extend(set);
                 std::thread::sleep(std::time::Duration::from_millis(20));
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![BLACK; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![BLACK; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
             }))
         });
         let svc = service(Arc::new(Hub::default()), open);
@@ -1179,7 +1179,7 @@ mod tests {
             let frame = vec![0u16; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize];
             Ok(Box::new(move |_| {
                 std::thread::sleep(std::time::Duration::from_millis(300));
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: frame.clone() })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: frame.clone().into() })
             }))
         });
         let video = Arc::new(VideoHub::default());
@@ -1217,7 +1217,7 @@ mod tests {
                 let at = seen.position().unwrap();
                 let swing = (6000.0 / (1.0 + ((at - 1900) as f64 / 80.0).powi(2))) as u16;
                 let data = (0..SENSOR_WIDTH * SENSOR_HEIGHT).map(|i| if (i / SENSOR_WIDTH / 8).is_multiple_of(2) { 12_000 - swing } else { 12_000 + swing });
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: data.collect() })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: data.collect::<Vec<u16>>().into() })
             }))
         });
         (service(Arc::new(Hub::default()), open).with_focuser(Box::new(bench.clone())), bench)
@@ -1306,7 +1306,7 @@ mod tests {
                 seen.lock().unwrap().extend(change);
                 std::thread::sleep(std::time::Duration::from_millis(5));
                 let data = vec![8_000; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize];
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: data.into() })
             }))
         });
         let svc = service(Arc::new(Hub::default()), open);
@@ -1362,7 +1362,7 @@ mod tests {
         let open: Opener = Box::new(|_| {
             Ok(Box::new(|_| {
                 std::thread::sleep(std::time::Duration::from_millis(1100));
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![8_000; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![8_000; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
             }))
         });
         let encoder: EncoderFactory = Box::new(move |_, _| Ok(Box::new(Keys(seen.clone())) as Box<dyn Encoder>));
@@ -1467,7 +1467,7 @@ mod tests {
                     changes.lock().unwrap().push(c);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![1; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![1; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
             });
             Ok(source)
         })
@@ -1550,7 +1550,7 @@ mod tests {
                     return Err(CaptureError::NoNode);
                 }
                 left -= 1;
-                Ok(RawFrame { width: 1920, height: 1080, data: vec![500; 1920 * 1080] })
+                Ok(RawFrame { width: 1920, height: 1080, data: vec![500; 1920 * 1080].into() })
             }))
         });
         let svc = service(Arc::new(Hub::default()), open);
@@ -1652,7 +1652,7 @@ mod tests {
             Ok(Box::new(move |_| {
                 std::thread::sleep(std::time::Duration::from_millis(30));
                 let n = count.fetch_add(1, Ordering::SeqCst) + 1;
-                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n as u16; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize] })
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n as u16; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
             }))
         });
         let svc = service(Arc::new(Hub::default()), open).with_frame_file(file.clone());

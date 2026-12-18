@@ -3,7 +3,7 @@
 
 use crate::device::Device;
 use crate::error::CaptureError;
-use crate::frame::{unpack_rows, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
+use crate::frame::{unpack_rows_into, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use crate::sensor::vblank_for;
 use std::ffi::CString;
 use std::os::raw::{c_int, c_ulong, c_void};
@@ -384,6 +384,12 @@ impl Device for Camera {
     }
 
     fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+        let mut data = vec![0u16; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize];
+        self.next_frame_into(&mut data)?;
+        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: data.into() })
+    }
+
+    fn next_frame_into(&mut self, out: &mut [u16]) -> Result<(), CaptureError> {
         let began = std::time::Instant::now();
         self.wait_for_frame()?;
         let waited = began.elapsed();
@@ -395,19 +401,19 @@ impl Device for Camera {
         let row_bytes = if self.compact { SENSOR_WIDTH as usize * 3 / 2 } else { SENSOR_WIDTH as usize * 2 };
         let need = self.stride * (SENSOR_HEIGHT as usize - 1) + row_bytes;
         let map = self.maps.get(index).ok_or(CaptureError::CaptureFailed)?;
-        let frame = if used < need || map.len < need {
+        let done = if used < need || map.len < need || out.len() != (SENSOR_WIDTH * SENSOR_HEIGHT) as usize {
             Err(CaptureError::BadFormat)
         } else {
             let mapped = unsafe { std::slice::from_raw_parts(map.ptr as *const u8, need) };
             let unpacking = std::time::Instant::now();
-            let data = unpack_rows(mapped, self.stride, SENSOR_WIDTH as usize, SENSOR_HEIGHT as usize, self.compact);
+            unpack_rows_into(mapped, self.stride, SENSOR_WIDTH as usize, SENSOR_HEIGHT as usize, self.compact, out);
             log_split(waited, unpacking.elapsed());
-            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
+            Ok(())
         };
         // The buffer goes back to the driver whether or not the frame was usable.
         let mut b = Camera::buffer(index as u32, &mut planes);
         let _ = ioctl(self.video, VIDIOC_QBUF, &mut b);
-        frame
+        done
     }
 
     fn stop(&mut self) {
