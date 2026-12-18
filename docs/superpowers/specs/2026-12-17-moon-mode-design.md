@@ -1,6 +1,6 @@
 # Moon mode under the hand-over: first cut
 
-Date: 2026-12-17. Status: design, approved by the owner in conversation (scope, approach A, exposure X); the written doc awaits a read.
+Date: 2026-12-17. Status: approved by the owner and built 2026-12-17 (host-tested; indoor check of the view only, no slew). The manual-exposure override was deferred: the star worker has no change path.
 
 ## Intent
 
