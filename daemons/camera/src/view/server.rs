@@ -85,11 +85,17 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
                     let rx = hub.subscribe();
                     let (out2, flag, id, stop2) = (out.clone(), streaming.clone(), req.id, stop.clone());
                     std::thread::spawn(move || {
+                        // `ffff` is stock's "no count", so the count skips it
+                        let mut count = 0u16;
                         while flag.load(Ordering::SeqCst) && !stop2.load(Ordering::SeqCst) {
                             match rx.recv_timeout(Duration::from_millis(200)) {
                                 Ok(f) => {
-                                    if !send(&out2, &image(id, f.width, f.height, &f.words)) {
+                                    if !send(&out2, &image(id, f.width, f.height, &f.words, count)) {
                                         break;
+                                    }
+                                    count = count.wrapping_add(1);
+                                    if count == 0xffff {
+                                        count = 0;
                                     }
                                 }
                                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
