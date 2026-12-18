@@ -32,3 +32,16 @@ What was seen:
 Not yet tried: the stock imager and the Freestar encoder at the same time (stock does not stream during the hand-over, so not needed
 for now), a picture that is not a multiple of 16 in height (1080 is 1088 aligned; the plan uses 1080 x 1920 and 536 x 960 and
 264 x 480 only), and bit-rate behaviour on a real, noisy picture (Task 5).
+
+## Task 4 and 5: the encoder in viewd (2026-12-18, release 0.3.1-623, installed after a park, unit indoors)
+
+- `MppEncoder` (`daemons/camera/mpp_shim.c`, cargo feature `mpp`) on the unit: the ignored test
+  `the_hardware_encoder_starts_on_a_key_picture_with_sps_and_pps_and_obeys_a_key_request` passes (30 pictures at 1080 x 1920, first is a
+  key picture with SPS and PPS ahead of the IDR, a key requested at picture 15 comes, a short buffer is refused).
+- viewd's journal after the install: `freestar-viewd: hardware H.264 encoder (full size stream)`; `ldd` finds
+  `librockchip_mpp.so.1` in `/usr/lib/freestar` (rpath).
+- A scenery view started through the front, read with ffprobe on `rtsp://<unit>:4554/stream`: `codec_name=h264 profile=High width=1080
+  height=1920`, the size and profile stock streams. Rate: 81 pictures in 12.07 s of stream time, **about 6.7 a second**, with viewd at about
+  207% of 400% CPU, camerad 64%, SoC 42.7 C. The encoder is not the limit (it does 94 a second); the colour stage is (Task 6).
+- The recording tests in `view::control` are load-flaky when run in parallel as debug builds on the Mac (they failed 2 of 3 runs on the
+  commit before this work too); they pass single-threaded (`cargo test -- --test-threads=1`: 137 passed).
