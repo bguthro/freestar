@@ -24,6 +24,15 @@ fn stock(method: &str, params: serde_json::Value) -> Option<serde_json::Value> {
     None
 }
 
+/// Whether the hardware encoder opens at the stock stream size (the library is in the build and `/dev/mpp_service` answers).
+#[cfg(target_os = "linux")]
+fn hardware_encoder_opens() -> bool {
+    #[cfg(feature = "mpp")]
+    return freestar_camera::view::encode::MppEncoder::new(1080, 1920, 30, 4000).is_ok();
+    #[cfg(not(feature = "mpp"))]
+    false
+}
+
 #[cfg(target_os = "linux")]
 /// The temperature chip on the camera's I2C bus (`docs/CAMERA_SPEC.md`): an LM75-style part at 0x48 whose register 0 holds
 /// the temperature as a signed 16-bit count of 1/256 degrees.
@@ -44,8 +53,10 @@ fn thermometer() -> Option<f64> {
 fn main() -> ExitCode {
     use freestar_camera::client::Stream;
     use freestar_camera::sensor::sensor_gain_for_stock;
-    use freestar_camera::view::control::{serve_control, Opener, Source, ViewService, SCENERY_START, SOLAR_START, STAR_EXPOSURE_US};
+    use freestar_camera::view::control::{camera_period_us, serve_control, Opener, Source, ViewService, SCENERY_START, SOLAR_START, STAR_EXPOSURE_US};
     use freestar_camera::view::encode::{Encoder, X264};
+    #[cfg(feature = "mpp")]
+    use freestar_camera::view::encode::MppEncoder;
     use freestar_camera::view::video::VideoHub;
     use freestar_camera::view::focus::Focuser;
     use freestar_camera::view::{hub::Hub, rtsp, server, state::MODE_SCENERY, state::MODE_SOLAR_SYS, state::STOCK_GAIN};
@@ -114,6 +125,9 @@ fn main() -> ExitCode {
         }
     };
     let _ = std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o660));
+    // Whether the hardware encoder opens at full size, asked once: the stream's size and pace follow the answer.
+    let hd = hardware_encoder_opens();
+    eprintln!("freestar-viewd: {}", if hd { "hardware H.264 encoder (full size stream)" } else { "x264 encoder (720 x 1280 stream)" });
     let open: Opener = Box::new(move |mode| {
         // Stock's star view: 0.5 s frames. Scenery: where auto exposure starts from.
         let (exposure_us, gain) = match mode {
@@ -123,8 +137,7 @@ fn main() -> ExitCode {
         };
         let mut s = Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))?;
         if mode == MODE_SCENERY {
-            // ten pictures a second: a little under 100 ms, so a frame that comes a hair early is not skipped
-            s.set_period(90_000)?;
+            s.set_period(camera_period_us(hd))?;
         }
         let source: Source = Box::new(move |change| {
             if let Some((exposure_us, gain)) = change {
@@ -137,9 +150,13 @@ fn main() -> ExitCode {
     freestar_camera::v4l2::install_signal_handlers();
     let hub = Arc::new(Hub::default());
     let video = Arc::new(VideoHub::default());
-    let encoders = Box::new(|width: u32, height: u32| {
-        let encoder = X264::new(width, height, 10, (width * height / 500).max(1000))?;
-        Ok(Box::new(encoder) as Box<dyn Encoder>)
+    let encoders = Box::new(move |width: u32, height: u32| {
+        let kbps = (width * height / 500).max(1000);
+        #[cfg(feature = "mpp")]
+        if hd {
+            return Ok(Box::new(MppEncoder::new(width, height, 30, kbps)?) as Box<dyn Encoder>);
+        }
+        Ok(Box::new(X264::new(width, height, 10, kbps)?) as Box<dyn Encoder>)
     });
     struct StockFocuser;
     impl Focuser for StockFocuser {
@@ -154,7 +171,7 @@ fn main() -> ExitCode {
         // the album, as the stack daemon has it
         .with_thermometer(Box::new(thermometer)).with_frame_file("/run/freestar/solve.raw".into()).with_album(std::path::PathBuf::from("/boot/Image"))
         // the app's zoom is a stock setting: read it where stock keeps it
-        .with_zoom(Box::new(|| stock("get_setting", serde_json::json!({}))?["rtsp_roi_index"].as_u64().map(|v| v as u32))));
+        .with_hd(hd).with_zoom(Box::new(|| stock("get_setting", serde_json::json!({}))?["rtsp_roi_index"].as_u64().map(|v| v as u32))));
     let stop = Arc::new(AtomicBool::new(false));
     let t = {
         let (h, s) = (hub, stop.clone());

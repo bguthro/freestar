@@ -38,9 +38,25 @@ pub type Thermometer = Box<dyn Fn() -> Option<f64> + Send + Sync>;
 /// Makes an encoder for a picture of the given width and height.
 pub type EncoderFactory = Box<dyn Fn(u32, u32) -> Result<Box<dyn Encoder>, EncodeError> + Send + Sync>;
 
-/// The scenery stream's size (portrait) and pace. Full size (1080x1920) does not fit ten pictures a second on this unit.
-const SCENERY: (u32, u32) = (720, 1280);
-const PICTURE_EVERY: Duration = Duration::from_millis(100);
+/// The scenery stream's size at zoom 0 (portrait) and its pace. Stock streams 1080 x 1920 at 30 a second; the hardware encoder
+/// (`hd`) can do that, but x264 cannot on this unit, so without it the stream is 720 x 1280 at ten a second.
+const SCENERY_HD: (u32, u32) = (1080, 1920);
+const SCENERY_SD: (u32, u32) = (720, 1280);
+
+/// How often a scenery picture is made.
+fn picture_every(hd: bool) -> Duration {
+    Duration::from_millis(if hd { 33 } else { 100 })
+}
+
+/// The shortest time between the camera's frames in a scenery view, a little under the picture pace so that a frame that comes a
+/// hair early is not skipped.
+pub fn camera_period_us(hd: bool) -> u64 {
+    if hd {
+        30_000
+    } else {
+        90_000
+    }
+}
 /// The sensor black pedestal in a 16-bit frame (`sensor::BLACK_DEFAULT` x 16).
 const BLACK: u16 = 480;
 /// The exposure (us) and gain a scenery view starts from.
@@ -52,6 +68,8 @@ pub struct ViewService {
     open: Opener,
     video: Arc<VideoHub>,
     encoder: Arc<EncoderFactory>,
+    /// The encoder can make the stock-size stream (see `SCENERY_HD`).
+    hd: bool,
     clock: Instant,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
     focuser: Option<Arc<dyn Focuser>>,
@@ -93,6 +111,7 @@ impl ViewService {
             open,
             video,
             encoder: Arc::new(encoder),
+            hd: false,
             album: None,
             zoom: None,
             roi: Arc::default(),
@@ -108,6 +127,12 @@ impl ViewService {
             focus: Arc::default(),
             pending: Arc::default(),
         }
+    }
+
+    /// The encoder is the hardware one: the stream at zoom 0 is stock's 1080 x 1920 at 30 a second.
+    pub fn with_hd(mut self, hd: bool) -> ViewService {
+        self.hd = hd;
+        self
     }
 
     /// Gives the scenery view a focuser for `start_auto_focuse` (without one, that method answers 207).
@@ -323,7 +348,7 @@ impl ViewService {
         let roi = chosen.or_else(|| self.zoom.as_ref().and_then(|z| z())).map_or(0, |z| z.min(2));
         self.roi.store(roi, Ordering::SeqCst);
         let encoder = match mode {
-            MODE_SCENERY => Some((self.encoder)(stream_size(roi).0, stream_size(roi).1).map_err(|_| ("encoder_unavailable", 207))?),
+            MODE_SCENERY => Some((self.encoder)(stream_size(roi, self.hd).0, stream_size(roi, self.hd).1).map_err(|_| ("encoder_unavailable", 207))?),
             _ => None,
         };
         let source = (self.open)(mode).map_err(|_| ("camera_unavailable", 207))?;
@@ -353,6 +378,7 @@ impl ViewService {
             wanted: self.wanted.clone(),
             controls: self.controls.clone(),
             encoders: self.encoder.clone(),
+            hd: self.hd,
             frame_file: self.frame_file.clone(),
             frame_ask: self.frame_ask.clone(),
         };
@@ -395,6 +421,7 @@ struct Worker {
     wanted: Arc<Mutex<Wanted>>,
     controls: Arc<Mutex<Controls>>,
     encoders: Arc<EncoderFactory>,
+    hd: bool,
     frame_file: Option<std::path::PathBuf>,
     frame_ask: Arc<FrameAsk>,
 }
@@ -531,7 +558,7 @@ impl Worker {
                 // as stock, between the new view and its stream
                 events.insert(events.len() - 1, json!({"Event": "Setting", "wide_cam": false, "rtsp_roi_index": roi}));
             }
-            encoder = match (self.encoders)(stream_size(roi).0, stream_size(roi).1) {
+            encoder = match (self.encoders)(stream_size(roi, self.hd).0, stream_size(roi, self.hd).1) {
                 Ok(e) => e,
                 Err(_) => {
                     self.failed();
@@ -581,7 +608,7 @@ impl Worker {
                 if now + Duration::from_millis(15) < due {
                     continue;
                 }
-                due = (due + PICTURE_EVERY).max(now);
+                due = (due + picture_every(self.hd)).max(now);
                 next = Some(self.roi.load(Ordering::SeqCst)).filter(|&z| z != roi);
                 if next.is_some() {
                     break;
@@ -593,7 +620,7 @@ impl Worker {
                 let veil = haze(&raw, BLACK);
                 let levels = scene.levels.map_or(veil, |last| std::array::from_fn(|k| ((u32::from(last[k]) * 4 + u32::from(veil[k])) / 5) as u16));
                 scene.levels = Some(levels);
-                develop_window(&raw, levels, scene.white_balance, window(roi), stream_size(roi), &mut picture);
+                develop_window(&raw, levels, scene.white_balance, window(roi), stream_size(roi, self.hd), &mut picture);
                 scene.white_balance = balance(scene.white_balance, picture.channels);
                 scene.change = self.expose(scene, picture.mean_luma, scene.sweep.is_some());
                 self.focusing(&mut scene.sweep, &picture);
@@ -667,7 +694,7 @@ impl Worker {
             match photo::free_name(album, photo::VIDEO_DIR, &photo::stamp(), "mp4") {
                 Some(name) => {
                     let _ = photo::thumbnail(album, &name, picture);
-                    *recording = Some((Recording::start(album.join(&name), &self.video, stream_size(roi)), name, Instant::now()));
+                    *recording = Some((Recording::start(album.join(&name), &self.video, stream_size(roi, self.hd)), name, Instant::now()));
                 }
                 None => {
                     self.wanted.lock().unwrap().record = false;
@@ -719,9 +746,10 @@ impl Default for Scene {
 }
 
 /// The stream's size at each zoom, and the centre of the turned sensor it shows: stock's zooms are plain crops.
-fn stream_size(roi: u32) -> (u32, u32) {
+fn stream_size(roi: u32, hd: bool) -> (u32, u32) {
     match roi {
-        0 => SCENERY,
+        0 if hd => SCENERY_HD,
+        0 => SCENERY_SD,
         z => ZOOMED[z as usize - 1],
     }
 }
@@ -859,6 +887,48 @@ mod tests {
         let d = std::env::temp_dir().join(format!("freestar-viewalbum-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    /// The size of every encoder the service asks its factory for while a scenery view runs a moment.
+    fn sizes_asked(svc_for: impl FnOnce(EncoderFactory) -> ViewService) -> Vec<(u32, u32)> {
+        let sizes = Arc::new(Mutex::new(vec![]));
+        let seen = sizes.clone();
+        let svc = svc_for(Box::new(move |w, h| {
+            seen.lock().unwrap().push((w, h));
+            Ok(Box::new(Fake(w, h)))
+        }));
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        let t = Instant::now();
+        while sizes.lock().unwrap().is_empty() {
+            assert!(t.elapsed().as_secs() < 10);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        svc.call("iscope_stop_view", &json!({}), 2);
+        let asked = sizes.lock().unwrap().clone();
+        asked
+    }
+
+    #[test]
+    fn a_hardware_encoder_that_opens_gives_a_full_size_stream_at_zoom_0_and_a_30_a_second_pace() {
+        let asked = sizes_asked(|f| ViewService::new(Arc::new(Hub::default()), fake_open(), Arc::new(VideoHub::default()), f).with_hd(true));
+        assert_eq!(asked, [(1080, 1920)]);
+        assert_eq!(stream_size(0, true), (1080, 1920));
+        assert_eq!((picture_every(true), camera_period_us(true)), (Duration::from_millis(33), 30_000));
+    }
+
+    #[test]
+    fn one_that_does_not_open_falls_back_to_720_x_1280_at_90_ms() {
+        let asked = sizes_asked(|f| ViewService::new(Arc::new(Hub::default()), fake_open(), Arc::new(VideoHub::default()), f));
+        assert_eq!(asked, [(720, 1280)]);
+        assert_eq!(stream_size(0, false), (720, 1280));
+        assert_eq!((picture_every(false), camera_period_us(false)), (Duration::from_millis(100), 90_000));
+    }
+
+    #[test]
+    fn the_zoomed_streams_keep_stocks_sizes_either_way() {
+        for hd in [true, false] {
+            assert_eq!((stream_size(1, hd), stream_size(2, hd)), ((536, 960), (264, 480)), "hd {hd}");
+        }
     }
 
     #[test]
@@ -1012,10 +1082,11 @@ mod tests {
             wanted: svc.wanted.clone(),
             controls: svc.controls.clone(),
             encoders: svc.encoder.clone(),
+            hd: false,
             frame_file: None,
             frame_ask: svc.frame_ask.clone(),
         };
-        worker.finish_recording(Some((Recording::start(a.join(&name), &video, stream_size(0)), name, Instant::now())));
+        worker.finish_recording(Some((Recording::start(a.join(&name), &video, stream_size(0, false)), name, Instant::now())));
         let ended = svc.pending.lock().unwrap().iter().any(|e| e["Event"] == "AviRecord" && e["file_saved"] == false);
         assert!(ended && !thumb.exists(), "ended {ended}, thumbnail left {}", thumb.exists());
         let _ = std::fs::remove_dir_all(a);
