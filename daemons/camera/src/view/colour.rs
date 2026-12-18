@@ -201,6 +201,46 @@ pub fn develop_window(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f
     stretch(&mut out.i420[..width * height], out.mean_luma);
 }
 
+/// The colour stage's inner loops, in C (`colour_neon.c`): NEON eight pixels at a time, with plain C for the last few.
+mod kernel {
+    extern "C" {
+        fn fs_luma_row(a: *const u16, b: *const u16, columns: usize, w: *const u32, f: *const u32, curve: *const u8, out: *mut u8) -> u32;
+        #[allow(clippy::too_many_arguments)]
+        fn fs_chroma_row(a: *const u16, b: *const u16, cells: usize, level: *const u32, gain: *const u32, chroma: *const i32, curve: *const u8, u: *mut u8, v: *mut u8, sums: *mut u64);
+        #[allow(clippy::too_many_arguments)]
+        fn fs_turn(src: *const u8, src_stride: usize, row_of: *const u32, cols: usize, rows: usize, dst: *mut u8, dst_stride: usize, stretch: i32, mean: u8);
+    }
+
+    /// Luma of `columns` pictures pixels from sensor rows `a` and `b` (output j reads columns j and j + 1 of both); `w` and `f` are
+    /// the weight and floor of a's even and odd columns, then b's. Returns the sum of what it wrote.
+    pub fn luma_row(a: &[u16], b: &[u16], w: &[u32; 4], f: &[u32; 4], curve: &[u8; 1024], out: &mut [u8]) -> u32 {
+        let columns = out.len();
+        assert!(a.len() > columns && b.len() > columns && w.iter().chain(f).all(|&x| x < 65536));
+        // SAFETY: the rows hold columns + 1 values and out holds columns; the tables are read within their sizes.
+        unsafe { fs_luma_row(a.as_ptr(), b.as_ptr(), columns, w.as_ptr(), f.as_ptr(), curve.as_ptr(), out.as_mut_ptr()) }
+    }
+
+    /// The colour of `u.len()` cells of the mosaic, from rows `a` (red, green) and `b` (green, blue); the three colours' linear values
+    /// are added to `sums`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn chroma_row(a: &[u16], b: &[u16], level: &[u32; 3], gain: &[u32; 3], chroma: &[[i32; 3]; 2], curve: &[u8; 1024], u: &mut [u8], v: &mut [u8], sums: &mut [u64; 3]) {
+        let cells = u.len();
+        assert!(v.len() == cells && a.len() >= 2 * cells && b.len() >= 2 * cells && level.iter().chain(gain).all(|&x| x < 65536));
+        // SAFETY: the rows hold 2 cells values each, u and v hold cells, and chroma is six integers.
+        unsafe { fs_chroma_row(a.as_ptr(), b.as_ptr(), cells, level.as_ptr(), gain.as_ptr(), chroma.as_ptr().cast(), curve.as_ptr(), u.as_mut_ptr(), v.as_mut_ptr(), sums.as_mut_ptr()) }
+    }
+
+    /// Turns a plane: `dst[i * dst_stride + c] = src[row_of[c] * src_stride + i]` for `rows` rows and `row_of.len()` columns, with
+    /// the contrast stretch about the mean on the way when one is given.
+    pub fn turn(src: &[u8], src_stride: usize, row_of: &[u32], rows: usize, dst: &mut [u8], dst_stride: usize, stretch_about: Option<u8>) {
+        let cols = row_of.len();
+        assert!(cols <= dst_stride && dst.len() >= rows * dst_stride && rows <= src_stride);
+        assert!(row_of.iter().all(|&r| r as usize * src_stride + rows <= src.len()));
+        // SAFETY: every read is inside src and every write inside dst, as checked above.
+        unsafe { fs_turn(src.as_ptr(), src_stride, row_of.as_ptr(), cols, rows, dst.as_mut_ptr(), dst_stride, i32::from(stretch_about.is_some()), stretch_about.unwrap_or(0)) }
+    }
+}
+
 /// How much work a thread takes from the queue at a time: rows of the sensor, rows of colour cells, rows of the picture (even). Small
 /// enough that eight or more chunks wait for the last core to finish, large enough that the setup of each is nothing.
 const LUMA_CHUNK: usize = 32;
@@ -246,28 +286,17 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
                     let Some((n, part)) = work.lock().unwrap().next() else { return total };
                     let first = left + n * LUMA_CHUNK;
                     let last = (first + LUMA_CHUNK).min(left + rows);
-                    let weigh = |y: usize, out: &mut [u32]| {
-                        let (even, odd) = ((y & 1) << 1, ((y & 1) << 1) | 1);
-                        let ((we, fe), (wo, fo)) = ((t.weights[even][0], t.floors[even][0]), (t.weights[odd][0], t.floors[odd][0]));
-                        for (j, (&v, q)) in raw[y * sw + top..=y * sw + top + columns].iter().zip(out.iter_mut()).enumerate() {
-                            *q = u32::from(v).saturating_sub(if j % 2 == 0 { fe } else { fo }) * if j % 2 == 0 { we } else { wo };
-                        }
-                    };
-                    let (mut above, mut below) = (vec![0u32; columns + 1], vec![0u32; columns + 1]);
-                    weigh(first, &mut above);
                     for (y, row) in (first..last).zip(part.chunks_mut(height)) {
-                        weigh(y + 1, &mut below);
-                        let mut sum = 0u32;
-                        for (j, luma) in row[..columns].iter_mut().enumerate() {
-                            *luma = t.curve[(((above[j] + above[j + 1] + below[j] + below[j + 1]) >> 16) as usize).min(1023)];
-                            sum += u32::from(*luma);
-                        }
-                        total += u64::from(sum);
+                        // a sensor row's weights and floors, by the parity of its columns
+                        let (e, o) = ((y & 1) << 1, ((y & 1) << 1) | 1);
+                        let (e1, o1) = (((y + 1) & 1) << 1, (((y + 1) & 1) << 1) | 1);
+                        let w = [t.weights[e][0], t.weights[o][0], t.weights[e1][0], t.weights[o1][0]];
+                        let f = [t.floors[e][0], t.floors[o][0], t.floors[e1][0], t.floors[o1][0]];
+                        total += u64::from(kernel::luma_row(&raw[y * sw + top..(y + 1) * sw], &raw[(y + 1) * sw + top..(y + 2) * sw], &w, &f, t.curve, &mut row[..columns]));
                         // the last picture row has no window beside it either, and shows the one before
                         if columns < height {
                             row[columns] = row[columns - 1];
                         }
-                        std::mem::swap(&mut above, &mut below);
                     }
                     }
                 })
@@ -277,7 +306,6 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
     });
     // the exposure's brightness: the mean over the whole developed picture (the first version sampled every 7th pixel)
     out.mean_luma = (total / (rows * columns).max(1) as u64) as u8;
-    let table = stretch_table(out.mean_luma);
 
     // colour: one sample per aligned cell of the mosaic, and the channel means the white balance reads
     let work = std::sync::Mutex::new(cell_u.chunks_mut(CELL_CHUNK * cell_columns).zip(cell_v.chunks_mut(CELL_CHUNK * cell_columns)).enumerate());
@@ -290,15 +318,7 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
                     while let Some((n, (u, v))) = { let next = work.lock().unwrap().next(); next } {
                     for (k, (u, v)) in u.chunks_mut(cell_columns).zip(v.chunks_mut(cell_columns)).enumerate() {
                         let line = (left + 2 * (n * CELL_CHUNK + k)) * sw + top;
-                        for (cx, (u, v)) in u.iter_mut().zip(v).enumerate() {
-                            let at = line + 2 * cx;
-                            let above = |p: u16, k: usize| u32::from(p).saturating_sub(t.levels[k]);
-                            let linear = [above(raw[at], 0), (above(raw[at + 1], 1) + above(raw[at + sw], 1)) / 2, above(raw[at + sw + 1], 2)];
-                            sums.iter_mut().zip(linear).for_each(|(s, c)| *s += u64::from(c));
-                            let [r, g, b] = std::array::from_fn(|k| i32::from(t.curve[((linear[k] * t.gain[k]) >> 16).min(1023) as usize]));
-                            let [cu, cv] = t.chroma_of.map(|c| (((c[0] * r + c[1] * g + c[2] * b + 128) >> 8) + 128).clamp(0, 255) as u8);
-                            (*u, *v) = (cu, cv);
-                        }
+                        kernel::chroma_row(&raw[line..line + sw - top], &raw[line + sw..line + 2 * sw - top], &t.levels, &t.gain, &t.chroma_of, t.curve, u, v, &mut sums);
                     }
                     }
                     sums
@@ -313,46 +333,20 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
     let (luma, chroma) = out.i420.split_at_mut(width * height);
     let (u_plane, v_plane) = chroma.split_at_mut(width * height / 4);
     let band = TURN_ROWS;
+    // the landscape row behind each picture column, and the cell row behind each colour column
+    let luma_rows: Vec<u32> = row_of[..width].iter().map(|&r| (r - left) as u32).collect();
+    let cell_rows_of: Vec<u32> = (0..width / 2).map(|c| (cell_rows - 1 - c) as u32).collect();
     let work = std::sync::Mutex::new(luma.chunks_mut(band * width).zip(u_plane.chunks_mut(band * width / 4)).zip(v_plane.chunks_mut(band * width / 4)).enumerate());
+    let mean = out.mean_luma;
     std::thread::scope(|scope| {
         for _ in 0..cores {
-            let (landscape, cell_u, cell_v, work, table) = (&*landscape, &*cell_u, &*cell_v, &work, &table);
+            let (landscape, cell_u, cell_v, work, luma_rows, cell_rows_of) = (&*landscape, &*cell_u, &*cell_v, &work, &luma_rows, &cell_rows_of);
             scope.spawn(move || {
                 while let Some((n, ((luma, u), v))) = { let next = work.lock().unwrap().next(); next } {
-                let rows = luma.len() / width;
-                for first_row in (0..rows).step_by(TILE * 2) {
-                    for first_col in (0..width).step_by(TILE * 2) {
-                        for c in first_col..(first_col + TILE * 2).min(width) {
-                            let from = &landscape[(row_of[c] - left) * height + n * band..][..rows];
-                            let end = (first_row + TILE * 2).min(rows);
-                            // four at a time: the loads are all in flight before the first store
-                            let mut i = first_row;
-                            while i + 4 <= end {
-                                let (a, b, d, e) = (table[usize::from(from[i])], table[usize::from(from[i + 1])], table[usize::from(from[i + 2])], table[usize::from(from[i + 3])]);
-                                luma[i * width + c] = a;
-                                luma[(i + 1) * width + c] = b;
-                                luma[(i + 2) * width + c] = d;
-                                luma[(i + 3) * width + c] = e;
-                                i += 4;
-                            }
-                            while i < end {
-                                luma[i * width + c] = table[usize::from(from[i])];
-                                i += 1;
-                            }
-                        }
-                    }
-                }
-                let half = width / 2;
-                for first_row in (0..rows / 2).step_by(TILE) {
-                    for first_col in (0..half).step_by(TILE) {
-                        for c in first_col..(first_col + TILE).min(half) {
-                            let base = (cell_rows - 1 - c) * cell_columns + n * band / 2;
-                            for i in first_row..(first_row + TILE).min(rows / 2) {
-                                (u[i * half + c], v[i * half + c]) = (cell_u[base + i], cell_v[base + i]);
-                            }
-                        }
-                    }
-                }
+                    let rows = luma.len() / width;
+                    kernel::turn(&landscape[n * band..], height, luma_rows, rows, luma, width, Some(mean));
+                    kernel::turn(&cell_u[n * band / 2..], cell_columns, cell_rows_of, rows / 2, u, width / 2, None);
+                    kernel::turn(&cell_v[n * band / 2..], cell_columns, cell_rows_of, rows / 2, v, width / 2, None);
                 }
             });
         }
@@ -484,6 +478,42 @@ mod tests {
         stretch(&mut out.i420[..width * height], out.mean_luma);
     }
 
+    #[test]
+    fn the_stretch_in_the_kernel_is_the_stretch_table_for_every_brightness_and_mean() {
+        for mean in 0..=255u8 {
+            let table = stretch_table(mean);
+            // 8 columns of 256 rows (the vector path), then 11 columns of 250 rows (its tails)
+            for (cols, rows) in [(8usize, 256usize), (11, 250)] {
+                let src: Vec<u8> = (0..cols).flat_map(|_| (0..rows).map(|i| i as u8)).collect();
+                let row_of: Vec<u32> = (0..cols as u32).collect();
+                let mut dst = vec![0u8; rows * cols];
+                kernel::turn(&src, rows, &row_of, rows, &mut dst, cols, Some(mean));
+                for i in 0..rows {
+                    for c in 0..cols {
+                        assert_eq!(dst[i * cols + c], table[i], "mean {mean}, brightness {i}, {cols} x {rows}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_turn_kernel_moves_every_value_to_its_place_with_any_row_order_and_size() {
+        for (cols, rows) in [(16usize, 24usize), (13, 21), (8, 8), (3, 5)] {
+            let (stride, n) = (rows + 5, cols + 2);
+            let src: Vec<u8> = (0..n * stride).map(|i| (i * 7 % 251) as u8).collect();
+            // not in order, and one row used twice, as the edge of a frame is
+            let row_of: Vec<u32> = (0..cols as u32).map(|c| ((c * 5 + 1) % n as u32).min(n as u32 - 2)).collect();
+            let mut dst = vec![0u8; rows * cols];
+            kernel::turn(&src, stride, &row_of, rows, &mut dst, cols, None);
+            for i in 0..rows {
+                for c in 0..cols {
+                    assert_eq!(dst[i * cols + c], src[row_of[c] as usize * stride + i], "{cols} x {rows} at {i}, {c}");
+                }
+            }
+        }
+    }
+
     /// A mosaic with texture, edges and every channel moving, so that a wrong tap or phase shows.
     fn busy(width: u32, height: u32) -> RawFrame {
         raw(width, height, |x, y| (((x * 37) ^ (y * 91)) % 2900 + (x / 5 + y / 3) % 400) as u16)
@@ -493,7 +523,7 @@ mod tests {
     fn the_developed_picture_equals_the_first_version_at_every_size_and_window_the_unit_uses() {
         let frame = busy(1920, 1080);
         // full size and the two zooms (identity crops), then the 720 x 1280 scaled stream
-        for (window, size) in [((1080, 1920), (1080, 1920)), ((536, 960), (536, 960)), ((264, 480), (264, 480)), ((1080, 1920), (720, 1280))] {
+        for (window, size) in [((1080, 1920), (1080, 1920)), ((536, 960), (536, 960)), ((264, 480), (264, 480)), ((1080, 1920), (720, 1280)), ((134, 70), (134, 70)), ((18, 26), (18, 26))] {
             for wb in [(1.8, 1.6), (1.0, 1.0), (3.0, 2.2)] {
                 let (mut new, mut old) = (Picture::default(), Picture::default());
                 develop_window(&frame, [BLACK, BLACK + 6, BLACK + 11], wb, window, size, &mut new);
