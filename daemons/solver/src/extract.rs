@@ -16,12 +16,28 @@ pub struct Star {
 /// them: the edge convention, where binned pixel `i` spans `i .. i + 1` and its centre is `i + 0.5`. This is the
 /// convention tetra3's solver expects (it takes the image centre as `width / 2`), so these go to it unchanged.
 pub fn extract_binned(plane: &Array2<f32>, max_stars: usize) -> Vec<(f64, f64)> {
-    centroids(plane, max_stars).iter().map(|c| (c.y, c.x)).collect()
+    centroids(plane, max_stars, true).iter().map(|c| (c.y, c.x)).collect()
 }
 
 /// Stars in original frame pixels, brightest first, at most `max_stars`.
 pub fn extract_stars(plane: &Array2<f32>, max_stars: usize) -> Vec<Star> {
-    centroids(plane, max_stars)
+    stars(plane, max_stars, true)
+}
+
+/// Like [`extract_stars`], but a frame that gives fewer than `min` is extracted again without the extractor's opening step, which erases the
+/// small faint blobs of a hazy short frame (3 stars with it, 58 without, on the 0.5 s frames of 2026-12-17). The first pass stands when it is enough,
+/// so a clear frame is extracted exactly as before.
+pub fn extract_stars_at_least(plane: &Array2<f32>, max_stars: usize, min: usize) -> Vec<Star> {
+    let first = stars(plane, max_stars, true);
+    if first.len() >= min {
+        return first;
+    }
+    let second = stars(plane, max_stars, false);
+    if second.len() > first.len() { second } else { first }
+}
+
+fn stars(plane: &Array2<f32>, max_stars: usize, open: bool) -> Vec<Star> {
+    centroids(plane, max_stars, open)
         .iter()
         .map(|c| Star { x: to_original(c.x), y: to_original(c.y), flux: c.sum })
         .collect()
@@ -40,9 +56,10 @@ pub fn to_original(edge: f64) -> f64 {
 pub const EXTRACT_SIGMA: f64 = 2.0;
 
 /// The extractor's centroids, brightest first (it sorts by sum and truncates to `max_returned`).
-fn centroids(plane: &Array2<f32>, max_stars: usize) -> Vec<CentroidResult> {
+fn centroids(plane: &Array2<f32>, max_stars: usize, open: bool) -> Vec<CentroidResult> {
     let options = ExtractOptions {
         sigma: EXTRACT_SIGMA as f32,
+        binary_open: open,
         max_area: Some(200),
         min_area: Some(3),
         max_returned: Some(max_stars),
@@ -97,6 +114,38 @@ mod tests {
             *v = value as f32;
         }
         plane
+    }
+
+
+    /// Twenty small faint stars (sigma 0.8 binned pixels, peak 40 on noise sigma 5), as a hazy 0.5 s frame has: the extractor's opening step
+    /// erases blobs this small.
+    fn small_faint_stars() -> Array2<f32> {
+        let mut rng = Rng(0x0bad_cafe);
+        let stars: Vec<(f64, f64, f64)> = (0..20).map(|_| (20.0 + 900.0 * rng.uniform(), 20.0 + 500.0 * rng.uniform(), 25.0)).collect();
+        let mut plane = plane_with(&[]);
+        for &(sx, sy, peak) in &stars {
+            for y in (sy as usize - 4)..(sy as usize + 5) {
+                for x in (sx as usize - 4)..(sx as usize + 5) {
+                    let r2 = (x as f64 - sx).powi(2) + (y as f64 - sy).powi(2);
+                    plane[[y, x]] += (peak * (-r2 / (2.0 * 0.7 * 0.7)).exp()) as f32;
+                }
+            }
+        }
+        plane
+    }
+
+    #[test]
+    fn a_frame_of_small_faint_stars_gets_a_second_look_without_the_opening_step() {
+        let plane = small_faint_stars();
+        assert!(extract_stars(&plane, 60).len() < 8, "the premise: the usual extraction misses them");
+        let found = extract_stars_at_least(&plane, 60, 8);
+        assert!(found.len() >= 8, "{} found", found.len());
+    }
+
+    #[test]
+    fn a_frame_with_enough_stars_is_extracted_as_before() {
+        let plane = synthetic_plane();
+        assert_eq!(extract_stars_at_least(&plane, 10, 3), extract_stars(&plane, 10));
     }
 
     #[test]

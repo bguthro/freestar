@@ -12,7 +12,7 @@ use tetra3::{SolveOptions, SolveStatus, Solver as Db};
 
 use crate::annotate::{catalog, near, place, Object, Placed};
 use crate::astrometry::{self, Astrometry};
-use crate::extract::{extract_binned, extract_stars};
+use crate::extract::{extract_binned, extract_stars_at_least};
 use crate::fits::{read_frame, Frame};
 use crate::luma::bin_bayer;
 use crate::tiles::{angular_sep_deg, field_width_deg, load_index, Tile, TileError, TileIndex};
@@ -327,7 +327,7 @@ fn by_astrometry(a: &Astrometry, frame: &Frame, max_stars: usize, hint: (f64, f6
         return failed("bad_fits", 0, None, times);
     }
     let t0 = Instant::now();
-    let stars = extract_stars(&bin_bayer(frame), max_stars);
+    let stars = extract_stars_at_least(&bin_bayer(frame), max_stars, MIN_STARS);
     times.extract = ms(t0);
     if stars.len() < MIN_STARS {
         return failed("too_few_stars", stars.len(), None, times);
