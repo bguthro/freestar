@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 
 pub const MODE_STAR: &str = "star";
 pub const MODE_SCENERY: &str = "scenery";
+/// The planet and Moon view: a star view's frames at a short exposure.
+pub const MODE_SOLAR_SYS: &str = "solar_sys";
 /// The stream's port as clients see it (the redirect sends it to ours).
 pub const RTSP_PORT: u16 = 4554;
 /// Stock's default gain value in a star view (our sensor gain for it is `sensor_gain_for_stock(80)`).
@@ -24,6 +26,8 @@ pub struct View {
     /// Time (ms, from the caller's clock) the view started.
     started_ms: u64,
     scenery: bool,
+    /// A star-style view started as `solar_sys`.
+    solar: bool,
     /// `rtsp_roi_index` and the exposure in ms, as a scenery view reports them.
     roi_index: u32,
     exp_ms: f64,
@@ -32,7 +36,7 @@ pub struct View {
 
 impl Default for View {
     fn default() -> Self {
-        View { phase: Phase::Idle, started_ms: 0, scenery: false, roi_index: 0, exp_ms: 0.0, manual: false }
+        View { phase: Phase::Idle, started_ms: 0, scenery: false, solar: false, roi_index: 0, exp_ms: 0.0, manual: false }
     }
 }
 
@@ -44,6 +48,15 @@ impl View {
     pub fn mode(&self) -> &'static str {
         if self.scenery {
             MODE_SCENERY
+        } else {
+            self.star_mode()
+        }
+    }
+
+    /// The mode a star-style view (live star view or `solar_sys`) names in its events.
+    fn star_mode(&self) -> &'static str {
+        if self.solar {
+            MODE_SOLAR_SYS
         } else {
             MODE_STAR
         }
@@ -81,7 +94,7 @@ impl View {
             return None;
         }
         self.phase = Phase::Working { frames: 0, first_frame_ms: None };
-        (self.started_ms, self.scenery, self.roi_index, self.exp_ms) = (now_ms, true, roi_index, exp_ms);
+        (self.started_ms, self.scenery, self.solar, self.roi_index, self.exp_ms) = (now_ms, true, false, roi_index, exp_ms);
         self.manual = false;
         let mut view = self.scenery_view("working", 0, MODE_SCENERY);
         view["exp_ms"] = json!(exp_ms);
@@ -105,13 +118,22 @@ impl View {
 
     /// Starts a star view at `now_ms`; the events stock sends. `None` when one is already working.
     pub fn start(&mut self, now_ms: u64) -> Option<Vec<Value>> {
+        self.start_star_style(now_ms, false)
+    }
+
+    /// Starts a `solar_sys` view: a star view's events and frames under the mode name `solar_sys`.
+    pub fn start_solar_sys(&mut self, now_ms: u64) -> Option<Vec<Value>> {
+        self.start_star_style(now_ms, true)
+    }
+
+    fn start_star_style(&mut self, now_ms: u64, solar: bool) -> Option<Vec<Value>> {
         if self.is_working() {
             return None;
         }
         self.phase = Phase::Working { frames: 0, first_frame_ms: None };
-        (self.started_ms, self.scenery) = (now_ms, false);
+        (self.started_ms, self.scenery, self.solar) = (now_ms, false, solar);
         Some(vec![
-            json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": MODE_STAR, "cam_id": 0, "lp_filter": false, "gain": 0, "route": []}),
+            json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": self.star_mode(), "cam_id": 0, "lp_filter": false, "gain": 0, "route": []}),
             json!({"Event": "ContinuousExposure", "state": "working", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}),
         ])
     }
@@ -146,7 +168,7 @@ impl View {
         }
         vec![
             json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": lapse, "fps": fps, "route": ["View"]}),
-            json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": MODE_STAR, "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
+            json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": self.star_mode(), "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
             json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": "none", "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
         ]
     }
@@ -170,7 +192,7 @@ impl View {
         }
         vec![
             json!({"Event": "ContinuousExposure", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "route": ["View"]}),
-            json!({"Event": "View", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "mode": MODE_STAR, "cam_id": 0,
+            json!({"Event": "View", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "mode": self.star_mode(), "cam_id": 0,
                 "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
         ]
     }
@@ -198,7 +220,7 @@ impl View {
             Phase::Idle => json!({}),
             Phase::Working { frames, first_frame_ms } => {
                 let lapse = now_ms.saturating_sub(self.started_ms);
-                json!({"View": {"state": "working", "lapse_ms": lapse, "mode": MODE_STAR, "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN,
+                json!({"View": {"state": "working", "lapse_ms": lapse, "mode": self.star_mode(), "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN,
                     "ContinuousExposure": {"state": "working", "lapse_ms": lapse, "fps": Self::fps(*frames, *first_frame_ms, now_ms)},
                     "stage": "ContinuousExposure"}})
             }
@@ -214,6 +236,34 @@ impl View {
 
 #[cfg(test)]
 mod tests {
+    fn modes(events: &[Value]) -> Vec<String> {
+        events.iter().filter(|e| e["Event"] == "View").map(|e| e["mode"].to_string().replace('"', "")).collect()
+    }
+
+    #[test]
+    fn a_solar_sys_view_reports_its_mode_in_start_cancel_and_state() {
+        let mut v = View::default();
+        assert_eq!(modes(&v.start_solar_sys(0).unwrap()), vec!["solar_sys"]);
+        assert_eq!(v.mode(), MODE_SOLAR_SYS);
+        assert_eq!(v.json(10)["View"]["mode"], "solar_sys");
+        // stock's cancel names the mode, then `none`
+        assert_eq!(modes(&v.stop(20)), vec!["solar_sys", "none"]);
+        let mut v = View::default();
+        v.start_solar_sys(0);
+        assert_eq!(modes(&v.fail(5)), vec!["solar_sys"]);
+    }
+
+    #[test]
+    fn a_star_view_still_says_star_after_a_solar_sys_one() {
+        let mut v = View::default();
+        v.start_solar_sys(0);
+        v.stop(1);
+        assert_eq!(modes(&v.start(2).unwrap()), vec!["star"]);
+        assert_eq!(v.mode(), MODE_STAR);
+        assert_eq!(v.json(3)["View"]["mode"], "star");
+        assert_eq!(modes(&v.stop(4)), vec!["star", "none"]);
+    }
+
     use super::*;
 
     #[test]
