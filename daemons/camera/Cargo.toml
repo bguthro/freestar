@@ -21,6 +21,10 @@ path = "src/bin/camerad.rs"
 name = "freestar-viewd"
 path = "src/bin/viewd.rs"
 
+[features]
+# The hardware H.264 encoder (Rockchip MPP, os/mpp). Off by default: the build container turns it on when it built the library.
+mpp = []
+
 [dependencies]
 freestar-telemetry = { path = "../telemetry" }
 jpeg-encoder = "0.7.1"

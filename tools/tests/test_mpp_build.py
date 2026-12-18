@@ -67,3 +67,12 @@ def test_the_notice_says_what_was_built_and_what_was_left_out():
     n = (MPP / "NOTICE").read_text()
     for want in ("Apache-2.0", "decoder", "HermanChen/mpp", "codec/dec"):
         assert want in n, want
+
+
+def test_the_camera_crate_links_mpp_only_when_the_library_was_built():
+    b = (REPO / "os" / "build.sh").read_text()
+    i = b.index("cd /daemons/camera")
+    j = b.rindex("if [ -f /opt/mpp-armhf/lib/librockchip_mpp.so ]", 0, i)
+    assert 'mpp_features="--features mpp"' in b[j:i] and "export FREESTAR_MPP_DIR=/opt/mpp-armhf" in b[j:i]
+    assert "$mpp_features" in b[i:i + 300] and "--locked" in b[i:i + 300]
+    assert "'" not in b[j:i]

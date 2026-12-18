@@ -81,8 +81,11 @@ mark rust-system
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-solver)
 mark rust-solver
 # The camera capture command (daemons/camera): the same way.
+# With the encoder-only MPP library built (os/mpp), the camera crate links it for hardware H.264 encoding.
+mpp_features=""
+if [ -f /opt/mpp-armhf/lib/librockchip_mpp.so ]; then mpp_features="--features mpp"; export FREESTAR_MPP_DIR=/opt/mpp-armhf; fi
 (cd /daemons/camera && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
-  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-camera)
+  cargo build --release --locked $mpp_features --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-camera)
 mark rust-camera
 # The stacking command (daemons/imaging, solver crate by path): the same way.
 (cd /daemons/imaging && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
