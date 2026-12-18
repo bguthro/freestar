@@ -29,6 +29,16 @@ fn curve() -> &'static [u8; 1024] {
 /// The colour saturation, fitted on the unit to stock's picture of the same scene.
 const SATURATION: f32 = 1.4;
 
+/// How much brightness is spread about the picture's mean, fitted by eye on the unit to stock's more contrasty picture (stock's
+/// luma spread is about 1.2 times ours on the same scene).
+const CONTRAST: f32 = 1.2;
+
+/// Spreads the brightness of `luma` about `mean` by `CONTRAST`; the mean stays where it is, so exposure does not notice.
+fn stretch(luma: &mut [u8], mean: u8) {
+    let table: [u8; 256] = std::array::from_fn(|y| (f32::from(mean) + (y as f32 - f32::from(mean)) * CONTRAST).round().clamp(0.0, 255.0) as u8);
+    luma.iter_mut().for_each(|y| *y = table[usize::from(*y)]);
+}
+
 /// The level to subtract from each colour: the black pedestal plus the veil of scattered light, taken as most of what the
 /// darkest half percent of that colour holds. Never more than 0.6 of the colour's mean, so a plain surface stays a picture.
 pub fn haze(frame: &RawFrame, black: u16) -> [u16; 3] {
@@ -150,6 +160,7 @@ pub fn develop_window(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f
     let (mut total, mut count) = (0u64, 0u64);
     out.i420[..width * height].iter().step_by(7).for_each(|&p| (total, count) = (total + u64::from(p), count + 1));
     out.mean_luma = (total / count.max(1)) as u8;
+    stretch(&mut out.i420[..width * height], out.mean_luma);
 }
 
 /// The next white balance (red and blue gains) from the last one and a picture's channel means: grey-world, a tenth of
@@ -280,6 +291,16 @@ mod tests {
         assert!(u.iter().chain(v).all(|&c| c.abs_diff(128) <= 1), "no colour: {} {}", u[0], v[0]);
         assert_eq!(p.mean_luma, y[0]);
         assert!(p.channels.iter().all(|&c| (c - 20_000.0).abs() < 1.0), "{:?}", p.channels);
+    }
+
+    #[test]
+    fn contrast_spreads_the_brightness_about_the_mean_and_leaves_the_mean_alone() {
+        let mut luma = [60u8, 100, 100, 140];
+        stretch(&mut luma, 100);
+        assert_eq!(luma, [52, 100, 100, 148]);
+        let mut near_black = [0u8, 10, 200];
+        stretch(&mut near_black, 100);
+        assert_eq!(near_black, [0, 0, 220]);
     }
 
     #[test]
