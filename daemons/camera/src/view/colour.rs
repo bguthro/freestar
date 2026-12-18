@@ -201,6 +201,12 @@ pub fn develop_window(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f
     stretch(&mut out.i420[..width * height], out.mean_luma);
 }
 
+/// How much work a thread takes from the queue at a time: rows of the sensor, rows of colour cells, rows of the picture (even). Small
+/// enough that eight or more chunks wait for the last core to finish, large enough that the setup of each is nothing.
+const LUMA_CHUNK: usize = 32;
+const CELL_CHUNK: usize = 16;
+const TURN_ROWS: usize = 64;
+
 /// What `develop_unscaled` needs besides the frame.
 struct Tables<'a> {
     levels: [u32; 3],
@@ -228,15 +234,18 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
     let (cell_u, cell_v) = cells.split_at_mut(cell_rows * cell_columns);
 
     // luma: each sensor row is weighed once and shared by the two windows it is in
-    let per_thread = rows.div_ceil(cores);
+    // the threads take small chunks of rows from one queue, so a core that something else is using simply does fewer
+    let work = std::sync::Mutex::new(landscape.chunks_mut(LUMA_CHUNK * height).enumerate());
     let total = std::thread::scope(|scope| {
-        let handles: Vec<_> = landscape
-            .chunks_mut(per_thread * height)
-            .enumerate()
-            .map(|(n, part)| {
+        let handles: Vec<_> = (0..cores)
+            .map(|_| {
+                let work = &work;
                 scope.spawn(move || {
-                    let first = left + n * per_thread;
-                    let last = (first + per_thread).min(left + rows);
+                    let mut total = 0u64;
+                    loop {
+                    let Some((n, part)) = work.lock().unwrap().next() else { return total };
+                    let first = left + n * LUMA_CHUNK;
+                    let last = (first + LUMA_CHUNK).min(left + rows);
                     let weigh = |y: usize, out: &mut [u32]| {
                         let (even, odd) = ((y & 1) << 1, ((y & 1) << 1) | 1);
                         let ((we, fe), (wo, fo)) = ((t.weights[even][0], t.floors[even][0]), (t.weights[odd][0], t.floors[odd][0]));
@@ -246,7 +255,6 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
                     };
                     let (mut above, mut below) = (vec![0u32; columns + 1], vec![0u32; columns + 1]);
                     weigh(first, &mut above);
-                    let mut total = 0u64;
                     for (y, row) in (first..last).zip(part.chunks_mut(height)) {
                         weigh(y + 1, &mut below);
                         let mut sum = 0u32;
@@ -261,7 +269,7 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
                         }
                         std::mem::swap(&mut above, &mut below);
                     }
-                    total
+                    }
                 })
             })
             .collect();
@@ -272,16 +280,16 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
     let table = stretch_table(out.mean_luma);
 
     // colour: one sample per aligned cell of the mosaic, and the channel means the white balance reads
-    let per_thread = cell_rows.div_ceil(cores);
+    let work = std::sync::Mutex::new(cell_u.chunks_mut(CELL_CHUNK * cell_columns).zip(cell_v.chunks_mut(CELL_CHUNK * cell_columns)).enumerate());
     let sums = std::thread::scope(|scope| {
-        let parts = cell_u.chunks_mut(per_thread * cell_columns).zip(cell_v.chunks_mut(per_thread * cell_columns));
-        let handles: Vec<_> = parts
-            .enumerate()
-            .map(|(n, (u, v))| {
+        let handles: Vec<_> = (0..cores)
+            .map(|_| {
+                let work = &work;
                 scope.spawn(move || {
                     let mut sums = [0u64; 3];
+                    while let Some((n, (u, v))) = { let next = work.lock().unwrap().next(); next } {
                     for (k, (u, v)) in u.chunks_mut(cell_columns).zip(v.chunks_mut(cell_columns)).enumerate() {
-                        let line = (left + 2 * (n * per_thread + k)) * sw + top;
+                        let line = (left + 2 * (n * CELL_CHUNK + k)) * sw + top;
                         for (cx, (u, v)) in u.iter_mut().zip(v).enumerate() {
                             let at = line + 2 * cx;
                             let above = |p: u16, k: usize| u32::from(p).saturating_sub(t.levels[k]);
@@ -291,6 +299,7 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
                             let [cu, cv] = t.chroma_of.map(|c| (((c[0] * r + c[1] * g + c[2] * b + 128) >> 8) + 128).clamp(0, 255) as u8);
                             (*u, *v) = (cu, cv);
                         }
+                    }
                     }
                     sums
                 })
@@ -303,12 +312,13 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
     // turn the planes into the picture
     let (luma, chroma) = out.i420.split_at_mut(width * height);
     let (u_plane, v_plane) = chroma.split_at_mut(width * height / 4);
-    let band = (height / 2).div_ceil(cores).max(1) * 2;
+    let band = TURN_ROWS;
+    let work = std::sync::Mutex::new(luma.chunks_mut(band * width).zip(u_plane.chunks_mut(band * width / 4)).zip(v_plane.chunks_mut(band * width / 4)).enumerate());
     std::thread::scope(|scope| {
-        let bands = luma.chunks_mut(band * width).zip(u_plane.chunks_mut(band * width / 4)).zip(v_plane.chunks_mut(band * width / 4));
-        for (n, ((luma, u), v)) in bands.enumerate() {
-            let (landscape, cell_u, cell_v) = (&*landscape, &*cell_u, &*cell_v);
+        for _ in 0..cores {
+            let (landscape, cell_u, cell_v, work, table) = (&*landscape, &*cell_u, &*cell_v, &work, &table);
             scope.spawn(move || {
+                while let Some((n, ((luma, u), v))) = { let next = work.lock().unwrap().next(); next } {
                 let rows = luma.len() / width;
                 for first_row in (0..rows).step_by(TILE * 2) {
                     for first_col in (0..width).step_by(TILE * 2) {
@@ -342,6 +352,7 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
                             }
                         }
                     }
+                }
                 }
             });
         }

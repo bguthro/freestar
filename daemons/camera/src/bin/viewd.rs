@@ -51,7 +51,7 @@ fn thermometer() -> Option<f64> {
 
 #[cfg(target_os = "linux")]
 fn main() -> ExitCode {
-    use freestar_camera::client::Stream;
+    use freestar_camera::client::{Latest, Stream};
     use freestar_camera::sensor::sensor_gain_for_stock;
     use freestar_camera::view::control::{camera_period_us, serve_control, Opener, Source, ViewService, SCENERY_START, SOLAR_START, STAR_EXPOSURE_US};
     use freestar_camera::view::encode::{Encoder, X264};
@@ -138,6 +138,15 @@ fn main() -> ExitCode {
         let mut s = Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))?;
         if mode == MODE_SCENERY {
             s.set_period(camera_period_us(hd))?;
+            // the frames are read on a thread of their own, so that reading one overlaps developing the last
+            let mut s = Latest::new(s)?;
+            let source: Source = Box::new(move |change| {
+                if let Some((exposure_us, gain)) = change {
+                    s.set(exposure_us, gain)?;
+                }
+                s.next_frame()
+            });
+            return Ok(source);
         }
         let source: Source = Box::new(move |change| {
             if let Some((exposure_us, gain)) = change {

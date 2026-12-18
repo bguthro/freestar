@@ -141,3 +141,35 @@ fn frames_and_failures_are_counted() {
     server.join().unwrap();
     std::fs::remove_file(&path).unwrap();
 }
+
+#[test]
+fn a_latest_stream_hands_over_newer_and_newer_frames_takes_controls_and_lets_the_service_go_when_dropped() {
+    let path = std::env::temp_dir().join(format!("freestar-camerad-latest-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    let listener = UnixListener::bind(&path).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let counter = Arc::new(AtomicU16::new(0));
+    let (stop2, c2) = (stop.clone(), counter.clone());
+    let server = std::thread::spawn(move || {
+        let mut open = || Ok(Counting(c2.clone()));
+        service::serve(&listener, &mut open, &|| stop2.load(Ordering::SeqCst));
+    });
+    let wait = Duration::from_secs(10);
+    let mut latest = client::Latest::new(client::Stream::open(&path, 10_000, 0, wait).unwrap()).unwrap();
+    let a = latest.next_frame().unwrap();
+    // a slow consumer skips the frames in between and gets the newest, never an older one than it had
+    std::thread::sleep(Duration::from_millis(300));
+    let b = latest.next_frame().unwrap();
+    let c = latest.next_frame().unwrap();
+    assert!(b.data[0] > a.data[0] && c.data[0] > b.data[0], "{} {} {}", a.data[0], b.data[0], c.data[0]);
+    assert!(b.data[0] > a.data[0] + 1, "the frames made while it slept were skipped");
+    latest.set(20_000, 5).unwrap();
+    latest.set_period(30_000).unwrap();
+    assert!(latest.next_frame().is_ok());
+    drop(latest);
+    // dropping it ended the stream: the next client is served
+    assert_eq!(client::capture(&path, 10_000, 0, 1, wait).unwrap().len(), 1);
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+    std::fs::remove_file(&path).unwrap();
+}

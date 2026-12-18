@@ -96,12 +96,80 @@ impl Stream {
     /// The next frame, waiting at most the open's `wait`.
     pub fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
         let size = (SENSOR_WIDTH * SENSOR_HEIGHT) as usize;
-        let mut bytes = vec![0u8; size * 2];
-        self.reader.read_exact(&mut bytes).map_err(|_| CaptureError::CaptureFailed)?;
-        Ok(RawFrame {
-            width: SENSOR_WIDTH,
-            height: SENSOR_HEIGHT,
-            data: crate::frame::from_le_bytes(&bytes),
-        })
+        // Read straight into the 16-bit pixels: a second buffer and a pass over it to convert the bytes cost about 20 ms a frame on the unit.
+        let mut data = vec![0u16; size];
+        // SAFETY: a u16 slice is size * 2 plain bytes with no padding, and every bit pattern is a valid u16.
+        let bytes = unsafe { std::slice::from_raw_parts_mut(data.as_mut_ptr().cast::<u8>(), size * 2) };
+        self.reader.read_exact(bytes).map_err(|_| CaptureError::CaptureFailed)?;
+        // the wire is little-endian; every unit this runs on is too, and a big-endian host swaps the pixels
+        if cfg!(target_endian = "big") {
+            data.iter_mut().for_each(|v| *v = u16::from_le(*v));
+        }
+        Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
+    }
+}
+
+/// A stream whose frames are read on a thread of its own, so that reading the next one (4 MB through the socket) overlaps the work
+/// on this one. It keeps only the newest: a consumer that is slower than the camera gets the latest frame, never a backlog.
+/// The newest frame not given out yet (or the error that ended the stream), and what wakes the consumer.
+type Newest = std::sync::Arc<(std::sync::Mutex<Option<Result<RawFrame, CaptureError>>>, std::sync::Condvar)>;
+
+pub struct Latest {
+    shared: Newest,
+    writer: UnixStream,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Latest {
+    pub fn new(mut stream: Stream) -> Result<Latest, CaptureError> {
+        let writer = stream.cancel_handle()?;
+        let shared = std::sync::Arc::new((std::sync::Mutex::new(None), std::sync::Condvar::new()));
+        let theirs = shared.clone();
+        let thread = std::thread::spawn(move || loop {
+            let frame = stream.next_frame();
+            let failed = frame.is_err();
+            *theirs.0.lock().unwrap() = Some(frame);
+            theirs.1.notify_one();
+            if failed {
+                break;
+            }
+        });
+        Ok(Latest { shared, writer, thread: Some(thread) })
+    }
+
+    /// The newest frame that has not been given out yet, waiting for it if need be; the error that ended the stream.
+    pub fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+        let (slot, ready) = &*self.shared;
+        let mut slot = slot.lock().unwrap();
+        loop {
+            if let Some(frame) = slot.take() {
+                return frame;
+            }
+            slot = ready.wait(slot).unwrap();
+        }
+    }
+
+    fn send(&mut self, line: Value) -> Result<(), CaptureError> {
+        writeln!(self.writer, "{line}").map_err(|_| CaptureError::CaptureFailed)
+    }
+
+    /// New exposure and gain for the running stream; they reach the frames a little later.
+    pub fn set(&mut self, exposure_us: u64, gain: u32) -> Result<(), CaptureError> {
+        self.send(json!({"cmd": "set", "exposure_us": exposure_us, "gain": gain}))
+    }
+
+    /// Asks for at most one frame each `period_us`; the service skips the others.
+    pub fn set_period(&mut self, period_us: u64) -> Result<(), CaptureError> {
+        self.send(json!({"cmd": "set", "period_us": period_us}))
+    }
+}
+
+impl Drop for Latest {
+    fn drop(&mut self) {
+        // cutting the connection ends the read the thread is in, and the service sees the client leave
+        let _ = self.writer.shutdown(std::net::Shutdown::Both);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
     }
 }
