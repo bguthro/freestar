@@ -63,7 +63,7 @@ void *fs_mpp_open(int width, int height, int fps, int kbps) {
     mpp_enc_cfg_set_s32(h->cfg, "rc:fps_out_flex", 0);
     mpp_enc_cfg_set_s32(h->cfg, "rc:fps_out_num", fps);
     mpp_enc_cfg_set_s32(h->cfg, "rc:fps_out_denom", 1);
-    mpp_enc_cfg_set_s32(h->cfg, "rc:gop", fps); // a key picture every second, as the x264 encoder does
+    mpp_enc_cfg_set_s32(h->cfg, "rc:gop", fps * 2); // viewd asks for a key picture every second itself; this is only the backstop
     mpp_enc_cfg_set_s32(h->cfg, "codec:type", MPP_VIDEO_CodingAVC);
     mpp_enc_cfg_set_s32(h->cfg, "h264:profile", 100); // High, as stock sends
     mpp_enc_cfg_set_s32(h->cfg, "h264:level", 41);

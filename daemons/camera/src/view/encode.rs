@@ -18,6 +18,16 @@ pub fn i420_len(width: u32, height: u32) -> usize {
     width as usize * height as usize * 3 / 2
 }
 
+/// The rate the hardware encoder's rate control is told to expect. The stream runs at what the colour stage and the exposure allow
+/// (about 9 to 20 a second), not at 30; a rate control told 30 spends a 30th of the bitrate on each picture and starves them.
+pub const HARDWARE_FPS: u32 = 15;
+
+/// The hardware encoder's bitrate (kbit/s) for a picture size: 0.3 bits a pixel at `HARDWARE_FPS` (full size about 9.3 Mbit/s), and at
+/// least 2.5 Mbit/s so that the small zoomed pictures keep fast detail such as moving pine needles.
+pub fn hardware_kbps(width: u32, height: u32) -> u32 {
+    (width * height * 9 / 2000).max(2500)
+}
+
 pub fn check_size(width: u32, height: u32, i420: &[u8]) -> Result<(), EncodeError> {
     if i420.len() == i420_len(width, height) {
         Ok(())
@@ -151,6 +161,13 @@ mod tests {
         assert_eq!(i420_len(1080, 1920), 3_110_400);
         assert_eq!(check_size(4, 2, &[0; 12]), Ok(()));
         assert_eq!(check_size(4, 2, &[0; 11]), Err(EncodeError::BadSize));
+    }
+
+    #[test]
+    fn the_hardware_bitrate_is_a_third_of_a_bit_a_pixel_with_a_floor_for_the_zoomed_pictures() {
+        assert_eq!(hardware_kbps(1080, 1920), 9331);
+        assert_eq!((hardware_kbps(536, 960), hardware_kbps(264, 480)), (2500, 2500));
+        assert_eq!(HARDWARE_FPS, 15);
     }
 
     #[test]
