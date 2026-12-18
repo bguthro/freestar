@@ -384,7 +384,9 @@ impl Device for Camera {
     }
 
     fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+        let began = std::time::Instant::now();
         self.wait_for_frame()?;
+        let waited = began.elapsed();
         let mut planes: [Plane; MAX_PLANES] = unsafe { std::mem::zeroed() };
         let mut b = Camera::buffer(0, &mut planes);
         ioctl(self.video, VIDIOC_DQBUF, &mut b)?;
@@ -397,7 +399,9 @@ impl Device for Camera {
             Err(CaptureError::BadFormat)
         } else {
             let mapped = unsafe { std::slice::from_raw_parts(map.ptr as *const u8, need) };
+            let unpacking = std::time::Instant::now();
             let data = unpack_rows(mapped, self.stride, SENSOR_WIDTH as usize, SENSOR_HEIGHT as usize, self.compact);
+            log_split(waited, unpacking.elapsed());
             Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
         };
         // The buffer goes back to the driver whether or not the frame was usable.
@@ -427,6 +431,18 @@ impl Drop for Camera {
             libc::close(self.video);
             libc::close(self.subdev);
         }
+    }
+}
+
+/// Once every 100 frames, where the time of getting one goes: waiting for the sensor, and copying out of the driver's buffer.
+fn log_split(waited: std::time::Duration, unpacked: std::time::Duration) {
+    use std::sync::atomic::AtomicU64;
+    static SUM: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+    SUM[0].fetch_add(waited.as_micros() as u64, Ordering::Relaxed);
+    SUM[1].fetch_add(unpacked.as_micros() as u64, Ordering::Relaxed);
+    if SUM[2].fetch_add(1, Ordering::Relaxed) == 99 {
+        let [w, u, _] = [0, 1, 2].map(|i| SUM[i].swap(0, Ordering::Relaxed) as f64 / 100_000.0);
+        eprintln!("freestar-camerad: waiting for the sensor {w:.1} ms, copying out of the driver's buffer {u:.1} ms (a frame, on average)");
     }
 }
 

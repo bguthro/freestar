@@ -12,7 +12,7 @@ use crate::error::CaptureError;
 use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
 use crate::metrics::CameraMetrics;
 use crate::sensor::{black_offset_for_gain, check_gain, exposure_lines, sensor_gain_for_stock, BLACK_OK_MAX_GAIN};
-use crate::frame::append_le_bytes;
+use crate::frame::le_bytes;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -156,10 +156,11 @@ fn run_stream<D: Device>(
                       "gain": gain, "black_ok": gain <= BLACK_OK_MAX_GAIN});
     let _ = out.set_write_timeout(Some(Duration::from_secs(10)));
     if writeln!(out, "{head}").is_ok() {
-        let mut bytes = Vec::with_capacity(size);
         let mut lines = Vec::new();
         let mut period = Duration::ZERO;
         let mut due = std::time::Instant::now();
+        // milliseconds spent getting frames and sending them, over the last 100
+        let mut timing = (0.0f64, 0.0f64, 0u32);
         while !stop() {
             apply_settings(&mut dev, out, &mut lines, &mut period);
             // a client that wants fewer frames than the sensor gives: the others are not worth unpacking
@@ -186,12 +187,18 @@ fn run_stream<D: Device>(
             if let Some(m) = metrics {
                 m.frame(began.elapsed());
             }
-            bytes.clear();
-            append_le_bytes(&frame.data, &mut bytes);
-            if out.write_all(&bytes).is_err() {
+            let sent = std::time::Instant::now();
+            if out.write_all(&le_bytes(&frame.data)).is_err() {
                 break;
             }
             frames_out += 1;
+            timing.0 += began.elapsed().as_secs_f64() * 1e3;
+            timing.1 += sent.elapsed().as_secs_f64() * 1e3;
+            timing.2 += 1;
+            if timing.2 == 100 {
+                eprintln!("freestar-camerad: a frame takes {:.1} ms to get and {:.1} ms to send", (timing.0 - timing.1) / 100.0, timing.1 / 100.0);
+                timing = (0.0, 0.0, 0);
+            }
         }
     }
     dev.stop();

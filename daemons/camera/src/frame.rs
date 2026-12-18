@@ -70,13 +70,13 @@ pub fn unpack_rows(src: &[u8], stride: usize, width: usize, height: usize, compa
     out
 }
 
-/// Samples as they go on the camera socket. The unit and the build host are little-endian, so it is one block copy.
-pub fn append_le_bytes(data: &[u16], out: &mut Vec<u8>) {
+/// Samples as they go on the camera socket. The unit and the build host are little-endian, so these are the samples' own bytes (no copy).
+pub fn le_bytes(data: &[u16]) -> std::borrow::Cow<'_, [u8]> {
     if cfg!(target_endian = "little") {
         // SAFETY: a u16 slice is twice as many initialised bytes, and u8 has no alignment.
-        out.extend_from_slice(unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), data.len() * 2) });
+        std::borrow::Cow::Borrowed(unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), data.len() * 2) })
     } else {
-        data.iter().for_each(|w| out.extend_from_slice(&w.to_le_bytes()));
+        std::borrow::Cow::Owned(data.iter().flat_map(|w| w.to_le_bytes()).collect())
     }
 }
 
@@ -109,10 +109,9 @@ mod tests {
     #[test]
     fn samples_go_to_little_endian_bytes_and_back() {
         let data = [0x1234u16, 0xfff0, 1];
-        let mut bytes = vec![9];
-        append_le_bytes(&data, &mut bytes);
-        assert_eq!(bytes, [9, 0x34, 0x12, 0xf0, 0xff, 1, 0]);
-        assert_eq!(from_le_bytes(&bytes[1..]), data);
+        let bytes = le_bytes(&data);
+        assert_eq!(*bytes, [0x34, 0x12, 0xf0, 0xff, 1, 0]);
+        assert_eq!(from_le_bytes(&bytes), data);
     }
 
     fn tile() -> RawFrame {
