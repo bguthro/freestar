@@ -74,3 +74,10 @@ so this indoor figure is the room, not the colour stage; viewd 171% and camerad 
 
 Not done: NEON in C, the RGA unit, a lower fixed rate. If daylight shows well under 30, the choices are NEON for luma and colour, or a
 steady lower rate (never a smaller picture).
+
+## Task 7 step 1: a recording at full size (2026-12-18, release 625, indoors)
+
+An `start_record_avi` / `stop_record_avi` pair during a scenery view: the saved mp4 is `h264 High 1080 x 1920`, 74 pictures in 7.67 s
+(9.6 a second, the same indoor rate as the stream), and ffmpeg decodes it with no error. The recorder already took its size from the
+stream; nothing needed changing. The test file was deleted from the unit (the owner's own recordings were left alone).
+Still to do: the owner runs the app (live view, photo, a recording, zoom) and the outdoor rate.
