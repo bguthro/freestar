@@ -448,6 +448,15 @@ impl Worker {
         self.frame_ask.done.notify_all();
     }
 
+    /// The two `FocuserMove` events stock sends for each step of a sweep: working where the focuser was, complete where it went
+    /// (a step takes about 1.5 ms).
+    fn moved(&self, from: i64, to: i64) {
+        let mut pending = self.pending.lock().unwrap();
+        for (state, at, lapse) in [("working", from, 0), ("complete", to, (to - from).unsigned_abs() * 3 / 2)] {
+            pending.push(json!({"Event": "FocuserMove", "state": state, "lapse_ms": lapse, "position": at, "route": ["View", "AutoFocus"]}));
+        }
+    }
+
     fn report(&self, state: &str, body: Value) {
         self.pending.lock().unwrap().push(focus_event(state, body));
     }
@@ -494,8 +503,12 @@ impl Worker {
                 if turn.point.is_some() {
                     self.pending.lock().unwrap().push(focus_event("working", json!({"result": curve_of(af.points())})));
                 }
-                if turn.go.is_some_and(|p| !focuser.move_to(p)) {
-                    return self.end_focus(running, "fail", Some("focuser"));
+                if let Some(to) = turn.go {
+                    let from = focuser.position();
+                    if !focuser.move_to(to) {
+                        return self.end_focus(running, "fail", Some("focuser"));
+                    }
+                    self.moved(from.unwrap_or(to), to);
                 }
                 match turn.end {
                     Some(Ok(_)) => self.end_focus(running, "complete", None),
@@ -1155,6 +1168,12 @@ mod tests {
         assert_eq!(last["center_xy"], json!([540, 960]), "the middle of the 1080 x 1920 picture, as stock sends it");
         let held = svc.call("get_view_state", &json!({}), 5)["result"]["View"]["AutoFocus"].clone();
         assert_eq!((held["state"].clone(), held["center_xy"].clone()), (json!("complete"), json!([540, 960])), "the state keeps the box, as stock's does");
+        // each step of the sweep is a FocuserMove pair, as stock sends: working at where it was, complete at where it went
+        let moves: Vec<_> = events.iter().filter(|e| e["Event"] == "FocuserMove").collect();
+        assert!(moves.len() >= 8 && moves.len() % 2 == 0, "{}", moves.len());
+        assert_eq!((moves[0]["state"].clone(), moves[1]["state"].clone(), moves[0]["route"].clone()), (json!("working"), json!("complete"), json!(["View", "AutoFocus"])));
+        assert_eq!(moves[0]["lapse_ms"], 0);
+        assert_ne!(moves[0]["position"], moves[1]["position"], "from and to");
         let points = events.iter().rev().find_map(|e| e["result"]["points"].as_array()).unwrap();
         assert!(points.len() >= 5);
         assert!((bench.position().unwrap() - 1900).abs() <= 20, "{} {points:?}", bench.position().unwrap());

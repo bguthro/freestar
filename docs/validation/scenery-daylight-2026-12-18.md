@@ -79,3 +79,10 @@ Stock's `get_view_state` has no `AutoFocus` member before a focus; while one run
 `stage` "FocuserMove" inside it from the first move on), and once it ends it **stays** there with `state` "complete" and the final lapse. `View.stage` stays "RTSP". Ours had no such member, so the app had nothing to place or colour
 its box from (its colour follows `state`: red while working, white when complete). viewd's scenery state now carries `AutoFocus {state, lapse_ms, center_xy}` from the start of a focus (without the nested `FocuserMove`), keeps it
 after the end with the end's state and lapse, and a new view clears it. Tests in `view/state.rs` and `view/control.rs`.
+
+## Release 610: still in the corner. The recorded app session (recorder on, then deleted)
+
+With the recorder on, the app's own autofocus was recorded under the hand-over and then on stock (the owner pressed autofocus in each; on stock the box was in the middle, went red, then white; under the hand-over it stayed in the corner).
+The app received `AutoFocus working` with `center_xy` [540, 960], and the state carried `View.AutoFocus`, in both. Compared event by event, the only structural difference was that stock sends a `FocuserMove` pair
+(`working` at the position the focuser was at, `complete` at the one it went to, `lapse_ms` 0 and about 64, `route` [View, AutoFocus]) for every step of the sweep and ours sent none. The scenery view now sends them.
+The first `AutoFocus working` with a `result` on stock carries no `points`; ours had them. Not changed.
