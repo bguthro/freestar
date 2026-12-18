@@ -34,7 +34,7 @@ Not yet: logs, the focus gauge, spans for `freestar-camerad` (see `docs/research
 
 | Metric | Type | Labels | From |
 |---|---|---|---|
-| `freestar_stack_frames_total` | counter | `result` (`stacked`, `dropped`), `reason` (`not_grbg`, `size_mismatch`, `no_match`, `no_tile`, `no_hint`, `other`; empty when stacked) | stackd |
+| `freestar_stack_frames_total` | counter | `result` (`stacked`, `dropped`), `reason` (`not_grbg`, `size_mismatch`, `no_match`, `no_tile`, `no_hint`, `too_few_stars`, `timeout`, `bad_fits`, `tile_load_failed`, `too_few_matches`, `improbable`, `mirrored`, `other`; empty when stacked) | stackd |
 | `freestar_frame_seconds` | histogram | `stage` (`capture`, `solve`, `stack`) | stackd |
 | `freestar_stack_frames` | gauge | | stackd |
 | `freestar_stack_failed_total` | counter | | stackd |

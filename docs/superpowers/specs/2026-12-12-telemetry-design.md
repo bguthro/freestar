@@ -54,7 +54,7 @@ nights without Claude watching a terminal, and seeing performance change between
 
 | Metric | Type | Labels (fixed sets) | Daemon |
 |---|---|---|---|
-| `freestar_stack_frames_total` | counter | `result` = `stacked`, `dropped`; `reason` = `not_grbg`, `size_mismatch`, `no_match`, `no_tile`, `no_hint`, `other` (the solver's own reasons that are not listed) | stackd |
+| `freestar_stack_frames_total` | counter | `result` = `stacked`, `dropped`; `reason` = `not_grbg`, `size_mismatch`, `no_match`, `no_tile`, `no_hint`, `too_few_stars`, `timeout`, `bad_fits`, `tile_load_failed`, `too_few_matches`, `improbable`, `mirrored`, `other` (the solver's own reasons that are not listed) | stackd |
 | `freestar_frame_seconds` | histogram | `stage` = `capture`, `solve`, `stack` | stackd |
 | `freestar_stack_frames` | gauge | none (frames in the current stack) | stackd |
 | `freestar_stack_failed_total` | counter | none | stackd |
