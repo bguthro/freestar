@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `freestar-solve [--tiles DIR] [--hint RA,DEC] [--annotate] [--max-stars N] [--astrometry STOCK_ROOT] FRAME...`
+//! `freestar-solve [--tiles DIR] [--hint RA,DEC] [--annotate] [--blind] [--max-stars N] [--astrometry STOCK_ROOT] FRAME...`
 //!
 //! One JSON line per frame on stdout. Exit 0 if every frame solved, 1 if any did not, 2 on a usage error, a missing
 //! or unreadable tile index, or a frame that is not a readable FITS file (`bad_fits`).
@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use freestar_solver::astrometry::Astrometry;
 use freestar_solver::solve::{RunOptions, Solver};
 
-const USAGE: &str = "usage: freestar-solve [--tiles DIR] [--hint RA,DEC] [--annotate] [--max-stars N] [--astrometry STOCK_ROOT] FRAME...";
+const USAGE: &str = "usage: freestar-solve [--tiles DIR] [--hint RA,DEC] [--annotate] [--blind] [--max-stars N] [--astrometry STOCK_ROOT] FRAME...";
 
 #[derive(Debug, PartialEq)]
 enum Command {
@@ -29,6 +29,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
             "--tiles" => opts.tiles_dir = PathBuf::from(value("--tiles")?),
             "--hint" => opts.hint = Some(parse_hint(&value("--hint")?)?),
             "--annotate" => opts.annotate = true,
+            "--blind" => opts.blind = true,
             "--astrometry" => opts.astrometry = Some(Astrometry::stock(Path::new(&value("--astrometry")?))),
             "--max-stars" => {
                 let v = value("--max-stars")?;
@@ -112,14 +113,14 @@ mod tests {
     #[test]
     fn all_options() {
         let Ok(Command::Run(opts, frames)) =
-            parse(&["--tiles", "/t", "--hint", "41.5,-21.25", "--annotate", "--max-stars", "40", "--astrometry", "/s", "x.fit"])
+            parse(&["--tiles", "/t", "--hint", "41.5,-21.25", "--annotate", "--blind", "--max-stars", "40", "--astrometry", "/s", "x.fit"])
         else {
             panic!()
         };
         assert_eq!(opts.astrometry, Some(Astrometry::stock(Path::new("/s"))));
         assert_eq!(opts.tiles_dir, PathBuf::from("/t"));
         assert_eq!(opts.hint, Some((41.5, -21.25)));
-        assert!(opts.annotate);
+        assert!(opts.annotate && opts.blind);
         assert_eq!(opts.max_stars, 40);
         assert_eq!(frames, vec![PathBuf::from("x.fit")]);
     }
