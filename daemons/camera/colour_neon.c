@@ -188,3 +188,18 @@ void fs_turn(const uint8_t *src, size_t src_stride, const uint32_t *row_of, size
         }
     }
 }
+
+/* Copies n bytes out of uncached memory (the camera driver's buffers). A read there costs the same whatever its size, so the source is
+ * read 128 bytes at a time with one load-multiple; the tail, and a source that is not 8-byte aligned, go through memcpy. */
+#include <string.h>
+void fs_copy_uncached(uint8_t *dst, const uint8_t *src, size_t n) {
+#if defined(__arm__) && defined(__ARM_NEON)
+    if (((uintptr_t)src & 7) == 0 && ((uintptr_t)dst & 7) == 0) {
+        while (n >= 128) {
+            __asm__ volatile("vldm %0!, {d0-d15}\n\tvstm %1!, {d0-d15}" : "+r"(src), "+r"(dst) : : "memory", "d0", "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15");
+            n -= 128;
+        }
+    }
+#endif
+    memcpy(dst, src, n);
+}

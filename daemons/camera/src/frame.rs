@@ -34,6 +34,17 @@ pub fn unpack_compact12(row: &[u8], width: usize) -> Vec<u16> {
     out
 }
 
+extern "C" {
+    fn fs_copy_uncached(dst: *mut u8, src: *const u8, n: usize);
+}
+
+/// `dst.copy_from_slice(src)` for the driver's uncached buffers (see `colour_neon.c`).
+fn copy_uncached(dst: &mut [u8], src: &[u8]) {
+    assert_eq!(dst.len(), src.len());
+    // SAFETY: both slices are `len` bytes and do not overlap (one is a mapping, the other a Vec).
+    unsafe { fs_copy_uncached(dst.as_mut_ptr(), src.as_ptr(), dst.len()) }
+}
+
 fn unpack_compact12_into(row: &[u8], out: &mut [u16]) {
     for (pair, b) in out.chunks_mut(2).zip(row.chunks(3)) {
         pair[0] = (b[0] as u16 | ((b[1] as u16 & 0x0f) << 8)) << 4;
@@ -44,11 +55,12 @@ fn unpack_compact12_into(row: &[u8], out: &mut [u16]) {
 }
 
 /// The whole picture from the driver's buffer, `height` rows `stride` bytes apart, compact 12-bit or plain 16-bit.
-/// The rows go to all the cores in bands: the buffer is uncached DMA memory, and one core takes over 100 ms for a frame.
+/// The rows go to two cores in bands: the buffer is uncached DMA memory, and one core takes over 100 ms for a frame.
 pub fn unpack_rows(src: &[u8], stride: usize, width: usize, height: usize, compact: bool) -> Vec<u16> {
     let row_bytes = if compact { width * 3 / 2 } else { width * 2 };
     let mut out = vec![0u16; width * height];
-    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    // two threads read the driver's buffer as fast as four (measured on the unit) and leave the cores to the colour stage
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(2);
     let band = height.div_ceil(cores).max(1);
     std::thread::scope(|scope| {
         for (n, rows) in out.chunks_mut(band * width).enumerate() {
@@ -57,7 +69,7 @@ pub fn unpack_rows(src: &[u8], stride: usize, width: usize, height: usize, compa
                 let mut row = vec![0u8; row_bytes];
                 for (i, pixels) in rows.chunks_mut(width).enumerate() {
                     let at = (n * band + i) * stride;
-                    row.copy_from_slice(&src[at..at + row_bytes]);
+                    copy_uncached(&mut row, &src[at..at + row_bytes]);
                     if compact {
                         unpack_compact12_into(&row, pixels);
                     } else {
@@ -114,7 +126,35 @@ mod tests {
         assert_eq!(from_le_bytes(&bytes), data);
     }
 
-    fn tile() -> RawFrame {
+#[test]
+    fn the_uncached_copy_copies_every_length_and_alignment_exactly() {
+        let src: Vec<u8> = (0..2000u32).map(|i| (i * 31 % 251) as u8).collect();
+        for offset in [0usize, 1, 3, 4, 8] {
+            for len in [0usize, 1, 7, 127, 128, 129, 255, 256, 1000, 1500] {
+                let mut dst = vec![0xAAu8; len + 16];
+                copy_uncached(&mut dst[8..8 + len], &src[offset..offset + len]);
+                assert_eq!(&dst[8..8 + len], &src[offset..offset + len], "offset {offset}, length {len}");
+                assert!(dst[..8].iter().chain(&dst[8 + len..]).all(|&b| b == 0xAA), "wrote outside, offset {offset}, length {len}");
+            }
+        }
+    }
+
+    /// On the unit only (`cargo test --release -- --ignored unpack_time`): what unpacking a frame costs when the source is ordinary memory.
+    #[test]
+    #[ignore]
+    fn unpack_time() {
+        let (w, h) = (SENSOR_WIDTH as usize, SENSOR_HEIGHT as usize);
+        let stride = w * 3 / 2 + 16;
+        let src: Vec<u8> = (0..stride * h).map(|i| (i * 7) as u8).collect();
+        unpack_rows(&src, stride, w, h, true);
+        let t = std::time::Instant::now();
+        for _ in 0..20 {
+            unpack_rows(&src, stride, w, h, true);
+        }
+        println!("unpack {:.1} ms", t.elapsed().as_secs_f64() * 50.0);
+    }
+
+        fn tile() -> RawFrame {
         // An RGGB tile: R G / G B, as 1, 2, 3, 4.
         RawFrame { width: 2, height: 2, data: vec![1, 2, 3, 4] }
     }
