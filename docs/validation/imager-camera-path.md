@@ -155,3 +155,21 @@ OBSERVED:
 
 NOT answered: the payload of the private `'V'` 0xc6 ioctl (strace prints a pointer); how a 10 s frame's frame period is set; behaviour of a running
 stack (needs stars). These need a clear night.
+
+## Fourth run: stock's stack on stars, 2026-12-17 (owner-approved window)
+
+Stock owning the camera, the arm open on the Double Cluster, `iscope_start_view` with no goto then `iscope_start_stack` (10 s frames). `strace
+-f -tt -s 32 -e trace=ioctl,openat,mmap,read,write,close`, attached for 55 s after the first stack frame completed (4 frames fell in the
+window). The imager was restarted afterwards and `sendSensorData` lines came back; the binary and trace were removed from the unit.
+
+- **Stock's stack opens with the 3-point alignment moves.** From `iscope_start_stack` to the first frame took 127 s: `MoveByAngle`, `3PPA`
+  `move1`, `delay1`, `move2`, `delay2`, a goto and `AutoGoto` (about 67 s), then `AutoFocus` (34 s), `Initialise complete`, `Stack start`.
+  (A first attempt after a two-solve goto reached no frame in 400 s and was traced in its waiting state only: the live view's buffer
+  cycle and nothing else.)
+- **One frame, one stream cycle**, the same as Freestar's `camerad`: `VIDIOC_STREAMOFF`, `REQBUFS` 0, `REQBUFS` 3, `STREAMON`, one `DQBUF` after
+  about 9.9 s, `STREAMOFF`; a cycle is about 11.2 s. Node 15 is the capture video node (multi-planar, three mmap buffers).
+- **No exposure or gain write in steady state**: there were no `VIDIOC_S_CTRL`/`S_EXT_CTRLS` and no private `'V'` ioctl in the window. The 10 s
+  period and the gain are set before it (at `Initialise` or the stack start), so the payload of `'V'` 0xc6 is still unread.
+- The other ioctls are not the camera: `'C'` 0x1/0x7 on a descriptor about three times a second (the compass sensor, a small read and write
+  pair), and `'u'` 0x30 (no data) on node 34 about eight times a second (the encoder's notify).
+- A star-trail alert from stock (530) was seen once in its own stack on the same night, so a tracked 10 s frame is not always round there either.
