@@ -58,4 +58,4 @@ showed it small in the upper left. Stock's `AutoFocus working` and `complete` ca
 Ours sent [360, 640], the middle of the 720 x 1280 stream, which the app takes to be a point a third of the way in. Fixed in the scenery view (`focus_centre(roi)`)
 and in the Moon sequence's `AutoFocus fail` (the front sent the same wrong value; its stock original is unknown, so it now uses the zoom-0 middle). A star view's own focus events are stock's,
 relayed unchanged; ours sends none there.
-Stock's focus sweep also sends `FocuserMove` events (a move of 40 steps about every 0.4 s) and an `AutoFocus working` per point with `result {x_scale, y_scale, points, status_flag}`; ours sends the same shape.
+Stock's focus sweep also sends `FocuserMove` events (a move of 40 steps about every 0.4 s) and an `AutoFocus working` per point with `result {x_scale, y_scale, points, status_flag}`; ours is built and host-tested to send the same shape; compare the two on the unit once the fix is installed.
