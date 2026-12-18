@@ -157,3 +157,12 @@ tmpfs file and tells viewd the place; viewd reads the frame in place and gives t
   because only the camera crate had been tested. Check `daemons/imaging` whenever the camera crate's public types change.
 - Still open: 23 a second against stock's 30. Viewd's colour stage takes 39 ms in the stream against 25 ms alone, so the cores are still
   shared with camerad (the uncached copy), the encoder and the RTSP server.
+
+## Code review of the encoder work (2026-12-18, `/code-review high`, release 642)
+
+Fixed, each with a test that failed first: the Dockerfile fallback now deletes a library whose decoder check failed (it would have shipped); a client
+that stops reading ends the stream after 10 s instead of wedging camerad (a regression from release 635); the frame ring is reserved with
+`posix_fallocate` and camerad sweeps `freestar-frames-*` at start; the fast colour path needs even picture sizes (odd ones panicked a worker);
+viewd falls back to x264 at the same size when the hardware encoder will not open. Deferred (`deferred.md`): the encoder shim's late packet
+after a 200 ms timeout, and the control lock in `Control::cut`. The NEON kernels were checked and nothing was found.
+On the unit, release 642: 1x streams at 22.9 pictures a second (457 in 20 s), `/dev/shm` is empty after the view stops.
