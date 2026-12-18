@@ -86,3 +86,12 @@ With the recorder on, the app's own autofocus was recorded under the hand-over a
 The app received `AutoFocus working` with `center_xy` [540, 960], and the state carried `View.AutoFocus`, in both. Compared event by event, the only structural difference was that stock sends a `FocuserMove` pair
 (`working` at the position the focuser was at, `complete` at the one it went to, `lapse_ms` 0 and about 64, `route` [View, AutoFocus]) for every step of the sweep and ours sent none. The scenery view now sends them.
 The first `AutoFocus working` with a `result` on stock carries no `points`; ours had them. Not changed.
+
+## Release 612: still in the corner; what was compared and ruled out (2026-12-18)
+
+Ruled out as the cause, each compared on the unit with stock: the `AutoFocus` events (same keys and values, plus the `FocuserMove` pairs since 612); the `AutoFocus` member of the view state; `center_xy` in the settings;
+the replies to `start_auto_focuse` and `stop_auto_focuse` (identical); the stream size (the box was also in the corner at zoom 1 and 2, where our stream is the same size as stock's); the RTSP session description (neither has a frame size).
+Differences that remain and are not shown to matter: stock sends `View working` before `WheelMove start`, answers `iscope_start_view` after `WheelMove start` and sends `RTSP working` about 2 s after the wheel is done, while we send
+the wheel events first and `View working` and `RTSP working` right after the answer; stock's view reports `exp_ms` 2115.0 (a stale value), ours the live 20.0.
+Separate gap, bigger than the box: stock's stream is 1080 x 1920 at 30 fps (H.264 High) and ours 720 x 1280 at 10 fps or less, recordings included; see `deferred.md`.
+The recordings made for this were deleted from the unit and the Mac; the recorder is off.
