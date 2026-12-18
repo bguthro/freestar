@@ -70,11 +70,13 @@ pub struct RunOptions {
     pub annotate: bool,
     /// Where stock's astrometry.net is: a frame with no tile for its sky is solved with it. Off when `None`.
     pub astrometry: Option<Astrometry>,
+    /// Skip the tiles and ask astrometry.net to search the whole sky (for a mount that does not know where it points). Needs `astrometry`.
+    pub blind: bool,
 }
 
 impl Default for RunOptions {
     fn default() -> Self {
-        RunOptions { tiles_dir: PathBuf::from(DEFAULT_TILES_DIR), hint: None, max_stars: DEFAULT_MAX_STARS, annotate: false, astrometry: None }
+        RunOptions { tiles_dir: PathBuf::from(DEFAULT_TILES_DIR), hint: None, max_stars: DEFAULT_MAX_STARS, annotate: false, astrometry: None, blind: false }
     }
 }
 
@@ -197,6 +199,12 @@ impl Solver {
         let hint = (ra, dec);
         let width_deg = field_width_deg(&frame.header, frame.width);
         let radius = field_radius_deg(width_deg, frame.width, frame.height);
+        if opts.blind {
+            return match &opts.astrometry {
+                Some(a) => by_astrometry(&a.blind(), frame, opts.max_stars, hint, width_deg),
+                None => failed("no_tile", 0, None, times),
+            };
+        }
         let Some(tile) = self.pick_tile(ra, dec, radius) else {
             return match &opts.astrometry {
                 Some(a) => by_astrometry(a, frame, opts.max_stars, hint, width_deg),

@@ -21,6 +21,8 @@ pub(crate) struct World {
     pub(crate) log: Arc<Mutex<Vec<String>>>,
     /// How far in Dec each solve finds the mount from the target, in turn (the last repeats); `None` in it does not solve.
     pub(crate) offsets: Arc<Mutex<Vec<Option<f64>>>>,
+    /// How far in Dec a wide (whole-sky) solve finds the mount from the target; `None` does not solve.
+    pub(crate) wide: Option<f64>,
     /// The mount's code for a goto (0 accepts).
     pub(crate) refuse: i64,
     /// The slew does not end by itself.
@@ -71,6 +73,10 @@ impl World {
                 let r = match m.as_str() {
                     "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
                     "save_frame" => json!({"code": 0, "result": {"exposure_ms": 500}}),
+                    "solve_frame" if q["params"]["wide"] == true => match w.wide {
+                        Some(off) => json!({"code": 0, "result": {"ra": q["params"]["ra"], "dec": q["params"]["dec"].as_f64().unwrap() + off}}),
+                        None => json!({"code": 251, "error": "solve failed"}),
+                    },
                     "solve_frame" => {
                         let mut o = w.offsets.lock().unwrap();
                         let off = if o.len() > 1 { o.remove(0) } else { o[0] };
@@ -225,7 +231,8 @@ fn without_a_solve_the_slew_stands_and_the_app_is_told() {
     let r = rig(World::solving(&[None]), "nosolve");
     r.go();
     r.settle();
-    assert_eq!(r.world.log(), ["iscope_start_view", "scope_goto", "save_frame", "solve_frame"], "no sync, no stop of the view");
+    // the wide solve is asked once too, and does not solve either
+    assert_eq!(r.world.log(), ["iscope_start_view", "scope_goto", "save_frame", "solve_frame", "save_frame", "solve_frame"], "no sync, no stop of the view");
     assert_eq!((r.end()["state"].clone(), r.end()["code"].clone()), (json!("fail"), json!(251)));
 }
 
@@ -542,4 +549,54 @@ fn go_while_stacking_fails_203() {
     let (ra, dec) = far();
     assert!(matches!(r.go_blocking(ra, dec, Box::new(|| false)), Outcome::Failed(203)));
     assert_eq!(r.world.count("scope_goto"), 0);
+}
+
+fn wide_world(offsets: &[Option<f64>], wide: Option<f64>) -> World {
+    World { wide, ..World::solving(offsets) }
+}
+
+#[test]
+fn a_solve_that_fails_gets_one_wide_solve_then_a_sync_and_a_second_goto() {
+    // the mount is far from where it thinks it is: the hinted solve finds nothing, the wide one finds the truth, 40 degrees away
+    let r = rig(wide_world(&[None, Some(0.02)], Some(40.0)), "wide-none");
+    r.go();
+    r.settle();
+    assert_eq!(
+        r.world.log(),
+        ["iscope_start_view", "scope_goto", "save_frame", "solve_frame", "save_frame", "solve_frame", "scope_sync", "scope_goto", "save_frame", "solve_frame"]
+    );
+    let end = r.end();
+    assert_eq!((end["state"].clone(), end["count"].clone()), (json!("complete"), json!(2)), "{end}");
+    let lines = r.lines.0.lock().unwrap();
+    let events: Vec<Value> = lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).collect();
+    assert!(events.iter().any(|e| e["Event"] == "AutoGotoStep" && e["state"] == "fail" && e["code"] == 251), "stock reports the failed step");
+}
+
+#[test]
+fn a_solve_far_from_the_target_gets_the_wide_solve_too() {
+    let r = rig(wide_world(&[Some(20.0), Some(0.02)], Some(20.0)), "wide-far");
+    r.go();
+    r.settle();
+    assert_eq!((r.world.count("scope_sync"), r.world.count("scope_goto")), (1, 2));
+    assert_eq!(r.end()["state"], "complete");
+}
+
+#[test]
+fn the_wide_solve_is_tried_once_per_goto() {
+    // after the sync the hinted solve still finds nothing: no second wide solve, no second far sync
+    let r = rig(wide_world(&[None], Some(40.0)), "wide-once");
+    r.go();
+    r.settle();
+    assert_eq!(r.world.count("scope_sync"), 1);
+    assert_eq!(r.world.log().iter().filter(|m| *m == "solve_frame").count(), 3, "a hinted, a wide, a hinted solve");
+    assert_eq!((r.end()["state"].clone(), r.end()["code"].clone()), (json!("fail"), json!(251)));
+}
+
+#[test]
+fn a_wide_solve_that_does_not_solve_leaves_the_mount_alone() {
+    let r = rig(wide_world(&[Some(20.0)], None), "wide-fails");
+    r.go();
+    r.settle();
+    assert_eq!((r.world.count("scope_sync"), r.world.count("scope_goto")), (0, 1));
+    assert_eq!(r.end()["state"], "fail");
 }

@@ -1093,6 +1093,37 @@ fn a_saved_frame_is_solved_from_the_hint_and_answered_in_the_coordinates_of_date
 }
 
 #[test]
+fn a_wide_solve_uses_the_wide_solver_and_answers_251_without_one() {
+    let dir = album("wideframe");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("solve.raw");
+    let ran = std::sync::Arc::new(Mutex::new(Vec::<&'static str>::new()));
+    let (a, b) = (ran.clone(), ran.clone());
+    let plain: Solve = Box::new(move |_, _| {
+        a.lock().unwrap().push("plain");
+        Err("no_match")
+    });
+    let wide: Solve = Box::new(move |_, _| {
+        b.lock().unwrap().push("wide");
+        Ok(Pose { ra_deg: 300.0, dec_deg: -10.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 })
+    });
+    let raw = || -> Vec<u8> {
+        [SENSOR_WIDTH as u16, SENSOR_HEIGHT as u16].into_iter().chain(std::iter::repeat_n(500u16, (SENSOR_WIDTH * SENSOR_HEIGHT) as usize)).flat_map(u16::to_le_bytes).collect()
+    };
+    let ask = json!({"ra": 3.8, "dec": 24.2, "exposure_ms": 500, "wide": true});
+    let without = StackService::new(dir.clone(), camera(), Box::new(|_, _| Err("no_match"))).with_solve_file(file.clone());
+    std::fs::write(&file, raw()).unwrap();
+    assert_eq!(without.call("solve_frame", &ask, 1)["code"], 251, "no wide solver");
+    let svc = StackService::new(dir.clone(), camera(), plain).with_solve_file(file.clone()).with_wide_solve(wide);
+    std::fs::write(&file, raw()).unwrap();
+    assert_eq!(svc.call("solve_frame", &ask, 2)["code"], 0);
+    std::fs::write(&file, raw()).unwrap();
+    assert_eq!(svc.call("solve_frame", &json!({"ra": 3.8, "dec": 24.2, "exposure_ms": 500}), 3)["code"], 251, "a plain ask still uses the plain solver");
+    assert_eq!(*ran.lock().unwrap(), vec!["wide", "plain"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn an_unsolved_or_missing_frame_answers_251() {
     let dir = album("unsolvedframe");
     std::fs::create_dir_all(&dir).unwrap();

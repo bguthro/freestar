@@ -26,7 +26,7 @@ def test_unit_orders_before_the_stock_world_and_is_notify():
     assert re.search(r"^Before=.*freestar-stock-world\.service", t, re.M)
     assert "home-pi.mount" in re.search(r"^After=(.*)$", t, re.M).group(1)
     for line in ("Type=notify", "NotifyAccess=main", "User=pi", "NoNewPrivileges=yes", "Restart=always", "RestartSec=2",
-                 "StartLimitIntervalSec=0", "ExecStart=/usr/lib/freestar/freestar-guider"):
+                 "StartLimitIntervalSec=0", "ExecStart=/usr/lib/freestar/freestar-guider $FREESTAR_GUIDER_ARGS"):
         assert re.search(rf"^{re.escape(line)}$", t, re.M), line
     assert "WantedBy=multi-user.target" in t
 

@@ -16,11 +16,18 @@ pub struct Astrometry {
     pub chroot: bool,
     /// Longest a solve may take before it is killed.
     pub limit: Duration,
+    /// How far from the hint the sky is searched, in degrees: 15 for a hinted solve, 180 for a blind one.
+    pub radius_deg: f64,
 }
 
 impl Astrometry {
     pub fn stock(root: &Path) -> Astrometry {
-        Astrometry { root: root.to_owned(), chroot: true, limit: Duration::from_secs(30) }
+        Astrometry { root: root.to_owned(), chroot: true, limit: Duration::from_secs(30), radius_deg: 15.0 }
+    }
+
+    /// The same, searching the whole sky.
+    pub fn blind(&self) -> Astrometry {
+        Astrometry { radius_deg: 180.0, ..self.clone() }
     }
 }
 
@@ -96,7 +103,7 @@ pub fn solve(a: &Astrometry, stars: &[(f64, f64)], size: (u32, u32), hint: (f64,
     // our star list is already extracted and brightest first: skipping solve-field's own line removal and uniformising takes a solve from 8 s to 0.7 s
     cmd.args(["--no-plots", "--overwrite", "--no-remove-lines", "--uniformize", "0", "--cpulimit", "20", "--scale-units", "arcsecperpix", "-N", "none", "--corr", "none", "--rdls", "none", "--match", "none", "--index-xyls", "none", "--solved", "none"])
         .arg("-D").arg(&there)
-        .args(["-w", &size.0.to_string(), "-e", &size.1.to_string(), "-3", &hint.0.to_string(), "-4", &hint.1.to_string(), "-5", "15"])
+        .args(["-w", &size.0.to_string(), "-e", &size.1.to_string(), "-3", &hint.0.to_string(), "-4", &hint.1.to_string(), "-5", &a.radius_deg.to_string()])
         .args(["-L", &format!("{lo:.3}"), "-H", &format!("{hi:.3}")])
         .arg(there.join("stars.xyls"))
         .stdin(Stdio::null())
@@ -134,7 +141,7 @@ mod tests {
         let script = root.join("usr/bin/solve-field");
         std::fs::write(&script, format!("#!/bin/sh\nfor a; do last=$a; done\ncp \"$last\" \"$(dirname \"$0\")/seen.xyls\"\necho \"$@\" > \"$(dirname \"$0\")/args\"\n{body}\n")).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-        Astrometry { root, chroot: false, limit: Duration::from_secs(5) }
+        Astrometry { root, chroot: false, limit: Duration::from_secs(5), radius_deg: 15.0 }
     }
 
     fn stars() -> Vec<(f64, f64)> {

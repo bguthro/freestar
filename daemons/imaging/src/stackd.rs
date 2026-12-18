@@ -88,6 +88,8 @@ pub struct StackService {
     album: PathBuf,
     open: Opener,
     solve: Arc<Mutex<Solve>>,
+    /// Searches the whole sky, for a goto whose mount does not know where it points (`solve_frame` with `wide`).
+    wide: Option<Arc<Mutex<Solve>>>,
     shared: Arc<Mutex<Shared>>,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
     /// Held by a stack worker while it processes a frame: a stop waits for that, never for the exposure in flight.
@@ -206,9 +208,16 @@ impl StackService {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let hint = Some(crate::epoch::to_j2000(ra * 15.0, dec, now));
         let frame = solver_frame(&raw, exposure_s, STOCK_GAIN, hint);
-        let pose = (self.solve.lock().unwrap())(&frame, hint).map_err(|_| 251i64)?;
+        let solver = if params.get("wide").and_then(Value::as_bool) == Some(true) { self.wide.as_ref().ok_or(251i64)? } else { &self.solve };
+        let pose = (solver.lock().unwrap())(&frame, hint).map_err(|_| 251i64)?;
         let (ra, dec) = crate::epoch::of_date(pose.ra_deg, pose.dec_deg, now);
         Ok(json!({"ra": ra / 15.0, "dec": dec}))
+    }
+
+    /// The solver a `solve_frame` with `wide: true` uses (without one such a request answers 251).
+    pub fn with_wide_solve(mut self, solve: Solve) -> StackService {
+        self.wide = Some(Arc::new(Mutex::new(solve)));
+        self
     }
 
     /// Writes the stack so far to `path` after each stacked frame: width and height as LE u16, then width x height x RGB LE u16.
@@ -298,7 +307,7 @@ impl StackService {
             dark_name: None,
             filter: "",
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, preview: None, dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, preview: None, dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {

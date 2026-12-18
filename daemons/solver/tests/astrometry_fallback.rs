@@ -31,9 +31,9 @@ fn astrometry(d: &std::path::Path) -> Astrometry {
     std::fs::create_dir_all(root.join("usr/bin")).unwrap();
     std::fs::create_dir_all(root.join("tmp")).unwrap();
     let script = root.join("usr/bin/solve-field");
-    std::fs::write(&script, "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\necho 'Field center: (RA,Dec) = (200.5, -30.25) deg.'\necho 'Field rotation angle: up is 3 degrees E of N'\n").unwrap();
+    std::fs::write(&script, "#!/bin/sh\ntouch \"$(dirname \"$0\")/ran\"\necho \"$@\" > \"$(dirname \"$0\")/args\"\necho 'Field center: (RA,Dec) = (200.5, -30.25) deg.'\necho 'Field rotation angle: up is 3 degrees E of N'\n").unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    Astrometry { root, chroot: false, limit: Duration::from_secs(5) }
+    Astrometry { root, chroot: false, limit: Duration::from_secs(5), radius_deg: 15.0 }
 }
 
 /// 960 x 540 sensor pixels with a grid of bright stars on a quiet background.
@@ -73,6 +73,7 @@ fn a_frame_with_no_tile_is_solved_by_astrometry_when_it_is_on() {
     assert_eq!(got.tile, "astrometry.net");
     assert!(got.stars >= 8);
     assert!(a.root.join("usr/bin/ran").exists());
+    assert!(std::fs::read_to_string(a.root.join("usr/bin/args")).unwrap().contains("-5 15"), "a hinted solve searches 15 degrees");
 }
 
 #[test]
@@ -104,4 +105,27 @@ fn a_frame_with_too_few_stars_is_not_sent_to_astrometry() {
     blank.pixels = vec![400; blank.width * blank.height];
     assert_eq!(s.solve_frame(&blank, &opts(&d, (200.0, -30.0), Some(a.clone()))).reason(), Some("too_few_stars"));
     assert!(!a.root.join("usr/bin/ran").exists());
+}
+
+#[test]
+fn a_blind_solve_skips_the_tile_and_asks_astrometry_to_search_the_whole_sky() {
+    let d = dir("blind");
+    tiles(&d);
+    let a = astrometry(&d);
+    let mut s = Solver::new(&d).unwrap();
+    // a hint inside the tile: a hinted solve would try the tile (and fail to load it), a blind one must not
+    let blind = RunOptions { blind: true, ..opts(&d, (0.0, 60.0), Some(a.clone())) };
+    let SolveReport::Solved(got) = s.solve_frame(&frame(), &blind) else { panic!("not solved") };
+    assert_eq!((got.ra_deg, got.dec_deg), (200.5, -30.25));
+    assert_eq!(got.tile, "astrometry.net");
+    assert!(std::fs::read_to_string(a.root.join("usr/bin/args")).unwrap().contains("-5 180"));
+}
+
+#[test]
+fn a_blind_solve_without_astrometry_is_no_tile() {
+    let d = dir("blind-off");
+    tiles(&d);
+    let mut s = Solver::new(&d).unwrap();
+    let blind = RunOptions { blind: true, ..opts(&d, (0.0, 60.0), None) };
+    assert_eq!(s.solve_frame(&frame(), &blind).reason(), Some("no_tile"));
 }

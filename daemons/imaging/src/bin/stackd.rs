@@ -188,6 +188,17 @@ fn main() -> ExitCode {
     let opts_tiles = tiles.clone();
     // stock's astrometry.net, read in place, for the sky our tiles do not cover (present when the stock world is mounted)
     let astrometry = Path::new(STOCK_ROOT).join("usr/bin/solve-field").exists().then(|| Astrometry::stock(Path::new(STOCK_ROOT)));
+    // a second solver for a goto whose mount does not know where it points: astrometry.net over the whole sky, no tile
+    let wide: Option<Solve> = astrometry.clone().and_then(|a| {
+        let (mut solver, tiles) = (Solver::new(&tiles).ok()?, opts_tiles.clone());
+        Some(Box::new(move |frame: &_, hint| {
+            let opts = RunOptions { tiles_dir: tiles.clone(), hint, astrometry: Some(a.clone()), blind: true, ..RunOptions::default() };
+            match solver.solve_frame(frame, &opts) {
+                SolveReport::Solved(s) => Ok(Pose::from(&s)),
+                SolveReport::Failed(f) => Err(f.reason),
+            }
+        }) as Solve)
+    });
     let solve: Solve = Box::new(move |frame, hint| {
         let opts = RunOptions { tiles_dir: opts_tiles.clone(), hint, astrometry: astrometry.clone(), ..RunOptions::default() };
         match solver.solve_frame(frame, &opts) {
@@ -219,7 +230,11 @@ fn main() -> ExitCode {
     }
     let registry = freestar_telemetry::Registry::new();
     freestar_telemetry::serve_or_warn(registry.clone(), metrics.as_deref(), "freestar-stackd");
-    let mut service = StackService::new(album, open, solve).with_metrics(registry).with_focuser(|| {
+    let mut service = StackService::new(album, open, solve);
+    if let Some(w) = wide {
+        service = service.with_wide_solve(w);
+    }
+    let mut service = service.with_metrics(registry).with_focuser(|| {
         // The stock imager runs beside us under the hand-over: ask it to move the focuser. With it stopped, drive the node ourselves.
         if stock_result(StockFocuser::STOCK, "get_focuser_position", Duration::from_secs(2)).is_some() {
             return Ok(Box::new(StockFocuser) as Box<dyn freestar_imaging::focus::Focuser + Send>);

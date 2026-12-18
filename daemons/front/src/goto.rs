@@ -92,6 +92,8 @@ struct Goto {
     count: u64,
     /// How far the mount has been moved by syncs to solves so far, in degrees.
     synced_deg: f64,
+    /// A whole-sky solve is made once per goto, for a mount that does not know where it points.
+    wide_tried: bool,
     /// A caller that runs the goto as a step of its own (a plan) can end it too.
     outside: Box<dyn Fn() -> bool + Send>,
 }
@@ -147,9 +149,9 @@ impl Goto {
     }
 
     /// Where the mount points, from a frame taken now.
-    fn measure(&self) -> Option<(f64, f64)> {
+    fn measure(&self, wide: bool) -> Option<(f64, f64)> {
         let frame = call(&self.view, "save_frame", &json!({}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
-        let ask = json!({"ra": self.target.0, "dec": self.target.1, "exposure_ms": frame["result"]["exposure_ms"]});
+        let ask = json!({"ra": self.target.0, "dec": self.target.1, "exposure_ms": frame["result"]["exposure_ms"], "wide": wide});
         let solved = call(&self.stack, "solve_frame", &ask, SOLVE_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
         solved["result"]["ra"].as_f64().zip(solved["result"]["dec"].as_f64())
     }
@@ -204,9 +206,31 @@ impl Goto {
             }
             self.event(json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": self.lapse(), "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]}));
             self.solving("start", None);
-            let solved = self.measure();
+            let mut solved = self.measure(false);
             if self.cancelled() {
                 return End::Cancelled;
+            }
+            let believed = |s: Option<(f64, f64)>| s.is_some_and(|s| separation((s.0 * 15.0, s.1), (ra * 15.0, dec)) <= WRONG_SOLVE_DEG);
+            if !believed(solved) && !self.wide_tried {
+                // the mount may be a long way from where it thinks it points (set down on another heading): as stock does, a failed
+                // step, then a solve of the whole sky, and the mount is synced to it however far that is
+                self.wide_tried = true;
+                self.event(json!({"Event": "AutoGotoStep", "state": "fail", "lapse_ms": self.lapse(), "error": "solve failed", "code": 251, "count": self.count, "func": "AutoGoto", "page": "preview", "tag": "AutoGoto"}));
+                let wide = self.measure(true);
+                if self.cancelled() {
+                    return End::Cancelled;
+                }
+                if let Some(wide) = wide {
+                    let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
+                    if self.cancelled() {
+                        return End::Cancelled;
+                    }
+                    if let Err(code) = self.mount.sync(wide.0, wide.1) {
+                        return End::Failed(code, "fail to operate");
+                    }
+                    continue;
+                }
+                solved = None;
             }
             let Some(solved) = solved else {
                 self.solving("fail", Some((251, "solve failed")));
@@ -309,6 +333,7 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         began: Instant::now(),
         count: 0,
         synced_deg: 0.0,
+        wide_tried: false,
         outside: Box::new(|| false),
     };
     let work = move || {
@@ -355,6 +380,7 @@ pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &
         began: Instant::now(),
         count: 0,
         synced_deg: 0.0,
+        wide_tried: false,
         outside,
     };
     let end = goto.run();
