@@ -33,11 +33,20 @@ pub struct View {
     roi_index: u32,
     exp_ms: f64,
     manual: bool,
+    /// The last autofocus of this scenery view: when it began, where its box sits, and how and when it ended.
+    focus: Option<Focus>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Focus {
+    began_ms: u64,
+    centre: [u32; 2],
+    end: Option<(&'static str, u64)>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { phase: Phase::Idle, started_ms: 0, scenery: false, solar: false, target_type: String::new(), roi_index: 0, exp_ms: 0.0, manual: false }
+        View { phase: Phase::Idle, started_ms: 0, scenery: false, solar: false, target_type: String::new(), roi_index: 0, exp_ms: 0.0, manual: false, focus: None }
     }
 }
 
@@ -97,6 +106,7 @@ impl View {
         self.phase = Phase::Working { frames: 0, first_frame_ms: None };
         (self.started_ms, self.scenery, self.solar, self.roi_index, self.exp_ms) = (now_ms, true, false, roi_index, exp_ms);
         self.manual = false;
+        self.focus = None;
         let mut view = self.scenery_view("working", 0, MODE_SCENERY);
         view["exp_ms"] = json!(exp_ms);
         view["port"] = json!(4700);
@@ -104,6 +114,18 @@ impl View {
     }
 
     /// The zoom changed under a working scenery view: stock restarts the stream; its events.
+    /// An autofocus began at `now_ms`: from now the state carries an `AutoFocus` member, which the app draws its focus box from.
+    pub fn focus_start(&mut self, now_ms: u64, centre: [u32; 2]) {
+        self.focus = Some(Focus { began_ms: now_ms, centre, end: None });
+    }
+
+    /// The autofocus ended (`complete`, `fail` or `cancel`); the member stays, as stock's does.
+    pub fn focus_end(&mut self, now_ms: u64, state: &'static str) {
+        if let Some(f) = self.focus.as_mut() {
+            f.end = Some((state, now_ms.saturating_sub(f.began_ms)));
+        }
+    }
+
     pub fn roi(&self) -> u32 {
         self.roi_index
     }
@@ -222,6 +244,10 @@ impl View {
             }
             view["RTSP"] = self.rtsp(state, lapse);
             view["stage"] = json!("RTSP");
+            if let (true, Some(f)) = (working, &self.focus) {
+                let (state, lapse) = f.end.unwrap_or(("working", now_ms.saturating_sub(f.began_ms)));
+                view["AutoFocus"] = json!({"state": state, "lapse_ms": lapse, "center_xy": f.centre});
+            }
             return json!({"View": view});
         }
         match &self.phase {
@@ -282,6 +308,21 @@ mod tests {
         let mut star = View::default();
         star.start(0);
         assert!(star.json(10)["View"].get("target_type").is_none());
+    }
+
+    #[test]
+    fn a_scenery_state_holds_an_autofocus_block_from_the_first_focus_on_as_stocks_does() {
+        let mut v = View::default();
+        v.start_scenery(0, 0, 0.02);
+        assert!(v.json(500)["View"].get("AutoFocus").is_none(), "none before a focus");
+        v.focus_start(1000, [540, 960]);
+        assert_eq!(v.json(2500)["View"]["AutoFocus"], json!({"state": "working", "lapse_ms": 1500, "center_xy": [540, 960]}));
+        assert_eq!(v.json(2500)["View"]["stage"], "RTSP", "the stage stays RTSP");
+        v.focus_end(3000, "complete");
+        assert_eq!(v.json(9000)["View"]["AutoFocus"], json!({"state": "complete", "lapse_ms": 2000, "center_xy": [540, 960]}), "it stays, with its final lapse");
+        v.stop(9500);
+        v.start_scenery(10_000, 0, 0.02);
+        assert!(v.json(10_500)["View"].get("AutoFocus").is_none(), "a new view has none");
     }
 
     #[test]

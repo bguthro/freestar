@@ -231,6 +231,7 @@ impl ViewService {
             return Err(207);
         }
         self.focus.compare_exchange(FOCUS_IDLE, FOCUS_WANTED, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| 203i64)?;
+        self.view.lock().unwrap().focus_start(self.now_ms(), focus_centre(roi));
         Ok(vec![focus_event("working", json!({"lapse_ms": 0, "center_xy": focus_centre(roi), "route": ["View"]})), focus_event("start", json!({}))])
     }
 
@@ -452,7 +453,7 @@ impl Worker {
     }
 
     /// Ends a running sweep and reports how; an end other than complete puts the focuser back.
-    fn end_focus(&self, running: &mut Option<(Autofocus, Instant)>, state: &str, error: Option<&str>) {
+    fn end_focus(&self, running: &mut Option<(Autofocus, Instant)>, state: &'static str, error: Option<&str>) {
         let (Some(focuser), Some((af, began))) = (&self.focuser, running.take()) else { return };
         let mut body = json!({"lapse_ms": began.elapsed().as_millis() as u64, "center_xy": focus_centre(self.view.lock().unwrap().roi()), "route": ["View"]});
         if let Some(error) = error {
@@ -462,6 +463,7 @@ impl Worker {
         if state != "complete" {
             let _ = focuser.move_to(af.origin());
         }
+        self.view.lock().unwrap().focus_end(self.now_ms(), state);
         self.report(state, body);
         self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
     }
@@ -475,6 +477,7 @@ impl Worker {
                 match focuser.position() {
                     Some(at) => *running = Some((Autofocus::new(at), Instant::now())),
                     None => {
+                        self.view.lock().unwrap().focus_end(self.now_ms(), "fail");
                         self.report("fail", json!({"error": "focuser", "code": 207, "route": ["View"]}));
                         self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
                     }
@@ -1150,6 +1153,8 @@ mod tests {
         let last = events.last().unwrap();
         assert_eq!((last["state"].clone(), last["route"].clone()), (json!("complete"), json!(["View"])), "{last}");
         assert_eq!(last["center_xy"], json!([540, 960]), "the middle of the 1080 x 1920 picture, as stock sends it");
+        let held = svc.call("get_view_state", &json!({}), 5)["result"]["View"]["AutoFocus"].clone();
+        assert_eq!((held["state"].clone(), held["center_xy"].clone()), (json!("complete"), json!([540, 960])), "the state keeps the box, as stock's does");
         let points = events.iter().rev().find_map(|e| e["result"]["points"].as_array()).unwrap();
         assert!(points.len() >= 5);
         assert!((bench.position().unwrap() - 1900).abs() <= 20, "{} {points:?}", bench.position().unwrap());
