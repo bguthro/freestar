@@ -130,7 +130,7 @@ pub fn develop_window(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f
     let chroma_of = [[-43.0, -85.0, 128.0], [128.0, -107.0, -21.0]].map(|row: [f32; 3]| row.map(|c| (c * SATURATION).round() as i32));
     let curve = curve();
     // A picture at the sensor's own scale (every size but the 720 x 1280 fallback) is developed in the sensor's order and turned after.
-    if across == width && down == height && left % 2 == 0 && top % 2 == 0 && sw % 2 == 0 && sh % 2 == 0 {
+    if across == width && down == height && left % 2 == 0 && top % 2 == 0 && sw % 2 == 0 && sh % 2 == 0 && width % 2 == 0 && height % 2 == 0 {
         let tables = Tables { levels, weights: &weights, floors: &floors, gain, chroma_of, curve };
         develop_unscaled(raw, (sw, sh), &tables, (left, top), (row_of, col_of), out);
         return;
@@ -523,11 +523,18 @@ mod tests {
     fn the_developed_picture_equals_the_first_version_at_every_size_and_window_the_unit_uses() {
         let frame = busy(1920, 1080);
         // full size and the two zooms (identity crops), then the 720 x 1280 scaled stream
-        for (window, size) in [((1080, 1920), (1080, 1920)), ((536, 960), (536, 960)), ((264, 480), (264, 480)), ((1080, 1920), (720, 1280)), ((134, 70), (134, 70)), ((18, 26), (18, 26))] {
+        for (window, size) in [((1080, 1920), (1080, 1920)), ((536, 960), (536, 960)), ((264, 480), (264, 480)), ((1080, 1920), (720, 1280)), ((134, 70), (134, 70)), ((18, 26), (18, 26)), ((135, 71), (135, 71))] {
             for wb in [(1.8, 1.6), (1.0, 1.0), (3.0, 2.2)] {
                 let (mut new, mut old) = (Picture::default(), Picture::default());
                 develop_window(&frame, [BLACK, BLACK + 6, BLACK + 11], wb, window, size, &mut new);
                 reference_develop_window(&frame, [BLACK, BLACK + 6, BLACK + 11], wb, window, size, &mut old);
+                if size.0 % 2 == 1 || size.1 % 2 == 1 {
+                    // 4:2:0 has no whole chroma planes at an odd size: the picture must still come out (the general path, not the fast one,
+                    // whose planes assume even sizes), with the luma right
+                    let luma = (size.0 * size.1) as usize;
+                    assert!(new.i420[..luma] == old.i420[..luma], "{window:?} -> {size:?} wb {wb:?}: luma differs");
+                    continue;
+                }
                 assert!(new.i420 == old.i420, "{window:?} -> {size:?} wb {wb:?}: pixels differ");
                 assert_eq!(new.channels, old.channels, "{window:?} -> {size:?}");
                 // the unscaled path takes the mean over every pixel, the first version over every 7th

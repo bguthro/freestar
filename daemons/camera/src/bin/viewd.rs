@@ -56,7 +56,7 @@ fn main() -> ExitCode {
     use freestar_camera::view::control::{camera_period_us, serve_control, Opener, Source, ViewService, SCENERY_START, SOLAR_START, STAR_EXPOSURE_US};
     use freestar_camera::view::encode::{Encoder, X264};
     #[cfg(feature = "mpp")]
-    use freestar_camera::view::encode::{hardware_kbps, MppEncoder, HARDWARE_FPS};
+    use freestar_camera::view::encode::{hardware_kbps, open_first, MppEncoder, HARDWARE_FPS};
     use freestar_camera::view::video::VideoHub;
     use freestar_camera::view::focus::Focuser;
     use freestar_camera::view::{hub::Hub, rtsp, server, state::MODE_SCENERY, state::MODE_SOLAR_SYS, state::STOCK_GAIN};
@@ -162,11 +162,13 @@ fn main() -> ExitCode {
     let video = Arc::new(VideoHub::default());
     let encoders = Box::new(move |width: u32, height: u32| {
         let kbps = (width * height / 500).max(1000);
+        let software = || Ok(Box::new(X264::new(width, height, 10, kbps)?) as Box<dyn Encoder>);
         #[cfg(feature = "mpp")]
         if hd {
-            return Ok(Box::new(MppEncoder::new(width, height, HARDWARE_FPS, hardware_kbps(width, height))?) as Box<dyn Encoder>);
+            // the hardware encoder, and x264 at the same size if it will not open now
+            return open_first(|| Ok(Box::new(MppEncoder::new(width, height, HARDWARE_FPS, hardware_kbps(width, height))?) as Box<dyn Encoder>), software);
         }
-        Ok(Box::new(X264::new(width, height, 10, kbps)?) as Box<dyn Encoder>)
+        software()
     });
     struct StockFocuser;
     impl Focuser for StockFocuser {

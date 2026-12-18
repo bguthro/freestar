@@ -27,6 +27,32 @@ pub fn dir() -> PathBuf {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn reserve(file: &std::fs::File, len: usize) -> io::Result<()> {
+    // SAFETY: a plain call on an open file.
+    match unsafe { libc::posix_fallocate(file.as_raw_fd(), 0, len as libc::off_t) } {
+        0 => Ok(()),
+        e => Err(io::Error::from_raw_os_error(e)),
+    }
+}
+
+/// The host the tests run on (macOS) has no `posix_fallocate`; its tmpfs-less temp files are not the case this guards.
+#[cfg(not(target_os = "linux"))]
+fn reserve(_: &std::fs::File, _: usize) -> io::Result<()> {
+    Ok(())
+}
+
+/// Removes the frame files an earlier camera service left (it crashed or was killed before it could). Returns how many it removed. The
+/// camera service calls this once at its start, before it makes any of its own.
+pub fn remove_stale(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else { return 0 };
+    entries
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with("freestar-frames-"))
+        .filter(|e| std::fs::remove_file(e.path()).is_ok())
+        .count()
+}
+
 struct Mapping {
     ptr: *mut u8,
     len: usize,
@@ -73,7 +99,8 @@ impl Ring {
         let path = dir.join(format!("freestar-frames-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed)));
         let file = OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).open(&path)?;
         let len = SLOTS * WORDS * 2;
-        let made = file.set_len(len as u64).and_then(|()| Mapping::new(&file, len, true));
+        // The pages are reserved now: a sparse file would fault (SIGBUS) in the middle of a frame when memory ran short.
+        let made = file.set_len(len as u64).and_then(|()| reserve(&file, len)).and_then(|()| Mapping::new(&file, len, true));
         match made {
             Ok(map) => Ok(Ring { map, path }),
             Err(e) => {
@@ -173,6 +200,22 @@ mod tests {
         assert!(!path.exists(), "the file goes with the ring");
         // the view still reads what it had mapped
         assert_eq!(view.map.slot(3)[0], 33);
+    }
+
+    #[test]
+    fn the_sweep_removes_old_frame_files_and_nothing_else() {
+        let dir = std::env::temp_dir().join(format!("freestar-shm-sweep-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        for name in ["freestar-frames-1-0", "freestar-frames-99-7", "other-file", "freestar-frames"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        assert_eq!(remove_stale(&dir), 2);
+        let mut left: Vec<String> = std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        left.sort();
+        assert_eq!(left, ["freestar-frames", "other-file"]);
+        assert_eq!(remove_stale(Path::new("/nonexistent/freestar-no-such-dir")), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

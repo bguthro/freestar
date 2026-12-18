@@ -13,6 +13,11 @@ fn main() -> ExitCode {
     use std::os::unix::fs::{FileTypeExt, PermissionsExt};
     use std::os::unix::net::UnixListener;
     use std::path::PathBuf;
+    // frame files an earlier run left behind (it crashed or was killed) hold RAM until they are removed
+    let stale = freestar_camera::shm::remove_stale(&freestar_camera::shm::dir());
+    if stale > 0 {
+        eprintln!("freestar-camerad: removed {stale} frame file(s) an earlier run left");
+    }
     let mut socket = PathBuf::from("/run/freestar/camera.sock");
     let mut node = PathBuf::from("/dev/video1");
     let mut subdev = PathBuf::from("/dev/v4l-subdev2");

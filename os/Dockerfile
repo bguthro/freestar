@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends cmake make g++-
  && rm -rf /var/lib/apt/lists/*
 COPY mpp /opt/mpp-src
 # If the pinned source cannot be fetched or built, the image still builds (the camera daemon falls back to x264); the line says so.
-RUN sh /opt/mpp-src/build-mpp.sh /opt/mpp-armhf || { echo "mpp: NOT BUILT, the image will use x264" >&2; mkdir -p /opt/mpp-armhf; }
+RUN sh /opt/mpp-src/build-mpp.sh /opt/mpp-armhf || { echo "mpp: NOT BUILT, the image will use x264" >&2; rm -rf /opt/mpp-armhf; mkdir -p /opt/mpp-armhf; }
 # The updater daemon's toolchain, pinned: rustup 1.28.2 (sha256 checked) installs
 # Rust 1.94.1, the version in daemons/updater/rust-toolchain.toml, plus the armhf target.
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH

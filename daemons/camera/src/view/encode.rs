@@ -9,6 +9,15 @@ pub enum EncodeError {
     Failed,
 }
 
+/// The encoder `first` opens, or when it cannot, the one `second` opens: the stream goes on in software when the hardware encoder is
+/// busy or fails, at the same size.
+pub fn open_first(first: impl FnOnce() -> Result<Box<dyn Encoder>, EncodeError>, second: impl FnOnce() -> Result<Box<dyn Encoder>, EncodeError>) -> Result<Box<dyn Encoder>, EncodeError> {
+    first().or_else(|e| {
+        eprintln!("freestar-viewd: the hardware encoder did not open ({e:?}): using x264 at the same size");
+        second()
+    })
+}
+
 /// Encodes one 4:2:0 picture (the three planes back to back) at a time. `key` asks for a picture that decodes on its own.
 pub trait Encoder: Send {
     fn encode(&mut self, i420: &[u8], pts_ms: u64, key: bool) -> Result<AccessUnit, EncodeError>;
@@ -155,6 +164,41 @@ mod hardware {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An encoder that only says which it is: `BadSize` for "hardware", `Failed` for "software".
+    struct Named(&'static str);
+    impl Encoder for Named {
+        fn encode(&mut self, _: &[u8], _: u64, _: bool) -> Result<AccessUnit, EncodeError> {
+            Err(if self.0 == "hardware" { EncodeError::BadSize } else { EncodeError::Failed })
+        }
+    }
+    fn named(name: &'static str) -> Result<Box<dyn Encoder>, EncodeError> {
+        Ok(Box::new(Named(name)))
+    }
+    fn which(mut e: Box<dyn Encoder>) -> &'static str {
+        if matches!(e.encode(&[], 0, false), Err(EncodeError::BadSize)) {
+            "hardware"
+        } else {
+            "software"
+        }
+    }
+
+    #[test]
+    fn the_first_encoder_that_opens_is_used_and_the_second_is_not_tried_when_the_first_works() {
+        let mut tried_second = false;
+        let e = open_first(|| named("hardware"), || {
+            tried_second = true;
+            named("software")
+        })
+        .unwrap();
+        assert_eq!(which(e), "hardware");
+        assert!(!tried_second);
+        // the first fails: the second is used at once, not an error
+        let e = open_first(|| Err(EncodeError::Open), || named("software")).unwrap();
+        assert_eq!(which(e), "software");
+        // both fail: the error is the second one's
+        assert!(matches!(open_first(|| Err(EncodeError::Open), || Err(EncodeError::BadSize)).err(), Some(EncodeError::BadSize)));
+    }
 
     #[test]
     fn wrong_sized_input_is_an_error() {

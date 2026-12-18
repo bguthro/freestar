@@ -76,3 +76,11 @@ def test_the_camera_crate_links_mpp_only_when_the_library_was_built():
     assert 'mpp_features="--features mpp"' in b[j:i] and "export FREESTAR_MPP_DIR=/opt/mpp-armhf" in b[j:i]
     assert "$mpp_features" in b[i:i + 300] and "--locked" in b[i:i + 300]
     assert "'" not in b[j:i]
+
+
+def test_a_build_that_fails_its_check_leaves_no_library_for_the_image_to_ship():
+    # the Dockerfile falls back to an empty directory; build.sh ships whatever library it finds there, so the fallback must delete it first
+    docker = (REPO / "os" / "Dockerfile").read_text()
+    line = next(l for l in docker.splitlines() if "build-mpp.sh" in l and l.startswith("RUN"))
+    assert "rm -rf /opt/mpp-armhf" in line, line
+    assert line.index("rm -rf /opt/mpp-armhf") < line.index("mkdir -p /opt/mpp-armhf"), line

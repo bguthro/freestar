@@ -177,7 +177,7 @@ fn run_stream<D: Device>(
                     let (mut sent, mut took, mut counted) = (0u64, 0.0f64, 0u32);
                     for frame in from_getter {
                         let began = std::time::Instant::now();
-                        if write_all_through_blinks(&mut writer, &le_bytes(&frame.data)).is_err() {
+                        if write_all_through_blinks(&mut writer, &le_bytes(&frame.data), CLIENT_STALL).is_err() {
                             break;
                         }
                         sent += 1;
@@ -219,8 +219,23 @@ fn run_stream<D: Device>(
                     if let Some(m) = metrics {
                         m.frame(began.elapsed());
                     }
-                    // a sender that has stopped (the client left or the socket failed) ends the stream
-                    if to_sender.send(frame).is_err() {
+                    // a sender that has stopped (the client left, stopped reading, or the socket failed) ends the stream; a full channel is
+                    // waited on in short steps so that a stop is still noticed
+                    let mut waiting = frame;
+                    let gone = loop {
+                        match to_sender.try_send(waiting) {
+                            Ok(()) => break false,
+                            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break true,
+                            Err(std::sync::mpsc::TrySendError::Full(back)) => {
+                                if stop() {
+                                    break true;
+                                }
+                                waiting = back;
+                                std::thread::sleep(Duration::from_millis(2));
+                            }
+                        }
+                    };
+                    if gone {
                         break;
                     }
                 }
@@ -281,18 +296,31 @@ fn stream_shared<D: Device>(dev: &mut D, out: &mut UnixStream, ring: &mut crate:
 }
 
 /// `write_all` that waits out `WouldBlock`: while the stream's reader looks for settings it switches the shared socket to non-blocking
-/// for a moment, and a write that lands in that moment is only told to try again.
-fn write_all_through_blinks(to: &mut UnixStream, mut bytes: &[u8]) -> std::io::Result<()> {
+/// for a moment, and a write that lands in that moment is only told to try again. A client that takes nothing for `give_up_after`
+/// (the socket's own write timeout looks the same, as `WouldBlock`) has stopped reading: the write fails, so the stream can end.
+fn write_all_through_blinks(to: &mut UnixStream, mut bytes: &[u8], give_up_after: Duration) -> std::io::Result<()> {
+    let mut last_progress = std::time::Instant::now();
     while !bytes.is_empty() {
         match to.write(bytes) {
             Ok(0) => return Err(std::io::ErrorKind::WriteZero.into()),
-            Ok(n) => bytes = &bytes[n..],
-            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted) => std::thread::sleep(Duration::from_micros(200)),
+            Ok(n) => {
+                bytes = &bytes[n..];
+                last_progress = std::time::Instant::now();
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted) => {
+                if last_progress.elapsed() > give_up_after {
+                    return Err(std::io::ErrorKind::TimedOut.into());
+                }
+                std::thread::sleep(Duration::from_micros(200));
+            }
             Err(e) => return Err(e),
         }
     }
     Ok(())
 }
+
+/// How long a client may take nothing from the stream before the stream ends.
+const CLIENT_STALL: Duration = Duration::from_secs(10);
 
 /// Whether the client has closed its end. Data waiting (its settings) is not a hang-up, and on the unit (Linux) does not hide one.
 #[cfg(target_os = "linux")]
@@ -528,6 +556,35 @@ mod tests {
         assert_eq!(*log.lock().unwrap(), [format!("controls {a} 0"), "start".into(), format!("controls {b} 30")]);
         drop((reader, client));
         service.join().unwrap();
+    }
+
+    #[test]
+    fn a_write_to_a_client_that_does_not_read_gives_up_and_one_that_does_read_gets_everything() {
+        // nobody reads: the socket buffer fills and the write must end with an error, not wait for ever
+        let (mut writer, reader) = UnixStream::pair().unwrap();
+        writer.set_write_timeout(Some(Duration::from_millis(100))).unwrap();
+        let big = vec![7u8; 8 * 1024 * 1024];
+        let t = std::time::Instant::now();
+        assert!(write_all_through_blinks(&mut writer, &big, Duration::from_millis(400)).is_err());
+        assert!(t.elapsed() < Duration::from_secs(5), "gave up in {:?}", t.elapsed());
+        drop(reader);
+        // a reader that is slow but reading gets every byte
+        let (mut writer, mut reader) = UnixStream::pair().unwrap();
+        writer.set_write_timeout(Some(Duration::from_millis(100))).unwrap();
+        let sink = std::thread::spawn(move || {
+            let mut got = 0usize;
+            let mut buf = vec![0u8; 64 * 1024];
+            while got < 3 * 1024 * 1024 {
+                std::thread::sleep(Duration::from_millis(2));
+                match reader.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => got += n,
+                }
+            }
+            got
+        });
+        assert!(write_all_through_blinks(&mut writer, &vec![1u8; 3 * 1024 * 1024], Duration::from_secs(10)).is_ok());
+        assert_eq!(sink.join().unwrap(), 3 * 1024 * 1024);
     }
 
     #[test]

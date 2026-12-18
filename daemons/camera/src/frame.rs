@@ -189,7 +189,7 @@ mod tests {
         assert_eq!(from_le_bytes(&bytes), data);
     }
 
-#[test]
+    #[test]
     fn the_uncached_copy_copies_every_length_and_alignment_exactly() {
         let src: Vec<u8> = (0..2000u32).map(|i| (i * 31 % 251) as u8).collect();
         for offset in [0usize, 1, 3, 4, 8] {
@@ -245,7 +245,7 @@ mod tests {
         assert!(matches!(copy, FrameData::Owned(_)));
     }
 
-        fn tile() -> RawFrame {
+    fn tile() -> RawFrame {
         // An RGGB tile: R G / G B, as 1, 2, 3, 4.
         RawFrame { width: 2, height: 2, data: vec![1, 2, 3, 4].into() }
     }
