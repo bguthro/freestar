@@ -31,3 +31,15 @@ this is the first daylight measure for the "saturation, brightness and contrast"
   So `exp_ms` there looks like a stale initial value in microseconds, not the live exposure. Ours reports the live exposure in milliseconds. Not changed until the app is
   seen to read it.
 - The zoom the app (or a test) sets stays for the next view: after a zoom-1 test the next view opened at zoom 1 (536 x 960 photos). Stock does the same through `rtsp_roi_index`.
+
+## Seven more photos, same trees, ours and stock interleaved (8:31 to 8:35)
+
+| | saturation | luma spread | mean R / G / B |
+|---|---|---|---|
+| ours (3 photos) | 56 to 57 | 50 | 77 / 75 / 72 |
+| stock (3 photos) | 60 | 60 | 86 / 73 / 75 |
+
+Taken minutes apart, the saturation gap shrank to about 5 % (the earlier 17 % was light changing between shots, not a real gap), so `SATURATION` 1.4 stays.
+What does hold in both sets: stock has about 20 % more contrast (luma spread 60 against 50) and a warmer balance (red 18 % above green; ours 4 %). Neither is changed;
+a contrast curve and a warmer balance are the owner's call. One frame, the first photo after the hand-over came back on, was darker (mean 64) and far more saturated (79) than the next
+(mean 79, saturation 56): the exposure and balance had not settled yet. Not purple, and gone a few seconds later.
