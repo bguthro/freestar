@@ -223,15 +223,15 @@ impl ViewService {
 
     /// The events a focus request causes now; the view's thread does the sweep.
     fn start_focus(&self) -> Result<Vec<Value>, i64> {
-        let focusable = {
+        let (focusable, roi) = {
             let v = self.view.lock().unwrap();
-            v.is_working() && v.mode() == MODE_SCENERY
+            (v.is_working() && v.mode() == MODE_SCENERY, v.roi())
         };
         if !focusable || self.focuser.is_none() {
             return Err(207);
         }
         self.focus.compare_exchange(FOCUS_IDLE, FOCUS_WANTED, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| 203i64)?;
-        Ok(vec![focus_event("working", json!({"lapse_ms": 0, "center_xy": FOCUS_CENTRE, "route": ["View"]})), focus_event("start", json!({}))])
+        Ok(vec![focus_event("working", json!({"lapse_ms": 0, "center_xy": focus_centre(roi), "route": ["View"]})), focus_event("start", json!({}))])
     }
 
     fn now_ms(&self) -> u64 {
@@ -454,7 +454,7 @@ impl Worker {
     /// Ends a running sweep and reports how; an end other than complete puts the focuser back.
     fn end_focus(&self, running: &mut Option<(Autofocus, Instant)>, state: &str, error: Option<&str>) {
         let (Some(focuser), Some((af, began))) = (&self.focuser, running.take()) else { return };
-        let mut body = json!({"lapse_ms": began.elapsed().as_millis() as u64, "center_xy": FOCUS_CENTRE, "route": ["View"]});
+        let mut body = json!({"lapse_ms": began.elapsed().as_millis() as u64, "center_xy": focus_centre(self.view.lock().unwrap().roi()), "route": ["View"]});
         if let Some(error) = error {
             body["error"] = json!(error);
             body["code"] = json!(207);
@@ -739,7 +739,11 @@ const FOCUS_WANTED: u8 = 1;
 const FOCUS_RUNNING: u8 = 2;
 const FOCUS_STOPPING: u8 = 3;
 /// The middle of the scenery picture, where focus is judged.
-const FOCUS_CENTRE: [u32; 2] = [SCENERY.0 / 2, SCENERY.1 / 2];
+/// The middle of the picture the app shows (and of the photo, 1080 x 1920 at zoom 0), as stock sends it: the app draws its focus box there.
+fn focus_centre(roi: u32) -> [u32; 2] {
+    let (w, h) = if roi == 0 { (1080, 1920) } else { ZOOMED[roi as usize - 1] };
+    [w / 2, h / 2]
+}
 
 fn focus_event(state: &str, mut body: Value) -> Value {
     body["Event"] = json!("AutoFocus");
@@ -1139,15 +1143,28 @@ mod tests {
         assert_eq!(r["code"], 0, "{r}");
         let first = &r["events"][0];
         assert_eq!((first["Event"].clone(), first["state"].clone(), first["center_xy"].clone(), first["route"].clone()),
-            (json!("AutoFocus"), json!("working"), json!([360, 640]), json!(["View"])));
+            (json!("AutoFocus"), json!("working"), json!([540, 960]), json!(["View"])));
         assert_eq!(r["events"][1]["state"], "start");
         assert_eq!(svc.call("start_auto_focuse", &json!({}), 4)["code"], 203, "one at a time");
         let events = until_focus_ends(&svc);
         let last = events.last().unwrap();
         assert_eq!((last["state"].clone(), last["route"].clone()), (json!("complete"), json!(["View"])), "{last}");
+        assert_eq!(last["center_xy"], json!([540, 960]), "the middle of the 1080 x 1920 picture, as stock sends it");
         let points = events.iter().rev().find_map(|e| e["result"]["points"].as_array()).unwrap();
         assert!(points.len() >= 5);
         assert!((bench.position().unwrap() - 1900).abs() <= 20, "{} {points:?}", bench.position().unwrap());
+        svc.shutdown();
+    }
+
+    #[test]
+    fn the_focus_centre_is_the_middle_of_the_picture_at_the_current_zoom() {
+        let (svc, _bench) = bench(1500);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        assert_eq!(svc.call("set_setting", &json!({"rtsp_roi_index": 2}), 2)["code"], 0);
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let r = svc.call("start_auto_focuse", &json!({}), 3);
+        assert_eq!(r["events"][0]["center_xy"], json!([132, 240]), "{r}");
         svc.shutdown();
     }
 

@@ -649,6 +649,17 @@ fn a_moon_goto_sends_stocks_events_in_order() {
 }
 
 #[test]
+fn the_moon_focus_event_names_the_middle_of_the_1080_by_1920_picture() {
+    let r = rig(World::solving(&[Some(0.0)]), "moon-focus-centre");
+    let (ra, dec) = far();
+    r.begin(&moon_to(ra, dec, "moon"));
+    r.settle();
+    let lines = r.lines.0.lock().unwrap();
+    let focus = lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "AutoFocus").unwrap();
+    assert_eq!(focus["center_xy"], json!([540, 960]), "the app draws its focus box here; stock sends this for that picture");
+}
+
+#[test]
 fn a_moon_view_starts_in_solar_sys_mode_and_the_view_event_says_so() {
     let r = rig(World::solving(&[Some(0.0)]), "moon-view");
     let (ra, dec) = far();

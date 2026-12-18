@@ -104,6 +104,10 @@ impl View {
     }
 
     /// The zoom changed under a working scenery view: stock restarts the stream; its events.
+    pub fn roi(&self) -> u32 {
+        self.roi_index
+    }
+
     pub fn zoom(&mut self, now_ms: u64, roi_index: u32) -> Vec<Value> {
         if !(self.is_working() && self.scenery) {
             return vec![];

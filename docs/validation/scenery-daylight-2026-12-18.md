@@ -43,3 +43,19 @@ Taken minutes apart, the saturation gap shrank to about 5 % (the earlier 17 % wa
 What does hold in both sets: stock has about 20 % more contrast (luma spread 60 against 50) and a warmer balance (red 18 % above green; ours 4 %). Neither is changed;
 a contrast curve and a warmer balance are the owner's call. One frame, the first photo after the hand-over came back on, was darker (mean 64) and far more saturated (79) than the next
 (mean 79, saturation 56): the exposure and balance had not settled yet. Not purple, and gone a few seconds later.
+
+## Release 604 (contrast), photos against stock
+
+Eight photos on the trees as the owner re-aimed them: ours (5) saturation 57, luma spread 49, sharpness (mean gradient) 8.0; stock (3) 64, 54, 9.6. Stock's contrast is now 1.09 times ours
+(1.20 before; a different scene, so not a clean before and after) and its picture is about 20 % sharper, which may be focus or stock's own sharpening; unchecked.
+The first photo after a fresh view start was again dark and over-saturated (mean 64, saturation 94, against 79 and 57 for the next): exposure and white balance had not settled. Seen twice.
+
+## The focus box (found by the owner)
+
+The app draws a focus box from `center_xy` in the `AutoFocus` events. On stock it sits in the middle of the picture, red while the focus works and white when it is done. Ours
+showed it small in the upper left. Stock's `AutoFocus working` and `complete` carry `center_xy` [540, 960] (the middle of the 1080 x 1920 picture) at zoom 0, [132, 240] at zoom 2
+(the middle of the 264 x 480 picture); at zoom 1 it answered [540, 960] once, which looks stale (the picture there is 536 x 960), so zoom 1 uses its own middle, [268, 480], unverified.
+Ours sent [360, 640], the middle of the 720 x 1280 stream, which the app takes to be a point a third of the way in. Fixed in the scenery view (`focus_centre(roi)`)
+and in the Moon sequence's `AutoFocus fail` (the front sent the same wrong value; its stock original is unknown, so it now uses the zoom-0 middle). A star view's own focus events are stock's,
+relayed unchanged; ours sends none there.
+Stock's focus sweep also sends `FocuserMove` events (a move of 40 steps about every 0.4 s) and an `AutoFocus working` per point with `result {x_scale, y_scale, points, status_flag}`; ours sends the same shape.

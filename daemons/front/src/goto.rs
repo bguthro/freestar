@@ -389,7 +389,7 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         goto.finish(end);
         if centred && goto.body == Body::Moon {
             // stock's auto-focus fails on the Moon, and the app is told so
-            goto.event(json!({"Event": "AutoFocus", "state": "fail", "lapse_ms": 0, "center_xy": [360, 640], "route": ["View"], "code": 207, "error": "fail to operate"}));
+            goto.event(json!({"Event": "AutoFocus", "state": "fail", "lapse_ms": 0, "center_xy": [540, 960], "route": ["View"], "code": 207, "error": "fail to operate"}));
         }
         if view_up {
             goto.event(exposing());
