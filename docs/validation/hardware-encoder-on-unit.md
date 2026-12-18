@@ -81,3 +81,14 @@ An `start_record_avi` / `stop_record_avi` pair during a scenery view: the saved 
 (9.6 a second, the same indoor rate as the stream), and ffmpeg decodes it with no error. The recorder already took its size from the
 stream; nothing needed changing. The test file was deleted from the unit (the owner's own recordings were left alone).
 Still to do: the owner runs the app (live view, photo, a recording, zoom) and the outdoor rate.
+
+## Outdoors: 4x "blocky" on release 625, bitrate fix in 628 (2026-12-18, owner recordings of pine needles in wind)
+
+- Release 625 recordings: 1x 1080 x 1920 at 9.3 a second but only 1.34 Mbit/s (asked 4.1), 4x 264 x 480 at 16 a second, 0.55 Mbit/s. The rate control had been
+  told 30 pictures a second while the stream runs at 9 to 16, so each picture got a third to a half of its bits. Release 628: the encoder is told 15 a
+  second and given `hardware_kbps` (full size 9.3 Mbit/s, zoomed at least 2.5). Delivered: 4x 2.68 Mbit/s, 1x 5.69 Mbit/s.
+- 4x still looked "blocky" to the owner. Daylight exposure settles at 0.98 ms, so it is not exposure blur. A 4x frame of ours shows moving needles
+  sheared into horizontal stair-steps and streaks; the owner's stock 4x recording of the same scene (one frame compared, not the same instant)
+  shows the same shear and streaks, and is softer. Stock 4x: 0.47 Mbit/s; stock 1x: 30 a second at 2.1 Mbit/s. So the shear on fast-moving needles is
+  the sensor's row-by-row readout, which stock has too, and not the encoder. Not proved with a controlled test (an x264 run of the same scene would
+  settle encoder against source).
