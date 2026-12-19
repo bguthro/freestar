@@ -58,7 +58,7 @@ pub fn to_bytes_with(rgb: &Rgb, meta: &Meta, sky: &Sky) -> Vec<u8> {
         cards.push(card_str("OBJECT", o, "Name of the object of interest"));
     }
     if let Some(p) = &sky.pose {
-        // pixel (x, y), zero-based and top row first, is FITS pixel (x + 1, height - y); the centre is the reference pixel. The pose
+        // pixel (x, y), zero-based and top row first (the order the data is written in), is FITS pixel (x + 1, y + 1); the centre is the reference pixel. The pose
         // convention is `register::pixel_to_sky`'s: xi = -s (u cos r - v sin r), eta = -s (u sin r + v cos r), v pointing down.
         let (s, r) = (p.scale_arcsec_per_px / 3600.0, p.roll_deg.to_radians());
         cards.extend([
@@ -69,9 +69,9 @@ pub fn to_bytes_with(rgb: &Rgb, meta: &Meta, sky: &Sky) -> Vec<u8> {
             card_float("CRPIX1", (rgb.width as f64 + 1.0) / 2.0, "reference pixel, axis 1"),
             card_float("CRPIX2", (rgb.height as f64 + 1.0) / 2.0, "reference pixel, axis 2"),
             card_float("CD1_1", -s * r.cos(), "degrees per pixel"),
-            card_float("CD1_2", -s * r.sin(), "degrees per pixel"),
+            card_float("CD1_2", s * r.sin(), "degrees per pixel"),
             card_float("CD2_1", -s * r.sin(), "degrees per pixel"),
-            card_float("CD2_2", s * r.cos(), "degrees per pixel"),
+            card_float("CD2_2", -s * r.cos(), "degrees per pixel"),
             card_int("IMAGEW", rgb.width as i64, "image width, pixels"),
             card_int("IMAGEH", rgb.height as i64, "image height, pixels"),
         ]);
@@ -188,9 +188,9 @@ mod tests {
         let h = header(&bytes);
         assert_eq!((card(&h, "CTYPE1"), card(&h, "CTYPE2")), (Some("'RA---TAN'"), Some("'DEC--TAN'")));
         let pose = sky().pose.unwrap();
-        // the FITS pixel of the frame's zero-based, top-first pixel (x, y) is (x + 1, height - y)
+        // the data is written top row first, so the FITS pixel of the frame's zero-based pixel (x, y) is (x + 1, y + 1)
         for (x, y) in [(0.0, 0.0), (3.0, 0.0), (1.5, 1.0), (3.0, 2.0)] {
-            let (dx, dy) = (x + 1.0 - num(&h, "CRPIX1"), 3.0 - y - num(&h, "CRPIX2"));
+            let (dx, dy) = (x + 1.0 - num(&h, "CRPIX1"), y + 1.0 - num(&h, "CRPIX2"));
             let xi = (num(&h, "CD1_1") * dx + num(&h, "CD1_2") * dy).to_radians();
             let eta = (num(&h, "CD2_1") * dx + num(&h, "CD2_2") * dy).to_radians();
             let (ra0, dec0) = (num(&h, "CRVAL1").to_radians(), num(&h, "CRVAL2").to_radians());
