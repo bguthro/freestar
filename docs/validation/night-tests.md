@@ -95,6 +95,8 @@ that it stops at dawn, and that it parks at the end with `viewplan_gohome`.
 
 ## Done
 
+- 2026-12-18, the autonomous night (`night-2026-12-18.md`): test 3 (header words by wheel position: no dependence), the 2 s goto solve and the whole-sky recovery under the hand-over, a live stack through the front (12 frames, then a 75-minute soak: 458 of 459 frames), star auto-focus (dense field proved, sparse field fails as stock does), a two-item view plan under Freestar (both targets, `ViewPlan complete`, parked), a mosaic start under Freestar (14 min), the stock mosaic (25 min, no panel step) and the Moon's RTSP video. Not done: the strace window (judged unneeded), a stock view-plan recording (stock answered 207 to `set_view_plan` twice), Moon exposure on a real disc, everything needing the app.
+
 - 2026-12-17, the first clear night under the hand-over: tracking and goto, live stack, auto-focus, a two-item plan, the header words (a frame counter), stock's Moon and mosaic starts. `docs/validation/night-2026-12-17.md`. The strace trace was run later the same night in an owner-approved window (`imager-camera-path.md`, fourth run). Still open: mosaic panels, the planet view, the `'V'` 0xc6 payload.
 
 - Test 3, the header words, partly: read on sky 2026-12-12; `03e8 0001` constant, the last word looks like a frame index (`ffff` on alternate frames). The word kept counting across wheel positions, so it does not depend on the wheel. Only the app run is open. Details in `docs/validation/sky-night-2026-12-13.md`.
