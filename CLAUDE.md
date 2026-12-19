@@ -8,7 +8,8 @@ what is done, in progress and blocked.
 
 | You need | Read |
 |---|---|
-| Current state, installed release, what is blocked | `docs/STATUS.md` |
+| Current state, what is blocked | `docs/STATUS.md` |
+| What the owner's scope runs and still has to check | `docs/unit-status.md` |
 | Intent, goals, hardware facts, recovery model, roadmap | `docs/superpowers/specs/2026-11-13-freestar-design.md` |
 | A component's design | `docs/superpowers/specs/<date>-<topic>-design.md` (one per daemon: camera, solver, guider, front, updater, ...) |
 | How a piece is being built | `docs/superpowers/plans/<date>-<topic>.md`. The imaging plan is `2026-12-11-imaging-stage4.md`; it has the phase table (4a to 4z). |
@@ -63,7 +64,7 @@ Sources, so you can read what a tool does or install it:
 - **Commit and push straight to `main`.** No feature branches. Every commit ends with these trailers:
   `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` and `Claude-Session: <the session URL you were given>`.
 - **Keep `docs/STATUS.md` current.** Any commit that finishes, proves or defers a stage or phase updates the matching row, the
-  "Last updated" date, the installed-release line and the blocked-on list.
+  "Last updated" date and the blocked-on list. `STATUS.md` is external: no release numbers or notes about the owner's scope. An install updates `docs/unit-status.md` (installed release, table, open checks) instead.
 - **Every deferral goes in `docs/research/deferred.md`** with the date, the reason and where it is picked up.
 - **A release comes from a clean tree.** Build with `os/build.sh out/p2 out/os` (10+ minutes; run it in the background and log
   to a file), package with `os/update/freestar-release build --zimage out/p3i/zImage ...`, verify, then

@@ -1,7 +1,6 @@
 # Release history
 
-Every release installed on the unit, newest first, as it was written in [`STATUS.md`](STATUS.md) before that page was cut down to the
-current release and the last few. Moved here word for word (only line breaks added); entries from the early releases run together because
+Every release installed on the maintainer's unit (current state: [`unit-status.md`](unit-status.md)), newest first, as it was written in `STATUS.md` before the unit's state moved to its own page. Moved here word for word (only line breaks added); entries from the early releases run together because
 they were written as one paragraph. The evidence for each is in `validation/`.
 
 Release 0.3.1-649-gcad7864, installed 2026-12-19 (646 plus: a view plan opens the wheel after each item's stack and a stack's `View` event reports the LP filter; host-tested, seen only to boot and answer, the plan itself needs a night).

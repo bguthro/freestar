@@ -1,0 +1,35 @@
+# The maintainer's unit
+
+What is installed on the maintainer's own S50 and what is still to be checked there. This is one scope's state, not the project's: the
+project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-19.**
+
+## What is installed
+
+**Release 0.3.1-649-gcad7864**, installed 2026-12-19. Every earlier release is
+listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
+
+What 649 adds to 646 (host-tested; on the unit it was seen to boot and answer, the plan fix needs a night): a view plan opens the filter wheel
+after each item's stack, also when cancelled, and a stack's `View` event reports the LP filter.
+
+| Release | Installed | What it changed | Seen |
+|---|---|---|---|
+| 649 | 2026-12-19 | Plan wheel and LP flag fixes (above) | boots; plan needs a night |
+| 646 | 2026-12-19 | A goto solves on 2 s frames, as stock does. The Moon view is an RTSP video (H.264 1080x1920, exposure held at 3 ms) | On the sky: M35 goto in haze, whole-sky recovery from a 6 h wrong sync in 49 s, a 75-minute M42 stack (458 of 459 frames, none dropped, memory flat, 29 C), a two-item plan, a mosaic start. The Moon's disc was never in frame. [`night-2026-12-18.md`](validation/night-2026-12-18.md) |
+| 642 | 2026-12-18 | Encoder code-review fixes: a stalled client ends a stream, the frame ring is reserved and old ones swept, x264 fallback at the same size | 22.9 pictures a second at 1x |
+| 639 | 2026-12-18 | Hardware H.264 encoder (Rockchip MPP, encoder-only, `os/mpp/`; x264 at 720x1280 remains the fallback). The scenery stream and recordings are 1080x1920 High profile, 23 pictures a second at 1x in daylight (stock 30; was 9). NEON colour stage; camerad and viewd hand frames over in shared memory ([design](superpowers/specs/2026-12-18-camera-shm-handoff-design.md)). 2x and 4x keep stock's 536x960 and 264x480 | [`hardware-encoder-on-unit.md`](validation/hardware-encoder-on-unit.md). The app check of photo, recording and zoom is pending; the 4x shear on moving needles is in stock's recording too |
+| 612 to 608 | 2026-12-18 | Scenery autofocus sends stock's `FocuserMove` pair per step and `AutoFocus` member; focus box centre [540, 960]; stock-like contrast | seen on the unit; the owner's focus box check is open |
+| 600 to 597 | 2026-12-17 | Moon mode first cut (`solar_sys`), with the app's manual exposure and gain | indoors only, until 646 |
+
+Everything older (588 down to 319 and before) is in the history.
+
+Open app checks (owner): photo, recording and zoom on 639 and later; the focus box; the stacked picture and DBE sliders; an app mosaic.
+
+Installing and testing on the scope is standing practice, one release at a time.
+
+## Still to check on this unit
+
+- **The app window** (the owner at the app, on a clear night): the stacked picture and DBE sliders, photo and recording in the Moon and star views,
+  zoom 2x and 4x, the focus box, smart track, an app goto, an app mosaic with its panel size set, and the Moon's exposure hold on a real disc
+  (checklist in [`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)).
+- **A view plan with an LP item on release 649**, to see the wheel open after it (needs a night).
+- Night tests still open: [`validation/night-tests.md`](validation/night-tests.md).
