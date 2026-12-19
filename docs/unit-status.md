@@ -5,8 +5,10 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-657-gc929235**, installed 2026-12-19. Every earlier release is
+**Release 0.3.1-662-g172f805**, installed 2026-12-19. Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
+
+What 662 adds to 657: the stack's plate solution has the right handedness (657 had two signs of the CD matrix wrong, found by comparing with stock's header; no file was written with it).
 
 What 657 adds to 649: stacks carry the plate solution, filter, object and instrument cards, and sub-frames carry filter, object and instrument (host-tested; installed, booted and answering; a stack on stars is needed to see the new header on the unit).
 
@@ -15,6 +17,7 @@ after each item's stack, also when cancelled, and a stack's `View` event reports
 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
+| 662 | 2026-12-19 | the plate solution's CD matrix signs fixed | boots; needs a stack on stars to see the header |
 | 657 | 2026-12-19 | FITS header cards: the plate solution and names in stacks, names in sub-frames | boots; needs a stack on stars |
 | 649 | 2026-12-19 | Plan wheel and LP flag fixes (above) | boots; plan needs a night |
 | 646 | 2026-12-19 | A goto solves on 2 s frames, as stock does. The Moon view is an RTSP video (H.264 1080x1920, exposure held at 3 ms) | On the sky: M35 goto in haze, whole-sky recovery from a 6 h wrong sync in 49 s, a 75-minute M42 stack (458 of 459 frames, none dropped, memory flat, 29 C), a two-item plan, a mosaic start. The Moon's disc was never in frame. [`night-2026-12-18.md`](validation/night-2026-12-18.md) |
