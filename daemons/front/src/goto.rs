@@ -16,7 +16,10 @@ const CENTRED_DEG: f64 = 0.1;
 /// A solve further than this from the target is not believed: the mount is never synced to it.
 const WRONG_SOLVE_DEG: f64 = 5.0;
 const CORRECTIONS: u64 = 3;
-const FRAME_TIMEOUT: Duration = Duration::from_secs(15);
+const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
+/// The exposure (ms) a solve's frame is taken at: stock's `Exposure-AutoGoto` is 2 s at gain 80 (1700 stars in a clear frame; the star view's 0.5 s
+/// frame showed 5 to 18 in haze and moonlight, too few to solve).
+const SOLVE_EXPOSURE_MS: u64 = 2000;
 /// A solve may load a star tile first, and a failing one takes its time.
 const SOLVE_TIMEOUT: Duration = Duration::from_secs(60);
 /// Requests that move the mount or end the session: a goto under way gives up, and leaves the mount to them.
@@ -181,7 +184,7 @@ impl Goto {
 
     /// Where the mount points, from a frame taken now.
     fn measure(&self, wide: bool) -> Option<(f64, f64)> {
-        let frame = call(&self.view, "save_frame", &json!({}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+        let frame = call(&self.view, "save_frame", &json!({"exposure_ms": SOLVE_EXPOSURE_MS}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
         let ask = json!({"ra": self.target.0, "dec": self.target.1, "exposure_ms": frame["result"]["exposure_ms"], "wide": wide});
         let solved = call(&self.stack, "solve_frame", &ask, SOLVE_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
         solved["result"]["ra"].as_f64().zip(solved["result"]["dec"].as_f64())

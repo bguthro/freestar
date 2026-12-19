@@ -42,6 +42,8 @@ pub(crate) struct World {
     pub(crate) slow_state: Duration,
     /// The params of each `iscope_start_view` the view daemon was sent.
     pub(crate) view_starts: Arc<Mutex<Vec<Value>>>,
+    /// The params of each `save_frame` the view daemon was sent.
+    pub(crate) frame_asks: Arc<Mutex<Vec<Value>>>,
 }
 
 /// Opposite the Sun, so it is never near it whenever the tests run.
@@ -74,6 +76,9 @@ impl World {
                 }
                 if m == "iscope_start_view" {
                     w.view_starts.lock().unwrap().push(q["params"].clone());
+                }
+                if m == "save_frame" {
+                    w.frame_asks.lock().unwrap().push(q["params"].clone());
                 }
                 let r = match m.as_str() {
                     "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
@@ -201,6 +206,17 @@ impl Rig {
         let lines = self.lines.0.lock().unwrap();
         lines.iter().rev().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "AutoGoto" && e["page"].is_null()).unwrap()
     }
+}
+
+#[test]
+fn a_goto_solves_on_2_second_frames_as_stock_does() {
+    // the view's own 0.5 s frames carry a handful of stars in haze or moonlight; stock's goto solves on 2 s ones (`Exposure-AutoGoto`)
+    let r = rig(World::solving(&[Some(0.5), Some(0.02)]), "solveexposure");
+    assert_eq!(r.go()["code"], 0);
+    r.settle();
+    let asks = r.world.frame_asks.lock().unwrap().clone();
+    assert_eq!(asks.len(), 2, "{asks:?}");
+    assert!(asks.iter().all(|a| a["exposure_ms"] == 2000), "{asks:?}");
 }
 
 #[test]

@@ -183,7 +183,7 @@ fn main() -> ExitCode {
         // the album, as the stack daemon has it
         .with_thermometer(Box::new(thermometer)).with_frame_file("/run/freestar/solve.raw".into()).with_album(std::path::PathBuf::from("/boot/Image"))
         // the app's zoom is a stock setting: read it where stock keeps it
-        .with_hd(hd).with_zoom(Box::new(|| stock("get_setting", serde_json::json!({}))?["rtsp_roi_index"].as_u64().map(|v| v as u32))));
+        .with_star_gain(gain).with_hd(hd).with_zoom(Box::new(|| stock("get_setting", serde_json::json!({}))?["rtsp_roi_index"].as_u64().map(|v| v as u32))));
     let stop = Arc::new(AtomicBool::new(false));
     let t = {
         let (h, s) = (hub, stop.clone());

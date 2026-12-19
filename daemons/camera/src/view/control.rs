@@ -28,11 +28,12 @@ pub type Source = Box<dyn FnMut(Option<(u64, u32)>) -> Result<RawFrame, CaptureE
 pub type Opener = Box<dyn Fn(&str) -> Result<Source, CaptureError> + Send + Sync>;
 /// The star view's exposure (stock's).
 pub const STAR_EXPOSURE_US: u64 = 500_000;
-/// The exposure (us) and sensor gain a `solar_sys` view opens at. A GUESS: the Moon saturates the star view's 500 ms, and stock's own values in this
-/// mode were never traced. Replace it once they are.
-pub const SOLAR_START: (u64, u32) = (10_000, 0);
+/// The exposure (us) and sensor gain a `solar_sys` view opens at. Measured on the Moon 2026-12-18 (71 percent lit, 27 degrees up, lowest gain):
+/// 10 ms clipped 6 percent of the frame, 5 ms clipped 1 percent, 2 ms peaked at 51000 of 65535, 1 ms at 15000, 0.5 ms was dark. 3 ms puts the
+/// disc at about half of full scale. Stock's own value in this mode has not been read (its Moon view is an RTSP video with auto exposure).
+pub const SOLAR_START: (u64, u32) = (3_000, 0);
 /// How long `save_frame` waits for its frame.
-const FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+const FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 /// Degrees C from the camera's temperature chip.
 pub type Thermometer = Box<dyn Fn() -> Option<f64> + Send + Sync>;
 /// Makes an encoder for a picture of the given width and height.
@@ -88,6 +89,10 @@ pub struct ViewService {
     /// Where `save_frame` writes, for the stacking daemon to solve. Never taken from a request.
     frame_file: Option<std::path::PathBuf>,
     frame_ask: Arc<FrameAsk>,
+    /// The exposure (us) a `save_frame` asked for, until the star view's loop gives it to the camera.
+    solve_exposure: Arc<Mutex<Option<u64>>>,
+    /// The sensor gain the star view runs at, for the exposure changes that `save_frame` makes.
+    star_gain: u32,
 }
 
 /// A star view's frame being asked for: the frames still to pass over, then whether it was written.
@@ -121,6 +126,8 @@ impl ViewService {
             chosen_zoom: Mutex::new(None),
             frame_file: None,
             frame_ask: Arc::default(),
+            solve_exposure: Arc::default(),
+            star_gain: 0,
             clock: Instant::now(),
             worker: Mutex::new(None),
             focuser: None,
@@ -153,8 +160,17 @@ impl ViewService {
         self
     }
 
-    /// Writes a frame whose exposure began after this call: the one in flight may have seen the mount moving.
-    fn save_frame(&self) -> Result<Value, i64> {
+    /// The sensor gain the star view runs at (what `save_frame` keeps when it changes the exposure).
+    pub fn with_star_gain(mut self, gain: u32) -> ViewService {
+        self.star_gain = gain;
+        self
+    }
+
+    /// Writes a frame whose exposure began after this call: the one in flight may have seen the mount moving. With `exposure_ms` the
+    /// frame is taken at that exposure (stock solves a goto on 2 s frames; the view's 0.5 s ones show a handful of stars in haze or
+    /// moonlight), and the view goes back to its own exposure after.
+    fn save_frame(&self, params: &Value) -> Result<Value, i64> {
+        let asked_ms = params["exposure_ms"].as_u64().filter(|&ms| (1..=10_000).contains(&ms));
         let star = {
             let v = self.view.lock().unwrap();
             v.is_working() && v.mode() == MODE_STAR
@@ -163,10 +179,13 @@ impl ViewService {
             return Err(207);
         }
         let mut state = self.frame_ask.state.lock().unwrap();
-        *state = Some(Ask::Wanted(1));
+        // a new exposure reaches the sensor one or two frames late, so those frames (taken at the old one) are let go by
+        let skip = if asked_ms.is_some() { 3 } else { 1 };
+        *self.solve_exposure.lock().unwrap() = asked_ms.map(|ms| ms * 1000);
+        *state = Some(Ask::Wanted(skip));
         let (mut state, _) = self.frame_ask.done.wait_timeout_while(state, FRAME_WAIT, |s| matches!(s, Some(Ask::Wanted(_)))).unwrap();
         match state.take() {
-            Some(Ask::Done(true)) => Ok(json!({"exposure_ms": STAR_EXPOSURE_US / 1000})),
+            Some(Ask::Done(true)) => Ok(json!({"exposure_ms": asked_ms.unwrap_or(STAR_EXPOSURE_US / 1000)})),
             _ => Err(207),
         }
     }
@@ -282,7 +301,7 @@ impl ViewService {
                 let _ = self.focus.compare_exchange(FOCUS_WANTED, FOCUS_IDLE, Ordering::SeqCst, Ordering::SeqCst);
                 (json!(0), 0, vec![])
             }
-            "save_frame" => match self.save_frame() {
+            "save_frame" => match self.save_frame(params) {
                 Ok(v) => (v, 0, vec![]),
                 Err(code) => (Value::Null, code, vec![]),
             },
@@ -381,6 +400,8 @@ impl ViewService {
             hd: self.hd,
             frame_file: self.frame_file.clone(),
             frame_ask: self.frame_ask.clone(),
+            solve_exposure: self.solve_exposure.clone(),
+            star_gain: self.star_gain,
         };
         let hub = self.hub.clone();
         let handle = std::thread::spawn(move || match encoder {
@@ -424,6 +445,8 @@ struct Worker {
     hd: bool,
     frame_file: Option<std::path::PathBuf>,
     frame_ask: Arc<FrameAsk>,
+    solve_exposure: Arc<Mutex<Option<u64>>>,
+    star_gain: u32,
 }
 
 impl Worker {
@@ -441,9 +464,19 @@ impl Worker {
     }
 
     fn star(&self, mut source: Source, hub: &Hub) {
+        // whether a `save_frame` has put a longer exposure on the camera, to be taken off again once its frame is saved
+        let mut long = false;
         while !self.flag.load(Ordering::SeqCst) {
-            // the app's exposure or gain for a solar_sys view (a star view never has a change pending)
-            let change = {
+            // an exposure a `save_frame` asked for, or the view's own again after it; else the app's exposure or gain for a solar_sys view
+            let asked = self.solve_exposure.lock().unwrap().take();
+            let waiting = matches!(*self.frame_ask.state.lock().unwrap(), Some(Ask::Wanted(_)));
+            let change = if let Some(us) = asked {
+                long = true;
+                Some((us, self.star_gain))
+            } else if long && !waiting {
+                long = false;
+                Some((STAR_EXPOSURE_US, self.star_gain))
+            } else {
                 let mut c = self.controls.lock().unwrap();
                 std::mem::take(&mut c.change).then_some(c.now)
             };
@@ -1102,6 +1135,8 @@ mod tests {
             hd: false,
             frame_file: None,
             frame_ask: svc.frame_ask.clone(),
+            solve_exposure: svc.solve_exposure.clone(),
+            star_gain: 0,
         };
         worker.finish_recording(Some((Recording::start(a.join(&name), &video, stream_size(0, false)), name, Instant::now())));
         let ended = svc.pending.lock().unwrap().iter().any(|e| e["Event"] == "AviRecord" && e["file_saved"] == false);
@@ -1667,6 +1702,52 @@ mod tests {
         assert_eq!((u32::from(word(0)), u32::from(word(1))), (SENSOR_WIDTH, SENSOR_HEIGHT));
         assert_eq!(b.len(), 4 + (SENSOR_WIDTH * SENSOR_HEIGHT) as usize * 2);
         assert!(u32::from(word(2)) >= before + 2, "frame {} was exposing when asked ({before})", word(2));
+        svc.shutdown();
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn save_frame_with_an_exposure_takes_that_exposure_once_and_puts_the_view_back() {
+        let file = std::env::temp_dir().join(format!("freestar-solveexp-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let changes: Arc<Mutex<Vec<(u64, u32)>>> = Arc::default();
+        let log = changes.clone();
+        let open: Opener = Box::new(move |_| {
+            let log = log.clone();
+            let mut exposure_us = STAR_EXPOSURE_US;
+            Ok(Box::new(move |change| {
+                if let Some(c) = change {
+                    log.lock().unwrap().push(c);
+                    exposure_us = c.0;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                // each pixel says what exposure (ms) the frame had, so the saved frame shows which setting it was taken at
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![(exposure_us / 1000) as u16; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
+            }))
+        });
+        let svc = service(Arc::new(Hub::default()), open).with_frame_file(file.clone()).with_star_gain(80);
+        svc.call("iscope_start_view", &json!({"mode": "star"}), 2);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let word = |file: &std::path::Path| {
+            let b = std::fs::read(file).unwrap();
+            u16::from_le_bytes([b[4], b[5]])
+        };
+        // no exposure asked: the view's own, and the camera is not touched
+        let r = svc.call("save_frame", &json!({}), 3);
+        assert_eq!((r["code"].clone(), r["result"]["exposure_ms"].clone()), (json!(0), json!(500)), "{r}");
+        assert_eq!(word(&file), 500);
+        assert!(changes.lock().unwrap().is_empty(), "{:?}", changes.lock().unwrap());
+        // an exposure asked (stock solves a goto on 2 s frames): the frame saved was taken at it
+        let r = svc.call("save_frame", &json!({"exposure_ms": 2000}), 4);
+        assert_eq!((r["code"].clone(), r["result"]["exposure_ms"].clone()), (json!(0), json!(2000)), "{r}");
+        assert_eq!(word(&file), 2000, "the saved frame was not taken at the asked exposure");
+        assert_eq!(changes.lock().unwrap().first(), Some(&(2_000_000, 80)));
+        // and the view goes back to its own exposure
+        let t = Instant::now();
+        while changes.lock().unwrap().last() != Some(&(STAR_EXPOSURE_US, 80)) && t.elapsed() < std::time::Duration::from_secs(2) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert_eq!(changes.lock().unwrap().last(), Some(&(STAR_EXPOSURE_US, 80)), "{:?}", changes.lock().unwrap());
         svc.shutdown();
         let _ = std::fs::remove_file(&file);
     }
