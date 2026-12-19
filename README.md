@@ -11,6 +11,7 @@ An open-source operating system for ZWO Seestar smart telescopes — a **right-t
 - **[Project status](docs/STATUS.md)** — a one-page map of what works, what is in progress and what is blocked on what.
 - **[Back up your scope](docs/guides/backup.md)** — do this first: a step-by-step guide, for you or your AI agent, from a stock S50 to a checked backup, a second copy, a rehearsed USB recovery, and the backup marker Freestar's installer requires.
 - **[Install Freestar](#install-freestar)**, below.
+- **[Other models: S30, S30 Pro, S50 Pro](docs/other-models.md)**: Freestar runs only on the S50 today; what it would take for the others, what is known from ZWO's packages and what is not.
 - **[Design document](docs/superpowers/specs/2026-11-13-freestar-design.md)** — intent, goals/non-goals, validated hardware facts (S50 / Rockchip RV1126), the parity contract, the brick-safe transition and recovery model (backup/restore + the proven USB-C download-mode lifeline), and the staged roadmap.
 
 ## Install Freestar
