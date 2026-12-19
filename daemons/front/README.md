@@ -11,8 +11,9 @@ verified), one loopback connection per client. From stage 1 it also routes the m
 Design: `docs/superpowers/specs/2026-12-10-front-daemon-design.md`. The handshake, key envelope and `rpc1` records
 live in the shared crate `daemons/seestar-crypto`.
 
-Status: built and host-tested (unit tests, loopback tests, the seestar_alp interop test
-`tools/tests/test_front_interop.py`); not yet run on the unit.
+Status: on the unit and used by the phone app (host tests, loopback tests, the seestar_alp interop test
+`tools/tests/test_front_interop.py`; the app's runs are in `docs/validation/app-run.md`). Beyond the relay it does more than the first design
+said; see "What else the front does".
 
 ## How it sits in front of 4700
 
@@ -129,3 +130,18 @@ To roll back only `freestar-system` (the front then sends every method to stock,
 
 `os/build.sh` cross-builds it for armhf (`--locked`, from the crates `Cargo.lock` pins), installs it as
 `/usr/lib/freestar/freestar-front` and enables `freestar-front.service`. On the host: `cargo test`.
+
+## What else the front does
+
+- **The camera hand-over** (`handover.sh on`; `docs/validation/handover-on-unit.md`). While the flag is set the stock imager runs without
+  the camera and the front answers the camera methods itself, from `freestar-camerad`, `freestar-stackd` and `freestar-viewd`: it sends the
+  stack methods to stackd and the view methods to viewd, merges their state into `get_view_state`, and passes their events to every client
+  (an event pump). With the flag off it is the relay described above.
+- **The app's goto** (`src/goto.rs`; `docs/validation/goto-on-unit.md`): slew, measure on a 2 s frame (as stock does), correct, and, when
+  the hinted solve fails or lands far away, one whole-sky solve and a sync to it. It refuses a target near the Sun.
+- **View plans** (`src/plan.rs`; `docs/validation/view-plan-on-unit.md`): `set_view_plan` runs the items' windows, goto, stack and LP filter, opens the
+  wheel after each stack, and parks at the end if the plan asks. Not kept across a restart of the front.
+- **Opening steps of a stack** (`src/initialise.rs`): the wheel, dark and focus steps stock runs before a capture, and stock's first
+  `ContinuousExposure` and `View` events.
+- **Moon goto**: a `solar_sys` view start slews twice with stock's events and no solve; the picture is `freestar-viewd`'s.
+- **Session recorder** (debug only): `handover.sh record on` writes the decrypted session, bodies included, to a private file on the unit while its flag exists. Nothing else logs a body.

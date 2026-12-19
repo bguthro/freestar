@@ -13,11 +13,11 @@ in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main
 | [`fileserver/`](fileserver/README.md) | `zwoair_file_server` | TCP 80 (HTTP) | built, host-tested, run on the unit 2026-12-07 (bind-first, downloads, uploads) |
 | [`discovery/`](discovery/README.md) | the imager's `scan_iscope` reply | UDP 4720 | built, host-tested, run on the unit 2026-12-07 (bind-first, parity, hostile datagrams, phone app, lock) |
 | [`image-filer/`](image-filer/README.md) | the imager's album and file socket | TCP 4801 | built, host-tested, run on the unit 2026-12-07 (log upload from the app not exercised) |
-| [`front/`](front/README.md) | the imager's signed handshake and `rpc1` encryption on 4700 (relays to the stock imager) | TCP 4705 (outside 4700 redirected to it) | built, host-tested, not on the unit |
-| [`system/`](system/README.md) | the imager's system methods that Freestar answers or refuses (stage 1; fed by the front) | TCP 4706, loopback only | built and host-tested (getters, time, `set_setting` write-through), in the image as `freestar-system.service`, not on the unit |
+| [`front/`](front/README.md) | the imager's signed handshake and `rpc1` encryption on 4700 (relays to the stock imager); with the camera hand-over on, also the camera methods, the app's goto and view plans | TCP 4705 (outside 4700 redirected to it) | on the unit since the hand-over (2026-12-14); the app runs through it (`docs/validation/app-run.md`) |
+| [`system/`](system/README.md) | the imager's system methods that Freestar answers or refuses (stage 1; fed by the front) | TCP 4706, loopback only | on the unit as `freestar-system.service` (getters, time, `set_setting` write-through, battery metrics, the opt-in low-battery park) |
 | [`solver/`](solver/README.md) | `freestar-solved` on loopback 4750 (JSON lines), and the command `freestar-solve`: plate-solve saved frames against tiles in `/boot/Image/freestar/solver/` | none | both are on the unit (0.3.1-236) |
-| [`camera/`](camera/README.md) | the command `freestar-capture`: raw frames from the IMX462 through the open drivers, as stock-format FITS (run by hand with the stock world stopped; not a service) | none | built and host-tested; run on the unit 2026-12-11 (bias, darks to 10 s; `docs/validation/camera-on-unit.md`) |
-| [`imaging/`](imaging/README.md) | the command `freestar-stack`: calibrate, solve, debayer, register and stack saved sub-frames into stock's stack file shape (stage 4a; a command, not a service) | none | built and host-tested; not yet run on the unit |
+| [`camera/`](camera/README.md) | `freestar-camerad` (owns the sensor, frames over a socket or shared memory), `freestar-viewd` (the live view: 4800 frames, the scenery and Moon video over RTSP with the hardware encoder) and the command `freestar-capture` (raw frames as stock-format FITS) | camerad and viewd: Unix sockets; viewd also TCP 4810 and RTSP 4555; the command: none | all three on the unit; the hand-over runs the two daemons (`docs/validation/camera-on-unit.md`, `docs/validation/hardware-encoder-on-unit.md`) |
+| [`imaging/`](imaging/README.md) | `freestar-stackd` (the live stack, dark library and star auto-focus service), the command `freestar-stack` (stack saved sub-frames) and `freestar-focus` (move the focuser) | stackd: a Unix socket | on the unit; a 75-minute stack through the front ran with no drops (`docs/validation/stack-on-unit.md`, `docs/validation/night-2026-12-18.md`) |
 | [`telemetry/`](telemetry/README.md) | a library, not a daemon: metrics with a Prometheus text endpoint, used by `freestar-stackd` and `freestar-camerad` behind `--metrics ADDR` | the address given | built, host-tested |
 
 `freestar-system.service` starts after the stock world and sends READY only once it has seeded its write-through
@@ -39,8 +39,8 @@ Guider (4030, 4040, 4400): on the unit since release `0.3.1-94` (`docs/validatio
 ## Conventions (for the next daemon)
 
 - **Language:** Rust (stable, pinned in each crate's `rust-toolchain.toml`), blocking sockets,
-  no async runtime unless a daemon needs one. Dependencies are vendored (`cargo vendor`) and
-  built offline.
+  no async runtime unless a daemon needs one. Dependencies come from the registry, pinned by
+  `Cargo.lock` and built with `--locked` (a persistent cargo cache volume keeps the build fast).
 - **Layout:** `src/protocol.rs` (pure wire layer), the I/O around it, `tests/` for loopback
   integration tests, `spec/` for the vendored CC0 catalog copy with its commit in `REVISION`.
 - **Spec rule comments:** each handler cites the seestar-spec rule it implements (`R5a`...).

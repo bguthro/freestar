@@ -1,4 +1,9 @@
-# freestar-stack
+# freestar-imaging: freestar-stack, freestar-stackd, freestar-focus
+
+This crate has three binaries: the command `freestar-stack` (below), the live stack service `freestar-stackd` and the focuser command
+`freestar-focus` (both after it).
+
+## freestar-stack
 
 Stage 4a of the imaging takeover (`docs/superpowers/plans/2026-12-11-imaging-stage4.md`): stack saved Seestar sub-frames into
 stock's file shape. A command, not a service; nothing starts it.
@@ -28,3 +33,26 @@ Memory: a mean, a squared-deviation sum and a count for each of three planes (ab
 flight.
 
 Compare with stock's own stack of the same sub-frames: `python -m imaging.compare_stacks OURS.fit STOCK.fit` (in `tools/`).
+
+## freestar-stackd (stage 4d)
+
+`freestar-stackd [--album DIR] [--tiles DIR] [--camera SOCKET] [--control SOCKET] [--metrics ADDR] [--otlp URL]` is the live stack: the service
+behind the app's record button and the stacks of view plans and mosaics. It takes frames from `freestar-camerad`, solves each one
+(`freestar-solve`'s library, with stock's astrometry.net as the fallback for a sky with no tile), registers it onto the first frame from the two
+poses, and grows the stack; it saves each sub-frame as `MyWorks/<target>_sub/Light_<target>_<exposure>s_<filter>_<stamp>.fit` and the stack as
+`MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`, as stock does. It answers on a Unix socket (default
+`/run/freestar/stack.sock`): `iscope_start_stack`, `iscope_stop_stack`, `get_stack_state`, `save_stack`, `solve_frame` (one frame, for the
+front's goto; a `wide` solve searches the whole sky), `start_auto_focuse`, the dark-library methods and `poll_events` (the events since the last
+poll, which the front passes to the app). The front maps stock's method names onto these while the camera hand-over is on. Run on stars on the
+unit: 35 of 35 frames solved and stacked (2026-12-12), and a 75-minute stack through the front took 458 of 459 frames with none dropped
+(2026-12-18). Evidence: `docs/validation/stack-on-unit.md`, `docs/validation/night-2026-12-18.md`.
+
+The saved files carry stock's cards where Freestar has a source for them. A sub-frame has `FILTER` (`IRCUT` or `LP`), `OBJECT`, `INSTRUME`, `EXPOSURE`,
+`GAIN` and the optics; a stack adds the plate solution of its reference frame (`CTYPE`, `CRVAL`, `CRPIX`, the `CD` matrix, no SIP terms).
+Never written: the site, `RA`, `DEC` and `DATE-OBS`.
+
+## freestar-focus
+
+`freestar-focus status | move POSITION` reads or moves the focuser through the open `eaf` driver (0 to 2600; stock's imager must be stopped). The
+star auto-focus sweep itself runs inside `freestar-stackd` (`start_auto_focuse`): it reaches every position from above, takes the focus measure at
+each and moves to the best fit; seen on stars 2026-12-18 (a dense field in 19 s). Evidence: `docs/validation/focuser-on-unit.md`.

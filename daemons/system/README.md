@@ -114,3 +114,9 @@ The daemon logs method names, codes and counts. It never logs request or reply b
 | `src/handlers/info.rs` | `test_connection`, `test`, `need_reboot`, `get_power_supply` |
 | `src/handlers/time.rs` | `pi_get_time`, `local_time` |
 | `src/main.rs` | arguments, handler registration, start-up order, READY |
+
+## Metrics and the low-battery park
+
+`freestar-system --metrics ADDR` serves the kernel's battery and charger readings (and, when they run, the imaging daemons' series) as Prometheus
+text on one port (9479 on the unit). `--park-below PERCENT` parks the scope once per low-battery episode; it is off by default and is switched on with
+`FREESTAR_SYSTEM_ARGS` in `/home/pi/freestar/system.env`. Evidence: `docs/validation/power-status-on-unit.md`.
