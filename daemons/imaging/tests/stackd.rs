@@ -67,11 +67,17 @@ fn a_stack_grows_saves_its_sub_frames_and_is_saved_when_stopped() {
     let head = String::from_utf8_lossy(&stack[..2880]).to_string();
     assert!(head.contains("NAXIS3  =                    3") && head.contains("Freestar stack"), "stack file header");
     assert!(!head.contains("SITELAT"));
+    for card in ["FILTER  = 'IRCUT   '", "OBJECT  = 'TestField'", "CTYPE1  = 'RA---TAN'", "CRVAL1  =", "CD1_1   =", "INSTRUME= 'Seestar S50'"] {
+        assert!(head.contains(card), "the saved stack carries {card}");
+    }
     let gain_card = "GAIN    =                   80";
     assert!(head.contains(gain_card), "stack header carries stock gain, as stock files do");
     let subs = names(&dir.join("MyWorks/TestField_sub"));
     let sub = std::fs::read(dir.join("MyWorks/TestField_sub").join(&subs[0])).unwrap();
     assert!(String::from_utf8_lossy(&sub[..2880]).contains(gain_card), "sub-frame header carries stock gain");
+    for card in ["FILTER  = 'IRCUT   '", "OBJECT  = 'TestField'", "INSTRUME= 'Seestar S50'"] {
+        assert!(String::from_utf8_lossy(&sub[..2880]).contains(card), "the sub-frame carries {card}");
+    }
     assert!(subs.len() >= 3 && subs.iter().all(|n| n.starts_with("Light_TestField_") && n.ends_with(".fit")), "{subs:?}");
     assert_eq!(svc.call("get_stack_info", &json!({}), 5)["result"], json!({"width": 1080, "height": 1920}));
     assert_eq!(svc.call("get_stack_state", &json!({}), 6)["result"]["state"], "cancel");

@@ -126,6 +126,11 @@ impl LiveStack {
         self.stacker.clone().map(StackerCopy)
     }
 
+    /// The pose of the reference frame, the grid the stack is on; `None` before the first frame.
+    pub fn reference(&self) -> Option<Pose> {
+        self.reference
+    }
+
     fn meta(&self) -> Meta {
         let (gain, exposure) = self.shape.map(|(_, _, g, e)| (g, e)).unwrap_or((None, None));
         Meta { exposure_s: exposure.unwrap_or(0.0), gain: gain.unwrap_or(0), stack_count: self.stacked }

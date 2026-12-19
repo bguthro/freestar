@@ -8,7 +8,7 @@ use crate::calibrate::{master, Mosaic};
 use crate::darks;
 use crate::debayer::Method;
 use crate::error::StackError;
-use crate::fits::{to_bytes, write_new, Meta};
+use crate::fits::{to_bytes_with, write_new, Meta, Sky};
 use crate::live::{LiveStack, Outcome};
 use crate::metrics::{reason_label, StackMetrics};
 use crate::debayer::Rgb;
@@ -507,7 +507,7 @@ impl StackService {
                 let when = stamp(SystemTime::now());
                 // The sub-frame goes to the album as the stock imager's does, whether or not it stacks.
                 if std::fs::create_dir_all(&sub_dir).is_ok() {
-                    if let Ok(bytes) = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into() }) {
+                    if let Ok(bytes) = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into(), filter: Some(filter.to_string()).filter(|f| !f.is_empty()), object: Some(target.clone()) }) {
                         // Two frames in one second (short exposures) get a counter on the name; a file is never overwritten,
                         // and a nearly full partition is left alone (the stack still goes on).
                         let head = format!("Light_{target}_{exposure_s:.1}s_{filter}");
@@ -663,15 +663,15 @@ impl StackService {
 
     /// Writes the stack so far as `MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`; the name, relative to the album.
     fn save(&self) -> Result<String, i64> {
-        let (snapshot, target, first, filter) = {
+        let (snapshot, target, first, filter, pose) = {
             let s = self.shared.lock().unwrap();
-            (s.live.snapshot(0.0, true), s.target.clone(), s.first_stamp.clone(), s.filter)
+            (s.live.snapshot(0.0, true), s.target.clone(), s.first_stamp.clone(), s.filter, s.live.reference())
         };
         let (image, meta, _) = snapshot.ok_or(206i64)?;
         let dir = self.album.join("MyWorks").join(&target);
         std::fs::create_dir_all(&dir).map_err(|_| 208i64)?;
         let name = format!("Stacked_{}_{target}_{:.1}s_{filter}_{first}.fit", meta.stack_count, meta.exposure_s);
-        match write_new(&dir.join(&name), &to_bytes(&image, &Meta { ..meta })) {
+        match write_new(&dir.join(&name), &to_bytes_with(&image, &Meta { ..meta }, &Sky { pose, object: Some(target.clone()), filter: Some(filter).filter(|f| !f.is_empty()).map(str::to_string) })) {
             Ok(()) => {}
             // The same stack saved twice with no new frame in between: the earlier file stands.
             Err(StackError::Exists) => {}
@@ -913,7 +913,7 @@ impl StackService {
         Self::event(&shared, "Exposure", "working", json!({}));
         self.spawn_job(move |stop| {
             let saved = source().ok().filter(|_| !stop.load(Ordering::SeqCst)).and_then(|raw| {
-                let bytes = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into() }).ok()?;
+                let bytes = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into(), filter: Some(filter.to_string()).filter(|f| !f.is_empty()), object: None }).ok()?;
                 std::fs::create_dir_all(&dir).ok()?;
                 let name = format!("Light_{exposure_s:.1}s_{filter}_{}.fit", stamp(SystemTime::now()));
                 freestar_camera::fits::write_new(&dir.join(&name), &bytes).ok()?;

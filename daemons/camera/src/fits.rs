@@ -11,6 +11,10 @@ pub struct Meta {
     pub gain: u32,
     /// `Bias`, `Dark` or `Light`.
     pub imagetyp: String,
+    /// `IRCUT` or `LP`, when the frame is a light taken with a known wheel position.
+    pub filter: Option<String>,
+    /// The target's name, when there is one.
+    pub object: Option<String>,
 }
 
 /// The FITS bytes of a sensor frame (1920 by 1080), rotated clockwise to 1080 by 1920.
@@ -41,7 +45,12 @@ pub fn to_bytes(frame: &RawFrame, meta: &Meta) -> Result<Vec<u8>, CaptureError> 
         card_float("EXPTIME", meta.exposure_s, "Exposure time in seconds"),
         card_str("BAYERPAT", "GRBG", "Bayer pattern"),
         card_int("GAIN", meta.gain as i64, "Gain Value"),
-    ];
+        card_str("INSTRUME", "Seestar S50", "Camera model"),
+    ]
+    .into_iter()
+    .chain(meta.filter.as_deref().map(|f| card_str("FILTER", f, "Filter used when taking image")))
+    .chain(meta.object.as_deref().map(|o| card_str("OBJECT", o, "Name of the object of interest")))
+    .collect::<Vec<_>>();
     let mut out = Vec::new();
     for c in &cards {
         out.extend_from_slice(format!("{c:<80}").as_bytes());
@@ -104,7 +113,7 @@ mod tests {
     }
 
     fn meta() -> Meta {
-        Meta { exposure_s: 0.5, gain: 80, imagetyp: "Dark".into() }
+        Meta { exposure_s: 0.5, gain: 80, imagetyp: "Dark".into(), filter: None, object: None }
     }
 
     fn header(bytes: &[u8]) -> Vec<String> {
@@ -133,6 +142,17 @@ mod tests {
         assert_eq!(card(&h, "EXPTIME").map(|v| v.parse::<f64>().unwrap()), Some(0.5));
         assert_eq!(card(&h, "XPIXSZ").map(|v| v.parse::<f64>().unwrap()), Some(2.9));
         assert_eq!(card(&h, "FOCALLEN").map(|v| v.parse::<f64>().unwrap()), Some(250.0));
+    }
+
+    #[test]
+    fn a_light_with_a_filter_and_a_target_names_them_and_the_camera_as_stocks_do() {
+        let m = Meta { filter: Some("LP".into()), object: Some("M42".into()), ..meta() };
+        let h = header(&to_bytes(&sensor_frame(|_, _| 1), &m).unwrap());
+        assert_eq!(card(&h, "FILTER"), Some("'LP      '"));
+        assert_eq!(card(&h, "OBJECT"), Some("'M42     '"));
+        assert_eq!(card(&h, "INSTRUME"), Some("'Seestar S50'"));
+        let plain = header(&to_bytes(&sensor_frame(|_, _| 1), &meta()).unwrap());
+        assert!(card(&plain, "FILTER").is_none() && card(&plain, "OBJECT").is_none(), "unnamed frames name nothing");
     }
 
     #[test]

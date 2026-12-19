@@ -57,3 +57,21 @@ to gain 150) and puts it back at the end. Run it with the stock world stopped.
 (default `/run/freestar/view.sock`: one JSON line `{"id","method","params"}` in, one reply line out, with the events the call caused under
 `events`). It streams 0.5 s star-view frames (stock gain 80, our sensor gain 2), turned to stock's 1080 x 1920 orientation. The framing is in
 `docs/validation/image-socket-4800.md`. Neither daemon is a unit.
+
+### How frames move: sockets and shared memory
+
+The star view and captures send frames through the socket, as above: they make few frames, and the cost does not matter. The scenery view
+(and the Moon view, which is the same stream) makes 23 or more pictures a second, and a 4 MB frame through a socket is copied twice and
+faults in a fresh buffer each side, which filled all four cores. So a `stream` request may carry `"shm": true`: camerad then unpacks each frame
+straight from the driver's buffer into one of 4 places in a tmpfs file (`/dev/shm`, `FREESTAR_SHM_DIR`), and sends only `{"slot":N}` on the
+socket. The client maps the file read-only, reads the frame in place, and gives the place back with `{"cmd":"release","slot":N}`; a slow client
+is skipped to the newest frame, never given a backlog. Without the flag, or when the file cannot be made, the socket carries the frames as before.
+Code: `src/shm.rs`, `client::Stream::open_shared` and `client::Latest`; design `docs/superpowers/specs/2026-12-18-camera-shm-handoff-design.md`.
+
+### The scenery picture: NEON colour and the hardware encoder
+
+The scenery view turns the Bayer frame into colour with the C loops in `colour_neon.c` (`src/view/colour.rs` calls them): NEON, eight pixels
+at a time, where the target has it (the unit, and Apple silicon for the tests), plain C elsewhere. A plain Rust version of the stage is kept in the
+tests (`reference_develop_window`) and the loops are checked against it. The picture is then
+encoded to H.264 by the SoC's hardware encoder (Rockchip MPP, `mpp_shim.c`, behind the `mpp` feature; 1080 x 1920 High profile), or by x264
+(`x264_shim.c`, 720 x 1280) when the encoder cannot start. Design and measurements: `docs/validation/hardware-encoder-on-unit.md`.

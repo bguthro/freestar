@@ -116,7 +116,7 @@ fn run(a: Args) -> Result<(), CaptureError> {
     };
     let t_capture_ms = t0.elapsed().as_secs_f64() * 1000.0;
     std::fs::create_dir_all(&a.out).map_err(|_| CaptureError::WriteFailed)?;
-    let meta = Meta { exposure_s: exposure_us as f64 / 1e6, gain, imagetyp: a.kind.to_string() };
+    let meta = Meta { exposure_s: exposure_us as f64 / 1e6, gain, imagetyp: a.kind.to_string(), filter: None, object: None };
     for (i, frame) in frames.iter().enumerate() {
         let name = format!("{}_{}us_g{}_{}.fit", a.kind.to_lowercase(), exposure_us, gain, i + 1);
         write_new(&a.out.join(&name), &to_bytes(frame, &meta)?)?;

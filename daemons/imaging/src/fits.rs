@@ -1,6 +1,8 @@
-//! Writing a stacked RGB frame as stock's file shape: 16-bit, three planes, `BZERO` 32768, no position or site cards.
+//! Writing a stacked RGB frame as stock's file shape: 16-bit, three planes, `BZERO` 32768. No site cards and no pointing cards (`RA`,
+//! `DEC`, `DATE-OBS`); the plate solution of the reference frame is written as a WCS when there is one.
 
 use crate::debayer::Rgb;
+use crate::register::Pose;
 use crate::error::StackError;
 use std::path::Path;
 
@@ -12,9 +14,23 @@ pub struct Meta {
     pub stack_count: u32,
 }
 
+/// What a stack says about the sky it holds, when it is known.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Sky {
+    /// The solved pose of the reference frame (the grid every other frame is warped onto).
+    pub pose: Option<Pose>,
+    pub object: Option<String>,
+    pub filter: Option<String>,
+}
+
 /// The FITS bytes of `rgb`.
 pub fn to_bytes(rgb: &Rgb, meta: &Meta) -> Vec<u8> {
-    let cards = [
+    to_bytes_with(rgb, meta, &Sky::default())
+}
+
+/// The FITS bytes of `rgb` with the filter, object and plate solution in `sky`.
+pub fn to_bytes_with(rgb: &Rgb, meta: &Meta, sky: &Sky) -> Vec<u8> {
+    let mut cards = vec![
         card_bool("SIMPLE", true, "file does conform to FITS standard"),
         card_int("BITPIX", 16, "number of bits per data pixel"),
         card_int("NAXIS", 3, "number of data axes"),
@@ -29,7 +45,37 @@ pub fn to_bytes(rgb: &Rgb, meta: &Meta) -> Vec<u8> {
         card_float("EXPTIME", meta.exposure_s, "Exposure time in seconds"),
         card_float("TOTALEXP", meta.exposure_s * meta.stack_count as f64, "Total Exposure Time in seconds"),
         card_int("GAIN", meta.gain as i64, "Gain Value"),
+        card_float("EXPOSURE", meta.exposure_s, "Exposure time in seconds"),
+        card_str("INSTRUME", "Seestar S50", "Camera model"),
+        card_float("FOCALLEN", 250.0, "Focal length of telescope in mm"),
+        card_float("XPIXSZ", 2.9, "pixel size in microns (with binning)"),
+        card_float("YPIXSZ", 2.9, "pixel size in microns (with binning)"),
     ];
+    if let Some(f) = &sky.filter {
+        cards.push(card_str("FILTER", f, "Filter used when taking image"));
+    }
+    if let Some(o) = &sky.object {
+        cards.push(card_str("OBJECT", o, "Name of the object of interest"));
+    }
+    if let Some(p) = &sky.pose {
+        // pixel (x, y), zero-based and top row first, is FITS pixel (x + 1, height - y); the centre is the reference pixel. The pose
+        // convention is `register::pixel_to_sky`'s: xi = -s (u cos r - v sin r), eta = -s (u sin r + v cos r), v pointing down.
+        let (s, r) = (p.scale_arcsec_per_px / 3600.0, p.roll_deg.to_radians());
+        cards.extend([
+            card_str("CTYPE1", "RA---TAN", "WCS projection type for this axis"),
+            card_str("CTYPE2", "DEC--TAN", "WCS projection type for this axis"),
+            card_float("CRVAL1", p.ra_deg, "RA of the reference pixel, degrees"),
+            card_float("CRVAL2", p.dec_deg, "Dec of the reference pixel, degrees"),
+            card_float("CRPIX1", (rgb.width as f64 + 1.0) / 2.0, "reference pixel, axis 1"),
+            card_float("CRPIX2", (rgb.height as f64 + 1.0) / 2.0, "reference pixel, axis 2"),
+            card_float("CD1_1", -s * r.cos(), "degrees per pixel"),
+            card_float("CD1_2", -s * r.sin(), "degrees per pixel"),
+            card_float("CD2_1", -s * r.sin(), "degrees per pixel"),
+            card_float("CD2_2", s * r.cos(), "degrees per pixel"),
+            card_int("IMAGEW", rgb.width as i64, "image width, pixels"),
+            card_int("IMAGEH", rgb.height as i64, "image height, pixels"),
+        ]);
+    }
     let mut out = Vec::new();
     for c in &cards {
         out.extend_from_slice(format!("{c:<80}").as_bytes());
@@ -83,6 +129,7 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), StackError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::register::Pose;
 
     fn rgb() -> Rgb {
         let mut r = Rgb { width: 4, height: 3, planes: [vec![0.0; 12], vec![0.0; 12], vec![0.0; 12]] };
@@ -125,6 +172,60 @@ mod tests {
         assert_eq!(card(&h, "EXPTIME").map(|v| v.parse::<f64>().unwrap()), Some(10.0));
         assert_eq!(card(&h, "IMAGETYP"), Some("'Light   '"));
         assert!(card(&h, "BAYERPAT").is_none(), "a stacked RGB frame has no Bayer pattern");
+    }
+
+    fn sky() -> Sky {
+        Sky { pose: Some(Pose { ra_deg: 83.8, dec_deg: -5.4, roll_deg: 31.0, scale_arcsec_per_px: 2.4 }), object: Some("M42".into()), filter: Some("LP".into()) }
+    }
+
+    fn num(h: &[String], key: &str) -> f64 {
+        card(h, key).unwrap_or_else(|| panic!("{key} missing")).parse().unwrap()
+    }
+
+    #[test]
+    fn a_stack_with_a_pose_carries_the_plate_solution_that_places_every_pixel_where_registration_does() {
+        let bytes = to_bytes_with(&rgb(), &meta(), &sky());
+        let h = header(&bytes);
+        assert_eq!((card(&h, "CTYPE1"), card(&h, "CTYPE2")), (Some("'RA---TAN'"), Some("'DEC--TAN'")));
+        let pose = sky().pose.unwrap();
+        // the FITS pixel of the frame's zero-based, top-first pixel (x, y) is (x + 1, height - y)
+        for (x, y) in [(0.0, 0.0), (3.0, 0.0), (1.5, 1.0), (3.0, 2.0)] {
+            let (dx, dy) = (x + 1.0 - num(&h, "CRPIX1"), 3.0 - y - num(&h, "CRPIX2"));
+            let xi = (num(&h, "CD1_1") * dx + num(&h, "CD1_2") * dy).to_radians();
+            let eta = (num(&h, "CD2_1") * dx + num(&h, "CD2_2") * dy).to_radians();
+            let (ra0, dec0) = (num(&h, "CRVAL1").to_radians(), num(&h, "CRVAL2").to_radians());
+            let rho = xi.hypot(eta);
+            let c = rho.atan();
+            let (ra, dec) = if rho == 0.0 {
+                (ra0, dec0) // the centre pixel
+            } else {
+                ((ra0 + (xi * c.sin()).atan2(rho * dec0.cos() * c.cos() - eta * dec0.sin() * c.sin())), (c.cos() * dec0.sin() + eta * c.sin() * dec0.cos() / rho).asin())
+            };
+            let (want_ra, want_dec) = crate::register::pixel_to_sky(&pose, 4, 3, x, y);
+            assert!((ra - want_ra).abs() < 1e-9 && (dec - want_dec).abs() < 1e-9, "pixel ({x}, {y}): {ra} {dec} against {want_ra} {want_dec}");
+        }
+        assert_eq!((num(&h, "IMAGEW"), num(&h, "IMAGEH")), (4.0, 3.0));
+    }
+
+    #[test]
+    fn a_stack_names_its_filter_object_and_instrument_as_stocks_does_and_still_has_no_site_or_position_cards() {
+        let h = header(&to_bytes_with(&rgb(), &meta(), &sky()));
+        assert_eq!(card(&h, "FILTER"), Some("'LP      '"));
+        assert_eq!(card(&h, "OBJECT"), Some("'M42     '"));
+        assert_eq!(card(&h, "INSTRUME"), Some("'Seestar S50'"));
+        assert_eq!(num(&h, "EXPOSURE"), 10.0);
+        assert_eq!((num(&h, "FOCALLEN"), num(&h, "XPIXSZ"), num(&h, "YPIXSZ")), (250.0, 2.9, 2.9));
+        for key in ["SITELAT", "SITELONG", "RA", "DEC", "DATE-OBS", "TELESCOP"] {
+            assert!(card(&h, key).is_none(), "{key} present");
+        }
+    }
+
+    #[test]
+    fn a_stack_with_no_pose_has_no_plate_solution() {
+        let h = header(&to_bytes(&rgb(), &meta()));
+        for key in ["CTYPE1", "CRVAL1", "CD1_1", "OBJECT", "FILTER"] {
+            assert!(card(&h, key).is_none(), "{key} present");
+        }
     }
 
     #[test]
