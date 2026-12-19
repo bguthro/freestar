@@ -10,6 +10,9 @@ Design: `docs/superpowers/specs/2026-12-08-guider-daemon-design.md`. Evidence: `
 
 ## Status
 
+On the unit since release `0.3.1-94`; the app has run against it (connect, open arm and the joystick at both levels: `docs/validation/app-run.md`; the app's goto: `docs/validation/goto-on-unit.md`),
+and the front's goto, view plans and a 75-minute stack ran on it (`docs/validation/night-2026-12-18.md`).
+
 Built, host-tested and **running on the unit** (Freestar boot; results in `docs/validation/guider-on-unit.md`): the 4400 protocol
 and server, the mount driver, the getters, goto, park, sync, abort, `scope_move_left_by_angle`, `scope_fine_move`, the stock mount
 start-up (time and site), and the serial bridge. The stock imager's dithered stack ran end to end on it (588 good frames over three
@@ -28,13 +31,22 @@ are approximations from behaviour. **Not built or not observed:** real guide pul
 `scope_get_slew_rate`, and the setters observed in capture B: `scope_abort_slew`, `scope_move`, `scope_set_track_state`,
 `scope_park` (with its `ScopeHome` events), `scope_goto` (with `ScopeGoto`/`ScopeTrack` events; no `:SZ#`, which was not observed),
 `scope_set_eq_mode`, `scope_set_location`, `scope_get_location`, `scope_get_time`, `scope_set_time`, `scope_sync`,
-`scope_set_track_mode`, `scope_set_slew_rate`, and the beep and guide-rate answers (207 and 210), and `scope_speed_move` for the one case observed (percent at level 1, angle 0,
-the rest answers 210 rather than a guessed rate). Anything else is `103 method not found`, which is also what the stock
+`scope_set_track_mode`, `scope_set_slew_rate`, and the beep and guide-rate answers (207 and 210). Added after the first run on the unit: `scope_speed_move` as the app's joystick (`percent`, `level`,
+`angle`, `dur_sec`; percent 0 stops), `scope_move_to_horizon` (the app's "open arm", with `ScopeMoveToHorizon` events; it reads the altitude first and
+moves nothing if the arm is already open), `pi_set_time`, `set_user_location` and `get_user_location` (the app sends them at every connect),
+`scope_get_ra_dec`, `scope_get_axle_coord`, `get_flip_calibration` and `flip_calibration` (a cached false and a no-op that succeeds), and
+`scope_set_track_state` in the app's object form `{"tracking": bool}`. Anything else is `103 method not found`, which is also what the stock
 32-bit guider says for `flip_calibration` and `get_device_state`. Reply lines are byte-compatible with the stock ones
 (member order, `\r\n`); the imager checks some replies by substring.
 
 The mount is touched only when a request needs it; nothing polls the line at rest. While a motion runs, the goto and park watcher reads the status every 500 ms until it ends, the move-by-angle worker reads the axis angle (`:GDr#`), and a fine move waits for the stop (as stock does). With no mount (the device is absent or
 held by another process) a mount request answers 315.
+
+## The Sun
+
+`scope_goto` is refused with 207 `too close to the sun` when the target is within 30 degrees of the Sun, whoever asks (the front, the app, a bridge
+client), and the mount is not written to (`freestar-sun`; proved on the unit with a raw `scope_goto` at the Sun's position, release 548). The
+per-axis rates below are checked with the same test.
 
 ## Per-axis rates and a status snapshot (a Freestar capability)
 
@@ -85,6 +97,9 @@ the line to 115200 8N1 raw every time it opens `/dev/ttyS3` (the kernel leaves i
 without ZWO's guider), and a warning is logged once if a client asks for anything else.
 
 ## Configuration
+
+`freestar-guider [--listen ADDR:PORT] [--control ADDR:PORT] [--bridge ADDR:PORT] [--config FILE] [--otlp URL]`. With `--otlp http://HOST:4318` it sends
+a trace span for each request (method and reply code only, never a body); without it nothing is sent.
 
 **Start-up.** Like the stock guider, `freestar-guider` configures the mount by itself once it answers: `:GV#` until it
 does, `:GP#`, `:GVT#`, `:SH0#`, then the time (local time and the zone offset from the system clock) and, if `guider.json`
