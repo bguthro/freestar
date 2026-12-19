@@ -102,6 +102,8 @@ pub(crate) struct Env {
     pub(crate) clock: Arc<dyn Fn() -> (u64, f64) + Send + Sync>,
     pub(crate) site: Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>,
     pub(crate) start_stack: Arc<dyn Fn(&Item) -> bool + Send + Sync>,
+    /// After an item's stack is stopped: the wheel goes back to open (an LP item left it at the filter).
+    pub(crate) end_stack: Arc<dyn Fn() + Send + Sync>,
     pub(crate) pause: Duration,
 }
 
@@ -148,6 +150,7 @@ impl Runner {
     fn cancel(&self, target_open: Option<Instant>, stacking: bool) {
         if stacking {
             let _ = call(&self.env.stack, "iscope_stop_stack", &json!({}), CALL_TIMEOUT);
+            (self.env.end_stack)();
         }
         if let Some(began) = target_open {
             self.send(target("cancel", began.elapsed().as_millis() as u64, None));
@@ -217,6 +220,7 @@ impl Runner {
                 std::thread::sleep(self.env.pause);
             }
             let _ = call(&self.env.stack, "iscope_stop_stack", &json!({}), CALL_TIMEOUT);
+            (self.env.end_stack)();
             self.send(target("complete", began.elapsed().as_millis() as u64, None));
         }
         if self.cancelled() {
@@ -308,6 +312,9 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
         },
         site: Arc::new(guider_site),
         start_stack: Arc::new(move |item: &Item| stack_item(item, &v, &s, stock, &h)),
+        end_stack: Arc::new(move || {
+            initialise::wheel(stock, 1);
+        }),
         pause: Duration::from_millis(500),
     }
 }

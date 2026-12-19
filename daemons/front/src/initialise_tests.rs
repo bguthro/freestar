@@ -253,6 +253,14 @@ fn the_darks_complete_waits_for_the_wheel_to_reopen() {
 }
 
 #[test]
+fn the_view_event_of_a_stack_says_the_light_pollution_filter_is_on_when_it_is() {
+    let w = World { dark: true, lp: true, ..World::new() };
+    let (_, lines, _) = run(&w, "view-lp");
+    let view = lines.0.lock().unwrap().iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "View").unwrap();
+    assert_eq!(view["lp_filter"], true);
+}
+
+#[test]
 fn a_stack_opens_with_stocks_two_view_events_in_full() {
     // Recorded on stock: without them the app never shows the recording, and its stop stays dimmed. A `View` without `mode` or
     // `cam_id` threw the app out of the view (release 446), so the shape is stock's, member for member.

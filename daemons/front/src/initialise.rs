@@ -54,7 +54,7 @@ fn open_position(stock: SocketAddr) -> u64 {
 }
 
 /// Move the filter wheel (0 closed, 1 open, 2 light-pollution filter) and wait until it says it is there.
-fn wheel(stock: SocketAddr, position: u64) -> bool {
+pub(crate) fn wheel(stock: SocketAddr, position: u64) -> bool {
     if stock_call(stock, "set_wheel_position", json!([position])).is_none() {
         return false;
     }
@@ -131,7 +131,9 @@ impl Sequence {
         // What stock sends as a stack begins; the app takes the recording as running from these (without them its stop stays
         // dimmed). The `View` needs every member: one without `mode` or `cam_id` threw the app out of the view (release 446).
         self.event(json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}));
-        self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "lp_filter": false, "gain": 80, "route": []}));
+        // asked before the wheel moves: stock reports the filter from where the wheel is, so once it is closed it says the filter is off
+        let open_at = open_position(self.stock);
+        self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "lp_filter": open_at == 2, "gain": 80, "route": []}));
         // the record button's stack with a master goes straight on, as stock does once it has initialised
         if !continuous && !dark_needed {
             if !self.stack("iscope_start_stack", self.params.clone()) {
@@ -146,8 +148,6 @@ impl Sequence {
             // stock announces the dark before it closes the wheel, and the app shows its progress from that
             self.event(json!({"Event": "DarkLibrary", "state": "working", "lapse_ms": 0, "percent": 0.0, "route": ["View"]}));
         }
-        // asked now: stock reports the filter from where the wheel is, so once it is closed it says the filter is off
-        let open_at = open_position(self.stock);
         let closed = wheel(self.stock, 0);
         if closed && dark_needed && !self.cancelled() {
             let exposure = self.params["exposure_ms"].as_u64().unwrap_or(DEFAULT_EXPOSURE_MS);

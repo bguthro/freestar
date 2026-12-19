@@ -89,6 +89,7 @@ struct PRig {
     site: Arc<Mutex<Option<(f64, f64)>>>,
     stacked: Arc<Mutex<Vec<(String, bool, u64)>>>,
     stack_starts: Arc<Mutex<bool>>,
+    wheel_opened: Arc<Mutex<u32>>,
 }
 
 fn prig(world: World, name: &str, start: u64) -> PRig {
@@ -98,12 +99,13 @@ fn prig(world: World, name: &str, start: u64) -> PRig {
         site: Arc::new(Mutex::new(Some(site(true)))),
         stacked: Arc::default(),
         stack_starts: Arc::new(Mutex::new(true)),
+        wheel_opened: Arc::default(),
     }
 }
 
 impl PRig {
     fn env(&self) -> Env {
-        let (clock, site, stacked, ok) = (self.clock.clone(), self.site.clone(), self.stacked.clone(), self.stack_starts.clone());
+        let (clock, site, stacked, ok, opened) = (self.clock.clone(), self.site.clone(), self.stacked.clone(), self.stack_starts.clone(), self.wheel_opened.clone());
         Env {
             view: self.r.view.clone(),
             stack: self.r.stack.clone(),
@@ -114,6 +116,7 @@ impl PRig {
                 stacked.lock().unwrap().push((i.name.clone(), i.lp, i.exposure_ms));
                 *ok.lock().unwrap()
             }),
+            end_stack: Arc::new(move || *opened.lock().unwrap() += 1),
             pause: Duration::from_millis(10),
         }
     }
@@ -272,6 +275,17 @@ fn a_stack_that_does_not_start_fails_the_target() {
 }
 
 #[test]
+fn the_wheel_is_opened_after_each_items_stack_not_left_at_the_filter() {
+    let p = prig(World::solving(&[Some(0.0)]), "wheel", EIGHT_PM);
+    p.start(vec![tonight("A", true)], false);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    assert_eq!(*p.wheel_opened.lock().unwrap(), 0, "opened while the item is still stacking");
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+    assert_eq!(*p.wheel_opened.lock().unwrap(), 1);
+}
+
+#[test]
 fn the_arm_is_parked_at_the_end_only_when_asked() {
     let p = prig(World::solving(&[Some(0.0)]), "home", EIGHT_PM);
     p.start(vec![tonight("A", false)], true);
@@ -315,6 +329,7 @@ fn a_cancel_mid_stack_stops_the_stack_and_does_not_park() {
     p.r.hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
     p.ended();
     assert_eq!(p.r.world.count("iscope_stop_stack"), 1);
+    assert_eq!(*p.wheel_opened.lock().unwrap(), 1, "a cancelled stack leaves the wheel open too");
     assert_eq!(&p.events()[2..], [ev("Target", "cancel", 0), ev("ViewPlan", "cancel", 0)]);
     assert_eq!(p.r.world.count("scope_park"), 0);
 }
