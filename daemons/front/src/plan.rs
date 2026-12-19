@@ -31,6 +31,8 @@ pub(crate) struct Item {
 pub(crate) struct Plan {
     pub(crate) items: Vec<Item>,
     pub(crate) go_home: bool,
+    /// `plan_target_af`: focus on each target before its stack.
+    pub(crate) target_af: bool,
 }
 
 /// A plan the front can run, or 207.
@@ -57,7 +59,7 @@ pub(crate) fn parse(params: &Value) -> Result<Plan, i64> {
             })
         })
         .collect::<Result<_, i64>>()?;
-    Ok(Plan { items, go_home: params["viewplan_gohome"] == true })
+    Ok(Plan { items, go_home: params["viewplan_gohome"] == true, target_af: params["plan_target_af"] == true })
 }
 
 /// Where an item's clock window is, in seconds.
@@ -104,6 +106,8 @@ pub(crate) struct Env {
     pub(crate) start_stack: Arc<dyn Fn(&Item) -> bool + Send + Sync>,
     /// After an item's stack is stopped: the wheel goes back to open (an LP item left it at the filter).
     pub(crate) end_stack: Arc<dyn Fn() + Send + Sync>,
+    /// The plan asked for an auto-focus on each target (`plan_target_af`): run once the arm is on the target and it is dark, before the stack.
+    pub(crate) focus: Arc<dyn Fn(&Item) + Send + Sync>,
     pub(crate) pause: Duration,
 }
 
@@ -204,6 +208,12 @@ impl Runner {
                 fail(207, "fail to operate");
                 continue;
             }
+            if self.plan.target_af {
+                (self.env.focus)(item);
+                if self.cancelled() {
+                    return self.cancel(Some(began), false);
+                }
+            }
             if !(self.env.start_stack)(item) {
                 if self.cancelled() {
                     return self.cancel(Some(began), true);
@@ -298,6 +308,7 @@ fn guider_site() -> Option<(f64, f64)> {
 /// The runner's reach on the unit.
 pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAddr, hub: &Arc<Hub>) -> Env {
     let (v, s, h) = (view.to_path_buf(), stack.to_path_buf(), hub.clone());
+    let (v2, s2, h2) = (v.clone(), s.clone(), hub.clone());
     Env {
         view: view.to_path_buf(),
         stack: stack.to_path_buf(),
@@ -312,6 +323,11 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
         },
         site: Arc::new(guider_site),
         start_stack: Arc::new(move |item: &Item| stack_item(item, &v, &s, stock, &h)),
+        // the live view holds the camera while the arm settles on the target: it ends first, as it does before a stack
+        focus: Arc::new(move |_| {
+            let _ = call(&v2, "iscope_stop_view", &json!({}), CALL_TIMEOUT);
+            initialise::auto_focus(&s2, stock, &h2)
+        }),
         end_stack: Arc::new(move || {
             initialise::wheel(stock, 1);
         }),

@@ -140,7 +140,7 @@ To roll back only `freestar-system` (the front then sends every method to stock,
 - **The app's goto** (`src/goto.rs`; `docs/validation/goto-on-unit.md`): slew, measure on a 2 s frame (as stock does), correct, and, when
   the hinted solve fails or lands far away, one whole-sky solve and a sync to it. It refuses a target near the Sun.
 - **View plans** (`src/plan.rs`; `docs/validation/view-plan-on-unit.md`): `set_view_plan` runs the items' windows, goto, stack and LP filter, opens the
-  wheel after each stack, and parks at the end if the plan asks. Not kept across a restart of the front.
+  wheel after each stack, runs a star auto-focus before each stack when the plan asks (`plan_target_af`), and parks at the end if the plan asks. Not kept across a restart of the front.
 - **Opening steps of a stack** (`src/initialise.rs`): the wheel, dark and focus steps stock runs before a capture, and stock's first
   `ContinuousExposure` and `View` events.
 - **Moon goto**: a `solar_sys` view start slews twice with stock's events and no solve; the picture is `freestar-viewd`'s.

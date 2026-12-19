@@ -90,6 +90,8 @@ struct PRig {
     stacked: Arc<Mutex<Vec<(String, bool, u64)>>>,
     stack_starts: Arc<Mutex<bool>>,
     wheel_opened: Arc<Mutex<u32>>,
+    /// What the runner did to an item, in order: `focus NAME`, `stack NAME`.
+    order: Arc<Mutex<Vec<String>>>,
 }
 
 fn prig(world: World, name: &str, start: u64) -> PRig {
@@ -100,12 +102,14 @@ fn prig(world: World, name: &str, start: u64) -> PRig {
         stacked: Arc::default(),
         stack_starts: Arc::new(Mutex::new(true)),
         wheel_opened: Arc::default(),
+        order: Arc::default(),
     }
 }
 
 impl PRig {
     fn env(&self) -> Env {
         let (clock, site, stacked, ok, opened) = (self.clock.clone(), self.site.clone(), self.stacked.clone(), self.stack_starts.clone(), self.wheel_opened.clone());
+        let (order_stack, order_focus) = (self.order.clone(), self.order.clone());
         Env {
             view: self.r.view.clone(),
             stack: self.r.stack.clone(),
@@ -114,16 +118,23 @@ impl PRig {
             site: Arc::new(move || *site.lock().unwrap()),
             start_stack: Arc::new(move |i: &Item| {
                 stacked.lock().unwrap().push((i.name.clone(), i.lp, i.exposure_ms));
+                order_stack.lock().unwrap().push(format!("stack {}", i.name));
                 *ok.lock().unwrap()
             }),
+            focus: Arc::new(move |i: &Item| order_focus.lock().unwrap().push(format!("focus {}", i.name))),
             end_stack: Arc::new(move || *opened.lock().unwrap() += 1),
             pause: Duration::from_millis(10),
         }
     }
 
     fn start(&self, list: Vec<Value>, home: bool) -> Value {
+        self.start_with(list, home, false)
+    }
+
+    fn start_with(&self, list: Vec<Value>, home: bool, target_af: bool) -> Value {
         let mut params = plan(list);
         params["viewplan_gohome"] = json!(home);
+        params["plan_target_af"] = json!(target_af);
         let request = json!({"id": 5, "method": "set_view_plan", "params": params});
         let reply: Value = serde_json::from_str(&begin(&request, self.env(), &self.r.hub).unwrap()[0]).unwrap();
         // the runner takes over from a plan it replaces on its own thread
@@ -283,6 +294,25 @@ fn the_wheel_is_opened_after_each_items_stack_not_left_at_the_filter() {
     p.set_clock(EIGHT_PM + 3600);
     p.ended();
     assert_eq!(*p.wheel_opened.lock().unwrap(), 1);
+}
+
+#[test]
+fn with_target_af_each_item_is_focused_after_its_goto_and_before_its_stack_and_without_it_never() {
+    let p = prig(World::solving(&[Some(0.0), Some(0.0)]), "af", EIGHT_PM);
+    let mut second = tonight("B", false);
+    second["start_min"] = json!(1260);
+    p.start_with(vec![tonight("A", false), second], false, true);
+    p.until("the first stack", |p| p.order.lock().unwrap().len() >= 2);
+    assert_eq!(*p.order.lock().unwrap(), vec!["focus A", "stack A"], "focused after the goto, before the stack");
+    p.set_clock(EIGHT_PM + 3600);
+    p.until("the second stack", |p| p.order.lock().unwrap().len() >= 4);
+    p.set_clock(EIGHT_PM + 7200);
+    p.ended();
+    assert_eq!(*p.order.lock().unwrap(), vec!["focus A", "stack A", "focus B", "stack B"]);
+    let q = prig(World::solving(&[Some(0.0)]), "no-af", EIGHT_PM);
+    q.start(vec![tonight("A", false)], false);
+    q.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    assert_eq!(*q.order.lock().unwrap(), vec!["stack A"]);
 }
 
 #[test]

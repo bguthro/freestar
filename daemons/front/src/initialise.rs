@@ -76,12 +76,14 @@ struct Sequence {
     hub: Arc<Hub>,
     stops: u64,
     params: Value,
+    /// A plan's stop count when the sequence began: a plan told to stop since then cancels it too.
+    plan_cancels: Option<u64>,
 }
 
 impl Sequence {
     /// A client stopped the view or the stack since the capture was asked for.
     fn cancelled(&self) -> bool {
-        self.hub.stops() != self.stops
+        self.hub.stops() != self.stops || self.plan_cancels.is_some_and(|c| self.hub.plan_cancels.load(Ordering::SeqCst) != c)
     }
 
     fn event(&self, event: Value) {
@@ -175,6 +177,13 @@ impl Sequence {
     }
 }
 
+/// One star auto-focus, run and waited for, as a plan's `plan_target_af` asks before an item's stack. The same job and events as the opening
+/// steps of a stack; a failed or stopped focus leaves the stack to go on. A plan that is told to stop ends the job.
+pub(crate) fn auto_focus(stack: &Path, stock: SocketAddr, hub: &Arc<Hub>) {
+    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params: Value::Null, plan_cancels: Some(hub.plan_cancels.load(Ordering::SeqCst)) };
+    sequence.job("start_auto_focuse", json!({"route": ["View", "Initialise"]}), "stop_auto_focuse");
+}
+
 /// For a stack start: answer at once, as stock does, and run the steps and the stack on a thread of their own.
 /// `None` leaves the request to the ordinary path (the stack daemon cannot say).
 pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)], stock: SocketAddr, hub: &Arc<Hub>) -> Option<Vec<String>> {
@@ -201,7 +210,7 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     for (socket, q) in prelude {
         let _ = call(socket, q["method"].as_str().unwrap_or(""), &q["params"], CALL_TIMEOUT);
     }
-    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params };
+    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params, plan_cancels: None };
     let work = move || {
         sequence.run(dark_needed, continuous);
         sequence.hub.initialising.store(false, Ordering::SeqCst);
