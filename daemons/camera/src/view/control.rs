@@ -207,6 +207,11 @@ impl ViewService {
         v.is_working() && v.mode() == MODE_SOLAR_SYS
     }
 
+    /// A scenery or a `solar_sys` view: both are the RTSP picture stream, which a photo and a recording are taken from.
+    fn video_working(&self) -> bool {
+        self.scenery_working() || self.solar_working()
+    }
+
     fn scenery_working(&self) -> bool {
         let v = self.view.lock().unwrap();
         v.is_working() && v.mode() == MODE_SCENERY
@@ -241,7 +246,7 @@ impl ViewService {
     }
 
     fn save_image(&self) -> Result<Vec<Value>, i64> {
-        if !self.scenery_working() || self.album.is_none() {
+        if !self.video_working() || self.album.is_none() {
             return Err(207);
         }
         self.wanted.lock().unwrap().photo = true;
@@ -249,7 +254,7 @@ impl ViewService {
     }
 
     fn start_record(&self, params: &Value) -> Result<Vec<Value>, i64> {
-        let Some(album) = self.album.as_ref().filter(|_| self.scenery_working() && params.get("raw") != Some(&json!(true))) else {
+        let Some(album) = self.album.as_ref().filter(|_| self.video_working() && params.get("raw") != Some(&json!(true))) else {
             return Err(207);
         };
         let _ = std::fs::create_dir_all(album);
@@ -364,10 +369,11 @@ impl ViewService {
         }
         let mut events = if working { self.stop() } else { vec![] };
         let chosen = *self.chosen_zoom.lock().unwrap();
-        let roi = chosen.or_else(|| self.zoom.as_ref().and_then(|z| z())).map_or(0, |z| z.min(2));
+        // the Moon view has no zoom (stock's is at index 0)
+        let roi = if mode == MODE_SOLAR_SYS { 0 } else { chosen.or_else(|| self.zoom.as_ref().and_then(|z| z())).map_or(0, |z| z.min(2)) };
         self.roi.store(roi, Ordering::SeqCst);
         let encoder = match mode {
-            MODE_SCENERY => Some((self.encoder)(stream_size(roi, self.hd).0, stream_size(roi, self.hd).1).map_err(|_| ("encoder_unavailable", 207))?),
+            MODE_SCENERY | MODE_SOLAR_SYS => Some((self.encoder)(stream_size(roi, self.hd).0, stream_size(roi, self.hd).1).map_err(|_| ("encoder_unavailable", 207))?),
             _ => None,
         };
         let source = (self.open)(mode).map_err(|_| ("camera_unavailable", 207))?;
@@ -375,7 +381,7 @@ impl ViewService {
             let mut v = self.view.lock().unwrap();
             match mode {
                 MODE_SCENERY => v.start_scenery(self.now_ms(), roi, SCENERY_START.0 as f64 / 1000.0),
-                MODE_SOLAR_SYS => v.start_solar_sys(self.now_ms(), params.get("target_type").and_then(Value::as_str).unwrap_or("moon")),
+                MODE_SOLAR_SYS => v.start_solar_sys(self.now_ms(), params.get("target_type").and_then(Value::as_str).unwrap_or("moon"), roi, SOLAR_START.0 as f64 / 1000.0),
                 _ => v.start(self.now_ms()),
             }
         };
@@ -702,6 +708,11 @@ impl Worker {
             return std::mem::take(&mut controls.change).then_some(controls.now);
         }
         if focusing {
+            return None;
+        }
+        // the Moon's exposure holds still unless the app changes it: auto exposure on a bright disc over a black sky would climb until the
+        // disc clipped (its mean is low whatever the disc does)
+        if self.view.lock().unwrap().mode() == MODE_SOLAR_SYS {
             return None;
         }
         scene.exposure.target = target(controls.brightness);
@@ -1474,23 +1485,57 @@ mod tests {
     }
 
     #[test]
-    fn a_solar_sys_start_answers_0_and_opens_the_source_in_that_mode() {
+    fn a_solar_sys_start_answers_0_opens_the_source_in_that_mode_and_streams_video() {
         let modes = Arc::new(Mutex::new(Vec::<String>::new()));
         let seen = modes.clone();
         let open: Opener = Box::new(move |mode| {
             seen.lock().unwrap().push(mode.to_string());
             fake_open()(mode)
         });
-        let hub = Arc::new(Hub::default());
-        let rx = hub.subscribe();
-        let svc = service(hub.clone(), open);
+        let video = Arc::new(VideoHub::default());
+        let rx = video.subscribe();
+        let svc = ViewService::new(Arc::new(Hub::default()), open, video, encoders());
         let r = svc.call("iscope_start_view", &json!({"mode": "solar_sys", "target_type": "moon"}), 1);
         assert_eq!(r["code"], 0);
-        assert_eq!(names(&r), vec!["View working solar_sys", "ContinuousExposure working null"]);
+        // stock's Moon view is the RTSP picture stream (2026-12-18: 1080 x 1920 H.264, port 4554), not 4800 frames
+        assert_eq!(names(&r), vec!["View working solar_sys", "RTSP working null"]);
         assert_eq!(*modes.lock().unwrap(), vec!["solar_sys"]);
-        assert!(rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok(), "frames flow");
-        assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"]["View"]["mode"], "solar_sys");
+        assert!(rx.recv_timeout(std::time::Duration::from_secs(10)).is_ok(), "pictures flow");
+        let state = svc.call("get_view_state", &json!({}), 2)["result"]["View"].clone();
+        assert_eq!((state["mode"].clone(), state["stage"].clone(), state["target_type"].clone()), (json!("solar_sys"), json!("RTSP"), json!("moon")));
         assert_eq!(svc.call("iscope_stop_view", &json!({}), 3)["code"], 0);
+    }
+
+    #[test]
+    fn a_solar_sys_view_keeps_its_exposure_on_a_bright_disc_until_the_app_changes_it() {
+        // a scenery view would lengthen or shorten the exposure to bring the mean to its target; the Moon's stays where it began
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        let open: Opener = Box::new(move |_| {
+            let seen = seen.clone();
+            Ok(Box::new(move |set| {
+                seen.lock().unwrap().extend(set);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![BLACK; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
+            }))
+        });
+        let video = Arc::new(VideoHub::default());
+        let rx = video.subscribe();
+        let svc = ViewService::new(Arc::new(Hub::default()), open, video, encoders());
+        svc.call("iscope_start_view", &json!({"mode": "solar_sys", "target_type": "moon"}), 1);
+        for _ in 0..8 {
+            rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+        }
+        assert!(asked.lock().unwrap().is_empty(), "an all-black frame would drive auto exposure up: {:?}", asked.lock().unwrap());
+        // the app's own exposure still reaches the camera
+        svc.call("set_setting", &json!({"manual_exp": true}), 2);
+        assert_eq!(svc.call("set_setting", &json!({"isp_exp_ms": 2.0}), 3)["code"], 0);
+        let t = Instant::now();
+        while !asked.lock().unwrap().iter().any(|c| c.0 == 2000) && t.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(asked.lock().unwrap().iter().any(|c| c.0 == 2000), "{:?}", asked.lock().unwrap());
+        svc.shutdown();
     }
 
     /// An opener whose source records every exposure change it is given.

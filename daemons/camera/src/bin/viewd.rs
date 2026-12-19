@@ -135,9 +135,10 @@ fn main() -> ExitCode {
             MODE_SOLAR_SYS => SOLAR_START,
             _ => (STAR_EXPOSURE_US, gain),
         };
-        // the scenery view reads its frames in place from shared memory (the star view, which makes few, uses the socket)
-        let mut s = if mode == MODE_SCENERY { Stream::open_shared(&camera, exposure_us, gain, Duration::from_secs(15))? } else { Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))? };
-        if mode == MODE_SCENERY {
+        // the picture views read their frames in place from shared memory (the star view, which makes few, uses the socket)
+        let video = mode == MODE_SCENERY || mode == MODE_SOLAR_SYS;
+        let mut s = if video { Stream::open_shared(&camera, exposure_us, gain, Duration::from_secs(15))? } else { Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))? };
+        if video {
             s.set_period(camera_period_us(hd))?;
             // the frames are read on a thread of their own, so that reading one overlaps developing the last
             let mut s = Latest::new(s)?;
