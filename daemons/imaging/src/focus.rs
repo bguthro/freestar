@@ -8,6 +8,8 @@ use ndarray::Array2;
 /// Stars a measure needs to be trusted.
 pub const MIN_STARS: usize = 5;
 const MAX_STARS: usize = 40;
+/// Positions a sweep must measure to fit a curve (`best_position` needs 3).
+const MIN_SAMPLES: usize = 3;
 /// Half-width of the measuring window on the binned plane (so the window is 2 * 7 + 1 = 15 binned pixels, 30 sensor pixels).
 const WINDOW: i64 = 7;
 
@@ -162,6 +164,7 @@ pub fn sweep(
     };
     let step = step.abs().max(1) * if end >= start { 1 } else { -1 };
     let mut samples = Vec::new();
+    let mut first_unmeasured = None;
     let mut p = start;
     let outcome = loop {
         if stopped() {
@@ -170,18 +173,28 @@ pub fn sweep(
         if let Err(e) = go(focuser, p) {
             break Err(FocusError::Focuser(e));
         }
-        let m = match grab().map_err(FocusError::Focuser).and_then(|f| measure(&f).ok_or(FocusError::NoStars(p))) {
-            Ok(m) => m,
+        match grab().map_err(FocusError::Focuser) {
             Err(e) => break Err(e),
-        };
-        samples.push((p, m.hfd));
-        on_point(&samples.iter().map(|&(p, h)| (p, h)).collect::<Vec<_>>());
+            // far from focus a sparse field's few stars spread out and fade: that position is skipped, and the fit uses the rest
+            Ok(f) => match measure(&f) {
+                None => {
+                    first_unmeasured.get_or_insert(p);
+                }
+                Some(m) => {
+                    samples.push((p, m.hfd));
+                    on_point(&samples.iter().map(|&(p, h)| (p, h)).collect::<Vec<_>>());
+                }
+            },
+        }
         if p == end || (step > 0 && p + step > end) || (step < 0 && p + step < end) {
             break Ok(());
         }
         p += step;
     };
     let done = outcome.and_then(|()| {
+        if let (Some(p), true) = (first_unmeasured, samples.len() < MIN_SAMPLES) {
+            return Err(FocusError::NoStars(p));
+        }
         let pts: Vec<(f64, f64)> = samples.iter().map(|&(p, h)| (p as f64, h)).collect();
         best_position(&pts).map(|b| b.round() as i64).ok_or(FocusError::NoMinimum)
     });
@@ -300,6 +313,26 @@ mod tests {
             }
             assert!(f.moves.iter().all(|m| (0..=2600).contains(m)), "{:?}", f.moves);
         }
+    }
+
+    #[test]
+    fn a_sweep_in_a_sparse_field_goes_on_past_positions_where_the_stars_are_too_faint_to_measure() {
+        // far from focus the few stars spread out and fade below the measure's minimum: those positions are skipped, not fatal
+        let blank = || Frame { width: W, height: H, pixels: vec![500; W * H], header: Header { bayer: Some("GRBG".into()), ..Header::default() } };
+        let mut f = Fake::new(1500);
+        let at = f.at.clone();
+        let grab = || Ok(if (at.get() - 1000).abs() > 250 { blank() } else { field(1.5 + (at.get() - 1000).abs() as f64 / 150.0, 7) });
+        let mut seen = Vec::new();
+        let result = sweep(&mut f, grab, 700, 1300, 100, || false, |pts| seen.push(pts.len())).unwrap();
+        assert!((result.best - 1000).abs() <= 25, "{result:?}");
+        assert_eq!(result.samples.len(), 5, "only the measurable positions are samples");
+        assert_eq!(seen, vec![1, 2, 3, 4, 5]);
+        // two measurable positions are too few to trust
+        let mut g = Fake::new(1500);
+        let at2 = g.at.clone();
+        let two = || Ok(if (at2.get() - 1000).abs() > 50 { blank() } else { field(2.0, 7) });
+        assert_eq!(sweep(&mut g, two, 700, 1300, 100, || false, |_| {}), Err(FocusError::NoStars(700)));
+        assert_eq!(g.at.get(), 1500);
     }
 
     #[test]
