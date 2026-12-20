@@ -25,6 +25,8 @@ path = "src/bin/focus.rs"
 freestar-solver = { path = "../solver" }
 freestar-camera = { path = "../camera" }
 freestar-telemetry = { path = "../telemetry" }
+# the stretch fitted to stock's JPEGs, used for the picture saved beside a stack
+freestar-image-filer = { path = "../image-filer" }
 libc = "0.2"
 ndarray = "0.17"
 serde_json = "1"

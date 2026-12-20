@@ -40,7 +40,8 @@ Compare with stock's own stack of the same sub-frames: `python -m imaging.compar
 behind the app's record button and the stacks of view plans and mosaics. It takes frames from `freestar-camerad`, solves each one
 (`freestar-solve`'s library, with stock's astrometry.net as the fallback for a sky with no tile), registers it onto the first frame from the two
 poses, and grows the stack; it saves each sub-frame as `MyWorks/<target>_sub/Light_<target>_<exposure>s_<filter>_<stamp>.fit` and the stack as
-`MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`, as stock does. It answers on a Unix socket (default
+`MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`, as stock does, with a `.jpg` and a `_thn.jpg` beside it (the image filer's stretch;
+`_thn.jpg` follows its `thumbnails` setting). It answers on a Unix socket (default
 `/run/freestar/stack.sock`): `iscope_start_stack`, `iscope_stop_stack`, `get_stack_state`, `save_stack`, `solve_frame` (one frame, for the
 front's goto; a `wide` solve searches the whole sky), `start_auto_focuse`, the dark-library methods and `poll_events` (the events since the last
 poll, which the front passes to the app). The front maps stock's method names onto these while the camera hand-over is on. Run on stars on the

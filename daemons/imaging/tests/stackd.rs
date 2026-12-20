@@ -67,6 +67,14 @@ fn a_stack_grows_saves_its_sub_frames_and_is_saved_when_stopped() {
     let head = String::from_utf8_lossy(&stack[..2880]).to_string();
     assert!(head.contains("NAXIS3  =                    3") && head.contains("Freestar stack"), "stack file header");
     assert!(!head.contains("SITELAT"));
+    // stock writes a picture and a thumbnail beside each stack file; so do we
+    // `with_extension` would cut the name at the dot of "0.0s", so both are built from the whole name
+    let stem = dir.join(file).to_str().unwrap().trim_end_matches(".fit").to_string();
+    let (jpg, thn) = (PathBuf::from(format!("{stem}.jpg")), PathBuf::from(format!("{stem}_thn.jpg")));
+    for p in [&jpg, &thn] {
+        assert_eq!(std::fs::read(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))[..2], [0xff, 0xd8], "{}", p.display());
+    }
+    assert!(std::fs::metadata(&thn).unwrap().len() < std::fs::metadata(&jpg).unwrap().len());
     for card in ["FILTER  = 'IRCUT   '", "OBJECT  = 'TestField'", "CTYPE1  = 'RA---TAN'", "CRVAL1  =", "CD1_1   =", "INSTRUME= 'Seestar S50'"] {
         assert!(head.contains(card), "the saved stack carries {card}");
     }
@@ -336,7 +344,7 @@ fn scraping_while_stacking_changes_nothing() {
     svc.call("iscope_stop_stack", &json!({}), 2);
     let n = svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_f64().unwrap();
     assert_eq!(line(&reg.render(), "freestar_stack_frames_total{result=\"stacked\",reason=\"\"}"), n, "every stacked frame counted once");
-    assert_eq!(names(&dir.join("MyWorks/Scrape")).len(), 1, "one stack file");
+    assert_eq!(names(&dir.join("MyWorks/Scrape")).iter().filter(|n| n.ends_with(".fit")).count(), 1, "one stack file");
     svc.shutdown();
     std::fs::remove_dir_all(&dir).unwrap();
 }

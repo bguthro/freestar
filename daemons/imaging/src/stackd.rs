@@ -671,8 +671,9 @@ impl StackService {
         let dir = self.album.join("MyWorks").join(&target);
         std::fs::create_dir_all(&dir).map_err(|_| 208i64)?;
         let name = format!("Stacked_{}_{target}_{:.1}s_{filter}_{first}.fit", meta.stack_count, meta.exposure_s);
-        match write_new(&dir.join(&name), &to_bytes_with(&image, &Meta { ..meta }, &Sky { pose, object: Some(target.clone()), filter: Some(filter).filter(|f| !f.is_empty()).map(str::to_string) })) {
-            Ok(()) => {}
+        let fits = to_bytes_with(&image, &Meta { ..meta }, &Sky { pose, object: Some(target.clone()), filter: Some(filter).filter(|f| !f.is_empty()).map(str::to_string) });
+        match write_new(&dir.join(&name), &fits) {
+            Ok(()) => write_pictures(&dir.join(&name), &fits),
             // The same stack saved twice with no new frame in between: the earlier file stands.
             Err(StackError::Exists) => {}
             Err(_) => return Err(208),
@@ -683,6 +684,26 @@ impl StackService {
     pub fn shutdown(&self) {
         self.stop();
         self.stop_job();
+    }
+}
+
+/// The image filer's setting for whether `_thn.jpg` files may be written.
+const FILER_CONFIG: &str = "/home/pi/freestar/image-filer.json";
+
+/// The `.jpg` and `_thn.jpg` stock writes beside a stack file, with the image filer's stretch. A failure costs the pictures, not the stack
+/// (the filer can still make them from the FITS).
+fn write_pictures(fits_path: &Path, fits: &[u8]) {
+    use freestar_image_filer::{config, imaging};
+    let Some(stem) = fits_path.to_str().and_then(|p| p.strip_suffix(".fit")) else { return };
+    let _guard = imaging::convert_lock();
+    let Ok(image) = freestar_image_filer::fits::read(fits) else { return };
+    let thumbnails = config::read(Path::new(FILER_CONFIG)).thumbnails == config::ThumbPolicy::Write;
+    let full = Some((format!("{stem}.jpg"), None, imaging::QUALITY_FULL));
+    let small = thumbnails.then(|| (format!("{stem}_thn.jpg"), Some(imaging::THUMB_LONG_EDGE), imaging::QUALITY_THUMB));
+    for (name, long_edge, quality) in full.into_iter().chain(small) {
+        if imaging::to_jpeg(&image, long_edge, quality).map_err(|_| ()).and_then(|j| std::fs::write(name, j).map_err(|_| ())).is_err() {
+            eprintln!("freestar-stackd: could not write the picture beside a stack file");
+        }
     }
 }
 
