@@ -19,3 +19,10 @@ Found while testing: the front closes a client that sends nothing for about two 
 the app's `test_connection` heartbeat (the first run lost its connection that way; the plan itself was unaffected).
 Not yet seen on the unit: the stack stage, the daylight refusal, the park at the end, the LP filter change per item, the wheel and
 dark steps inside a plan. Host tests cover each; the night run covers them on the sky.
+
+## The focus before an item's stack, indoors (2026-12-20, release 665)
+
+`plan_target_af` ends the live view and then runs one star auto-focus. A plan does not run in daylight, so those two steps were run by hand
+on the daemon sockets: star view for 5 s, `iscope_stop_view`, `start_auto_focuse`. The sweep took the camera and ran all its positions
+(18.9 s), ended `fail` 279 `no star is detected` at position 1403 (the first position, as expected with the arm closed), and put the
+focuser back to where it was (1563). No camera error. Still unseen: a plan doing this itself, on stars.
