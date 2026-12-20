@@ -1,7 +1,7 @@
 # The maintainer's unit
 
 What is installed on the maintainer's own S50 and what is still to be checked there. This is one scope's state, not the project's: the
-project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-19.**
+project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-20.**
 
 ## What is installed
 
