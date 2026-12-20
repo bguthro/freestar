@@ -5,8 +5,10 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-665-g3e40c9b**, installed 2026-12-19. Every earlier release is
+**Release 0.3.1-669-g9f47cd5**, installed 2026-12-20. Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
+
+What 669 adds to 665 (host-tested; needs a stack on stars): a `.jpg` and `_thn.jpg` beside each stack, and the front waits up to 60 s for a stop that saves, where 8 s gave the app a 207.
 
 What 665 adds to 662 (host-tested; needs a night): the focus sweep skips positions with too few stars, and a view plan with `plan_target_af` focuses on each target before its stack.
 
@@ -19,6 +21,7 @@ after each item's stack, also when cancelled, and a stack's `View` event reports
 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
+| 669 | 2026-12-20 | pictures beside each stack; longer wait for a saving stop | boots; needs a stack on stars |
 | 665 | 2026-12-19 | sparse-field focus sweep; plan_target_af | boots; needs a night (a sparse field, a plan with auto-focus) |
 | 662 | 2026-12-19 | the plate solution's CD matrix signs fixed | boots; needs a stack on stars to see the header |
 | 657 | 2026-12-19 | FITS header cards: the plate solution and names in stacks, names in sub-frames | boots; needs a stack on stars |
