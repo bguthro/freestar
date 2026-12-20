@@ -370,10 +370,11 @@ impl Guider {
             } else {
                 let _ = mount.send_only(":Q#");
             }
-            *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
             if state == "complete" && w.tracking_on {
                 check_tracking(&mount, &events, stops.load(Ordering::SeqCst) == stops_before);
             }
+            // cleared only now: a new movement must not start while this one still talks to the mount
+            *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
             let ms = t0.elapsed().as_millis().to_string();
             let close = if w.complete_close { "true" } else { "false" };
             let mut members = vec![("state", format!("\"{state}\"")), ("lapse_ms", ms), ("close", close.to_string())];
