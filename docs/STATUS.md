@@ -66,7 +66,7 @@ picked up. The ones that matter most now:
 
 ## What is blocked on what
 
-- **A wedge and a clear night:** EQ mode beyond the mode switch (arm open, goto and tracking, park, the meridian).
+- **A wedge and a clear night:** EQ mode on the sky (stars staying put, a stack, tracking well past the meridian). The arm, goto, joystick, park and an 11-minute meridian crossing ran indoors.
 - **A clear night:** the stack header's plate solution and the `.jpg` beside a stack, sparse-field auto-focus, a view plan with auto-focus, and the end of a continuous capture.
 - **The app and a clear night:** the stacked picture and its sliders, photo, recording and zoom on the newer video path, the focus box, smart track, goto and mosaic.
 - **Recordings of stock:** mosaic panel steps, the Moon and planet modes, and the private camera call ([`validation/night-tests.md`](validation/night-tests.md)).

@@ -34,7 +34,7 @@ file itself is at `/etc/systemd/system/freestar-system.service`. `disable` does 
 for ever while the stock imager does not answer (`TimeoutStartSec=infinity`). The image installs `system/classification.json`
 as `/usr/share/freestar/system-classification.json`, which both daemons read.
 
-Guider (4030, 4040, 4400): on the unit since release `0.3.1-94` (`docs/validation/guider-on-unit.md`, `daemons/guider/README.md`); the app's open arm, joystick and goto and the front's goto and view plans run on it. In EQ mode only the mode switch has run on the unit. Guiding (plan 3) is built against a simulated star and host-tested; 4500 is not started. The serial bridge (4030, 4040) is parked until the guider is replaced, because the guider holds the mount line exclusively (`docs/superpowers/specs/2026-12-07-serial-bridge-parked.md`).
+Guider (4030, 4040, 4400): on the unit since release `0.3.1-94` (`docs/validation/guider-on-unit.md`, `daemons/guider/README.md`); the app's open arm, joystick and goto and the front's goto and view plans run on it. In EQ mode on a wedge it has run indoors (arm, goto, joystick, tracking across the meridian, park), not on the sky. Guiding (plan 3) is built against a simulated star and host-tested; 4500 is not started. The serial bridge (4030, 4040) is parked until the guider is replaced, because the guider holds the mount line exclusively (`docs/superpowers/specs/2026-12-07-serial-bridge-parked.md`).
 
 ## Conventions (for the next daemon)
 

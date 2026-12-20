@@ -50,3 +50,23 @@ the first two digits and the last digit only.
 - **Release 676** ends the goto when the phase is over: `ScopeTrack` on and `ScopeGoto` complete both at 18.3 s, no tracking request,
   and the park sent straight after went home (`ScopeHome` complete in 32.3 s, altitude back to -89.8).
 - The open arm took 16.3 s. Not covered: EQ mode (`night-tests.md`, "EQ mode on a wedge").
+
+## EQ mode on a wedge, release 0.3.1-676 (2026-12-20, indoors, the owner at the scope)
+
+Raw requests on 4400, status given as letters only, axle values are the mount's own (the RA axle reads 90 on the meridian and 90 plus the
+hour angle either side; at home it reads 0, the tube points at altitude -42.5 and the Dec axle at -90).
+
+| Step | Seen |
+|---|---|
+| Switch to EQ (`scope_park {"equ_mode": true}` from home) | `MountMode` and `ScopeHome` complete in 2.6 s, `scope_get_mode` `eq` |
+| Open arm | the Dec axle -90 to +2.6 in 16.3 s (as in alt-az), sky altitude -42.5 to +1.8, stopped by itself |
+| Goto to the meridian at +60 degrees declination, from home | 46 s; the RA axle went 0, 360 (359.99), ... 90, the long way (270 degrees), the status letter `W` then `E` at 180; altitude never below 1.8; arrived with the mount tracking by itself (`N`), no tracking request; `ScopeTrack` on and `ScopeGoto` complete together |
+| Tracking across the meridian, 11 minutes | the RA axle advanced 0.0844 degrees every 20 s (sidereal), status `N` throughout, no `R` `r` `l` `L` letters, no events, guider log clean; pier side answers `unknown` |
+| Joystick, level 1, 10 percent, 1 s | angle 0: RA axle +0.64; 90: Dec +0.60; 180: RA -0.63; 270: Dec -0.59; tracking stayed on |
+| Fine move (speed 2, 1 s) | RA +0.034 and -0.026 degrees, Dec +0.026 and -0.026; tracking stayed on |
+| Goto 60 degrees west of the meridian, from a pose on the meridian | the short way (RA axle 93 up to 150, 6.6 s); the target pose is 90 plus the hour angle |
+| The same goto aborted after 4.4 s | stopped at 119.9; the mount began tracking by itself 1 s later (`N`), no request from us; our watcher then reported `ScopeTrack` on and `ScopeGoto` complete (stock's word for a stopped goto was not recorded) |
+| Park with no mode | 39.4 s, home reached, `scope_get_mode` still `eq`, altitude -42.5 |
+
+Not run: the axis-rate guard on a wedge (it is host-tested), stars staying put (needs a night with the wedge polar-aligned), and tracking
+further than 3 degrees past the meridian.

@@ -86,7 +86,10 @@ solve, and what the app shows during and at the end of it (stock's ends were not
 
 ## EQ mode on a wedge, under Freestar
 
-Nothing but the mode switch has run in EQ mode. Owner present for every first movement; keep gotos and stacks clear of the meridian
+DONE 2026-12-20 indoors, release 676 (`goto-on-unit.md`, "EQ mode on a wedge"): items 1 to 4 below, and 11 minutes of tracking across the
+meridian. Still to do: stars staying put with the wedge aligned, tracking well past the meridian, and item 5.
+
+Owner present for every first movement; keep gotos and stacks clear of the meridian
 (no flip is handled, `deferred.md`). Record status strings and times, never coordinates.
 
 1. Switch to EQ from the app (arm closed), then open the arm: does it stop with the arm clear of the wedge and tripod? Watch with a hand

@@ -46,6 +46,8 @@ Installing and testing on the scope is standing practice, one release at a time.
 
 ## Still to check on this unit
 
+- **EQ mode on the sky** (wedge aligned): stars staying put, a stack, tracking well past the meridian. The mechanical checks ran indoors 2026-12-20 (`validation/goto-on-unit.md`); the mount is left in EQ mode.
+
 - **The app window** (the owner at the app, on a clear night): the stacked picture and DBE sliders, photo and recording in the Moon and star views,
   zoom 2x and 4x, the focus box, smart track, an app goto, an app mosaic with its panel size set, and the Moon's exposure hold on a real disc
   (checklist in [`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)).
