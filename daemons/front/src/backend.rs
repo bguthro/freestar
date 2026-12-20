@@ -13,6 +13,8 @@ use std::time::Duration;
 
 /// How long a daemon may take: stackd reads a request for 5 s, and a camera method can wait on the worker.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(8);
+/// The wait for a method that saves the stack before it answers: sharpening alone takes about 6 s of it on the unit.
+const SAVE_TIMEOUT: Duration = Duration::from_secs(60);
 /// The longest reply line read.
 const MAX_REPLY: u64 = 1 << 20;
 
@@ -26,7 +28,8 @@ pub enum BackendError {
 /// One request to a daemon: the control socket takes `{"id","method","params"}` and answers one line.
 pub fn call(socket: &Path, method: &str, params: &Value, timeout: Duration) -> Result<Value, BackendError> {
     let mut s = UnixStream::connect(socket).map_err(|_| BackendError::Unreachable)?;
-    let _ = s.set_read_timeout(Some(timeout));
+    let saves = matches!(method, "iscope_stop_stack" | "save_stack");
+    let _ = s.set_read_timeout(Some(if saves { SAVE_TIMEOUT } else { timeout }));
     let _ = s.set_write_timeout(Some(timeout));
     let request = json!({"id": 0, "method": method, "params": params});
     writeln!(s, "{request}").map_err(|_| BackendError::Unreachable)?;
@@ -217,4 +220,35 @@ pub fn fill_camera_settings_line(line: &str) -> Option<String> {
         _ => return None,
     };
     if added { serde_json::to_string(&v).ok() } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::net::UnixListener;
+
+    #[test]
+    fn a_call_that_saves_a_stack_is_waited_for_longer_than_other_calls() {
+        // on the unit a save (sharpening, 12 MB, the pictures) takes longer than the ordinary wait, and a timeout is a 207 to the app
+        let path = std::env::temp_dir().join(format!("freestar-front-slow-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let listener = UnixListener::bind(&path).unwrap();
+        std::thread::spawn(move || {
+            for s in listener.incoming().take(3) {
+                std::thread::spawn(move || {
+                    let mut s = s.unwrap();
+                    let mut line = String::new();
+                    BufReader::new(&s).read_line(&mut line).unwrap();
+                    std::thread::sleep(Duration::from_millis(300));
+                    let _ = writeln!(s, "{{\"code\":0}}");
+                });
+            }
+        });
+        let short = Duration::from_millis(50);
+        for method in ["iscope_stop_stack", "save_stack"] {
+            assert_eq!(call(&path, method, &json!({}), short), Ok(json!({"code": 0})), "{method}");
+        }
+        assert_eq!(call(&path, "get_stack_state", &json!({}), short), Err(BackendError::Timeout));
+        std::fs::remove_file(&path).unwrap();
+    }
 }
