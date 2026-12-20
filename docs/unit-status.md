@@ -51,8 +51,8 @@ Installing and testing on the scope is standing practice, one release at a time.
 
 - **EQ mode on the sky** (wedge aligned): stars staying put, a stack, tracking well past the meridian. The mechanical checks ran indoors 2026-12-20 (`validation/goto-on-unit.md`); the mount is back in alt-az mode, for the alt-az night work.
 
-- **The app window** (the owner at the app, on a clear night): the stacked picture and DBE sliders, photo and recording in the Moon and star views,
-  zoom 2x and 4x, the focus box, smart track, an app goto, an app mosaic with its panel size set, and the Moon's exposure hold on a real disc
+- **The app window** (the owner at the app, on a clear night): the stacked picture and DBE sliders (seen working 2026-12-20: live stack, DBE and a stop that saved; the owner could not tell by eye that it was stacking), photo and recording in the Moon view (star mode has none: its screens are Continuous capture, Live and Photometry),
+  zoom 2x and 4x (scenery only), Photometry (not built), the focus box, smart track, an app goto, an app mosaic with its panel size set, and the Moon's exposure hold on a real disc
   (checklist in [`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)).
 - **A view plan with an LP item on release 649**, to see the wheel open after it (needs a night).
 - Night tests still open: [`validation/night-tests.md`](validation/night-tests.md).

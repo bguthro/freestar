@@ -58,6 +58,7 @@ Session recorder (debug only; designed and built 2026-12-15, used in an app run,
 Everything decided "not now" is in **[`research/deferred.md`](research/deferred.md)**, one row each with the date, the reason and where it gets
 picked up. The ones that matter most now:
 
+- Photometry (the app's star-mode screen): not built; its methods go to the stock imager.
 - Polar alignment (4h): deferred, parity only; with the hand-over off stock's own screen should still work.
 - Guest mode, master/client identity and the `Client` events.
 - Bias, flats and calibration-frame methods; special stacking modes and AVI recording.
