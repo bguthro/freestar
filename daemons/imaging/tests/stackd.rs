@@ -115,11 +115,23 @@ fn clear_save_and_restart_behave() {
 }
 
 #[test]
+fn a_catalogue_name_with_a_space_is_a_target() {
+    // the app names its targets "NGC 7000" and "M 31"; the front hands the view's name to the stack, and a 207 here ended every stack on the unit
+    let dir = album("space");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "NGC 7000", "exposure_ms": 10}), 1)["code"], 0);
+    wait_for(&svc, 1);
+    svc.shutdown();
+    assert!(dir.join("MyWorks/NGC 7000_sub").exists(), "the album folder keeps the name as the app wrote it");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn bad_targets_exposures_and_an_unsolved_frame_are_handled() {
     let dir = album("bad");
     let unsolved: Solve = Box::new(|_, _| Err("no_match"));
     let svc = StackService::new(dir.clone(), camera(), unsolved);
-    for p in [json!({"target_name": "../x"}), json!({"target_name": ""}), json!({"target_name": "a b"}), json!({"exposure_ms": 0}), json!({"exposure_ms": 700000})] {
+    for p in [json!({"target_name": "../x"}), json!({"target_name": ""}), json!({"target_name": " a"}), json!({"target_name": "a "}), json!({"target_name": "a/b"}), json!({"exposure_ms": 0}), json!({"exposure_ms": 700000})] {
         assert_eq!(svc.call("iscope_start_stack", &p, 1)["code"], 207, "{p}");
     }
     assert!(!dir.exists(), "a refused start writes nothing");

@@ -134,7 +134,8 @@ fn stamp(t: SystemTime) -> String {
 }
 
 fn valid_target(t: &str) -> bool {
-    !t.is_empty() && t.len() <= 64 && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    // a space is how the app writes a catalogue name ("NGC 7000"); it is safe in a path, but not at either end
+    !t.is_empty() && t.len() <= 64 && t.trim() == t && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == ' ')
 }
 
 /// The camera frame as the solver and stacker read it: stock's orientation (GRBG, 1080 by 1920), with the header the solver needs.
