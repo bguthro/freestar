@@ -225,6 +225,7 @@ fn a_rate_never_starts_or_continues_near_the_sun() {
 #[test]
 fn the_arm_does_not_go_down_below_the_horizon() {
     let (d, script, log) = drive(RENEW);
+    script.lock().unwrap().insert(":GU#".into(), "nhZ018001990#".into()); // alt-az: only the arm changes the altitude
     d.set_rate(1, 1, -X300).unwrap();
     script.lock().unwrap().insert(":GA#".into(), "-00*30:00#".into());
     std::thread::sleep(Duration::from_millis(150));
@@ -234,6 +235,20 @@ fn the_arm_does_not_go_down_below_the_horizon() {
     assert_eq!(d.set_rate(1, 1, -X300).unwrap_err().0, 270);
     d.set_rate(1, 1, X300).unwrap(); // up is allowed
     d.forget();
+}
+
+#[test]
+fn on_a_wedge_either_axis_and_either_way_stops_below_the_horizon() {
+    // SKY's status is equatorial (`G`): neither axis is the altitude, so any rate can take the tube down
+    for (axis, rate) in [(0, X300), (1, X300)] {
+        let (d, script, _log) = drive(RENEW);
+        d.set_rate(1, axis, rate).unwrap();
+        script.lock().unwrap().insert(":GA#".into(), "-00*30:00#".into());
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(d.commanded().1, Some("below horizon"), "axis {axis}");
+        assert_eq!(d.set_rate(1, axis, rate).unwrap_err().0, 270, "axis {axis}");
+        d.forget();
+    }
 }
 
 #[test]

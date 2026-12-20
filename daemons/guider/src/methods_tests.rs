@@ -491,6 +491,42 @@ fn a_goto_near_the_sun_is_refused_before_anything_is_sent_to_the_mount() {
     assert!(!log.lock().unwrap().is_empty());
 }
 
+/// A goto whose status reads go through `statuses`, with the tracking request answered `te` and the reason `gat`.
+fn goto_arriving(statuses: &[&str], te: &str, gat: &str) -> (Guider, Arc<Hub>, std::net::TcpStream, Arc<Mutex<Vec<String>>>) {
+    let (m, log) = scripted(&[(":CD#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"]), (":GU#", statuses), (":Te#", &[te]), (":GAT#", &[gat])]);
+    let (hub, c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    g.call(&req_p("scope_goto", json!({"ra":1.5,"dec":20.25})), &hub).unwrap();
+    (g, hub, c, log)
+}
+
+#[test]
+fn a_goto_that_arrives_without_tracking_turns_it_on_as_stock_does() {
+    let (_g, _hub, c, log) = goto_arriving(&["nhG018009992#", "nhG018101221#", "nhG018101221#", "NhG018101221#"], "1", "1#");
+    let ev = event_lines(c, 3);
+    assert!(ev[1].contains("\"state\":\"on\",\"tracking\":true"), "{}", ev[1]);
+    assert!(log.lock().unwrap().contains(&":Te#".to_string()), "tracking was never requested: {:?}", log.lock().unwrap());
+}
+
+#[test]
+fn a_goto_whose_tracking_the_mount_refuses_says_so_instead_of_claiming_it() {
+    let (_g, _hub, c, _log) = goto_arriving(&["nhG018009992#", "nhG018101221#"], "0", "e5#");
+    let ev = event_lines(c, 3);
+    assert!(ev[1].contains("\"state\":\"off\",\"tracking\":false") && ev[1].contains("\"code\":270"), "{}", ev[1]);
+}
+
+#[test]
+fn an_aborted_goto_does_not_turn_tracking_on() {
+    // moving for a while, then stopped by the abort and not tracking
+    let mut statuses = vec!["nhG018009992#"; 10];
+    statuses.push("nhG018101221#");
+    let (g, hub, c, log) = goto_arriving(&statuses, "1", "1#");
+    g.call(&req("scope_abort_slew"), &hub).unwrap();
+    let ev = event_lines(c, 3);
+    assert!(ev[1].contains("\"tracking\":false"), "{}", ev[1]);
+    assert!(!log.lock().unwrap().contains(&":Te#".to_string()), "the user's stop was overridden");
+}
+
 #[test]
 fn goto_writes_the_observed_sequence_then_reports_working_track_on_and_complete() {
     let (m, log) = scripted(&[(":CD#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"]), (":GU#", &["nhZW018009992#", "NhZ018101221#"])]);
@@ -504,6 +540,7 @@ fn goto_writes_the_observed_sequence_then_reports_working_track_on_and_complete(
     assert!(ev[2].contains("\"state\":\"complete\"") && ev[2].contains("\"close\":false}"), "{}", ev[2]);
     settle();
     assert_eq!(&log.lock().unwrap()[..6], &[":CD#", ":Sr01:30:00#", ":Sd+20*15'00#", ":MS#", ":GDd#", ":GU#"]);
+    assert!(!log.lock().unwrap().contains(&":Te#".to_string()), "already tracking: nothing to request");
     assert_eq!(g.call(&req("scope_is_moving"), &hub).unwrap().result, "\"none\"");
 }
 

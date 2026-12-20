@@ -84,6 +84,19 @@ With `handover.sh on`: `app_session.py --steps connect,status,view,stack,events`
 Needs solver tiles for the target (`deferred.md`). See whether the goto centres (within 0.1 degrees), whether 0.5 s star-view frames
 solve, and what the app shows during and at the end of it (stock's ends were not recorded, `goto-stock.md`).
 
+## EQ mode on a wedge, under Freestar
+
+Nothing but the mode switch has run in EQ mode. Owner present for every first movement; keep gotos and stacks clear of the meridian
+(no flip is handled, `deferred.md`). Record status strings and times, never coordinates.
+
+1. Switch to EQ from the app (arm closed), then open the arm: does it stop with the arm clear of the wedge and tripod? Watch with a hand
+   on the stop. Read the altitude the mount reports (`scope_get_state`): is it the sky altitude?
+2. A goto to a target away from the meridian: note the `:GU#` status at arrival (`n` or `N`), whether `:Te#` was needed, and that the
+   `ScopeTrack` event is right. Stars stay put over a few minutes.
+3. The joystick and fine move in both axes; stop a goto part way and check the mount stays stopped.
+4. Park, noting how long it takes (our watcher gives up after 120 s; stock's has no limit), and confirm the mode is still EQ.
+5. A stack, then the other pending checks (`unit-status.md`). Log the status letters when nearing the meridian, and stop before it.
+
 ## View plans and mosaic, recorded through the app (hand-over off, `handover.sh record on`)
 
 Run a real two-item plan (windows opening within minutes, 60 s each, one item with the LP filter) and a small 2 x 2 mosaic from the app.

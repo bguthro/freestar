@@ -11,7 +11,7 @@
 //! - exclusive with the guider's other motion, both ways (see `Guider::motion_busy` and the callers of `Drive::active`);
 //! - never near the Sun: the pointing is checked with the same test as `scope_goto`, before a rate starts and on every
 //!   re-send;
-//! - never down below the horizon: a downward arm rate stops when the altitude is at or below 0;
+//! - never down below the horizon: at altitude 0 or less a downward arm rate stops, and on a wedge any rate does;
 //! - a lease: a rate lapses unless its client renews it (sends `scope_axis_rate` again) within `RENEW`; it also stops
 //!   when the client's connection closes;
 //! - the mount stops by itself within 2 s if the guider dies, since every timed move is 2 s.
@@ -85,13 +85,14 @@ impl Drive {
         format!("{{\"axes\":[{one},{one}],\"renew_sec\":{}}}", self.renew.as_secs_f64())
     }
 
-    /// The pointing is near the Sun, or an arm rate `arm` would take it below the horizon: the reason, or `None`.
+    /// The pointing is near the Sun, or a rate could take it below the horizon: the reason, or `None`. In alt-az only a downward
+    /// arm rate `arm` can; on a wedge (status `G`) neither axis is the altitude, so any rate is stopped down there.
     fn guard(&self, arm: f64) -> Result<Option<&'static str>, Failure> {
         let (ra, dec) = self.mount.equ_coord().map_err(|e| e.failure())?;
         if freestar_sun::near_sun(ra, dec, (self.now)()) {
             return Ok(Some("too close to the sun"));
         }
-        if arm < 0.0 {
+        if arm < 0.0 || self.mount.status().map_err(|e| e.failure())?.contains('G') {
             let (alt, _) = self.mount.horiz_coord().map_err(|e| e.failure())?;
             if alt <= 0.0 {
                 return Ok(Some("below horizon"));

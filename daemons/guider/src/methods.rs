@@ -35,6 +35,8 @@ pub struct Guider {
     poll: Duration,
     /// The movement the watcher is running, so `scope_is_moving` can name it while it runs.
     moving: Arc<Mutex<Option<&'static str>>>,
+    /// Counts the clients' stops, so a watcher knows its movement was cut short.
+    stops: Arc<AtomicUsize>,
     /// Unix seconds now, for the Sun's position (a goto never goes near it).
     now: Box<dyn Fn() -> f64 + Send + Sync>,
     /// Per-axis velocity (Freestar addition; `axis.rs`).
@@ -86,6 +88,27 @@ fn set_mount_mode(mount: &Mount, location: &Location, events: &Hub, eq: bool) ->
     }
     events.broadcast(&protocol::event("MountMode", &[("equ_mode", if eq { "true" } else { "false" })]));
     Ok(())
+}
+
+/// Stock checks tracking when a goto ends and turns it on if it is off (spec R19). `request` is false after a client's stop, which
+/// stands. The event says what the mount then reports.
+fn check_tracking(mount: &Mount, events: &Hub, request: bool) {
+    let tracking = || mount.status().is_ok_and(|s| !s.contains('n'));
+    let mut on = tracking();
+    let mut error = None;
+    if !on && request {
+        let ack = mount.ack(":Te#");
+        error = mount.tracking_reason().ok().and_then(Result::err);
+        on = matches!(ack, Ok(b'1')) && error.is_none() && tracking();
+    }
+    let mut members = vec![("state", if on { "\"on\"" } else { "\"off\"" }.to_string()), ("tracking", on.to_string()), ("manual", "false".to_string())];
+    if let Some((code, text)) = error {
+        members.push(("error", format!("\"{text}\"")));
+        members.push(("code", code.to_string()));
+    }
+    members.push(("route", "[]".to_string()));
+    let m2: Vec<(&str, &str)> = members.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    events.broadcast(&protocol::event("ScopeTrack", &m2));
 }
 
 /// One movement the watcher follows (goto, home).
@@ -176,7 +199,7 @@ fn fail(e: MountError) -> Failure {
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
         let drive = Drive::new(mount.clone(), Box::new(unix_now));
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), now: Box::new(unix_now), drive }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stops: Arc::default(), now: Box::new(unix_now), drive }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
@@ -311,6 +334,7 @@ impl Guider {
         let events = self.hub.clone().unwrap_or_else(|| Arc::new(Hub::default()));
         events.broadcast(&protocol::event(w.name, &[("state", "\"working\""), ("lapse_ms", "0"), ("close", if w.working_close { "true" } else { "false" })]));
         let (mount, moving, poll, location) = (self.mount.clone(), self.moving.clone(), self.poll, self.last_location.clone());
+        let (stops, stops_before) = (self.stops.clone(), self.stops.load(Ordering::SeqCst));
         let spawned = std::thread::Builder::new().spawn(move || {
             let t0 = Instant::now();
             let mut state = "fail";
@@ -348,7 +372,7 @@ impl Guider {
             }
             *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
             if state == "complete" && w.tracking_on {
-                events.broadcast(&protocol::event("ScopeTrack", &[("state", "\"on\""), ("tracking", "true"), ("manual", "false"), ("route", "[]")]));
+                check_tracking(&mount, &events, stops.load(Ordering::SeqCst) == stops_before);
             }
             let ms = t0.elapsed().as_millis().to_string();
             let close = if w.complete_close { "true" } else { "false" };
@@ -518,6 +542,7 @@ impl Handler for Guider {
                 if !m.is_connected() {
                     return Err((315, "mount is not connected".into()));
                 }
+                self.stops.fetch_add(1, Ordering::SeqCst);
                 let _ = m.send_only(":Q#"); // spec: the driver result is ignored; the reply is 0 even when the write fails
                 self.drive.forget(); // `:Q#` also ends the open firmware's velocity mode
                 Ok(Success::new("0"))
@@ -530,6 +555,7 @@ impl Handler for Guider {
                 let dur = o.get("dur_sec").and_then(|v| v.as_i64()).ok_or((104, "expected int param".to_string()))?;
                 if percent.abs() < 0.01 {
                     // stop: observed as :Qe# :Qn# :Qe# :Qn#, answered after about 70 ms
+                    self.stops.fetch_add(1, Ordering::SeqCst);
                     for c in [":Qe#", ":Qn#", ":Qe#", ":Qn#"] {
                         m.send_only(c).map_err(fail)?;
                     }
@@ -561,6 +587,7 @@ impl Handler for Guider {
                     "east" => 'e',
                     "west" => 'w',
                     "none" => {
+                        self.stops.fetch_add(1, Ordering::SeqCst);
                         m.send_only(":Q#").map_err(fail)?;
                         self.drive.forget();
                         *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;

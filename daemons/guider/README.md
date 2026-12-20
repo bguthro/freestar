@@ -42,6 +42,13 @@ moves nothing if the arm is already open), `pi_set_time`, `set_user_location` an
 The mount is touched only when a request needs it; nothing polls the line at rest. While a motion runs, the goto and park watcher reads the status every 500 ms until it ends, the move-by-angle worker reads the axis angle (`:GDr#`), and a fine move waits for the stop (as stock does). With no mount (the device is absent or
 held by another process) a mount request answers 315.
 
+## Equatorial (wedge) mode
+
+The app switches with `scope_park {"equ_mode": true}`; the mode is set once the mount is home, and was seen to take effect indoors.
+Nothing else has been run on a wedge on the sky (`docs/validation/night-tests.md`). When a goto ends, the guider reads whether the mount
+is tracking and, if not, asks for it (`:Te#`) as stock does, then reports what the mount says; after a client's stop it only reports.
+Not handled: a meridian flip, and the mount's limit alerts (`docs/research/deferred.md`).
+
 ## The Sun
 
 `scope_goto` is refused with 207 `too close to the sun` when the target is within 30 degrees of the Sun, whoever asks (the front, the app, a bridge
@@ -71,7 +78,8 @@ Guards:
   `scope_move` `none` and `scope_speed_move` at 0 percent, and `scope_abort_slew` still work and end the rates). A rate does not
   start while a goto, park or move runs (the watcher, the motion lock or the `:GU#` status says so).
 - **Never near the Sun.** The pointing is checked with `scope_goto`'s test before a rate starts and before every re-send.
-- **Not below the horizon.** A downward arm rate stops when the altitude is at or below 0; upward is allowed.
+- **Not below the horizon.** At altitude 0 or less: in alt-az a downward arm rate stops and upward is allowed; on a wedge neither axis is
+  the altitude, so every rate stops and is refused (a goto or park still moves the mount).
 - **A lease.** A rate lapses if its client does not renew it within 10 s, and stops when the client's connection closes (the server
   also closes a silent non-loopback connection after 15 s).
 - If the guider itself dies, the mount stops within 2 s: every timed move is 2 s.
