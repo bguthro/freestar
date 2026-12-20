@@ -808,7 +808,8 @@ impl Handler for Guider {
                     Err(e) => return Err(fail(e)),
                 }
                 let _ = m.exchange(":GDd#", 1);
-                self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| !s.ends_with('2'), working_close: true, complete_close: false, tracking_on: true, climb: None });
+                // the slew ends in a few seconds of clearing backlash (last digit 6, seen on the unit), after which the mount tracks by itself
+                self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| !s.ends_with('2') && !s.ends_with('6'), working_close: true, complete_close: false, tracking_on: true, climb: None });
                 Ok(Success::new("0"))
             }
             "scope_get_time" => {

@@ -45,7 +45,8 @@ held by another process) a mount request answers 315.
 ## Equatorial (wedge) mode
 
 The app switches with `scope_park {"equ_mode": true}`; the mode is set once the mount is home, and was seen to take effect indoors.
-Nothing else has been run on a wedge on the sky (`docs/validation/night-tests.md`). When a goto ends, the guider reads whether the mount
+Nothing else has been run on a wedge on the sky (`docs/validation/night-tests.md`). A goto ends when the slew has stopped and the mount has finished clearing backlash (a few seconds, status digit 6; a park
+sent sooner is ignored by the mount), not when the slew stops. Then the guider reads whether the mount
 is tracking and, if not, asks for it (`:Te#`) as stock does, then reports what the mount says; after a client's stop it only reports.
 Not handled: a meridian flip, and the mount's limit alerts (`docs/research/deferred.md`).
 

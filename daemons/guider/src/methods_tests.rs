@@ -509,6 +509,17 @@ fn a_goto_that_arrives_without_tracking_turns_it_on_as_stock_does() {
 }
 
 #[test]
+fn a_goto_is_not_over_while_the_mount_clears_backlash_and_tracks_by_itself_after() {
+    // seen on the unit: the slew ends (last digit 6, backlash) with `n`, and the mount starts tracking a few seconds later; asking
+    // for tracking in that phase is refused, and the goto must not be called complete in it (a park sent then is ignored)
+    let (_g, _hub, c, log) = goto_arriving(&["nhZW018009992#", "nhZ010000006#", "nhZ010000006#", "NhZ018101221#"], "0", "e5#");
+    let ev = event_lines(c, 3);
+    assert!(ev[1].contains("\"state\":\"on\",\"tracking\":true"), "{}", ev[1]);
+    assert!(ev[2].contains("\"state\":\"complete\""), "{}", ev[2]);
+    assert!(!log.lock().unwrap().contains(&":Te#".to_string()), "tracking was requested while the mount was still clearing backlash");
+}
+
+#[test]
 fn a_goto_whose_tracking_the_mount_refuses_says_so_instead_of_claiming_it() {
     let (_g, _hub, c, _log) = goto_arriving(&["nhG018009992#", "nhG018101221#"], "0", "e5#");
     let ev = event_lines(c, 3);
