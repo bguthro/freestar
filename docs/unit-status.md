@@ -11,6 +11,8 @@ listed, with what it changed and what was seen, in [`release-history.md`](releas
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
 
+What 676 adds to 669 (seen on the unit, indoors, alt-az): a goto checks tracking when it ends and asks for it if off, and is not over until the mount has cleared backlash, so a park sent straight after works (`validation/goto-on-unit.md`); on a wedge the axis-rate horizon guard stops either axis (host-tested only).
+
 What 669 adds to 665 (host-tested; needs a stack on stars): a `.jpg` and `_thn.jpg` beside each stack, and the front waits up to 60 s for a stop that saves, where 8 s gave the app a 207.
 
 What 665 adds to 662 (host-tested; needs a night): the focus sweep skips positions with too few stars, and a view plan with `plan_target_af` focuses on each target before its stack.
@@ -24,6 +26,7 @@ after each item's stack, also when cancelled, and a stack's `View` event reports
 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
+| 676 | 2026-12-20 | goto ends after backlash clearing, with a tracking check; wedge horizon guard (675 was the same without the first part and was on the unit for 15 minutes: it reported tracking off after a goto) | alt-az goto and an immediate park, indoors; EQ not run |
 | 669 | 2026-12-20 | pictures beside each stack; longer wait for a saving stop | boots; needs a stack on stars |
 | 665 | 2026-12-19 | sparse-field focus sweep; plan_target_af | boots; needs a night (a sparse field, a plan with auto-focus) |
 | 662 | 2026-12-19 | the plate solution's CD matrix signs fixed | boots; needs a stack on stars to see the header |

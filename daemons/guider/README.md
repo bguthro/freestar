@@ -39,15 +39,14 @@ moves nothing if the arm is already open), `pi_set_time`, `set_user_location` an
 32-bit guider says for `flip_calibration` and `get_device_state`. Reply lines are byte-compatible with the stock ones
 (member order, `\r\n`); the imager checks some replies by substring.
 
-The mount is touched only when a request needs it; nothing polls the line at rest. While a motion runs, the goto and park watcher reads the status every 500 ms until it ends, the move-by-angle worker reads the axis angle (`:GDr#`), and a fine move waits for the stop (as stock does). With no mount (the device is absent or
+The mount is touched only when a request needs it; nothing polls the line at rest. While a motion runs, the goto and park watcher reads the status every 500 ms until it ends (a goto ends after the slew and the few seconds of clearing backlash, status digit 6, when the mount tracks by itself; a park sent sooner is ignored by the mount), the move-by-angle worker reads the axis angle (`:GDr#`), and a fine move waits for the stop (as stock does). With no mount (the device is absent or
 held by another process) a mount request answers 315.
 
 ## Equatorial (wedge) mode
 
 The app switches with `scope_park {"equ_mode": true}`; the mode is set once the mount is home, and was seen to take effect indoors.
-Nothing else has been run on a wedge on the sky (`docs/validation/night-tests.md`). A goto ends when the slew has stopped and the mount has finished clearing backlash (a few seconds, status digit 6; a park
-sent sooner is ignored by the mount), not when the slew stops. Then the guider reads whether the mount
-is tracking and, if not, asks for it (`:Te#`) as stock does, then reports what the mount says; after a client's stop it only reports.
+Nothing else has been run on a wedge on the sky (`docs/validation/night-tests.md`). When a goto ends the guider reads whether the mount is tracking and, if not, asks for it (`:Te#`) as stock does, then reports what the
+mount says; after a client's stop it only reports.
 Not handled: a meridian flip, and the mount's limit alerts (`docs/research/deferred.md`).
 
 ## The Sun

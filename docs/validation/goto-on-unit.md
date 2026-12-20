@@ -35,3 +35,18 @@ A goto that solves and centres, and what the app shows (`night-tests.md`). No st
 A raw `scope_goto` sent straight to the guider on 4400, aimed at the Sun's position at that moment: answered `207 "too close to the sun"`;
 `scope_is_moving` stayed `none` and the arm stayed parked. Before this release only the front refused; a client of the guider (or the
 bridge) could slew toward the Sun.
+
+## The end of a goto, releases 0.3.1-675 and 676 (2026-12-20, indoors, alt-az, raw requests on 4400)
+
+Open arm, one `scope_goto` to a point on the meridian at +60 degrees declination (over 80 degrees from the Sun; the target came from the
+mount's own sidereal time, no site needed), then `scope_park` straight after the goto's `complete`. Status strings are given as letters,
+the first two digits and the last digit only.
+
+- The slew ends in about 5 s of clearing backlash (last digit 6, still `n`), after which the mount tracks by itself (`N`, last digit 1).
+  It was never asked to track.
+- **Release 675** called the goto complete at the start of that phase. Its new tracking check then asked for tracking (refused) and sent
+  `ScopeTrack` off; the old code would have said on. The park sent a second after `complete` was accepted (code 0) and ignored by the
+  mount: after 120 s the watcher gave up with the arm still up at altitude 72.5, tracking. A second park went home in about 30 s.
+- **Release 676** ends the goto when the phase is over: `ScopeTrack` on and `ScopeGoto` complete both at 18.3 s, no tracking request,
+  and the park sent straight after went home (`ScopeHome` complete in 32.3 s, altitude back to -89.8).
+- The open arm took 16.3 s. Not covered: EQ mode (`night-tests.md`, "EQ mode on a wedge").
