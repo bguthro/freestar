@@ -15,7 +15,7 @@ ends on the target and the solve fails 251 (as in `goto-on-unit.md`). The stack 
 | `clear_view_plan` | code 0; `ViewPlan cancel` |
 | `stop_func {"name":"Exposure"}` | not ours: went to stock, code 0 |
 
-Found while testing: the front closes a client that sends nothing for about two minutes, so a client that waits for a window needs
+Found while testing: the front closes a client that sends no bytes for 15 seconds (corrected 2026-12-20; this said about two minutes), so a client that waits for a window needs
 the app's `test_connection` heartbeat (the first run lost its connection that way; the plan itself was unaffected).
 Not yet seen on the unit: the stack stage, the daylight refusal, the park at the end, the LP filter change per item, the wheel and
 dark steps inside a plan. Host tests cover each; the night run covers them on the sky.

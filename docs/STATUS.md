@@ -37,7 +37,7 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | 4d live stack (`freestar-stackd`) | done, proven on the sky: a 75-minute stack through the front with no drops ([`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)); a field with no solver tile is solved with stock's astrometry.net. Its stars are sharpened to about stock's width. The plate solution in the stack header and the `.jpg` beside a stack are host-tested only |
 | 4e dark library, single exposures | built, proven on the unit; bias, flats and calibration-frame methods deferred |
 | 4f recording and streams | the scenery view streams over RTSP and records mp4, seen on the unit; AVI and planet recording are left out |
-| 4g auto-focus | done, run on the sky in a star-rich field ([`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)); the fix for sparse fields is host-tested |
+| 4g auto-focus | done, run on the sky in a star-rich field ([`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)); a focus in a sparse patch completed ([`validation/night-2026-12-20.md`](validation/night-2026-12-20.md)) |
 | 4h polar alignment | not started: with the hand-over on, its methods still go to the stock imager, which has no camera |
 | 4i goto centring and runs | goto centring proven on the sky, including recovery from a pointing 6 hours wrong; a view plan and a mosaic start ran on the sky |
 | 4z switch-over | built and proven: the front answers the camera methods from the stack and view daemons while stock runs without the camera; the app has run it, and a reboot and a daemon crash were survived ([`validation/handover-on-unit.md`](validation/handover-on-unit.md), [`validation/app-run.md`](validation/app-run.md)). Off by default (`/usr/lib/freestar/handover.sh on`) |
@@ -67,7 +67,6 @@ picked up. The ones that matter most now:
 ## What is blocked on what
 
 - **A wedge and a clear night:** EQ mode on the sky (stars staying put, a stack, tracking well past the meridian). The arm, goto, joystick, park and an 11-minute meridian crossing ran indoors.
-- **A clear night:** the stack header's plate solution and the `.jpg` beside a stack, sparse-field auto-focus, a view plan with auto-focus, and the end of a continuous capture.
 - **The app and a clear night:** the stacked picture and its sliders, photo, recording and zoom on the newer video path, the focus box, smart track, goto and mosaic.
 - **Recordings of stock:** mosaic panel steps, the Moon and planet modes, and the private camera call ([`validation/night-tests.md`](validation/night-tests.md)).
 

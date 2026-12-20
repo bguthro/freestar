@@ -5,17 +5,19 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-669-g9f47cd5**, installed 2026-12-20. Every earlier release is
+**Release 0.3.1-680-g47b45e1**, installed 2026-12-20. Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
 
+What 680 adds to 676 (seen on the sky 2026-12-20): a stack may be started for a target whose name has a space ("NGC 7000"); before it any app stack after a goto to such a target failed with a 207 (`validation/night-2026-12-20.md`).
+
 What 676 adds to 669 (seen on the unit, indoors, alt-az): a goto checks tracking when it ends and asks for it if off, and is not over until the mount has cleared backlash, so a park sent straight after works (`validation/goto-on-unit.md`); on a wedge the axis-rate horizon guard stops either axis (host-tested only).
 
-What 669 adds to 665 (host-tested; needs a stack on stars): a `.jpg` and `_thn.jpg` beside each stack, and the front waits up to 60 s for a stop that saves, where 8 s gave the app a 207.
+What 669 adds to 665 (seen on the sky 2026-12-20): a `.jpg` and `_thn.jpg` beside each stack, and the front waits up to 60 s for a stop that saves, where 8 s gave the app a 207.
 
-What 665 adds to 662 (host-tested; needs a night): the focus sweep skips positions with too few stars, and a view plan with `plan_target_af` focuses on each target before its stack.
+What 665 adds to 662 (seen on the sky 2026-12-20: a plan with `plan_target_af` ran, and a focus in a sparse patch completed): the focus sweep skips positions with too few stars, and a view plan with `plan_target_af` focuses on each target before its stack.
 
 What 662 adds to 657: the stack's plate solution has the right handedness (657 had two signs of the CD matrix wrong, found by comparing with stock's header; no file was written with it).
 
@@ -26,12 +28,13 @@ after each item's stack, also when cancelled, and a stack's `View` event reports
 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
+| 680 | 2026-12-20 | a target name may have a space | a stack for "NGC 7000" saved `Stacked_11_NGC 7000_...fit`, `.jpg` and thumbnail (2026-12-20) |
 | 676 | 2026-12-20 | goto ends after backlash clearing, with a tracking check; wedge horizon guard (675 was the same without the first part and was on the unit for 15 minutes: it reported tracking off after a goto) | alt-az goto and an immediate park, indoors; EQ not run |
-| 669 | 2026-12-20 | pictures beside each stack; longer wait for a saving stop | boots; needs a stack on stars |
-| 665 | 2026-12-19 | sparse-field focus sweep; plan_target_af | boots; needs a night (a sparse field, a plan with auto-focus) |
-| 662 | 2026-12-19 | the plate solution's CD matrix signs fixed | boots; needs a stack on stars to see the header |
-| 657 | 2026-12-19 | FITS header cards: the plate solution and names in stacks, names in sub-frames | boots; needs a stack on stars |
-| 649 | 2026-12-19 | Plan wheel and LP flag fixes (above) | boots; plan needs a night |
+| 669 | 2026-12-20 | pictures beside each stack; longer wait for a saving stop | a stack on stars wrote the `.jpg` and `_thn.jpg`, and its stop took 13.1 s and answered 0 (2026-12-20) |
+| 665 | 2026-12-19 | sparse-field focus sweep; plan_target_af | a plan with auto-focus ran, and a focus in a sparse patch completed (2026-12-20) |
+| 662 | 2026-12-19 | the plate solution's CD matrix signs fixed | the header on the sky: the `CD` matrix gives 2.39 arcsec a pixel, `CRVAL` within 0.1 degrees of the target (2026-12-20) |
+| 657 | 2026-12-19 | FITS header cards: the plate solution and names in stacks, names in sub-frames | the header's names and plate solution seen on the sky (2026-12-20) |
+| 649 | 2026-12-19 | Plan wheel and LP flag fixes (above) | a plan with an LP item ran on the sky and the wheel read open afterwards (2026-12-20) |
 | 646 | 2026-12-19 | A goto solves on 2 s frames, as stock does. The Moon view is an RTSP video (H.264 1080x1920, exposure held at 3 ms) | On the sky: M35 goto in haze, whole-sky recovery from a 6 h wrong sync in 49 s, a 75-minute M42 stack (458 of 459 frames, none dropped, memory flat, 29 C), a two-item plan, a mosaic start. The Moon's disc was never in frame. [`night-2026-12-18.md`](validation/night-2026-12-18.md) |
 | 642 | 2026-12-18 | Encoder code-review fixes: a stalled client ends a stream, the frame ring is reserved and old ones swept, x264 fallback at the same size | 22.9 pictures a second at 1x |
 | 639 | 2026-12-18 | Hardware H.264 encoder (Rockchip MPP, encoder-only, `os/mpp/`; x264 at 720x1280 remains the fallback). The scenery stream and recordings are 1080x1920 High profile, 23 pictures a second at 1x in daylight (stock 30; was 9). NEON colour stage; camerad and viewd hand frames over in shared memory ([design](superpowers/specs/2026-12-18-camera-shm-handoff-design.md)). 2x and 4x keep stock's 536x960 and 264x480 | [`hardware-encoder-on-unit.md`](validation/hardware-encoder-on-unit.md). The app check of photo, recording and zoom is pending; the 4x shear on moving needles is in stock's recording too |
@@ -46,7 +49,7 @@ Installing and testing on the scope is standing practice, one release at a time.
 
 ## Still to check on this unit
 
-- **EQ mode on the sky** (wedge aligned): stars staying put, a stack, tracking well past the meridian. The mechanical checks ran indoors 2026-12-20 (`validation/goto-on-unit.md`); the mount is left in EQ mode.
+- **EQ mode on the sky** (wedge aligned): stars staying put, a stack, tracking well past the meridian. The mechanical checks ran indoors 2026-12-20 (`validation/goto-on-unit.md`); the mount is back in alt-az mode, for the alt-az night work.
 
 - **The app window** (the owner at the app, on a clear night): the stacked picture and DBE sliders, photo and recording in the Moon and star views,
   zoom 2x and 4x, the focus box, smart track, an app goto, an app mosaic with its panel size set, and the Moon's exposure hold on a real disc
