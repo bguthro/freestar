@@ -8,6 +8,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 **Release 0.3.1-669-g9f47cd5**, installed 2026-12-20. Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
+Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
+`.npz.bak` in `/boot/Image/freestar/solver/`).
+
 What 669 adds to 665 (host-tested; needs a stack on stars): a `.jpg` and `_thn.jpg` beside each stack, and the front waits up to 60 s for a stop that saves, where 8 s gave the app a 207.
 
 What 665 adds to 662 (host-tested; needs a night): the focus sweep skips positions with too few stars, and a view plan with `plan_target_af` focuses on each target before its stack.
