@@ -121,12 +121,7 @@ struct Runner {
 
 /// What a plan's own events carry, in the shapes recorded from stock.
 fn target(state: &str, lapse: u64, error: Option<(i64, &str)>) -> Value {
-    let mut e = json!({"Event": "Target", "state": state, "lapse_ms": lapse, "route": ["ViewPlan"]});
-    if let Some((code, error)) = error {
-        e["code"] = json!(code);
-        e["error"] = json!(error);
-    }
-    e
+    freestar_events::goto::target(state, lapse, error)
 }
 
 impl Runner {
@@ -147,7 +142,7 @@ impl Runner {
     }
 
     fn plan_event(&self, state: &str) {
-        self.send(json!({"Event": "ViewPlan", "state": state, "lapse_ms": self.began.elapsed().as_millis() as u64, "route": []}));
+        self.send(freestar_events::goto::view_plan(state, self.began.elapsed().as_millis() as u64));
     }
 
     /// The plan ends because it was told to: what is running is stopped, the arm is left where it is.

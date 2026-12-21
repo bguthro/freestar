@@ -126,10 +126,7 @@ const REFUSE_DRAINERS: usize = 4;
 /// before the app reads it. So the write side is shut (a FIN after the Alert) and the input drained briefly, off the
 /// accept thread, before the socket is dropped.
 fn refuse(mut client: TcpStream, drainers: &Arc<AtomicUsize>) {
-    let alert = format!(
-        "{{\"Event\":\"Alert\",\"Timestamp\":\"{}\",\"code\":429,\"Type\":\"error\",\"Msg\":\"Exceed the maximum number of connections\"}}\r\n",
-        crate::session::timestamp()
-    );
+    let alert = crate::backend::event_line(&freestar_events::system::alert_connection_limit()).map(|l| l + "\r\n").unwrap_or_default();
     let _ = client.set_write_timeout(Some(Duration::from_secs(1)));
     let _ = client.write_all(alert.as_bytes());
     let _ = client.shutdown(Shutdown::Write);

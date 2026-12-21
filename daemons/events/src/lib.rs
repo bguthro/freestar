@@ -16,8 +16,10 @@ pub fn samples() -> Vec<(&'static str, Value)> {
     use serde_json::json;
     let curve = json!({"x_scale": [1500, 1600], "y_scale": [10.0, 40.0], "points": [[1550, 20.0]], "status_flag": 1});
     vec![
-        ("view::star", view::star("working", 0, "star", 0)),
-        ("view::star", view::star("cancel", 5000, "none", 80)),
+        ("view::star", view::star("working", 0, "star", 0, false)),
+        ("view::star", view::star("cancel", 5000, "none", 80, true)),
+        ("view::star_target", view::star_target("star", &json!([1.5, 2.5]), &json!("M 1"), false, false)),
+        ("view::star_target", view::star_target("solar_sys", &json!([1.5, 2.5]), &json!("moon"), true, true)),
         ("view::star_fail", view::star_fail(1200, "star", 80, "camera failed", 207)),
         ("view::scenery", view::scenery(&view::Scenery { state: "working", lapse_ms: 0, mode: "scenery", manual_exp: false, running: Some((10.0, 4700)), ..Default::default() })),
         ("view::scenery", view::scenery(&view::Scenery { state: "cancel", lapse_ms: 4000, mode: "solar_sys", manual_exp: true, solar_target: Some("moon"), ..Default::default() })),
@@ -67,6 +69,21 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         ("stack::dark_library_cancel", stack::dark_library_cancel(20000, 2)),
         ("stack::dark_library_complete", stack::dark_library_complete(50000, "dark_gain_80_10s_5_2026-01-01-000000.fit")),
         ("stack::dark_library_fail", stack::dark_library_fail(1000, "master failed")),
+        ("stack::dark_library_progress", stack::dark_library_progress(0, 0.0)),
+        ("stack::stack_fail_refused", stack::stack_fail_refused("fail to operate", 207)),
+        ("goto::auto_goto", goto::auto_goto("working", 1200, 1)),
+        ("goto::auto_goto_page", goto::auto_goto_page("fail", Some((253, "aborted")))),
+        ("goto::auto_goto_step_failed", goto::auto_goto_step_failed(3000, 2)),
+        ("goto::plate_solve", goto::plate_solve("working", None)),
+        ("goto::plate_solve", goto::plate_solve("fail", Some((251, "solve failed")))),
+        ("goto::plate_solve_page", goto::plate_solve_page("start", 1, None)),
+        ("goto::scope_goto_complete", goto::scope_goto_complete(8000, 10.5, 20.5)),
+        ("goto::initialise", goto::initialise("working", Some(0))),
+        ("goto::initialise", goto::initialise("complete", None)),
+        ("goto::target", goto::target("working", 0, None)),
+        ("goto::target", goto::target("fail", 100, Some((207, "fail to operate")))),
+        ("goto::view_plan", goto::view_plan("working", 0)),
+        ("system::alert_connection_limit", system::alert_connection_limit()),
     ]
 }
 

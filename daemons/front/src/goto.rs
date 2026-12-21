@@ -6,6 +6,9 @@ use crate::events::Hub;
 use crate::moon::{self, Seen};
 use crate::mount::{Mount, Slew, IDLE_LIMIT};
 use crate::sun::{near_sun, separation};
+use freestar_events::goto as ev;
+use freestar_events::stack::{auto_focus, AutoFocus};
+use freestar_events::view as view_ev;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -142,18 +145,12 @@ impl Goto {
 
     /// The overall `AutoGoto` event.
     fn auto(&self, state: &str) -> Value {
-        json!({"Event": "AutoGoto", "state": state, "lapse_ms": self.lapse(), "count": self.count, "hint": false, "route": ["View"]})
+        ev::auto_goto(state, self.lapse(), self.count)
     }
 
     fn solving(&self, state: &str, error: Option<(i64, &str)>) {
-        let mut page = json!({"Event": "PlateSolve", "page": "preview", "tag": "Exposure-AutoGoto", "ac_count": self.count, "state": state});
-        let mut whole = json!({"Event": "PlateSolve", "state": if state == "start" { "working" } else { state }, "lapse_ms": 0, "route": ["View", "AutoGoto"]});
-        if let Some((code, error)) = error {
-            for e in [&mut page, &mut whole] {
-                e["code"] = json!(code);
-                e["error"] = json!(error);
-            }
-        }
+        let page = ev::plate_solve_page(state, self.count, error);
+        let whole = ev::plate_solve(if state == "start" { "working" } else { state }, error);
         // stock starts the whole before its page, and ends them the other way round
         if state == "start" {
             self.event(whole);
@@ -172,12 +169,7 @@ impl Goto {
             ask["target_type"] = json!("moon");
         }
         let Ok(reply) = call(&self.view, "iscope_start_view", &ask, SOLVE_TIMEOUT) else { return false };
-        let mut view = json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": mode, "cam_id": 0, "target_ra_dec": self.params["target_ra_dec"],
-            "target_name": self.params["target_name"], "lp_filter": self.params["lp_filter"] == true, "gain": 80, "route": []});
-        if self.body == Body::Moon {
-            view["target_type"] = json!("moon");
-        }
-        self.event(view);
+        self.event(view_ev::star_target(mode, &self.params["target_ra_dec"], &self.params["target_name"], self.params["lp_filter"] == true, self.body == Body::Moon));
         for e in reply["events"].as_array().into_iter().flatten().filter(|e| e["Event"] != "View") {
             self.event(e.clone());
         }
@@ -186,7 +178,7 @@ impl Goto {
 
     /// Stock's `AutoGotoStep` failure after a solve that found nothing.
     fn step_failed(&self) {
-        self.event(json!({"Event": "AutoGotoStep", "state": "fail", "lapse_ms": self.lapse(), "error": "solve failed", "code": 251, "count": self.count, "func": "AutoGoto", "page": "preview", "tag": "AutoGoto"}));
+        self.event(ev::auto_goto_step_failed(self.lapse(), self.count));
     }
 
     /// Where the mount points, from a frame taken now.
@@ -393,7 +385,7 @@ impl Goto {
                     return end;
                 }
             }
-            self.event(json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": self.lapse(), "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]}));
+            self.event(ev::scope_goto_complete(self.lapse(), ra, dec));
             if self.body == Body::Moon {
                 if self.center.is_some() && self.count == 1 {
                     if let Err(end) = self.center_moon() {
@@ -569,7 +561,15 @@ pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Moun
         goto.finish(end);
         if centered && goto.body == Body::Moon {
             // stock's auto-focus fails on the Moon, and the app is told so
-            goto.event(json!({"Event": "AutoFocus", "state": "fail", "lapse_ms": 0, "center_xy": [540, 960], "route": ["View"], "code": 207, "error": "fail to operate"}));
+            goto.event(auto_focus(&AutoFocus {
+                state: "fail",
+                route: Some(json!(["View"])),
+                lapse_ms: Some(0),
+                center_xy: Some([540, 960]),
+                error: Some("fail to operate"),
+                code: Some(207),
+                ..Default::default()
+            }));
         }
         if view_up {
             goto.event(exposing());
@@ -626,19 +626,16 @@ pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &
 
 /// The `AutoGoto` preview page's event.
 fn page(state: &str) -> Value {
-    json!({"Event": "AutoGoto", "page": "preview", "tag": "Exposure", "func": "goto_ra_dec", "state": state})
+    ev::auto_goto_page(state, None)
 }
 
 fn aborted() -> Value {
-    let mut e = page("fail");
-    e["code"] = json!(253);
-    e["error"] = json!("aborted");
-    e
+    ev::auto_goto_page("fail", Some((253, "aborted")))
 }
 
 /// What stock sends when a goto is over and the view goes on. The app holds itself in the goto until it sees this.
 fn exposing() -> Value {
-    json!({"Event": "ContinuousExposure", "state": "working", "lapse_ms": 0, "fps": 0.0, "route": ["View"]})
+    view_ev::continuous_exposure("working", 0, 0.0)
 }
 
 /// Whether a request ends the view: a stop of the goto alone does not.
@@ -664,7 +661,7 @@ pub(crate) fn stop(request: &Value, mount: Mount, hub: &Hub) -> Option<Vec<Strin
     stage?;
     let mut lines = answer(request, json!({"code": 0, "result": 0}))?;
     if !running {
-        let cancel = json!({"Event": "AutoGoto", "state": "cancel", "lapse_ms": 0, "count": 0, "hint": false, "route": ["View"]});
+        let cancel = ev::auto_goto("cancel", 0, 0);
         lines.extend([aborted(), cancel, exposing()].iter().filter_map(event_line));
     }
     Some(lines)

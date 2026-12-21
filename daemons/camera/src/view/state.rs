@@ -184,7 +184,7 @@ impl View {
         (self.started_ms, self.scenery, self.solar) = (now_ms, false, false);
         self.manual = false;
         Some(vec![
-            ev::star("working", 0, self.star_mode(), 0),
+            ev::star("working", 0, self.star_mode(), 0, false),
             ev::continuous_exposure("working", 0, 0.0),
         ])
     }
@@ -212,7 +212,7 @@ impl View {
             return if self.scenery {
                 vec![self.scenery_event("cancel", lapse, "none", None, None)]
             } else {
-                vec![ev::star("cancel", lapse, "none", u64::from(STOCK_GAIN))]
+                vec![ev::star("cancel", lapse, "none", u64::from(STOCK_GAIN), false)]
             };
         };
         let lapse = now_ms.saturating_sub(self.started_ms);
@@ -227,8 +227,8 @@ impl View {
         }
         vec![
             ev::continuous_exposure("cancel", lapse, fps),
-            ev::star("cancel", lapse, self.star_mode(), u64::from(STOCK_GAIN)),
-            ev::star("cancel", lapse, "none", u64::from(STOCK_GAIN)),
+            ev::star("cancel", lapse, self.star_mode(), u64::from(STOCK_GAIN), false),
+            ev::star("cancel", lapse, "none", u64::from(STOCK_GAIN), false),
         ]
     }
 

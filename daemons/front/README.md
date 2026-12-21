@@ -155,3 +155,5 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   the computed place and the goto still completes (the app can nudge); the journal says which of the three happened. A start that carries coordinates is slewed to and not centered, and the second slew of stock's sequence is
   then the same slew again; for a computed one the second pass keeps the centered place. Without a site in the guider's file the button is left to viewd.
 - **Session recorder** (debug only): `handover.sh record on` writes the decrypted session, bodies included, to a private file on the unit while its flag exists. Nothing else logs a body.
+
+Events: the events the front builds itself (goto, plan, initialize, and the connection-limit `Alert`) come from constructors in `daemons/events`, checked on the host against the spec's schemas. Events it relays (stock's, and the stack and view daemons') are passed on as they come.

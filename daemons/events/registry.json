@@ -8,8 +8,9 @@
   "reason": "AI denoise, which this unit has no worker for"
  },
  "control/Alert": {
-  "status": "to-build",
-  "reason": "we do not have fault notices (code/error and Msg/Type shapes) yet"
+  "status": "ours",
+  "owner": "front",
+  "reason": "gap: only the connection-limit shape (code 429, Msg/Type); other fault notices are not sent"
  },
  "control/Annotate": {
   "status": "to-build",

@@ -175,3 +175,13 @@ pub fn dark_library_complete(lapse_ms: u64, file_name: &str) -> Value {
 pub fn dark_library_fail(lapse_ms: u64, error: &str) -> Value {
     json!({"Event": "DarkLibrary", "state": "fail", "error": error, "lapse_ms": lapse_ms, "route": ["View"]})
 }
+
+/// `DarkLibrary working` as the front reports it while the camera's initialize sequence makes its dark.
+pub fn dark_library_progress(lapse_ms: u64, percent: f64) -> Value {
+    json!({"Event": "DarkLibrary", "state": "working", "lapse_ms": lapse_ms, "percent": percent, "route": ["View"]})
+}
+
+/// `Stack fail` from the front when the camera's initialize sequence cannot start (a request refused).
+pub fn stack_fail_refused(error: &str, code: i64) -> Value {
+    json!({"Event": "Stack", "state": "fail", "error": error, "code": code, "route": ["View"]})
+}

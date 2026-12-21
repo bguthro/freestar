@@ -3,6 +3,9 @@
 //! stock's and the camera jobs are the stack daemon's, and only the front reaches both, so it runs the sequence.
 use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
 use crate::events::{relay, restart_view, star_view, Hub};
+use freestar_events::goto as ev;
+use freestar_events::stack as stack_ev;
+use freestar_events::view as view_ev;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -124,7 +127,7 @@ impl Sequence {
 
     fn fail(&self, reason: &str) {
         crate::warn_once("initialize", reason);
-        self.event(json!({"Event": "Stack", "state": "fail", "error": "fail to operate", "code": 207, "route": ["View"]}));
+        self.event(stack_ev::stack_fail_refused("fail to operate", 207));
     }
 
     /// Stock's two cases: no master, a dark with the wheel closed and no Initialise; a master, an Initialise that moves the
@@ -132,10 +135,10 @@ impl Sequence {
     fn run(&self, dark_needed: bool, continuous: bool) {
         // What stock sends as a stack begins; the app takes the recording as running from these (without them its stop stays
         // dimmed). The `View` needs every member: one without `mode` or `cam_id` threw the app out of the view (release 446).
-        self.event(json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}));
+        self.event(view_ev::continuous_exposure("cancel", 0, 0.0));
         // asked before the wheel moves: stock reports the filter from where the wheel is, so once it is closed it says the filter is off
         let open_at = open_position(self.stock);
-        self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "lp_filter": open_at == 2, "gain": 80, "route": []}));
+        self.event(view_ev::star("working", 0, "star", 80, open_at == 2));
         // the record button's stack with a master goes straight on, as stock does once it has initialized
         if !continuous && !dark_needed {
             if !self.stack("iscope_start_stack", self.params.clone()) {
@@ -144,11 +147,11 @@ impl Sequence {
             return;
         }
         if !dark_needed {
-            self.event(json!({"Event": "Initialise", "state": "working", "lapse_ms": 0, "route": ["View"]}));
+            self.event(ev::initialise("working", Some(0)));
         }
         if dark_needed {
             // stock announces the dark before it closes the wheel, and the app shows its progress from that
-            self.event(json!({"Event": "DarkLibrary", "state": "working", "lapse_ms": 0, "percent": 0.0, "route": ["View"]}));
+            self.event(stack_ev::dark_library_progress(0, 0.0));
         }
         let closed = wheel(self.stock, 0);
         if closed && dark_needed && !self.canceled() {
@@ -169,7 +172,7 @@ impl Sequence {
             if self.canceled() {
                 return;
             }
-            self.event(json!({"Event": "Initialise", "state": "complete", "route": ["View"]}));
+            self.event(ev::initialise("complete", None));
         }
         if !self.stack("iscope_start_stack", self.params.clone()) {
             self.fail("the stack did not start after the initialize steps");
@@ -236,8 +239,8 @@ pub(crate) fn stop(request: &Value, stack: &Path, view: &Path, hub: &Arc<Hub>) -
         // the view daemon is busy starting; the restart sees this stop and takes the view down again
         let mut lines = vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0];
         lines.extend([
-            json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}),
-            json!({"Event": "View", "state": "cancel", "lapse_ms": 0, "mode": "none", "cam_id": 0, "lp_filter": false, "gain": 80, "route": []}),
+            view_ev::continuous_exposure("cancel", 0, 0.0),
+            view_ev::star("cancel", 0, "none", 80, false),
         ].iter().filter_map(event_line));
         return Some(lines);
     }

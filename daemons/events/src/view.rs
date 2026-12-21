@@ -8,8 +8,19 @@ fn timelapse() -> Value {
 }
 
 /// A star view's `View` event: `state` is `working` or `cancel`; stock reports gain 0 at the start and its own gain at a stop.
-pub fn star(state: &str, lapse_ms: u64, mode: &str, gain: u64) -> Value {
-    json!({"Event": "View", "state": state, "lapse_ms": lapse_ms, "mode": mode, "cam_id": 0, "lp_filter": false, "gain": gain, "route": []})
+pub fn star(state: &str, lapse_ms: u64, mode: &str, gain: u64, lp_filter: bool) -> Value {
+    json!({"Event": "View", "state": state, "lapse_ms": lapse_ms, "mode": mode, "cam_id": 0, "lp_filter": lp_filter, "gain": gain, "route": []})
+}
+
+/// The `View working` event of a goto's view, which carries the target (`target_ra_dec` and `target_name` as the app sent them); the Moon's
+/// has `target_type` `moon`.
+pub fn star_target(mode: &str, target_ra_dec: &Value, target_name: &Value, lp_filter: bool, moon: bool) -> Value {
+    let mut v = json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": mode, "cam_id": 0, "target_ra_dec": target_ra_dec,
+        "target_name": target_name, "lp_filter": lp_filter, "gain": 80, "route": []});
+    if moon {
+        v["target_type"] = json!("moon");
+    }
+    v
 }
 
 /// The `View` event of a star view that failed (ours; stock's failure shape is not known).

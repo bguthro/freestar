@@ -18,6 +18,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 # the handshake, key envelope and rpc1 records live in the shared crate
 seestar-crypto = { path = "../seestar-crypto" }
 # READY=1 once the listener is bound (Type=notify)
+freestar-events = { path = "../events" }
 freestar-sdnotify = { path = "../sdnotify" }
 # where the Sun is: one copy of the keep-away rule, shared with the guider
 freestar-sun = { path = "../sun" }
