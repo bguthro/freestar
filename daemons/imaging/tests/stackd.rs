@@ -669,6 +669,25 @@ fn stopping_an_auto_focus_puts_the_focuser_back_and_reports_cancel() {
     assert_eq!(svc.call("get_stack_state", &json!({}), 3)["result"]["state"], "cancel");
 }
 
+/// Stock answers a second `start_create_dark` 268 `operation is in progress` (seen on the unit, 2026-12-21); the spec lists the same for a
+/// second `start_auto_focuse`. A different job holding the camera stays 203.
+#[test]
+fn a_second_dark_or_focus_run_is_268_but_another_job_in_the_way_is_203() {
+    let dir = std::env::temp_dir().join(format!("stackd-268-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 50}), 1)["code"], 0);
+    let again = svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 50}), 2);
+    assert_eq!((again["code"].clone(), again["error"].clone()), (json!(268), json!("operation is in progress")));
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "X"}), 3)["code"], 203, "a stack while a dark has the camera");
+    svc.call("stop_create_dark", &json!({}), 4);
+    let _ = std::fs::remove_dir_all(&dir);
+    let (svc, _, _) = focus_service("af-268", 1500, 1460, true, Duration::from_millis(150));
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 5)["code"], 0);
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 6)["code"], 268, "a second focus run");
+    svc.call("stop_auto_focuse", &json!({}), 7);
+}
+
 #[test]
 fn auto_focus_waits_for_a_busy_camera() {
     let (svc, _, _) = focus_service("af-busy", 1500, 1460, true, Duration::ZERO);

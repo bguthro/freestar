@@ -46,14 +46,25 @@ Offered upstream in `guider-gaps-for-seestar-spec.md`:
 | `AutoGotoStep` | `lapse_ms` | front goto | ours |
 | `PlateSolve` | `ac_count` | front goto | stock's (`goto-stock.md` shows it); the spec has not got it |
 
-## Error codes that differ from the spec's lists (not changed)
+## Busy and conflict answers on a stock boot (2026-12-21, hand-over off, wheel closed)
 
-Nothing seen on a stock unit settles these, so they stay until stock is observed:
+| Call | Stock | Ours (before) | Now |
+|---|---|---|---|
+| `start_create_dark` while a dark runs | 268 `operation is in progress` | 203 | 268; a second `start_auto_focuse` is 268 too (the spec; not seen on stock) |
+| `start_create_dark` during a star view | 524 `function conflict` | 0 (the front stops the view silently, then the dark runs) | unchanged, deferred |
+| `iscope_start_stack` during a dark run | 0: stock starts the stack and its `Initialise` runs an autofocus; the dark fails 550 | 203 | unchanged on purpose |
+| `iscope_match_target_name`, star view, no pending target | 0 `{original_name: "Unknown", matched_name: "Unknown", changed: false}` | 100 (stock has no view under the hand-over) | unchanged, deferred |
 
-- A dark or focus run started while the same job runs: we answer 203; the spec lists 268 `operation is in progress` for both
-  `start_create_dark` and `start_auto_focuse`.
-- A dark started while View work is active: spec 206 or 524; we answer 203.
-- `iscope_start_stack` while the camera is busy with a dark or a slew: nothing in the spec; we answer 203.
+The stock star view start also moved the wheel (`WheelMove`), and the stock stop sent `Setting` between the two `View` cancels. Ours now sends
+that `Setting` too (the stack look read from stock's settings); `ScopeTrack` stays out (deferred row).
+
+**Side effect to know about:** the `iscope_start_stack` during the dark run was meant as a one-line question and it started stock's whole
+`Initialise`, whose autofocus moved the focuser from its earlier position (not recorded; the last known one was from a night) to 1643 on an
+indoor scene. The stack, the view and the autofocus were stopped within seconds, and the focuser was moved back to the unit's factory
+position, 1563 (`factory_focal_pos` in `ASIAIR_imager.xml`; the stored `focal_pos` is 1563 too). The stock stack start was not repeated.
+
+A separate finding from the same session, under the hand-over: after `stop_create_dark`, starting another dark leaves stackd unanswering for
+tens of seconds (deferred row); the dark library was not touched (12 files before and after).
 
 ## Not covered
 

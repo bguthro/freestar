@@ -418,6 +418,7 @@ impl StackService {
                     103 => "method not found",
                     203 => "equipment is moving",
                     259 => "stack is already running",
+                    268 => "operation is in progress",
                     206 => "no stack to save",
                     _ => "fail to operate",
                 });
@@ -840,7 +841,8 @@ impl StackService {
     fn begin_job(&self, job: &'static str) -> Result<(), i64> {
         let mut s = self.shared.lock().unwrap();
         if s.working {
-            return Err(203);
+            // the same dark or focus run again is 268 (stock, seen; the spec for a focus run); another job holding the camera: 203
+            return Err(if s.job == job && job != "exposure" { 268 } else { 203 });
         }
         s.working = true;
         s.job = job;

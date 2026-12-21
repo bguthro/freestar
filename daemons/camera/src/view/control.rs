@@ -79,6 +79,7 @@ pub struct ViewService {
     pending: Arc<Mutex<Vec<Value>>>,
     album: Option<std::path::PathBuf>,
     zoom: Option<ZoomSetting>,
+    look: Option<LookSetting>,
     /// The zoom step of a scenery view: the stored setting at its start, then what the app asks for.
     roi: Arc<AtomicU32>,
     wanted: Arc<Mutex<Wanted>>,
@@ -119,6 +120,7 @@ impl ViewService {
             hd: false,
             album: None,
             zoom: None,
+            look: None,
             roi: Arc::default(),
             wanted: Arc::default(),
             controls: Arc::default(),
@@ -199,6 +201,12 @@ impl ViewService {
     /// Reads the zoom setting stock has stored (`rtsp_roi_index`), which the app shows when it opens the view.
     pub fn with_zoom(mut self, setting: ZoomSetting) -> ViewService {
         self.zoom = Some(setting);
+        self
+    }
+
+    /// Reads the stack look stock keeps (`stack` brightness, contrast, saturation, dbe_enable), which stock's stop of a view tells the app.
+    pub fn with_look(mut self, look: LookSetting) -> ViewService {
+        self.look = Some(look);
         self
     }
 
@@ -297,7 +305,7 @@ impl ViewService {
             },
             // a named stage stops that stage alone (spec, READ) and the view runs none of its own: only no stage, or one that is no string, stops it all
             "iscope_stop_view" if params.get("stage").is_some_and(Value::is_string) => (json!(0), 0, vec![]),
-            "iscope_stop_view" => (json!(0), 0, self.stop()),
+            "iscope_stop_view" => (json!(0), 0, self.stop_with_look()),
             "start_auto_focuse" => match self.start_focus() {
                 Ok(ev) => (json!(0), 0, ev),
                 Err(code) => (Value::Null, code, vec![]),
@@ -418,6 +426,17 @@ impl ViewService {
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
         Ok(events)
+    }
+
+    /// Stock tells the app the stack look between the two `View` cancels of a running view's stop; an idle stop has no events.
+    fn stop_with_look(&self) -> Vec<Value> {
+        let mut events = self.stop();
+        if events.len() > 1 {
+            if let Some(stack) = self.look.as_ref().and_then(|f| f()) {
+                events.insert(events.len() - 1, json!({"Event": "Setting", "wide_cam": false, "stack": stack}));
+            }
+        }
+        events
     }
 
     fn stop(&self) -> Vec<Value> {
@@ -855,6 +874,8 @@ fn record_event(state: &str, lapse_ms: u64, mut body: Value) -> Value {
 const ZOOMED: [(u32, u32); 2] = [(536, 960), (264, 480)];
 /// Reads `rtsp_roi_index`; `None` when it cannot be told.
 pub type ZoomSetting = Box<dyn Fn() -> Option<u32> + Send + Sync>;
+/// The stack look as stock stores it, or None when it cannot be read.
+pub type LookSetting = Box<dyn Fn() -> Option<Value> + Send + Sync>;
 
 const FOCUS_IDLE: u8 = 0;
 const FOCUS_WANTED: u8 = 1;
@@ -1480,6 +1501,24 @@ mod tests {
         assert_eq!(svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1)["code"], 207);
         assert_eq!(opened.load(Ordering::SeqCst), 0, "the camera was never taken");
         assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"], json!({}));
+    }
+
+    /// Stock's stop of a running star view tells the app the stack look it keeps (seen on the unit, 2026-12-21): `Setting` between the two
+    /// `View` cancels. An idle stop has no `Setting`, and a look that cannot be read leaves the event out.
+    #[test]
+    fn stopping_a_running_view_sends_the_stack_look_between_the_cancels() {
+        let look = json!({"brightness": 0.5, "contrast": 0.0, "saturation": 0.25, "dbe_enable": true});
+        let given = look.clone();
+        let svc = service(Arc::new(Hub::default()), fake_open()).with_look(Box::new(move || Some(given.clone())));
+        assert_eq!(names(&svc.call("iscope_stop_view", &json!({}), 1)), ["View cancel none"], "an idle stop has no look to tell");
+        svc.call("iscope_start_view", &json!({"mode": "star"}), 2);
+        let r = svc.call("iscope_stop_view", &json!({}), 3);
+        assert_eq!(names(&r), ["ContinuousExposure cancel null", "View cancel star", "Setting null null", "View cancel none"]);
+        let setting = &r["events"][2];
+        assert_eq!((setting["wide_cam"].clone(), setting["stack"].clone()), (json!(false), look));
+        let svc = service(Arc::new(Hub::default()), fake_open()).with_look(Box::new(|| None));
+        svc.call("iscope_start_view", &json!({"mode": "star"}), 4);
+        assert_eq!(names(&svc.call("iscope_stop_view", &json!({}), 5)), ["ContinuousExposure cancel null", "View cancel star", "View cancel none"]);
     }
 
     /// The spec (`iscope_stop_view`, READ): a `stage` string stops that one stage, an unknown or idle name is no error, and only a missing or
