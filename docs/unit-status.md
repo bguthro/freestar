@@ -5,11 +5,13 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-680-g47b45e1**, installed 2026-12-20. Every earlier release is
+**Release 0.3.1-693-g075badd**, installed 2026-12-20 (previous 680; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
+
+What 693 adds to 680 (host-tested only, not yet seen on the unit): a frame quality gate keeps frames with few stars, wide stars or trailed stars out of the live stack (`poor_quality` drops), and the sub-frames are saved by the app's two stack flags (stock now reports `save_discrete_frame` false and `save_discrete_ok_frame` true, so failed frames are not saved until the first is turned on; `docs/superpowers/specs/2026-12-20-frame-quality-gate-design.md`); a stop with nothing running sends `View none`, so an app left on a live screen can leave it. Open checks: a stack through a passing cloud or a tracking slip (drops, saved sub-frames, the three thresholds); leaving the Moon view in the app; the app's own Moon button still does not slew (the app sends no coordinates).
 
 What 680 adds to 676 (seen on the sky 2026-12-20): a stack may be started for a target whose name has a space ("NGC 7000"); before it any app stack after a goto to such a target failed with a 207 (`validation/night-2026-12-20.md`).
 
@@ -28,6 +30,7 @@ after each item's stack, also when cancelled, and a stack's `View` event reports
 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
+| 693 | 2026-12-20 | frame quality gate; sub-frames saved by the stack flags; an idle stop sends `View none` | not yet seen on the sky |
 | 680 | 2026-12-20 | a target name may have a space | a stack for "NGC 7000" saved `Stacked_11_NGC 7000_...fit`, `.jpg` and thumbnail (2026-12-20) |
 | 676 | 2026-12-20 | goto ends after backlash clearing, with a tracking check; wedge horizon guard (675 was the same without the first part and was on the unit for 15 minutes: it reported tracking off after a goto) | alt-az goto and an immediate park, indoors; EQ not run |
 | 669 | 2026-12-20 | pictures beside each stack; longer wait for a saving stop | a stack on stars wrote the `.jpg` and `_thn.jpg`, and its stop took 13.1 s and answered 0 (2026-12-20) |
