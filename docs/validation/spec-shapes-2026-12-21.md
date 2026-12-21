@@ -63,8 +63,9 @@ that `Setting` too (the stack look read from stock's settings); `ScopeTrack` sta
 indoor scene. The stack, the view and the autofocus were stopped within seconds, and the focuser was moved back to the unit's factory
 position, 1563 (`factory_focal_pos` in `ASIAIR_imager.xml`; the stored `focal_pos` is 1563 too). The stock stack start was not repeated.
 
-A separate finding from the same session, under the hand-over: after `stop_create_dark`, starting another dark leaves stackd unanswering for
-tens of seconds (deferred row); the dark library was not touched (12 files before and after).
+A separate finding from the same session, under the hand-over: after `stop_create_dark`, starting another dark left stackd unanswering for
+tens of seconds. Cause and fix (release 731) are in the deferred row: stackd left its camera connection open after a dark ended. The dark library was
+not touched (12 files before and after).
 
 ## Not covered
 
