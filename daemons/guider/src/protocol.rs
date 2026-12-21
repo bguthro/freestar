@@ -108,6 +108,17 @@ pub fn event(name: &str, members: &[(&str, &str)]) -> String {
     s
 }
 
+/// An event line from an event the `freestar-events` crate built: `Event`, a fresh `Timestamp`, then the other members in the
+/// order the constructor gave them.
+pub fn event_value(ev: &serde_json::Value) -> String {
+    let mut s = format!("{{\"Event\":{},\"Timestamp\":\"{}\"", json_str(ev["Event"].as_str().unwrap_or_default()), timestamp());
+    for (k, v) in ev.as_object().into_iter().flatten().filter(|(k, _)| *k != "Event") {
+        s.push_str(&format!(",{}:{}", json_str(k), v));
+    }
+    s.push_str("}\r\n");
+    s
+}
+
 /// One framed input line.
 #[derive(Debug, PartialEq)]
 pub enum Line {

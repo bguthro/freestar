@@ -14,6 +14,7 @@ name = "freestar-guider"
 path = "src/main.rs"
 
 [dependencies]
+freestar-events = { path = "../events" }
 freestar-sdnotify = { path = "../sdnotify" }
 # where the Sun is: one copy of the keep-away rule, shared with the front
 freestar-sun = { path = "../sun" }

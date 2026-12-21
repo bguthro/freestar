@@ -457,8 +457,9 @@ fn the_defaults_of_the_two_observed_algorithms_are_the_stock_ones() {
 #[test]
 fn a_number_that_is_not_finite_prints_as_zero_so_the_json_stays_valid() {
     // JSON has no NaN or infinity: `{}` would print them as text and break the reply for the whole client
+    let line = |x: f64, y: f64| crate::protocol::event_value(&freestar_events::guiding::lock_position_set(x, y));
     for v in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        assert_eq!(num(v), "0");
+        assert!(line(v, 1.0).ends_with(",\"X\":0,\"Y\":1}\r\n"), "{}", line(v, 1.0));
     }
-    assert_eq!((num(2.0), num(0.25)), ("2".to_string(), "0.25".to_string()));
+    assert!(line(2.0, 0.25).ends_with(",\"X\":2,\"Y\":0.25}\r\n"));
 }

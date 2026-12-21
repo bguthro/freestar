@@ -5,6 +5,7 @@ use crate::guiding::Engine;
 use crate::mount::{Mount, MountError, parse_dms};
 use crate::protocol::{self, Request};
 use crate::server::{ConnInfo, Failure, Handler, Hub, Success};
+use freestar_events::guiding as ev;
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -86,7 +87,7 @@ fn set_mount_mode(mount: &Mount, location: &Location, events: &Hub, eq: bool) ->
         let _ = mount.ack(&loc.0);
         let _ = mount.ack(&loc.1);
     }
-    events.broadcast(&protocol::event("MountMode", &[("equ_mode", if eq { "true" } else { "false" })]));
+    events.broadcast(&protocol::event_value(&ev::mount_mode(eq)));
     Ok(())
 }
 
@@ -101,14 +102,16 @@ fn check_tracking(mount: &Mount, events: &Hub, request: bool) {
         error = mount.tracking_reason().ok().and_then(Result::err);
         on = matches!(ack, Ok(b'1')) && error.is_none() && tracking();
     }
-    let mut members = vec![("state", if on { "\"on\"" } else { "\"off\"" }.to_string()), ("tracking", on.to_string()), ("manual", "false".to_string())];
-    if let Some((code, text)) = error {
-        members.push(("error", format!("\"{text}\"")));
-        members.push(("code", code.to_string()));
+    events.broadcast(&protocol::event_value(&ev::scope_track(on, false, error)));
+}
+
+/// The `ScopeHome`, `ScopeMoveToHorizon` or `ScopeGoto` event of a movement the watcher follows.
+fn movement_event(name: &str, state: &str, lapse_ms: u64, close: bool, equ_mode: Option<bool>) -> Value {
+    match name {
+        "ScopeHome" => ev::scope_home(state, lapse_ms, close, equ_mode),
+        "ScopeMoveToHorizon" => ev::scope_move_to_horizon(state, lapse_ms, close),
+        _ => ev::scope_goto(state, lapse_ms, close),
     }
-    members.push(("route", "[]".to_string()));
-    let m2: Vec<(&str, &str)> = members.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    events.broadcast(&protocol::event("ScopeTrack", &m2));
 }
 
 /// One movement the watcher follows (goto, home).
@@ -314,17 +317,7 @@ impl Guider {
             return;
         }
         if let Ok(Err((code, text))) = self.mount.tracking_reason() {
-            hub.broadcast(&protocol::event(
-                "ScopeTrack",
-                &[
-                    ("state", "\"off\""),
-                    ("tracking", "false"),
-                    ("manual", "false"),
-                    ("error", &format!("\"{text}\"")),
-                    ("code", &code.to_string()),
-                    ("route", "[]"),
-                ],
-            ));
+            hub.broadcast(&protocol::event_value(&ev::scope_track(false, false, Some((code, text)))));
         }
     }
 
@@ -332,7 +325,7 @@ impl Guider {
     fn watch(&self, w: Watch) {
         *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = Some(w.name);
         let events = self.hub.clone().unwrap_or_else(|| Arc::new(Hub::default()));
-        events.broadcast(&protocol::event(w.name, &[("state", "\"working\""), ("lapse_ms", "0"), ("close", if w.working_close { "true" } else { "false" })]));
+        events.broadcast(&protocol::event_value(&movement_event(w.name, "working", 0, w.working_close, None)));
         let (mount, moving, poll, location) = (self.mount.clone(), self.moving.clone(), self.poll, self.last_location.clone());
         let (stops, stops_before) = (self.stops.clone(), self.stops.load(Ordering::SeqCst));
         let spawned = std::thread::Builder::new().spawn(move || {
@@ -375,14 +368,8 @@ impl Guider {
             }
             // cleared only now: a new movement must not start while this one still talks to the mount
             *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            let ms = t0.elapsed().as_millis().to_string();
-            let close = if w.complete_close { "true" } else { "false" };
-            let mut members = vec![("state", format!("\"{state}\"")), ("lapse_ms", ms), ("close", close.to_string())];
-            if let Some(b) = w.equ_mode {
-                members.push(("equ_mode", b.to_string()));
-            }
-            let m2: Vec<(&str, &str)> = members.iter().map(|(k, v)| (*k, v.as_str())).collect();
-            events.broadcast(&protocol::event(w.name, &m2));
+            let ms = t0.elapsed().as_millis() as u64;
+            events.broadcast(&protocol::event_value(&movement_event(w.name, state, ms, w.complete_close, w.equ_mode)));
         });
         if spawned.is_err() {
             *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -398,7 +385,7 @@ impl Guider {
         let (mount, moving, poll) = (self.mount.clone(), self.moving.clone(), self.poll);
         let spawned = std::thread::Builder::new().spawn(move || {
             let angle = || mount.exchange(":GDr#", 1).ok().and_then(|r| r.first().and_then(|s| s.trim_end_matches('#').parse::<f64>().ok()));
-            events.broadcast(&protocol::event("MoveByAngle", &[("state", "\"start\"")]));
+            events.broadcast(&protocol::event_value(&ev::move_by_angle("start", None)));
             let (t0, start) = (Instant::now(), angle());
             let (target, west) = (degree.abs() as f64, degree < 0);
             let timed = if west { ":MTw02#" } else { ":MTe02#" }; // observed: the sign only picks the timed-move direction
@@ -412,7 +399,7 @@ impl Guider {
                 let done = moved >= target;
                 if done || moved - reported >= 1.0 {
                     reported = moved;
-                    events.broadcast(&protocol::event("MoveByAngle", &[("state", "\"moving\""), ("value", &format!("{moved:.6}"))]));
+                    events.broadcast(&protocol::event_value(&ev::move_by_angle("moving", Some(moved))));
                 }
                 if done {
                     state = "complete";
@@ -422,7 +409,7 @@ impl Guider {
             }
             let _ = mount.send_only(":Q#");
             *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            events.broadcast(&protocol::event("MoveByAngle", &[("state", &format!("\"{state}\""))]));
+            events.broadcast(&protocol::event_value(&ev::move_by_angle(state, None)));
         });
         if spawned.is_err() {
             *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -628,14 +615,7 @@ impl Handler for Guider {
                     Ok(()) => (0, None),
                 };
                 if !tracking {
-                    let mut members: Vec<(&str, String)> = vec![("state", "\"off\"".into()), ("tracking", "false".into()), ("manual", "true".into())];
-                    if let Some(t) = text {
-                        members.push(("error", format!("\"{t}\"")));
-                        members.push(("code", code.to_string()));
-                    }
-                    members.push(("route", "[]".into()));
-                    let m2: Vec<(&str, &str)> = members.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                    hub.broadcast(&protocol::event("ScopeTrack", &m2));
+                    hub.broadcast(&protocol::event_value(&ev::scope_track(false, true, text.map(|t| (code, t)))));
                 }
                 match text {
                     Some(t) => Err((code, t.to_string())),

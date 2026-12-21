@@ -771,8 +771,8 @@ fn move_left_by_angle_repeats_the_timed_move_until_the_angle_is_reached_then_sto
     assert_eq!(g.call(&req_p("scope_move_left_by_angle", json!({"degree":5})), &hub).unwrap().result, "0");
     let ev = event_lines(c, 4);
     assert!(ev[0].contains("\"Event\":\"MoveByAngle\"") && ev[0].contains("\"state\":\"start\""), "{}", ev[0]);
-    assert!(ev[1].contains("\"state\":\"moving\",\"value\":2.740600"), "{}", ev[1]); // 0.7156 moved < 1 degree since the last report: not reported
-    assert!(ev[2].contains("\"state\":\"moving\",\"value\":5.921900"), "{}", ev[2]);
+    assert!(ev[1].contains("\"state\":\"moving\",\"value\":2.7406}"), "{}", ev[1]); // 0.7156 moved < 1 degree since the last report: not reported
+    assert!(ev[2].contains("\"state\":\"moving\",\"value\":5.9219}"), "{}", ev[2]);
     assert!(ev[3].contains("\"state\":\"complete\""), "{}", ev[3]);
     settle();
     let l = log.lock().unwrap().clone();

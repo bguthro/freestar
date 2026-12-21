@@ -123,3 +123,5 @@ unit's file only.
 `cargo test` (dependencies come from crates.io, pinned by `Cargo.lock`; the pinned toolchain is in `rust-toolchain.toml`). The black-box
 test runs the real binary and fuzzes all three listeners, failing on any thread panic. The release profile uses
 `panic = "abort"`.
+
+Events: every event line the guider sends is built by a constructor in `daemons/events` (`guiding.rs`), checked on the host against the spec's schemas, and written by `protocol::event_value`. `MoveByAngle value` is rounded to six places (stock prints six fixed decimals; a JSON number carries no trailing zeros).

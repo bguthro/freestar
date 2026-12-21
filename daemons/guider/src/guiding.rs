@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use crate::protocol;
+use freestar_events::guiding as ev;
+use serde_json::Value;
 use crate::server::{Failure, Hub};
 
 /// Pulse directions the mount understands.
@@ -224,7 +226,7 @@ struct Cal {
 }
 
 /// Where a frame's events are collected.
-type Push<'a> = dyn FnMut(&str, Vec<(&str, String)>) + 'a;
+type Push<'a> = dyn FnMut(Value) + 'a;
 
 const CAL_STEPS: usize = 3;
 const CAL_PULSE_MS: u32 = 1000;
@@ -261,21 +263,6 @@ pub struct Engine {
     cfg: SimCfg,
     hub: Arc<Hub>,
     st: Mutex<St>,
-}
-
-fn num(v: f64) -> String {
-    if !v.is_finite() {
-        return "0".to_string(); // JSON has no NaN or infinity
-    }
-    if v.fract() == 0.0 && v.abs() < 1e15 {
-        format!("{}", v as i64)
-    } else {
-        format!("{v}")
-    }
-}
-
-fn s(v: &str) -> String {
-    format!("\"{v}\"")
 }
 
 impl Engine {
@@ -326,8 +313,8 @@ impl Engine {
         self.st.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn emit(&self, name: &str, members: &[(&str, &str)]) {
-        self.hub.broadcast(&protocol::event(name, members));
+    fn emit(&self, event: Value) {
+        self.hub.broadcast(&protocol::event_value(&event));
     }
 
     pub fn set_camera_connected(&self, on: bool) {
@@ -375,8 +362,8 @@ impl Engine {
         let p = st.pos;
         st.lock = Some(p);
         drop(st);
-        self.emit("StarSelected", &[("X", &num(p.0)), ("Y", &num(p.1))]);
-        self.emit("LockPositionSet", &[("X", &num(p.0)), ("Y", &num(p.1))]);
+        self.emit(ev::star_selected(p.0, p.1));
+        self.emit(ev::lock_position_set(p.0, p.1));
         Ok(p)
     }
 
@@ -387,7 +374,7 @@ impl Engine {
         }
         st.lock = Some((x, y));
         drop(st);
-        self.emit("LockPositionSet", &[("X", &num(x)), ("Y", &num(y))]);
+        self.emit(ev::lock_position_set(x, y));
         Ok(())
     }
 
@@ -419,12 +406,12 @@ impl Engine {
             st.cal = Some(Cal { step: 0, start: st.pos });
             st.pending_after_cal = Some(settle);
             drop(st);
-            self.emit("StartCalibration", &[("Mount", &s(&self.cfg.mount_name))]);
+            self.emit(ev::start_calibration(&self.cfg.mount_name));
         } else {
             self.begin_guiding(&mut st, settle);
             drop(st);
-            self.emit("StartGuiding", &[]);
-            self.emit("SettleBegin", &[]);
+            self.emit(ev::start_guiding());
+            self.emit(ev::settle_begin());
         }
         Ok(())
     }
@@ -458,8 +445,8 @@ impl Engine {
         st.settle = Some(SettleRun { spec: settle, started: st.clock, in_range_since: None, frames: 0, dropped: 0 });
         st.dither_flag = true;
         drop(st);
-        self.emit("GuidingDithered", &[("dx", &num(dx)), ("dy", &num(dy))]);
-        self.emit("SettleBegin", &[]);
+        self.emit(ev::guiding_dithered(dx, dy));
+        self.emit(ev::settle_begin());
         Ok(())
     }
 
@@ -482,10 +469,10 @@ impl Engine {
         st.paused = None;
         drop(st);
         if matches!(was, Phase::Guiding | Phase::Calibrating) {
-            self.emit("GuidingStopped", &[]);
+            self.emit(ev::guiding_stopped());
         }
         if was != Phase::Stopped {
-            self.emit("LoopingExposuresStopped", &[]);
+            self.emit(ev::looping_exposures_stopped());
         }
     }
 
@@ -495,7 +482,7 @@ impl Engine {
         st.paused = if paused { Some(full) } else { None };
         drop(st);
         if changed {
-            self.emit(if paused { "Paused" } else { "Resumed" }, &[]);
+            self.emit(if paused { ev::paused() } else { ev::resumed() });
         }
     }
 
@@ -522,7 +509,7 @@ impl Engine {
         }
         st.rate.0 = -st.rate.0;
         drop(st);
-        self.emit("CalibrationDataFlipped", &[]);
+        self.emit(ev::calibration_data_flipped(&self.cfg.mount_name));
         Ok(())
     }
 
@@ -593,8 +580,8 @@ impl Engine {
         let time = st.clock;
         let lost = self.cfg.lost.contains(&frame);
         st.have_frame = true;
-        let mut out: Vec<(String, Vec<(String, String)>)> = Vec::new();
-        let mut push = |n: &str, m: Vec<(&str, String)>| out.push((n.to_owned(), m.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()));
+        let mut out: Vec<Value> = Vec::new();
+        let mut push = |e: Value| out.push(e);
 
         if lost {
             st.lost_window.push(frame);
@@ -603,19 +590,19 @@ impl Engine {
             match st.phase {
                 Phase::Looping if st.lock.is_some() => {
                     st.lock = None;
-                    push("LockPositionLost", vec![]);
-                    push("StarLost", Self::lost_members(frame, time));
+                    push(ev::lock_position_lost());
+                    push(ev::star_lost(frame, time));
                 }
                 Phase::Looping => {}
                 _ => {
-                    push("StarLost", Self::lost_members(frame, time));
+                    push(ev::star_lost(frame, time));
                     if let Some(sr) = st.settle.as_mut() {
                         sr.dropped += 1;
                         sr.frames += 1;
                     }
                     if st.lost_window.len() >= 10 && !st.too_much_sent {
                         st.too_much_sent = true;
-                        push("GuideStarLostTooMuch", vec![]);
+                        push(ev::guide_star_lost_too_much());
                     }
                 }
             }
@@ -623,30 +610,17 @@ impl Engine {
             st.too_much_sent = false;
             st.lost_window.clear();
             match st.phase {
-                Phase::Looping => push("LoopingExposures", vec![("Frame", frame.to_string())]),
+                Phase::Looping => push(ev::looping_exposures(frame)),
                 Phase::Calibrating => self.calibrate_frame(&mut st, &mut push),
-                Phase::Guiding if st.paused.is_some() => push("LoopingExposures", vec![("Frame", frame.to_string())]),
+                Phase::Guiding if st.paused.is_some() => push(ev::looping_exposures(frame)),
                 Phase::Guiding => self.guide_frame(&mut st, frame, time, &mut push),
                 Phase::Stopped => {}
             }
         }
         drop(st);
-        for (n, m) in out {
-            let v: Vec<(&str, &str)> = m.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-            self.emit(&n, &v);
+        for e in out {
+            self.emit(e);
         }
-    }
-
-    fn lost_members(frame: u64, time: f64) -> Vec<(&'static str, String)> {
-        vec![
-            ("Frame", frame.to_string()),
-            ("Time", num(time)),
-            ("StarMass", "0".into()),
-            ("SNR", "0".into()),
-            ("AvgDist", "0".into()),
-            ("Status", s("star lost")),
-            ("ErrorCode", "1".into()),
-        ]
     }
 
     fn calibrate_frame(&self, st: &mut St, push: &mut Push) {
@@ -663,7 +637,7 @@ impl Engine {
         } else {
             st.rate.1 = moved / total;
         }
-        push("Calibrating", vec![("State", s(if east { "East" } else { "North" }))]);
+        push(ev::calibrating(if east { "East" } else { "North" }));
         if let Some(c) = st.cal.as_mut() {
             c.step += 1;
         }
@@ -675,15 +649,15 @@ impl Engine {
         st.pos = (start.0 + self.cfg.drift.0 * (2 * CAL_STEPS) as f64, start.1 + self.cfg.drift.1 * (2 * CAL_STEPS) as f64);
         if st.rate.0.abs() < 1e-9 || st.rate.1.abs() < 1e-9 {
             st.phase = Phase::Looping;
-            push("CalibrationFailed", vec![("Mount", s(&self.cfg.mount_name)), ("Reason", s("star did not move"))]);
+            push(ev::calibration_failed(&self.cfg.mount_name, "star did not move"));
             return;
         }
         st.calibrated = true;
-        push("CalibrationComplete", vec![("Mount", s(&self.cfg.mount_name))]);
+        push(ev::calibration_complete(&self.cfg.mount_name));
         if let Some(settle) = st.pending_after_cal.take() {
             self.begin_guiding(st, settle);
-            push("StartGuiding", vec![]);
-            push("SettleBegin", vec![]);
+            push(ev::start_guiding());
+            push(ev::settle_begin());
         }
     }
 
@@ -691,26 +665,15 @@ impl Engine {
         let lock = st.lock.unwrap_or(st.pos);
         let (ex, ey) = (st.pos.0 - lock.0, st.pos.1 - lock.1);
         let (cx, cy) = (st.ra.correct(ex), st.dec.correct(ey));
-        let mut members: Vec<(&str, String)> = vec![
-            ("Frame", frame.to_string()),
-            ("Time", num(time)),
-            ("Mount", s(&self.cfg.mount_name)),
-            ("dx", num(ex)),
-            ("dy", num(ey)),
-            ("RADistanceRaw", num(ex)),
-            ("DECDistanceRaw", num(ey)),
-            ("RADistanceGuide", num(cx)),
-            ("DECDistanceGuide", num(cy)),
-        ];
         let rate = st.rate;
+        let (mut ra, mut dec) = (None, None);
         // Cancel the error: a positive error is removed by a west pulse, a negative one by an east pulse.
         if cx != 0.0 && rate.0 != 0.0 {
             let ms = ((cx / rate.0).abs()).round().min(2500.0) as u32;
             if ms > 0 {
                 let dir = if (cx > 0.0) == (rate.0 > 0.0) { Dir::West } else { Dir::East };
                 Self::pulse(st, self.cfg.rate, dir, ms);
-                members.push(("RADuration", ms.to_string()));
-                members.push(("RADirection", s(if dir == Dir::East { "East" } else { "West" })));
+                ra = Some((ms, if dir == Dir::East { "East" } else { "West" }));
             }
         }
         if cy != 0.0 && rate.1 != 0.0 {
@@ -718,8 +681,7 @@ impl Engine {
             if ms > 0 {
                 let dir = if (cy > 0.0) == (rate.1 > 0.0) { Dir::South } else { Dir::North };
                 Self::pulse(st, self.cfg.rate, dir, ms);
-                members.push(("DECDuration", ms.to_string()));
-                members.push(("DECDirection", s(if dir == Dir::North { "North" } else { "South" })));
+                dec = Some((ms, if dir == Dir::North { "North" } else { "South" }));
             }
         }
         let dist = (ex * ex + ey * ey).sqrt();
@@ -729,13 +691,20 @@ impl Engine {
         }
         let avg = st.recent_dist.iter().sum::<f64>() / st.recent_dist.len() as f64;
         let settling = st.settle.is_some();
-        members.push(("IsSettle", (settling as u8).to_string()));
-        members.push(("IsDither", (st.dither_flag as u8).to_string()));
+        let step = ev::GuideStep {
+            frame,
+            time,
+            mount: &self.cfg.mount_name,
+            error: (ex, ey),
+            guide: (cx, cy),
+            ra,
+            dec,
+            is_settle: settling,
+            is_dither: st.dither_flag,
+            avg_dist: avg,
+        };
         st.dither_flag = false;
-        members.push(("StarMass", "1000".into()));
-        members.push(("SNR", "30".into()));
-        members.push(("AvgDist", num(avg)));
-        push("GuideStep", members);
+        push(ev::guide_step(&step));
 
         // Settle bookkeeping: the distance is measured after this frame's correction is the next frame's error, so use the error.
         let mut done: Option<(i64, Option<&str>, u64, u64)> = None;
@@ -749,7 +718,7 @@ impl Engine {
                 sr.in_range_since = None;
             }
             let held = sr.in_range_since.map(|t| time - t).unwrap_or(0.0);
-            push("Settling", vec![("Distance", num(arcsec)), ("Time", num(held)), ("SettleTime", num(sr.spec.time)), ("StarLocked", "true".into())]);
+            push(ev::settling(arcsec, held, sr.spec.time));
             if sr.in_range_since.is_some() && held >= sr.spec.time {
                 done = Some((0, None, sr.frames, sr.dropped));
             } else if elapsed >= sr.spec.timeout {
@@ -758,13 +727,7 @@ impl Engine {
         }
         if let Some((status, err, total, dropped)) = done {
             st.settle = None;
-            let mut m = vec![("Status", status.to_string())];
-            if let Some(e) = err {
-                m.push(("Error", s(e)));
-            }
-            m.push(("TotalFrames", total.to_string()));
-            m.push(("DroppedFrames", dropped.to_string()));
-            push("SettleDone", m);
+            push(ev::settle_done(status, err, total, dropped));
         }
     }
 }
