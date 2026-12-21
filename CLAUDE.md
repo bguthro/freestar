@@ -36,7 +36,10 @@ This project is developed with the `superpowers` plugin. Invoke the skill before
 - New feature or behavior: `superpowers:brainstorming`, then a design doc in `docs/superpowers/specs/`, then `superpowers:writing-plans`
   into `docs/superpowers/plans/`. Name files `YYYY-MM-DD-<topic>[-design].md`.
 - Executing a plan: `superpowers:executing-plans` (inline) or `superpowers:subagent-driven-development`. **Do not spawn
-  subagents unless the owner asks.**
+  subagents unless the owner asks**, with one standing exception: reviews. The final whole-branch review that
+  `superpowers:executing-plans` calls for (and `superpowers:requesting-code-review`) may use a fresh-context reviewer subagent. A reviewer
+  only reads and reports: it edits no file, touches no unit, sends nothing to an outside service, and gets no private value (the
+  observing site, keys). Fixing what it finds is still the main session's work, under the rules here.
 - Code: `superpowers:test-driven-development` (write the test, watch it fail, then implement). Bugs: `superpowers:systematic-debugging`.
 - Before saying anything is done, fixed or passing: `superpowers:verification-before-completion`. Run the command and read the output.
 - Finishing: `superpowers:finishing-a-development-branch`. Review: `superpowers:requesting-code-review`.
