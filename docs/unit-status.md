@@ -5,11 +5,13 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-717-g06aeb79**, installed 2026-12-21 (previous 714; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-719-g7aaed98**, installed 2026-12-21 (previous 717; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
+
+What 719 adds to 717: `freestar-logship.service` posts the whole journal to the owner's VictoriaLogs (address in `/home/pi/freestar/logship.url` on p5, which an install keeps; the file was written by hand on the unit and is not in the repo). Seen: kernel and daemon lines of the new boot found in Grafana (`{app="freestar", unit="..."}`); it started before Wi-Fi was up, logged "Network is unreachable" and backed off, then shipped once the network came; pointed at a dead address on purpose it backed off 5, 10, 20 s while `test_connection` and the hand-over carried on, and the real address was restored.
 
 What 717 adds to 714: the view daemon answers `get_focuser_caps` with 207 under the hand-over, so stock never sees the request that aborted it (seen: four calls, the stock pid and uptime unchanged, no crash report); `freestar-keep-crashes.timer` copies each stock crash report to `/home/pi/freestar/crashes/` (seen on a made-up report: the manifest, the dump and the last 40 log lines, root only, from the next 30 s run; not yet seen on a real crash). The journal kept on p5 survived a second install: three boots are listed.
 
@@ -40,6 +42,7 @@ after each item's stack, also when canceled, and a stack's `View` event reports 
 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
+| 719 | 2026-12-21 | `freestar-logship.service` (journal to VictoriaLogs, soft failure) | booted indoors, confirmed; lines in Grafana; dead server tested: no effect on the scope |
 | 717 | 2026-12-21 | `get_focuser_caps` answered by viewd (207); stock crash reports kept on p5 | booted indoors, confirmed; stock survives the request; keeper copied a made-up report; journal lists 3 boots |
 | 714 | 2026-12-21 | persistent journal on p5; spelling sweep (no behavior change) | booted indoors, confirmed; `findmnt` shows the bind, the previous boot is listed across the install |
 | 709 | 2026-12-21 | Moon pointing recovery (sync on a star field after a failed disc search); center/centered spelling | booted indoors, confirmed, hand-over on, `test_connection` 0, wheel 1; the recovery NOT seen on the sky |
