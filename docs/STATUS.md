@@ -1,6 +1,6 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-20.** It is kept current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-21.** It is kept current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
 
 ## What Freestar is
 
@@ -43,6 +43,14 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | 4z switch-over | built and proven: the front answers the camera methods from the stack and view daemons while stock runs without the camera; the app has run it, and a reboot and a daemon crash were survived ([`validation/handover-on-unit.md`](validation/handover-on-unit.md), [`validation/app-run.md`](validation/app-run.md)). Off by default (`/usr/lib/freestar/handover.sh on`) |
 
 Phases 4b to 4i reach a user only with the hand-over (4z) on.
+
+## Events
+
+Every event our daemons send is built by one named function in `daemons/events` and checked on the host against the spec's schemas; a registry
+there places each of the spec's 111 events (ours, stock's relayed, not applicable, or still to build), and tests fail if the spec has an event
+with no row or a daemon builds one by hand. The `to-build` events are in [`research/deferred.md`](research/deferred.md). Design:
+[`superpowers/specs/2026-12-21-event-system-design.md`](superpowers/specs/2026-12-21-event-system-design.md); seen on the unit:
+[`validation/event-system-on-unit.md`](validation/event-system-on-unit.md).
 
 ## Releases
 

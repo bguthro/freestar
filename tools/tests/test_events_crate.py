@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The event crate (daemons/events): its registry covers the vendored spec, its samples match the spec's schemas, and no daemon builds
 an event outside it. See docs/superpowers/specs/2026-12-21-event-system-design.md.
-
-PENDING lists the daemons whose emitters have not moved to the crate yet; each daemon's move removes its name, and the list ends empty."""
+"""
 import json
 import re
 import shutil
@@ -18,7 +17,6 @@ REPO = Path(__file__).resolve().parent.parent.parent
 CRATE = REPO / "daemons" / "events"
 SPEC = CRATE / "spec"
 STATUSES = {"ours", "stock", "not-applicable", "to-build"}
-PENDING = []
 
 
 def catalog_events():
@@ -104,15 +102,13 @@ def literal_hits():
     return hits
 
 
-def test_pending_daemons_are_the_only_ones_with_literals():
-    hits = literal_hits()
-    assert {d: f for d, f in hits.items() if d not in PENDING} == {}, "a daemon that has moved builds an event by hand"
-    assert [d for d in PENDING if d not in hits] == [], "a daemon in PENDING has no literals left: take it out of PENDING"
+def test_no_event_literal_outside_the_crate():
+    assert literal_hits() == {}, "a daemon builds an event by hand: add a constructor to daemons/events and use it"
 
 
 def test_ours_rows_have_constructors():
     built = {area_of(s["fn"], s["event"]["Event"]) for s in samples()}
     ex = exceptions().get("no_constructor", {})
     for key, row in registry().items():
-        if row["status"] == "ours" and row["owner"] not in PENDING and key not in ex:
+        if row["status"] == "ours" and key not in ex:
             assert key in built, f"{key} is ours ({row['owner']}) but no constructor builds it"
