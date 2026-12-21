@@ -1,15 +1,17 @@
 # The maintainer's unit
 
 What is installed on the maintainer's own S50 and what is still to be checked there. This is one scope's state, not the project's: the
-project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-20.**
+project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-21.**
 
 ## What is installed
 
-**Release 0.3.1-701-g601daed**, installed 2026-12-20 (previous 693; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-704-g8155cf5**, installed 2026-12-21 (previous 701; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
+
+What 704 adds to 701: a target name with punctuation ("Barnard's Galaxy", "Heart (IC 1805)") is a valid target and its FITS cards stay 80 columns (host-tested; not yet seen with a stack on the sky). Nothing else changed in code (docs only).
 
 What 701 adds to 693: the app's Moon button (no coordinates) makes the front compute the Moon from the clock and the guider's site, slew there and centre the disc (a 1 ms frame, `find_disc` in the stack daemon, a search in two rings, a map measured by two test moves); `save_frame` works in a Moon view. Host-tested on a simulated sky only. **Not seen on the sky:** after the reboot the mount's pointing was out by more than 4 degrees and the sky had hazed, so the disc was never found (`validation/night-2026-12-20.md`, last section). Open check: run the app's compass calibration, press Moon, and read the journal.
 
@@ -32,6 +34,7 @@ after each item's stack, also when cancelled, and a stack's `View` event reports
 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
+| 704 | 2026-12-21 | target names with punctuation; FITS cards quoted and kept to 80 columns | booted indoors, hand-over on, `test_connection` 0, wheel 1; a stack with such a name not yet run on the sky |
 | 701 | 2026-12-20 | the Moon button computes the Moon and centres its disc; `save_frame` in a Moon view; the gate's spread 1.3 | the Moon button NOT seen on the sky (mount out of place after the reboot, haze); the 1.3 gate is host-tested |
 | 693 | 2026-12-20 | frame quality gate; sub-frames saved by the stack flags; an idle stop sends `View none` | the gate dropped defocused frames (+200 steps: 2 dropped, +500: 4) and the save flags decided what was kept; an idle stop through the front sent `View cancel none` (2026-12-20) |
 | 680 | 2026-12-20 | a target name may have a space | a stack for "NGC 7000" saved `Stacked_11_NGC 7000_...fit`, `.jpg` and thumbnail (2026-12-20) |
