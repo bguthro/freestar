@@ -157,6 +157,10 @@ ssh pi@seestar.local sudo reboot
   (or you arm one boot with `touch /home/pi/freestar/boot-freestar` first).
   `--no-reboot` leaves the unit up, for work on the new release's layer first.
   The OTA route through ZWO's updater is not built yet.
+- **The journal survives an install.** An install resets the root's writable layer, where journald writes by default, so `freestar-journal.service`
+  (`persist-journal.sh`) binds `/home/pi/freestar/journal` (p5) over `/var/log/journal` early in each boot, after copying across what journald had
+  already written without overwriting anything on p5; `journald.conf.d/freestar.conf` caps it at 48 MB and keeps 100 MB of p5 free.
+  `journalctl --list-boots` then lists the boots before an install (added 2026-12-21; lost logs were found when a stock crash could not be read).
 - **Releases cannot be stacked:** `freestar install` refuses while the
   current release is unconfirmed (it would drop the last confirmed one).
 

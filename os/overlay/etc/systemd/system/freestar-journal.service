@@ -1,0 +1,15 @@
+[Unit]
+Description=Freestar: keep the journal on p5 so an install does not lose it
+# It is a boot-time step and nothing in the journal is lost by running it late: journald holds the early lines in memory and in its root file.
+DefaultDependencies=no
+Requires=home-pi.mount
+After=home-pi.mount systemd-journald.service
+Before=systemd-journal-flush.service sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/freestar/persist-journal.sh
+
+[Install]
+WantedBy=sysinit.target
