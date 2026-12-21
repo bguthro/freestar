@@ -299,7 +299,7 @@ fn local_clock() -> (u64, f64) {
 }
 
 /// The site, latitude and longitude east, from the guider's file. Read when asked and never kept or logged.
-fn guider_site() -> Option<(f64, f64)> {
+pub(crate) fn guider_site() -> Option<(f64, f64)> {
     let text = std::fs::read_to_string(GUIDER_FILE).ok()?;
     let v: Value = serde_json::from_str(&text).ok()?;
     Some((v["site"]["lat"].as_f64()?, v["site"]["lon"].as_f64()?))

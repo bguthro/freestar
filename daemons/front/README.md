@@ -143,5 +143,12 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   wheel after each stack, runs a star auto-focus before each stack when the plan asks (`plan_target_af`), and parks at the end if the plan asks. Not kept across a restart of the front.
 - **Opening steps of a stack** (`src/initialise.rs`): the wheel, dark and focus steps stock runs before a capture, and stock's first
   `ContinuousExposure` and `View` events.
-- **Moon goto**: a `solar_sys` view start slews twice with stock's events and no solve; the picture is `freestar-viewd`'s.
+- **Moon goto**: a `solar_sys` view start slews with stock's events and no solve; the picture is `freestar-viewd`'s. The app's Moon button sends no
+  coordinates: the front computes the Moon's place from the clock and the guider's site (`freestar_sun::moon`, parallax included), slews there, then
+  centres the disc (`moon.rs`, `Goto::centre_moon`): a 1 ms frame from viewd and the stack daemon's `find_disc` say where the lit part is; when it is
+  not in the picture the mount looks around the computed place (two rings of eight, 0.6 and 1.2 degrees); two 0.1 degree test moves (along RA, then
+  Dec) measure how the picture shifts, which gives the map from mount moves to picture shifts whatever the mode, roll or handedness; it moves by the
+  offset and looks again, up to six times, to within 0.05 degree. If the disc is not found anywhere the mount goes back to the computed place and the goto
+  still completes (the app can nudge). A start that carries coordinates is slewed to and not centred, and the second slew of stock's sequence is
+  then the same slew again; for a computed one the second pass keeps the centred place. Without a site in the guider's file the button is left to viewd.
 - **Session recorder** (debug only): `handover.sh record on` writes the decrypted session, bodies included, to a private file on the unit while its flag exists. Nothing else logs a body.

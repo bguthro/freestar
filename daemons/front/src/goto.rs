@@ -3,6 +3,7 @@
 //! correct. Stock's events (`docs/validation/goto-stock.md`); the ends it was not seen to send are ours in its shape.
 use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
 use crate::events::Hub;
+use crate::moon::{self, Seen};
 use crate::mount::{Mount, Slew, IDLE_LIMIT};
 use crate::sun::{near_sun, separation};
 use serde_json::{json, Value};
@@ -10,6 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Where the mount pointed (RA hours, Dec) when the Moon's disc was seen, and what was seen.
+type Sighting = ((f64, f64), Seen);
 
 /// Within this of the target, in degrees, the goto is done (the picture is about 0.7 by 1.3 degrees).
 const CENTRED_DEG: f64 = 0.1;
@@ -114,6 +118,8 @@ struct Goto {
     /// A whole-sky solve is made once per goto, for a mount that does not know where it points.
     wide_tried: bool,
     body: Body,
+    /// The target was computed here (a Moon start without coordinates), so the disc is looked for and centred after the slew.
+    centre: bool,
     /// A caller that runs the goto as a step of its own (a plan) can end it too.
     outside: Box<dyn Fn() -> bool + Send>,
 }
@@ -190,6 +196,130 @@ impl Goto {
         solved["result"]["ra"].as_f64().zip(solved["result"]["dec"].as_f64())
     }
 
+    /// Sends the mount to (RA hours, Dec) and waits for it to get there: the end it makes of the goto if it cannot.
+    fn slew_to(&self, ra: f64, dec: f64) -> Result<(), End> {
+        // the mount ignores a slew while it clears backlash after a stop
+        if self.mount.wait_idle(IDLE_LIMIT, &|| self.cancelled()) == Slew::Cancelled {
+            return Err(End::Cancelled);
+        }
+        {
+            // a stop or a park takes this lock too, so no slew is sent after one
+            let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
+            if self.cancelled() {
+                return Err(End::Cancelled);
+            }
+            // every slew, the corrections too: the Sun moves, and a goto can take minutes
+            if near_sun(ra, dec, unix_now()) {
+                return Err(End::Failed(207, "too close to the sun"));
+            }
+            if let Err(code) = self.mount.goto(ra, dec) {
+                return Err(End::Failed(code, "fail to operate"));
+            }
+        }
+        match self.mount.wait_idle(self.mount.1, &|| self.cancelled()) {
+            Slew::Done => Ok(()),
+            Slew::Cancelled => {
+                // a park or abort from the app has the mount (and counts as a cancel); a stop of the view does not move it
+                if self.hub.goto_cancels.load(Ordering::SeqCst) == self.cancels {
+                    self.mount.abort();
+                }
+                Err(End::Cancelled)
+            }
+            Slew::TooLong => {
+                self.mount.abort();
+                Err(End::Failed(207, "fail to operate"))
+            }
+        }
+    }
+
+    /// What a short frame shows: the Moon's disc, nothing, or no answer.
+    fn look(&self) -> Option<Option<Seen>> {
+        call(&self.view, "save_frame", &json!({"exposure_ms": moon::FRAME_MS}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+        let found = call(&self.stack, "find_disc", &json!({}), CALL_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+        Some(Seen::from_reply(&found["result"]))
+    }
+
+    /// Looks around the computed place, nearest rings first, for the disc; the mount is left where it was seen, or back at the computed place.
+    fn search(&self, home: (f64, f64)) -> Result<Option<Sighting>, End> {
+        for radius in moon::RINGS_DEG {
+            for (along_ra, along_dec) in moon::ring(radius) {
+                let at = moon::moved(home, along_ra, along_dec);
+                self.slew_to(at.0, at.1)?;
+                if let Some(Some(seen)) = self.look() {
+                    return Ok(Some((at, seen)));
+                }
+            }
+        }
+        self.slew_to(home.0, home.1)?;
+        Ok(None)
+    }
+
+    /// Two small moves of the mount, and how the disc shifted in the picture for each: the map from the mount's moves to the picture.
+    /// The mount ends where the first look was taken from.
+    fn calibrate(&self, at: (f64, f64), base: Seen) -> Result<Option<moon::Map>, End> {
+        let mut shifted = [base; 2];
+        for (i, (along_ra, along_dec)) in [(moon::PROBE_DEG, 0.0), (0.0, moon::PROBE_DEG)].into_iter().enumerate() {
+            let to = moon::moved(at, along_ra, along_dec);
+            self.slew_to(to.0, to.1)?;
+            match self.look() {
+                Some(Some(seen)) => shifted[i] = seen,
+                _ => {
+                    self.slew_to(at.0, at.1)?;
+                    return Ok(None);
+                }
+            }
+        }
+        self.slew_to(at.0, at.1)?;
+        Ok(moon::Map::from_probes(base, shifted[0], shifted[1], moon::PROBE_DEG))
+    }
+
+    /// Puts the Moon's disc in the middle of the picture, from the computed place. Where it cannot, the mount is left at a place the disc was
+    /// seen from, or at the computed one when it was not seen anywhere: the goto still completes and the app can nudge with its arrows.
+    fn centre_moon(&self) -> Result<(), End> {
+        let home = self.target;
+        let mut at = home;
+        let mut seen = match self.look() {
+            Some(Some(seen)) => seen,
+            Some(None) => match self.search(home)? {
+                Some((found_at, seen)) => {
+                    at = found_at;
+                    seen
+                }
+                None => {
+                    eprintln!("freestar-front: the Moon's disc was not found around the computed place");
+                    return Ok(());
+                }
+            },
+            None => return Ok(()),
+        };
+        let (mut map, mut before) = (None, f64::MAX);
+        for _ in 0..moon::PASSES {
+            if map.is_none() {
+                map = self.calibrate(at, seen)?;
+            }
+            let Some(m) = &map else { break };
+            let (along_ra, along_dec) = m.mount_move(seen.shift());
+            let miss = along_ra.hypot(along_dec);
+            if miss <= moon::CENTRED_DEG && !seen.touches_edge {
+                return Ok(());
+            }
+            // a move that did not bring it closer: the map was measured on a disc cut by the edge, so it is measured again from here
+            if miss > before * 0.7 {
+                map = None;
+                before = f64::MAX;
+                continue;
+            }
+            before = miss;
+            at = moon::moved(at, along_ra, along_dec);
+            self.slew_to(at.0, at.1)?;
+            match self.look() {
+                Some(Some(next)) => seen = next,
+                _ => break,
+            }
+        }
+        Ok(())
+    }
+
     fn run(&mut self) -> End {
         if !self.start_view() {
             return End::Failed(207, "no view");
@@ -206,40 +336,19 @@ impl Goto {
             let mut page = page("working");
             page["count"] = json!(self.count);
             self.event(page);
-            // the mount ignores a slew while it clears backlash after a stop
-            if self.mount.wait_idle(IDLE_LIMIT, &|| self.cancelled()) == Slew::Cancelled {
-                return End::Cancelled;
-            }
-            {
-                // a stop or a park takes this lock too, so no slew is sent after one
-                let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
-                if self.cancelled() {
-                    return End::Cancelled;
-                }
-                // every slew, the corrections too: the Sun moves, and a goto can take minutes
-                if near_sun(ra, dec, unix_now()) {
-                    return End::Failed(207, "too close to the sun");
-                }
-                if let Err(code) = self.mount.goto(ra, dec) {
-                    return End::Failed(code, "fail to operate");
-                }
-            }
-            match self.mount.wait_idle(self.mount.1, &|| self.cancelled()) {
-                Slew::Done => {}
-                Slew::Cancelled => {
-                    // a park or abort from the app has the mount (and counts as a cancel); a stop of the view does not move it
-                    if self.hub.goto_cancels.load(Ordering::SeqCst) == self.cancels {
-                        self.mount.abort();
-                    }
-                    return End::Cancelled;
-                }
-                Slew::TooLong => {
-                    self.mount.abort();
-                    return End::Failed(207, "fail to operate");
+            // the second pass of a centred Moon goto stays where the disc was put
+            if !(self.centre && self.count == 2) {
+                if let Err(end) = self.slew_to(ra, dec) {
+                    return end;
                 }
             }
             self.event(json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": self.lapse(), "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]}));
             if self.body == Body::Moon {
+                if self.centre && self.count == 1 {
+                    if let Err(end) = self.centre_moon() {
+                        return end;
+                    }
+                }
                 // a Moon frame has no stars to solve: stock's solve fails once, it goes again, and the second pass ends the goto
                 self.solving("start", None);
                 if self.count == 1 {
@@ -360,8 +469,24 @@ fn release(hub: &Hub) {
 
 /// A view start with a target: answered at once, as stock does, and run on a thread of its own. `None` for any other request.
 pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>) -> Option<Vec<String>> {
-    let target = target(request)?;
-    let Some(body) = body(&request["params"]) else { return answer(request, json!({"code": 207, "error": "fail to operate"})) };
+    begin_with(request, view, stack, mount, hub, &crate::plan::guider_site, unix_now())
+}
+
+/// `begin` with the site and the time given. The app's Moon button sends no coordinates: the Moon's place is computed here, from `site`
+/// (latitude, longitude east) and `now`, and the disc is centred after the slew. Without a site that button is left to the view daemon.
+pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>, site: &dyn Fn() -> Option<(f64, f64)>, now: f64) -> Option<Vec<String>> {
+    let mut params = request["params"].clone();
+    let (target, centre) = match target(request) {
+        Some(target) => (target, false),
+        None if request["method"] == "iscope_start_view" && body(&params) == Some(Body::Moon) => {
+            let (lat, lon) = site()?;
+            let (ra, dec) = freestar_sun::moon::topocentric(now, lat, lon);
+            params["target_ra_dec"] = json!([ra, dec]);
+            ((ra, dec), true)
+        }
+        None => return None,
+    };
+    let Some(body) = body(&params) else { return answer(request, json!({"code": 207, "error": "fail to operate"})) };
     // taken before anything else: a stop or a park from here on cancels
     let (stops, cancels) = (hub.stops(), hub.goto_cancels.load(Ordering::SeqCst));
     if let Err(code) = claim(target, stack, hub) {
@@ -373,7 +498,7 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         mount,
         hub: hub.clone(),
         target,
-        params: request["params"].clone(),
+        params,
         stops,
         cancels,
         began: Instant::now(),
@@ -381,6 +506,7 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
         synced_deg: 0.0,
         wide_tried: false,
         body,
+        centre,
         outside: Box::new(|| false),
     };
     let work = move || {
@@ -434,6 +560,7 @@ pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &
         synced_deg: 0.0,
         wide_tried: false,
         body: body(params).unwrap_or(Body::Star),
+        centre: false,
         outside,
     };
     let end = goto.run();
@@ -495,3 +622,6 @@ pub(crate) fn stop(request: &Value, mount: Mount, hub: &Hub) -> Option<Vec<Strin
 #[cfg(test)]
 #[path = "goto_tests.rs"]
 pub(crate) mod tests;
+#[cfg(test)]
+#[path = "moon_goto_tests.rs"]
+mod moon_tests;
