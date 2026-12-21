@@ -22,18 +22,51 @@ struct Sky {
     gotos: Arc<Mutex<Vec<(f64, f64)>>>,
     /// After this many slews the app presses stop.
     stop_after: Option<(usize, Arc<Hub>)>,
+    /// How far the sky is from where the mount thinks it points (RA hours, Dec degrees): the true pointing is `pos` plus this.
+    err: Arc<Mutex<(f64, f64)>>,
+    /// Whether a solve finds stars (a clear sky away from the Moon) and, if so, whether the app presses stop in the middle of it.
+    stars: bool,
+    stop_in_solve: bool,
+    hub: Option<Arc<Hub>>,
+    solves: Arc<Mutex<Vec<Value>>>,
+    syncs: Arc<Mutex<Vec<(f64, f64)>>>,
 }
 
 impl Sky {
     /// The Moon `off` degrees (along RA, of Dec) from where the almanac puts it for `now`.
     fn new(now: f64, off: (f64, f64), roll_deg: f64, mirror: bool) -> Sky {
         let home = moon::moved(freestar_sun::moon::topocentric(now, SITE.0, SITE.1), off.0, off.1);
-        Sky { pos: Arc::new(Mutex::new((0.0, 0.0))), moon: home, roll_deg, mirror, gotos: Arc::default(), stop_after: None }
+        Sky {
+            pos: Arc::new(Mutex::new((0.0, 0.0))),
+            moon: home,
+            roll_deg,
+            mirror,
+            gotos: Arc::default(),
+            stop_after: None,
+            err: Arc::default(),
+            stars: false,
+            stop_in_solve: false,
+            hub: None,
+            solves: Arc::default(),
+            syncs: Arc::default(),
+        }
+    }
+
+    /// The mount's idea of where it points is `ra_hours` and `dec` off the sky, and a solve finds stars.
+    fn out_by(self, ra_hours: f64, dec: f64) -> Sky {
+        *self.err.lock().unwrap() = (ra_hours, dec);
+        Sky { stars: true, ..self }
+    }
+
+    /// Where the camera really points.
+    fn truth(&self) -> (f64, f64) {
+        let (pos, err) = (*self.pos.lock().unwrap(), *self.err.lock().unwrap());
+        ((pos.0 + err.0).rem_euclid(24.0), pos.1 + err.1)
     }
 
     /// The disc as `find_disc` would report it from where the mount points.
     fn disc(&self) -> Value {
-        let (ra, dec) = *self.pos.lock().unwrap();
+        let (ra, dec) = self.truth();
         let (a, d) = ((self.moon.0 - ra) * 15.0 * dec.to_radians().cos(), self.moon.1 - dec);
         let (s, c) = (self.roll_deg.to_radians().sin() * 1500.0, self.roll_deg.to_radians().cos() * 1500.0);
         let (x, y) = (c * a - s * d, s * a + c * d);
@@ -47,11 +80,11 @@ impl Sky {
 
     /// How far (degrees) the Moon is from the middle of the picture.
     fn miss(&self) -> f64 {
-        let (ra, dec) = *self.pos.lock().unwrap();
+        let (ra, dec) = self.truth();
         (((self.moon.0 - ra) * 15.0 * dec.to_radians().cos()).powi(2) + (self.moon.1 - dec).powi(2)).sqrt()
     }
 
-    fn daemon(&self, name: &str, reply: impl Fn(&str) -> Value + Send + 'static) -> PathBuf {
+    fn daemon(&self, name: &str, reply: impl Fn(&str, &Value) -> Value + Send + 'static) -> PathBuf {
         let sock = std::env::temp_dir().join(format!("fs-moon-{name}-{}.sock", std::process::id()));
         let _ = std::fs::remove_file(&sock);
         let listener = UnixListener::bind(&sock).unwrap();
@@ -60,21 +93,33 @@ impl Sky {
                 let mut line = String::new();
                 BufReader::new(&c).read_line(&mut line).unwrap();
                 let q: Value = serde_json::from_str(&line).unwrap();
-                writeln!(&c, "{}", reply(q["method"].as_str().unwrap())).unwrap();
+                writeln!(&c, "{}", reply(q["method"].as_str().unwrap(), &q["params"])).unwrap();
             }
         });
         sock
     }
 
     fn view(&self, name: &str) -> PathBuf {
-        self.daemon(&format!("{name}-v"), |m| if m == "save_frame" { json!({"code": 0, "result": {"exposure_ms": 1}}) } else { json!({"code": 0, "result": 0, "events": []}) })
+        self.daemon(&format!("{name}-v"), |m, _| if m == "save_frame" { json!({"code": 0, "result": {"exposure_ms": 1}}) } else { json!({"code": 0, "result": 0, "events": []}) })
     }
 
     fn stack(&self, name: &str) -> PathBuf {
         let sky = self.clone();
-        self.daemon(&format!("{name}-s"), move |m| match m {
+        self.daemon(&format!("{name}-s"), move |m, params| match m {
             "get_stack_state" => json!({"code": 0, "result": {"stacking": false}}),
             "find_disc" => json!({"code": 0, "result": sky.disc()}),
+            "solve_frame" => {
+                sky.solves.lock().unwrap().push(params.clone());
+                if let Some(hub) = sky.hub.as_ref().filter(|_| sky.stop_in_solve) {
+                    hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
+                }
+                if sky.stars {
+                    let (ra, dec) = sky.truth();
+                    json!({"code": 0, "result": {"ra": ra, "dec": dec}})
+                } else {
+                    json!({"code": 251, "error": "solve failed"})
+                }
+            }
             _ => json!({"code": 0, "result": 0, "events": []}),
         })
     }
@@ -99,6 +144,15 @@ impl Sky {
                                 hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
                             }
                         }
+                        json!(0)
+                    }
+                    "scope_sync" => {
+                        let to = (q["params"]["ra"].as_f64().unwrap(), q["params"]["dec"].as_f64().unwrap());
+                        // the mount now believes it points at `to`; the sky did not move
+                        let truth = sky.truth();
+                        *sky.err.lock().unwrap() = (truth.0 - to.0, truth.1 - to.1);
+                        *sky.pos.lock().unwrap() = to;
+                        sky.syncs.lock().unwrap().push(to);
                         json!(0)
                     }
                     "scope_is_moving" => json!("none"),
@@ -139,6 +193,7 @@ fn press(name: &str, now: f64, mut sky: Sky, stop_after: Option<usize>, site: Op
     let weak: std::sync::Weak<Lines> = Arc::downgrade(&lines);
     hub.add(weak);
     sky.stop_after = stop_after.map(|n| (n, hub.clone()));
+    sky.hub = Some(hub.clone());
     let (view, stack, mount) = (sky.view(name), sky.stack(name), sky.mount());
     let answer = begin_with(&moon_button(), &view, &stack, mount, &hub, &|| site, now);
     let t = Instant::now();
@@ -177,7 +232,9 @@ fn a_moon_nowhere_near_ends_where_it_was_computed_and_the_goto_still_completes()
     let (run, _) = press("nowhere", now, Sky::new(now, (6.0, 0.0), 0.0, false), None, Some(SITE));
     let (last, home) = (*run.sky.gotos.lock().unwrap().last().unwrap(), freestar_sun::moon::topocentric(now, SITE.0, SITE.1));
     assert!((last.0 - home.0).abs() < 1e-9 && (last.1 - home.1).abs() < 1e-9, "it comes back to the computed place: {last:?}");
-    assert_eq!(run.sky.gotos.lock().unwrap().len(), 1 + 16 + 1, "the slew, two rings of eight, and the way home");
+    assert_eq!(run.sky.gotos.lock().unwrap().len(), 1 + 16 + 1 + 1 + 1, "the slew, two rings of eight, the way home, the star field and the way home again");
+    assert_eq!(run.sky.solves.lock().unwrap().len(), 1, "one solve, which found no stars");
+    assert!(run.sky.syncs.lock().unwrap().is_empty(), "the mount is not synced to nothing");
     assert_eq!(run.end()["state"], "complete");
 }
 
@@ -196,4 +253,57 @@ fn without_a_site_the_moon_button_is_not_ours() {
     let (run, answer) = press("nosite", now, Sky::new(now, (0.0, 0.0), 0.0, false), None, None);
     assert!(answer.is_none(), "left to the view daemon, as before");
     assert!(run.sky.gotos.lock().unwrap().is_empty());
+}
+
+/// The index of the slew to the star field in a goto whose first search fails: the slew, two rings of eight, the way home, then the field.
+const FIELD_SLEW: usize = 1 + 16 + 1 + 1;
+
+#[test]
+fn a_mount_that_is_out_is_synced_on_a_star_field_and_then_the_disc_is_found_and_centred() {
+    let now = a_safe_time();
+    // seven and a half degrees out in RA: far past the rings
+    let (run, _) = press("recover", now, Sky::new(now, (0.4, -0.3), 30.0, false).out_by(0.5, 0.0), None, Some(SITE));
+    assert_eq!(run.sky.syncs.lock().unwrap().len(), 1, "synced once");
+    let solves = run.sky.solves.lock().unwrap();
+    assert_eq!(solves.len(), 1);
+    assert_eq!(solves[0]["wide"], true, "the whole sky, as a star goto's recovery does");
+    let hint = (solves[0]["ra"].as_f64().unwrap(), solves[0]["dec"].as_f64().unwrap());
+    let moon = freestar_sun::moon::topocentric(now, SITE.0, SITE.1);
+    assert!(freestar_sun::separation((hint.0 * 15.0, hint.1), (moon.0 * 15.0, moon.1)) >= moon::KEEP_FROM_MOON_DEG, "the star field is away from the Moon: {hint:?}");
+    assert!(run.sky.miss() <= 0.06, "the Moon is {} degrees from the middle", run.sky.miss());
+    assert_eq!(run.end()["state"], "complete");
+}
+
+#[test]
+fn a_stop_on_the_way_to_the_star_field_sends_nothing_more() {
+    let now = a_safe_time();
+    let (run, _) = press("recover-stop-slew", now, Sky::new(now, (0.4, -0.3), 30.0, false).out_by(0.5, 0.0), Some(FIELD_SLEW), Some(SITE));
+    assert_eq!(run.sky.gotos.lock().unwrap().len(), FIELD_SLEW);
+    assert!(run.sky.solves.lock().unwrap().is_empty() && run.sky.syncs.lock().unwrap().is_empty());
+    assert_eq!(run.end()["state"], "cancel");
+    assert!(!run.hub.goto_running.load(Ordering::SeqCst) && !run.hub.initialising.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_stop_during_the_star_solve_is_not_followed_by_a_sync_or_a_slew() {
+    let now = a_safe_time();
+    let mut sky = Sky::new(now, (0.4, -0.3), 30.0, false).out_by(0.5, 0.0);
+    sky.stop_in_solve = true;
+    let (run, _) = press("recover-stop-solve", now, sky, None, Some(SITE));
+    assert_eq!(run.sky.gotos.lock().unwrap().len(), FIELD_SLEW, "no slew after the stop");
+    assert!(run.sky.syncs.lock().unwrap().is_empty(), "no sync after the stop");
+    assert_eq!(run.end()["state"], "cancel");
+}
+
+#[test]
+fn the_recovery_runs_once_and_a_disc_that_is_still_not_there_ends_at_the_computed_place() {
+    let now = a_safe_time();
+    // the Moon is 20 degrees from where it is computed even once the mount is right: the finder, not the mount, is at fault
+    let (run, _) = press("recover-once", now, Sky::new(now, (20.0, 0.0), 0.0, false).out_by(0.5, 0.0), None, Some(SITE));
+    assert_eq!(run.sky.syncs.lock().unwrap().len(), 1);
+    assert_eq!(run.sky.solves.lock().unwrap().len(), 1, "one recovery");
+    let (last, home) = (*run.sky.gotos.lock().unwrap().last().unwrap(), freestar_sun::moon::topocentric(now, SITE.0, SITE.1));
+    assert!((last.0 - home.0).abs() < 1e-9 && (last.1 - home.1).abs() < 1e-9, "it ends at the computed place: {last:?}");
+    assert_eq!(run.sky.gotos.lock().unwrap().len(), FIELD_SLEW + 1 + 16 + 1, "the field, the way back, a second search and home");
+    assert_eq!(run.end()["state"], "complete");
 }

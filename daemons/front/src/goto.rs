@@ -118,8 +118,9 @@ struct Goto {
     /// A whole-sky solve is made once per goto, for a mount that does not know where it points.
     wide_tried: bool,
     body: Body,
-    /// The target was computed here (a Moon start without coordinates), so the disc is looked for and centred after the slew.
-    centre: bool,
+    /// The target was computed here (a Moon start without coordinates, from this site: latitude, longitude east), so the disc is looked for and
+    /// centred after the slew, and a mount that cannot find it is synced on a star field.
+    centre: Option<(f64, f64)>,
     /// A caller that runs the goto as a step of its own (a plan) can end it too.
     outside: Box<dyn Fn() -> bool + Send>,
 }
@@ -190,8 +191,13 @@ impl Goto {
 
     /// Where the mount points, from a frame taken now.
     fn measure(&self, wide: bool) -> Option<(f64, f64)> {
-        let frame = call(&self.view, "save_frame", &json!({"exposure_ms": SOLVE_EXPOSURE_MS}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
-        let ask = json!({"ra": self.target.0, "dec": self.target.1, "exposure_ms": frame["result"]["exposure_ms"], "wide": wide});
+        self.solve_at(self.target, SOLVE_EXPOSURE_MS, wide)
+    }
+
+    /// Where a frame of `exposure_ms` solves to, with `hint` (RA hours, Dec) as the guess.
+    fn solve_at(&self, hint: (f64, f64), exposure_ms: u64, wide: bool) -> Option<(f64, f64)> {
+        let frame = call(&self.view, "save_frame", &json!({"exposure_ms": exposure_ms}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+        let ask = json!({"ra": hint.0, "dec": hint.1, "exposure_ms": frame["result"]["exposure_ms"], "wide": wide});
         let solved = call(&self.stack, "solve_frame", &ask, SOLVE_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
         solved["result"]["ra"].as_f64().zip(solved["result"]["dec"].as_f64())
     }
@@ -273,6 +279,48 @@ impl Goto {
         Ok(moon::Map::from_probes(base, shifted[0], shifted[1], moon::PROBE_DEG))
     }
 
+    /// The Moon's disc was not found around the computed place `home`: the mount may be far from where it thinks it points. Sync it on a star field
+    /// away from the Moon, as a star goto's recovery does, and look again. Once per goto. Stars not found (cloud, haze), or a field too near the Sun to
+    /// go to: the mount is not synced and goes back to the computed place, so nothing is worse than before.
+    fn recover(&self, home: (f64, f64)) -> Result<Option<Sighting>, End> {
+        let Some((lat, lon)) = self.centre else { return Ok(None) };
+        let now = unix_now();
+        let field = moon::reference_field(freestar_sun::sidereal_hours(now, lon), lat, home);
+        eprintln!("freestar-front: the Moon's disc was not found around the computed place; the mount is synced on a star field first");
+        match self.slew_to(field.0, field.1) {
+            Err(End::Failed(207, "too close to the sun")) => return Ok(None),
+            other => other?,
+        }
+        let solved = self.solve_at(field, moon::REFERENCE_EXPOSURE_MS, true);
+        if self.cancelled() {
+            return Err(End::Cancelled);
+        }
+        let Some((ra, dec)) = solved else {
+            eprintln!("freestar-front: no stars were solved at the star field; the mount was not synced");
+            self.slew_to(home.0, home.1)?;
+            return Ok(None);
+        };
+        {
+            let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
+            if self.cancelled() {
+                return Err(End::Cancelled);
+            }
+            if let Err(code) = self.mount.sync(ra, dec) {
+                return Err(End::Failed(code, "fail to operate"));
+            }
+        }
+        self.slew_to(home.0, home.1)?;
+        let found = match self.look() {
+            Some(Some(seen)) => Some((home, seen)),
+            Some(None) => self.search(home)?,
+            None => None,
+        };
+        if found.is_none() {
+            eprintln!("freestar-front: the mount was synced and the Moon's disc was still not found: the disc finder is the suspect");
+        }
+        Ok(found)
+    }
+
     /// Puts the Moon's disc in the middle of the picture, from the computed place. Where it cannot, the mount is left at a place the disc was
     /// seen from, or at the computed one when it was not seen anywhere: the goto still completes and the app can nudge with its arrows.
     fn centre_moon(&self) -> Result<(), End> {
@@ -285,10 +333,13 @@ impl Goto {
                     at = found_at;
                     seen
                 }
-                None => {
-                    eprintln!("freestar-front: the Moon's disc was not found around the computed place");
-                    return Ok(());
-                }
+                None => match self.recover(home)? {
+                    Some((found_at, seen)) => {
+                        at = found_at;
+                        seen
+                    }
+                    None => return Ok(()),
+                },
             },
             None => return Ok(()),
         };
@@ -337,14 +388,14 @@ impl Goto {
             page["count"] = json!(self.count);
             self.event(page);
             // the second pass of a centred Moon goto stays where the disc was put
-            if !(self.centre && self.count == 2) {
+            if !(self.centre.is_some() && self.count == 2) {
                 if let Err(end) = self.slew_to(ra, dec) {
                     return end;
                 }
             }
             self.event(json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": self.lapse(), "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]}));
             if self.body == Body::Moon {
-                if self.centre && self.count == 1 {
+                if self.centre.is_some() && self.count == 1 {
                     if let Err(end) = self.centre_moon() {
                         return end;
                     }
@@ -477,12 +528,12 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
 pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>, site: &dyn Fn() -> Option<(f64, f64)>, now: f64) -> Option<Vec<String>> {
     let mut params = request["params"].clone();
     let (target, centre) = match target(request) {
-        Some(target) => (target, false),
+        Some(target) => (target, None),
         None if request["method"] == "iscope_start_view" && body(&params) == Some(Body::Moon) => {
             let (lat, lon) = site()?;
             let (ra, dec) = freestar_sun::moon::topocentric(now, lat, lon);
             params["target_ra_dec"] = json!([ra, dec]);
-            ((ra, dec), true)
+            ((ra, dec), Some((lat, lon)))
         }
         None => return None,
     };
@@ -560,7 +611,7 @@ pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &
         synced_deg: 0.0,
         wide_tried: false,
         body: body(params).unwrap_or(Body::Star),
-        centre: false,
+        centre: None,
         outside,
     };
     let end = goto.run();

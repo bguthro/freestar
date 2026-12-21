@@ -15,6 +15,13 @@ pub(crate) const PASSES: usize = 6;
 /// The search for a disc that is not in the frame: rings of eight places this far (degrees) from the computed one, nearest first.
 pub(crate) const RINGS_DEG: [f64; 2] = [0.6, 1.2];
 
+/// A recovery field is on the meridian this many degrees of Dec from the zenith's, the zenith first: a star field well above the horizon.
+pub(crate) const REFERENCE_DEG: f64 = 55.0;
+/// A recovery field is at least this far (degrees) from the Moon, whose glow hides the stars.
+pub(crate) const KEEP_FROM_MOON_DEG: f64 = 50.0;
+/// The exposure (ms) of the recovery frame: longer than a goto's 2 s, as the sky may still be bright.
+pub(crate) const REFERENCE_EXPOSURE_MS: u64 = 5000;
+
 /// What the stack daemon's `find_disc` saw: the disc's centroid and the picture's size, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Seen {
@@ -81,6 +88,21 @@ pub(crate) fn moved(from: (f64, f64), along_ra: f64, dec: f64) -> (f64, f64) {
     ((from.0 + along_ra / (15.0 * cos)).rem_euclid(24.0), (from.1 + dec).clamp(-90.0, 90.0))
 }
 
+/// A star field to sync the mount on when the Moon's disc cannot be found, for a sky at local sidereal time `lst` (hours) and latitude `lat`:
+/// the zenith, else a field on the meridian `REFERENCE_DEG` of Dec north or south of it (over the pole when that passes 90 degrees). The first
+/// at least `KEEP_FROM_MOON_DEG` from the Moon (RA hours, Dec); when none is, the farthest. Nothing here needs an altitude or an azimuth.
+pub(crate) fn reference_field(lst: f64, lat: f64, moon: (f64, f64)) -> (f64, f64) {
+    let over = |dec: f64| if dec.abs() <= 90.0 { (lst, dec) } else { ((lst + 12.0).rem_euclid(24.0), dec.signum() * (180.0 - dec.abs())) };
+    let candidates = [(lst, lat), over(lat + REFERENCE_DEG), over(lat - REFERENCE_DEG)];
+    let apart = |c: &(f64, f64)| freestar_sun::separation((c.0 * 15.0, c.1), (moon.0 * 15.0, moon.1));
+    candidates
+        .iter()
+        .find(|c| apart(c) >= KEEP_FROM_MOON_DEG)
+        .or_else(|| candidates.iter().max_by(|a, b| apart(a).total_cmp(&apart(b))))
+        .copied()
+        .unwrap_or((lst, lat))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,6 +141,21 @@ mod tests {
         let (ra, dec) = moved((6.0, 60.0), 0.3, 0.1);
         assert!((ra - 6.0 - 0.3 / (15.0 * 0.5)).abs() < 1e-6 && (dec - 60.1).abs() < 1e-9, "{ra} {dec}");
         assert!((moved((23.99, 0.0), 0.3, 0.0).0 - (23.99 + 0.02 - 24.0)).abs() < 1e-9, "wraps past 24 hours");
+    }
+
+    #[test]
+    fn the_reference_field_is_the_zenith_unless_the_moon_is_near_it_and_never_within_fifty_degrees_of_the_moon() {
+        let (lst, lat) = (5.0, 40.0);
+        // the Moon low in the east, 90 degrees from the zenith: the zenith will do
+        assert_eq!(reference_field(lst, lat, (11.0, 0.0)), (lst, lat));
+        // the Moon at the zenith, and near it (several places): another field on the meridian, 50 degrees or more from the Moon
+        for moon in [(lst, lat), (lst + 0.5, lat + 3.0), (lst - 1.0, lat - 10.0)] {
+            let field = reference_field(lst, lat, moon);
+            assert_ne!(field, (lst, lat), "{moon:?}");
+            let ra_off = (field.0 - lst).rem_euclid(12.0);
+            assert!(!(1e-9..=12.0 - 1e-9).contains(&ra_off) && field.1.abs() <= 90.0, "on the meridian, either side of the pole: {field:?}");
+            assert!(freestar_sun::separation((field.0 * 15.0, field.1), (moon.0 * 15.0, moon.1)) >= KEEP_FROM_MOON_DEG, "{field:?} {moon:?}");
+        }
     }
 
     #[test]

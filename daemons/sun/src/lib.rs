@@ -35,6 +35,12 @@ pub fn altitude(unix_secs: f64, lat_deg: f64, lon_deg: f64) -> f64 {
     (lat.sin() * dec.sin() + lat.cos() * dec.cos() * ha.cos()).clamp(-1.0, 1.0).asin().to_degrees()
 }
 
+/// The local mean sidereal time in hours (0 to 24) at a longitude east: the right ascension that is on the meridian.
+pub fn sidereal_hours(unix_secs: f64, lon_deg: f64) -> f64 {
+    let gmst = 280.460_618_37 + 360.985_647_366_29 * (unix_secs / 86_400.0 + 2_440_587.5 - 2_451_545.0);
+    ((gmst + lon_deg) / 15.0).rem_euclid(24.0)
+}
+
 /// Whether a target (RA in hours, as the app and the mount give it) is too close to the Sun to slew to.
 pub fn near_sun(ra_hours: f64, dec: f64, unix_secs: f64) -> bool {
     separation((ra_hours * 15.0, dec), position(unix_secs)) < KEEP_AWAY
@@ -51,6 +57,15 @@ mod tests {
         assert!(altitude(1_774_017_960.0, 0.0, 140.0) < -87.0);
         // June solstice 08:24 UTC at the Greenwich meridian on the equator: hour angle about -54 degrees, declination 23.4
         assert!((altitude(1_782_030_240.0, 0.0, 0.0) - 32.6).abs() < 1.5);
+    }
+
+    #[test]
+    fn the_sidereal_time_puts_the_sun_on_the_meridian_at_local_noon() {
+        // March equinox 14:46 UTC, 40 degrees west: local noon, the Sun (RA about 0 h) is on the meridian
+        let h = sidereal_hours(1_774_017_960.0, -40.0);
+        assert!(!(0.1..=23.9).contains(&h), "{h}");
+        // twelve hours later the meridian holds RA 12 h
+        assert!((sidereal_hours(1_774_017_960.0 + 43_200.0, -40.0) - 12.0).abs() < 0.1);
     }
 
     #[test]

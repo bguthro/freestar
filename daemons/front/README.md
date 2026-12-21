@@ -148,7 +148,9 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   centres the disc (`moon.rs`, `Goto::centre_moon`): a 1 ms frame from viewd and the stack daemon's `find_disc` say where the lit part is; when it is
   not in the picture the mount looks around the computed place (two rings of eight, 0.6 and 1.2 degrees); two 0.1 degree test moves (along RA, then
   Dec) measure how the picture shifts, which gives the map from mount moves to picture shifts whatever the mode, roll or handedness; it moves by the
-  offset and looks again, up to six times, to within 0.05 degree. If the disc is not found anywhere the mount goes back to the computed place and the goto
-  still completes (the app can nudge). A start that carries coordinates is slewed to and not centred, and the second slew of stock's sequence is
+  offset and looks again, up to six times, to within 0.05 degree. If the disc is not found anywhere the mount is synced on a star field (once per goto): the zenith, else a field 55 degrees of Dec off it on the
+  meridian, at least 50 degrees from the Moon; a 5 s whole-sky solve of it, `scope_sync`, back to the computed place, and the search again (`Goto::recover`, `moon::reference_field`).
+  No stars solved (cloud, haze), or a field too near the Sun: no sync, and the mount goes back to the computed place. If the disc is still not found the mount ends at
+  the computed place and the goto still completes (the app can nudge); the journal says which of the three happened. A start that carries coordinates is slewed to and not centred, and the second slew of stock's sequence is
   then the same slew again; for a computed one the second pass keeps the centred place. Without a site in the guider's file the button is left to viewd.
 - **Session recorder** (debug only): `handover.sh record on` writes the decrypted session, bodies included, to a private file on the unit while its flag exists. Nothing else logs a body.

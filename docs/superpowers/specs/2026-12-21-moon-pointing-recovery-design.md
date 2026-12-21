@@ -1,6 +1,6 @@
 # The Moon button: find the sky when the disc is not where the mount says
 
-Date 2026-12-21. Written for the owner's review; nothing is built from it yet.
+Date 2026-12-21. Approved by the owner in chat the same day. Built the same day (host-tested; not yet on the unit).
 
 ## Why
 
@@ -29,7 +29,7 @@ cost 8 slews each), solving near the Moon (its glow hides the stars: 3 stars in 
 In `Goto::centre_moon`, when `search` returns nothing (today it logs and returns):
 
 1. **Pick a reference field** on the local meridian, away from the Moon and the Sun: the zenith (Dec = the site latitude, RA = local sidereal
-   time), else the same RA at Dec = latitude plus or minus 35 degrees (altitude 55). The first that is at least 50 degrees from the Moon.
+   time), else the same meridian 55 degrees of Dec north or south of it (altitude 35; over the pole when that passes 90 degrees, at RA + 12 h). The first that is at least 50 degrees from the Moon.
    The site comes from the same `site` closure the Moon's place used; no altitude or azimuth is needed or written anywhere.
 2. **Slew there** with `slew_to` (its Sun check applies; a refusal ends the recovery, not the goto).
 3. **Solve the whole sky** on a 2 s frame: `measure` with the reference as its hint and `wide: true`, as the star goto's recovery does. `measure`
@@ -49,7 +49,7 @@ so it does not overwrite a pose the owner set by hand with a guess.
   centres the disc within 0.06 degree. Fails today (ends at the computed place).
 - No stars (the solve fails): ends at the computed place after the reference slew and back, goto completes, no sync was sent.
 - Stop during the reference slew, and during the solve: no later slew or sync is sent, the goto cancels.
-- Reference field choice: a Moon at the zenith picks the field 35 degrees north or south, and never one within 50 degrees of the Moon.
+- Reference field choice: a Moon at the zenith picks the field 55 degrees north or south (35 degrees was within 50 degrees of a Moon at the zenith, found while writing the test), and never one within 50 degrees of the Moon.
 - Recovery runs once: a disc that is never there ends after exactly one recovery.
 
 ## Review focus
@@ -62,9 +62,8 @@ so it does not overwrite a pose the owner set by hand with a guess.
 
 ## Left to the builder
 
-Local sidereal time (the sun crate has a Julian day helper; use it or the one in `moon.rs`), the 50 degree and 35 degree constants, the journal wording,
-and whether the reference exposure should be 2 s or longer under a bright Moon (2 s gave 3 stars in haze, so start at 5 s and keep 2 s as the
-star goto's).
+Local sidereal time (the sun crate has a Julian day helper; use it or the one in `moon.rs`), the 50 degree and 55 degree constants, the journal wording,
+and whether the reference exposure should be 2 s or longer under a bright Moon (2 s gave 3 stars in haze, so it uses 5 s; the star goto keeps 2 s).
 
 ## Open on the sky
 
