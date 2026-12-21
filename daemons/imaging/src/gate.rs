@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The frame quality gate: judges a frame by how it compares with the frames accepted before it.
+
+use freestar_solver::extract::{median, Quality};
+
+/// Frames accepted without a judgement, so there is a history to judge by.
+pub const WARMUP: usize = 5;
+/// A frame with fewer stars than this share of the median is bad (cloud, dew, a washed-out sky).
+pub const MIN_STAR_SHARE: f64 = 0.5;
+/// A frame whose star width or elongation is over this many times the median is bad (wind, a tracking slip, focus drift).
+/// All three constants are a first guess, to be tuned on the sky.
+pub const MAX_SPREAD: f64 = 1.5;
+
+/// The qualities of the frames accepted so far (the gate never takes a rejected one in).
+#[derive(Default, Clone)]
+pub struct Gate {
+    history: Vec<Quality>,
+}
+
+impl Gate {
+    /// True to stack the frame (it joins the history), false to leave it out.
+    pub fn judge(&mut self, q: Quality) -> bool {
+        if self.history.len() >= WARMUP && !self.fits(q) {
+            return false;
+        }
+        self.history.push(q);
+        true
+    }
+
+    pub fn reset(&mut self) {
+        self.history.clear();
+    }
+
+    fn fits(&self, q: Quality) -> bool {
+        let med = |f: fn(&Quality) -> f64| median(&mut self.history.iter().map(f).collect::<Vec<_>>());
+        let (stars, width, elongation) = (med(|h| h.stars as f64), med(|h| h.width), med(|h| h.elongation));
+        // a median of 0 (no stars in the history) gives nothing to compare with, so that check is skipped
+        (q.stars as f64) >= MIN_STAR_SHARE * stars && (width <= 0.0 || q.width <= MAX_SPREAD * width) && (elongation <= 0.0 || q.elongation <= MAX_SPREAD * elongation)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn q(stars: usize, width: f64, elongation: f64) -> Quality {
+        Quality { stars, width, elongation }
+    }
+
+    /// A gate past its warm-up, whose history is five frames of 40 stars, width 2.0, elongation 1.1.
+    fn warm() -> Gate {
+        let mut g = Gate::default();
+        for _ in 0..WARMUP {
+            assert!(g.judge(q(40, 2.0, 1.1)));
+        }
+        g
+    }
+
+    #[test]
+    fn the_first_five_frames_always_pass() {
+        let mut g = Gate::default();
+        for (i, frame) in [q(0, 0.0, 0.0), q(3, 9.0, 4.0), q(40, 2.0, 1.1), q(1, 1.0, 1.0), q(90, 2.0, 1.1)].into_iter().enumerate() {
+            assert!(g.judge(frame), "frame {i}");
+        }
+    }
+
+    #[test]
+    fn a_frame_with_under_half_the_median_stars_is_rejected() {
+        let mut g = warm();
+        assert!(!g.judge(q(19, 2.0, 1.1)));
+        assert!(g.judge(q(20, 2.0, 1.1)));
+    }
+
+    #[test]
+    fn a_frame_wider_or_more_elongated_than_one_and_a_half_times_the_median_is_rejected() {
+        let mut g = warm();
+        assert!(!g.judge(q(40, 3.1, 1.1)), "wider");
+        assert!(!g.judge(q(40, 2.0, 1.7)), "trailed");
+        assert!(g.judge(q(40, 2.9, 1.6)), "within 1.5 times of each");
+    }
+
+    #[test]
+    fn a_rejected_frame_is_not_in_the_history() {
+        let mut g = warm();
+        for _ in 0..20 {
+            assert!(!g.judge(q(5, 2.0, 1.1)), "judged against the same medians every time");
+        }
+    }
+
+    #[test]
+    fn no_stars_in_the_warmup_does_not_reject_or_divide_by_zero() {
+        let mut g = Gate::default();
+        for _ in 0..WARMUP {
+            assert!(g.judge(q(0, 0.0, 0.0)));
+        }
+        assert!(g.judge(q(0, 0.0, 0.0)));
+        assert!(g.judge(q(30, 2.0, 1.1)), "stars appearing after an empty warm-up are not rejected");
+    }
+
+    #[test]
+    fn a_sparse_steady_field_passes() {
+        let mut g = Gate::default();
+        for _ in 0..40 {
+            assert!(g.judge(q(4, 2.0, 1.1)));
+        }
+    }
+
+    #[test]
+    fn reset_starts_the_warmup_again() {
+        let mut g = warm();
+        assert!(!g.judge(q(5, 2.0, 1.1)));
+        g.reset();
+        assert!(g.judge(q(5, 2.0, 1.1)));
+    }
+}
