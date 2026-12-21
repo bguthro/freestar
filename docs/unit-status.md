@@ -5,12 +5,13 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-743-g2ce8acf**, installed 2026-12-21 (previous 740; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-747-gccdb1bd**, installed 2026-12-21 (previous 743; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
 
+What 747 adds to 743: nothing the app sees, except that a `CalibrationDataFlipped` event now carries `Mount` (the spec requires it). The guider and the updater build their events through the `freestar-events` crate too, so every daemon does. Seen: `spec_shapes.py control` 25 checked, 0 problems; `spec_shapes.py guider` 43 checked, the same two stock-behavior problems as before and no new one; a park sent `ScopeHome working` and `ScopeHome complete`; the updater's greeting on 4350 is the `Version` event; hand-over on, wheel 1, focuser 1563. Guiding events were not run (host tests only). Open check: the app run, to see the events as the app shows them.
 What 743 adds to 740: nothing the app sees. The stack daemon and the front now build their events through the `freestar-events` crate too. Seen: `spec_shapes.py control` 25 checked, 0 problems; a star view's start and stop events as before; a dark run started (0), a second start answered 268, the stop answered 0 in 0.1 s with `DarkLibrary cancel`, the restart answered 0 in 0.4 s; the wheel back at 1, the focuser at 1563. Goto and plan events were not run on the unit (host tests only).
 What 740 adds to 734: nothing the app sees. The view daemon now builds its events through the new `freestar-events` crate (the first step of the event-system work). Seen: `spec_shapes.py control` 25 checked, 0 problems; a star view's start gave `View working, ContinuousExposure working` and its stop `ContinuousExposure cancel, View cancel, Setting, View cancel`, as before; the wheel stayed at 1 and the focuser at 1563.
 What 734 adds to 731: a `start_create_dark` while a view works is refused with 524 `function conflict`, as stock does (the front asks the view daemon). Seen: with a star view running the dark answered 524 in 0.1 s and the view stayed `working`; with no view it ran and stopped as before; the dark library stayed at 12 files; `spec_shapes.py control` came out clean (25 samples, 0 problems).
@@ -57,6 +58,7 @@ after each item's stack, also when canceled, and a stack's `View` event reports 
 | 734 | 2026-12-21 | A dark during a view is refused with 524 | booted indoors, confirmed; 524 seen with a view running, the dark runs with none |
 | 740 | 2026-12-21 | The view daemon builds its events through the events crate | parked indoors, installed, confirmed; shape check clean; view start and stop events unchanged |
 | 743 | 2026-12-21 | The stack daemon and the front build their events through the events crate | parked indoors, installed, confirmed; shape check clean; view and dark sequences unchanged |
+| 747 | 2026-12-21 | The guider and the updater build their events through the events crate; every daemon now does | parked indoors, installed, confirmed; both shape checks as before; park events and the updater greeting seen |
 | 719 | 2026-12-21 | `freestar-logship.service` (journal to VictoriaLogs, soft failure) | booted indoors, confirmed; lines in Grafana; dead server tested: no effect on the scope |
 | 717 | 2026-12-21 | `get_focuser_caps` answered by viewd (207); stock crash reports kept on p5 | booted indoors, confirmed; stock survives the request; keeper copied a made-up report; journal lists 3 boots |
 | 714 | 2026-12-21 | persistent journal on p5; spelling sweep (no behavior change) | booted indoors, confirmed; `findmnt` shows the bind, the previous boot is listed across the install |
