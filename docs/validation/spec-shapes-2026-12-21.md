@@ -51,9 +51,10 @@ Offered upstream in `guider-gaps-for-seestar-spec.md`:
 | Call | Stock | Ours (before) | Now |
 |---|---|---|---|
 | `start_create_dark` while a dark runs | 268 `operation is in progress` | 203 | 268; a second `start_auto_focuse` is 268 too (the spec; not seen on stock) |
-| `start_create_dark` during a star view | 524 `function conflict` | 0 (the front stops the view silently, then the dark runs) | unchanged, deferred |
+| `start_create_dark` during a star view | 524 `function conflict` | 0 (the front stops the view silently, then the dark runs) | 524, from the front (release 733) |
 | `iscope_start_stack` during a dark run | 0: stock starts the stack and its `Initialise` runs an autofocus; the dark fails 550 | 203 | unchanged on purpose |
 | `iscope_match_target_name`, star view, no pending target | 0 `{original_name: "Unknown", matched_name: "Unknown", changed: false}` | 100 (stock has no view under the hand-over) | unchanged, deferred |
+| a second `iscope_start_stack` while stock's `Initialise` is still making its dark | 0, and a third with `restart` false also 0 (stock was stopped within seconds) | 259 | unchanged: 259 is for a stack that is running, which was not reached on stock (the dark would add a master to the library and the autofocus move the focuser) |
 
 The stock star view start also moved the wheel (`WheelMove`), and the stock stop sent `Setting` between the two `View` cancels. Ours now sends
 that `Setting` too (the stack look read from stock's settings); `ScopeTrack` stays out (deferred row).
