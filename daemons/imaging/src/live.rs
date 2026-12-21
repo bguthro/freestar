@@ -5,8 +5,10 @@ use crate::calibrate::{self, Mosaic};
 use crate::debayer::{debayer, Method, Rgb};
 use crate::error::StackError;
 use crate::fits::Meta;
+use crate::gate::Gate;
 use crate::register::{self, Pose};
 use crate::stack::{balance_background, Counts, Stacker};
+use freestar_solver::extract::Quality;
 use freestar_solver::fits::Frame;
 
 /// What became of a frame offered to the stack.
@@ -28,11 +30,12 @@ pub struct LiveStack {
     stacker: Option<Stacker>,
     stacked: u32,
     dropped: u32,
+    gate: Gate,
 }
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, sharpen: true, shape: None, reference: None, stacker: None, stacked: 0, dropped: 0 }
+        LiveStack { kappa, method, dark, sharpen: true, shape: None, reference: None, stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
@@ -64,7 +67,18 @@ impl LiveStack {
         self.reference = None;
         self.stacker = None;
         self.stacked = 0;
+        self.gate.reset();
         self.dropped = 0;
+    }
+
+    /// Judges a frame by its quality before it is solved or offered: `Some(Dropped("poor_quality"))` (counted) when it is
+    /// to be left out of the stack, `None` when it may go on to `add`.
+    pub fn screen(&mut self, q: Quality) -> Option<Outcome> {
+        if self.gate.judge(q) {
+            return None;
+        }
+        self.dropped += 1;
+        Some(Outcome::Dropped("poor_quality"))
     }
 
     /// Offers a frame. `solve` gives its pose or the reason it did not solve. A frame whose size, gain or exposure differs
@@ -225,6 +239,43 @@ mod tests {
         assert_eq!((s.stacked(), s.dropped()), (0, 2));
         assert_eq!(s.add(frame(100, 81), |_| Ok(pose())), Err(StackError::SizeMismatch));
         assert!(s.snapshot(0.0, false).is_none());
+    }
+
+    fn good() -> Quality {
+        Quality { stars: 40, width: 2.0, elongation: 1.1 }
+    }
+
+    /// A stack with five accepted frames, so the gate is judging.
+    fn warm() -> LiveStack {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        for _ in 0..crate::gate::WARMUP {
+            assert_eq!(s.screen(good()), None);
+            s.add(frame(100, 80), |_| Ok(pose())).unwrap();
+        }
+        s
+    }
+
+    #[test]
+    fn a_screened_out_frame_is_dropped_and_counted_and_not_stacked() {
+        let mut s = warm();
+        assert_eq!(s.screen(Quality { stars: 5, ..good() }), Some(Outcome::Dropped("poor_quality")));
+        assert_eq!((s.stacked(), s.dropped()), (5, 1));
+    }
+
+    #[test]
+    fn a_poor_frame_never_becomes_the_reference() {
+        let mut s = warm();
+        let before = s.reference();
+        assert!(before.is_some());
+        s.screen(Quality { elongation: 3.0, ..good() });
+        assert_eq!(s.reference(), before);
+    }
+
+    #[test]
+    fn clear_starts_the_gates_warmup_again() {
+        let mut s = warm();
+        s.clear();
+        assert_eq!(s.screen(Quality { stars: 1, ..good() }), None);
     }
 
     #[test]
