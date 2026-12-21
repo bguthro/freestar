@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Where the Sun is, so that a goto never slews near it. From the time alone (the almanac's low-precision solar coordinates, good
-//! to 0.01 degrees): the observing site is not needed and never read.
+//! to 0.01 degrees): the observing site is not needed and never read. The Moon (`moon`) is the one thing here that takes a site, as
+//! arguments: it never reads or keeps one.
+
+pub mod moon;
 
 /// How close to the Sun a goto may point, in degrees.
 const KEEP_AWAY: f64 = 30.0;
