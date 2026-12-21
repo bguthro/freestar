@@ -238,7 +238,7 @@ Result against stock (2026-12-02, unit on firmware 7.75):
 - **Code symbols:** 34 missing, about 721 extra, out of about 35,000. The
   missing ones are code-version differences, not config: Firefly ships a
   newer vendor RTL8152/8153 driver and a different `bq25890` charger driver.
-  The extras are mostly measurement artefacts (exit functions and linker
+  The extras are mostly measurement artifacts (exit functions and linker
   tables that `/proc/kallsyms` doesn't list for built-in code, and clock-mux
   parent arrays), plus newer Firefly code (`pc9202` watchdog, RTL8156).
 - **`zImage`:** 6,684,608 bytes, against stock's 6,681,464.

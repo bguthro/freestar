@@ -194,7 +194,7 @@ the details):
 `docs/superpowers/specs/2026-12-04-userspace-os-design.md` §7.5 note (below).
 
 **Interfaces:** Produces the facts Tasks 5–7 and 10–11 cite. Every fact is
-labelled.
+labeled.
 
 - [ ] **Step 1: The OTA path.** Record:
   - how `zwoair_updater` receives a file: ports, upload path, required
@@ -224,10 +224,10 @@ labelled.
     script edit `/home/pi/wpa_supplicant.conf` directly, call `wpa_cli`
     (`save_config`), or both? Which services does it restart afterwards?
 - [ ] **Step 3: Public sources.**
-  - the `bcmdhd` 101.10.361.x tree: repository URL, commit, licence, and
+  - the `bcmdhd` 101.10.361.x tree: repository URL, commit, license, and
     the build options for RV1126 + AP6256 (SDIO, OOB interrupt, the
     firmware-path parameters);
-  - for each firmware file, a public URL, its licence, and whether its
+  - for each firmware file, a public URL, its license, and whether its
     sha256 matches the unit's.
 
   A mismatch is a fact to record, not a blocker.
@@ -242,7 +242,7 @@ labelled.
 **Files:** Modify `os/initramfs/init`. Test: `tools/tests/test_initramfs.py`
 (extend its fakes: `dd`, `reboot`, a fake p3 file).
 
-**Interfaces:** Consumes the shared names. Produces the boot behaviour
+**Interfaces:** Consumes the shared names. Produces the boot behavior
 that Tasks 6 and 8 rely on:
 - the initramfs reads `current`, `pending` and `tries`, and writes only
   `tries`, `current`/`previous` (on rollback), `pending`, `log` and p3;
@@ -648,7 +648,7 @@ file and syncs, then copies the list to `/run/freestar/try-open`. Then:
 ### Task 11: The Wi-Fi/BT firmware manifest
 
 **Files:** Create `os/firmware/manifest.txt` (one line per file: `name
-sha256 licence url`) and `os/firmware/fetch.sh`. Modify `os/build.sh`
+sha256 license url`) and `os/firmware/fetch.sh`. Modify `os/build.sh`
 (fetch, verify, install to `/usr/lib/firmware/freestar-wifi/`) and
 `early-modules.sh`. Change `/vendor/etc/firmware` to a symlink to
 `/run/freestar/wifi-firmware`. Test: `tools/tests/test_firmware.py`.
@@ -659,7 +659,7 @@ sha256 licence url`) and `os/firmware/fetch.sh`. Modify `os/build.sh`
 
 - [ ] **Step 1: Write the failing tests.**
   - `test_manifest_lines_are_pinned`: every line has a 64-hex sha256, an
-    https URL and a licence;
+    https URL and a license;
   - `test_fetch_refuses_hash_mismatch`, with a local file URL;
   - `test_firmware_link_follows_try_open`.
 - [ ] **Step 2: Run.** Expected: FAIL.
@@ -679,7 +679,7 @@ sha256 licence url`) and `os/firmware/fetch.sh`. Modify `os/build.sh`
     `/boot/Image` is a mountpoint. That stops images landing on p6.
   - `test_stock_dev_skips_every_block_device_but_p8`: `copy_dev` filters
     by file type (`-b`), not only by name.
-  - `test_init_honours_root_partuuid`: `root=PARTUUID=` on the cmdline is
+  - `test_init_honors_root_partuuid`: `root=PARTUUID=` on the cmdline is
     matched first, with `PARTNAME=rootfs` as the fallback; the wait gives
     up after 60 s and logs `FATAL`.
   - Fallback tests for a failing `/run` tmpfs mount and failing binds

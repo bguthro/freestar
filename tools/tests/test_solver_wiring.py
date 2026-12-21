@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""How freestar-solve is built and installed in the image, with its licences
+"""How freestar-solve is built and installed in the image, with its licenses
 (docs/superpowers/plans/2026-12-11-solver.md, Task 7)."""
 import re
 from pathlib import Path
@@ -30,7 +30,7 @@ def test_the_binary_is_installed_0755_in_usr_lib_freestar():
                      r"\"\$1\"/usr/lib/freestar/freestar-solve\s", build_sh())
 
 
-def test_the_three_licence_files_are_installed_0644_from_the_repo():
+def test_the_three_license_files_are_installed_0644_from_the_repo():
     b = build_sh()
     for src, name in (("/daemons/solver/licenses/olive-solve-LICENSE.md", "LICENSE.md"),
                       ("/daemons/solver/licenses/olive-solve-NOTICE", "NOTICE"),
@@ -40,7 +40,7 @@ def test_the_three_licence_files_are_installed_0644_from_the_repo():
     assert ".cargo/git" not in b and "checkouts/olive-solve" not in b
 
 
-def test_the_licence_copies_are_in_the_repo():
+def test_the_license_copies_are_in_the_repo():
     lic = (CRATE / "licenses" / "olive-solve-LICENSE.md").read_text()
     assert "Apache License" in lic
     assert (CRATE / "licenses" / "olive-solve-NOTICE").read_text().strip()

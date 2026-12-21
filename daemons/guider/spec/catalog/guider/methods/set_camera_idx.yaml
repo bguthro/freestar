@@ -3,7 +3,7 @@ name: set_camera_idx
 summary: Select which camera from the camera list is the guide camera.
 description: Refused with 312 while the camera is connected. Otherwise logs and selects the camera through
   the equipment dialog logic. The parameter is a bare integer or the first element of an array. The wrong-shape
-  error is labelled expected object param (107) although an integer is expected; this is recorded as in
+  error is labeled expected object param (107) although an integer is expected; this is recorded as in
   the source. Index bounds are delegated to the selection list and are unresolved. Via the imager command
   port (4700) the request reaches this handler only as a forwarded unknown method; see the control service
   for the relay.

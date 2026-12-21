@@ -101,7 +101,7 @@ fn solves_real_frame() {
 }
 
 /// Annotation on the frames that solve: every object reported lies inside the frame (original pixels), and tetra3's
-/// sky-to-pixel projection (the one annotation relies on) puts the matched catalogue stars back on their centroids
+/// sky-to-pixel projection (the one annotation relies on) puts the matched catalog stars back on their centroids
 /// and the solved center on the image center. Prints object names and pixel errors only.
 #[test]
 #[ignore]
@@ -134,13 +134,13 @@ fn annotates_real_frame() {
         let names: Vec<&str> = objects.iter().map(|o| o.name.as_str()).collect();
         println!("{name}: {} objects {names:?} t_solve {:.0} ms", objects.len(), s.t_solve_ms);
         // How many targets went to tetra3 (about: the solved center stands in for the hint), and how far the nearest
-        // catalogue object is from the center.
+        // catalog object is from the center.
         let targets = freestar_solver::annotate::near(freestar_solver::annotate::catalog(), s.ra_deg, s.dec_deg, 8.5);
         let nearest = freestar_solver::annotate::catalog()
             .iter()
             .map(|o| angular_sep_deg(s.ra_deg, s.dec_deg, o.ra_deg, o.dec_deg))
             .fold(f64::INFINITY, f64::min);
-        println!("{name}: ~{} catalogue objects within 8.5 deg; nearest is {nearest:.2} deg from the center \
+        println!("{name}: ~{} catalog objects within 8.5 deg; nearest is {nearest:.2} deg from the center \
                   (field half-diagonal ~0.73 deg)", targets.len());
         for o in objects {
             assert!((0.0..1080.0).contains(&o.x) && (0.0..1920.0).contains(&o.y), "{} outside the frame", o.name);

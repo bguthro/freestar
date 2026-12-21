@@ -19,7 +19,7 @@ def _align(n: int, a: int = 512) -> int:
 
 
 def build_fdt(tree: dict) -> bytes:
-    """Serialise {name: subtree-dict | bytes-value} into a flattened device tree."""
+    """Serialize {name: subtree-dict | bytes-value} into a flattened device tree."""
     strings = bytearray()
     str_off: dict[str, int] = {}
     struct_blk = bytearray()

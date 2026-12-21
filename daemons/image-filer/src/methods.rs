@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The nine 4801 methods, in terms of the store, the host and the image code. Behaviour and texts are those
+//! The nine 4801 methods, in terms of the store, the host and the image code. Behavior and texts are those
 //! observed on the stock imager (`docs/validation/image-filer-reference.md`).
 use crate::config::{self, ThumbPolicy};
 use crate::logs::{self, Sources};

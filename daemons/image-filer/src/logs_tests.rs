@@ -85,7 +85,7 @@ fn autorun_picks_only_matching_names() {
 }
 
 #[test]
-fn licence_values_in_the_stock_logs_are_redacted_and_nothing_else_is() {
+fn license_values_in_the_stock_logs_are_redacted_and_nothing_else_is() {
     let line = "12-7_20:15:59.599052 [ParsePlusLicense]sn:a1b2c3d4, cpuId:, auth_code:00112233445566778899aabbccddeeff, digest:RkFLRS1ESUdFU1QtRk9SLVRFU1RTLU9OTFktMDEyMzQ=, sign:FAKEPREFIX123+/AAA==\n";
     let other = "12-7_20:16:00.000000 [Main]sn:99, design:keep, digest of the frame is fine\n";
     let f = Fake {
@@ -101,7 +101,7 @@ fn licence_values_in_the_stock_logs_are_redacted_and_nothing_else_is() {
     }
     assert!(imager.contains("[ParsePlusLicense]sn:<redacted>, cpuId:<redacted>, auth_code:<redacted>, digest:<redacted>, sign:<redacted>\n"));
     assert!(imager.starts_with("before\n") && imager.ends_with("after"), "other lines are kept");
-    assert!(imager.contains(other), "lines that are not licence lines are untouched");
+    assert!(imager.contains(other), "lines that are not license lines are untouched");
     // only the stock files are rewritten: the kernel log is passed through as it is
     assert_eq!(got.iter().find(|(n, _)| n.ends_with("dmesg.txt")).unwrap().1, b"dmesg sn:123 auth_code:abc");
 }
@@ -125,7 +125,7 @@ fn imager(text: String) -> String {
 }
 
 #[test]
-fn the_licence_check_shell_lines_are_redacted_even_without_the_licence_line() {
+fn the_license_check_shell_lines_are_redacted_even_without_the_license_line() {
     let out = imager(popen_lines());
     for s in [SN, AUTH, DIGEST] {
         assert!(!out.contains(s), "{s} leaked");
@@ -137,14 +137,14 @@ fn the_licence_check_shell_lines_are_redacted_even_without_the_licence_line() {
 }
 
 #[test]
-fn values_learned_from_a_licence_line_are_removed_everywhere_in_every_stock_log() {
-    let licence = format!("[ParsePlusLicense]sn:{SN}, cpuId:, auth_code:{AUTH}, digest:{DIGEST}, sign:SIGNVALUE123456\n");
+fn values_learned_from_a_license_line_are_removed_everywhere_in_every_stock_log() {
+    let license = format!("[ParsePlusLicense]sn:{SN}, cpuId:, auth_code:{AUTH}, digest:{DIGEST}, sign:SIGNVALUE123456\n");
     let f = Fake {
         kernel: None,
         dhcp: None,
         dns: None,
         zwo: vec![
-            ("log_imager.txt".into(), format!("{licence}later the serial {SN} and sign SIGNVALUE123456 turn up\n").into_bytes()),
+            ("log_imager.txt".into(), format!("{license}later the serial {SN} and sign SIGNVALUE123456 turn up\n").into_bytes()),
             ("log_guider.txt".into(), format!("guider saw {AUTH} here\n").into_bytes()),
         ],
     };

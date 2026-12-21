@@ -22,7 +22,7 @@ REQUIRED: dict[str, list[str]] = {
         "## Methods the imager sends to the guider", "## Unused and risky methods", "## Evidence", "## Still unknown",
     ],
     "docs/research/imager-reuse.md": [
-        "## Question", "## Licence rules for this project", "## Plate solving", "## Stacking and calibration",
+        "## Question", "## License rules for this project", "## Plate solving", "## Stacking and calibration",
         "## Image formats and EXIF", "## Autofocus", "## Polar alignment", "## Streaming and recording",
         "## Scheduler and mosaic", "## Verdicts", "## Evidence", "## Still unknown",
     ],
@@ -63,7 +63,7 @@ def test_the_survey_still_zwo_table_has_its_columns():
 def test_the_reuse_verdicts_table_has_its_columns():
     text = (REPO / "docs/research/imager-reuse.md").read_text()
     sec = text.split("## Verdicts", 1)[1].split("\n## ", 1)[0]
-    assert re.search(r"\|\s*subsystem\s*\|\s*candidate\s*\|\s*licence\s*\|\s*verdict\s*\|\s*notes\s*\|", sec)
+    assert re.search(r"\|\s*subsystem\s*\|\s*candidate\s*\|\s*license\s*\|\s*verdict\s*\|\s*notes\s*\|", sec)
 
 
 def test_the_roadmap_has_a_stage_table_and_states_its_assumptions():

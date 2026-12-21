@@ -1,6 +1,6 @@
 title: scope_set_connection_mode params
 description: Scalar integer or one-element integer array; anything else gives 104. No handler range, default
-  or clamp. The meaning of mode indices, the invalid-index behaviour and reconnect or persistence effects
+  or clamp. The meaning of mode indices, the invalid-index behavior and reconnect or persistence effects
   are unresolved.
 anyOf:
 - type: integer

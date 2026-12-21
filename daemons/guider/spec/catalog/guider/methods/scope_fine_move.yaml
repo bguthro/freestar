@@ -20,7 +20,7 @@ description: Firmware 9.31 and 9.75 (64-bit builds; READ). Requires a connected 
   the guider polls movement status with a wait budget of duration plus 6 seconds when backlash_comp is
   true, or duration plus 2 seconds otherwise. It then replies with integer result 0, including after a
   stop-wait timeout. The reply does not establish an observed stop, physical completion, or acceptance
-  of an abort request. Controller-side backlash behaviour is unresolved. The reviewed handler emits no
+  of an abort request. Controller-side backlash behavior is unresolved. The reviewed handler emits no
   completion event. The mount serial work runs in the request handler, not a worker (firmware 9.31 and 9.75, 64-bit and
   32-bit, READ).
 grade: MUTATOR / established (native handler, 64-bit build)

@@ -222,7 +222,7 @@ def test_open_bcmdhd_failing_falls_back_to_stock(tmp_path):
 
 
 def test_a_list_that_cannot_be_consumed_is_ignored(tmp_path):
-    # If p5's list can't be removed, honouring it would retry every boot.
+    # If p5's list can't be removed, honoring it would retry every boot.
     r, calls, tryf = early(tmp_path, try_text="bcmdhd\n")
     (tmp_path / "calls").unlink()
     tryf.write_text("bcmdhd\n")

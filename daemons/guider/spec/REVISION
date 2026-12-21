@@ -1,4 +1,4 @@
 Copied from the seestar-spec repository (https://github.com/zmerlynn/seestar-spec, CC0 1.0), commit cb1c987, on 2026-12-08:
 catalog/guider/, catalog/serial-bridge/ and catalog/common/ (here spec/catalog/guider/, spec/catalog/serial-bridge/ and spec/catalog/common/, the last because the method cards refer to it); spec/guider/*.md (here spec/guider/); spec/transport/ports.md (here spec/transport/); spec/control/errors.md, mount-and-motion.md, session-handshake.md and events-overview.md (here spec/control/); spec/media/image-sockets.md (here spec/media/).
 Not copied: spec/auth/ (cloud and account login; the 4400 client-auth step is in control/session-handshake.md and transport/ports.md) and the generated cards under docs/.
-Do not edit these files: fix our behaviour instead, or report the spec gap to its maintainers.
+Do not edit these files: fix our behavior instead, or report the spec gap to its maintainers.

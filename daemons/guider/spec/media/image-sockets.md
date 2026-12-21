@@ -43,9 +43,9 @@ line-end     = CRLF / CR / LF      ; device accepts CR or LF; app sends CRLF
 json-object  = <JSON object with members "id" and "method", optional "params">
 ```
 
-R3. A client SHOULD terminate each request with CRLF. READ (app behaviour).
+R3. A client SHOULD terminate each request with CRLF. READ (app behavior).
 
-R4. A client MUST send `method` as a JSON string from [Registered methods](#registered-methods). An unrecognised method gets an error
+R4. A client MUST send `method` as a JSON string from [Registered methods](#registered-methods). An unrecognized method gets an error
 reply ([Reply framing](#reply-framing), text, dataType 1) reading `unknown mothod` (spelled so) with the request id. A
 malformed request gets an error reply with id 0 and one of the texts `can't parse`, `invalid
 method type`, `invalid id type`, `can't find method field` or `can't find id field`. READ. The
@@ -59,7 +59,7 @@ READ.
 
 Basis: static analysis of firmware 9.31, imager image dispatch table (8 entries).
 
-| Method | App emitter | Params sent by app | Handler behaviour | Card | Label |
+| Method | App emitter | Params sent by app | Handler behavior | Card | Label |
 |---|---|---|---|---|---|
 | `test_connection` | heartbeat | none | text reply (see [files-and-album.md: Summary](files-and-album.md#summary)) | [control card](../../docs/control/methods/test_connection.md) | READ (registered) |
 | `begin_streaming` | yes | none | continuous exposure only; replies `done`, then pushes one image per new preview frame ([Streaming start and stop](#streaming-start-and-stop)) | [card](../../docs/files/methods/begin_streaming.md) | READ |
@@ -133,7 +133,7 @@ R8. A reply on 4800/4804 is not an ordinary JSON envelope. READ. A client MUST N
 `{"id":..,"result":..}` object precedes or follows the image data.
 
 R8a. A client MUST read the 80-byte header, check the magic, then read exactly payload length
-bytes; the payload length is the only delimiter. READ (app behaviour). The app treats a wrong
+bytes; the payload length is the only delimiter. READ (app behavior). The app treats a wrong
 magic, or a payload length that is negative when read as signed, as a broken connection and
 reconnects. READ. A client SHOULD do the same. INFERRED.
 
@@ -141,7 +141,7 @@ R8b. A client SHOULD match a reply to its request by the id byte, which holds on
 bits of the request `id`. INFERRED. Pushed stream images reuse the `begin_streaming` id ([Streaming start and stop](#streaming-start-and-stop)).
 READ.
 
-R8c. A client MUST inflate a dataType 3 payload (zip) before use. READ (app behaviour; the app
+R8c. A client MUST inflate a dataType 3 payload (zip) before use. READ (app behavior; the app
 skips this for one internal request id). The app stores an imgType 4 payload as `.jpg` and any
 other image as `.raw`. READ. A client SHOULD ignore offsets 10 and 11 and the reserved bytes.
 INFERRED.
@@ -212,7 +212,7 @@ R13. A client MUST stop a stream with `stop_streaming` on the same socket. `stop
 substitute. A client that uses `stop_send` MUST treat the aborted reply as truncated and SHOULD
 reconnect the socket, because the remaining payload bytes never arrive. INFERRED.
 
-Stream state (device behaviour READ except where marked):
+Stream state (device behavior READ except where marked):
 
 | State | Event | Next state | Action |
 |---|---|---|---|

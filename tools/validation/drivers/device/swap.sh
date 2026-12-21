@@ -22,7 +22,7 @@
 # return, wait up to 30 s for the imager to relaunch the file server, else
 # start it detached as the imager does; restart air_ble as pi from its cwd.
 # Prints every holder's state at the end; exit 1 if one is not running.
-# Without the flag, behaviour is unchanged.
+# Without the flag, behavior is unchanged.
 # pwm_gpio: any reload probes all 14 seestar-gpios lines as inputs, and the
 # imager re-drives channels 1-4 but not 7 ('esp') (Ruling 12, OBSERVED
 # 2026-12-02). Channel 7 enables the mount controller (OBSERVED 2026-12-03).

@@ -7,7 +7,7 @@ description: 'Guider mount-motion command. Registered in the guider dispatcher t
   needs a connected mount (315) with motion capability (210). A missing or non-string direction gives
   105 and an unknown word 209. none while the guider movement watcher runs a goto, home or horizon move
   commands motion NONE, waits up to about 5 s for the watcher to end, stops the watcher thread and replies
-  0; the cancelled worker then reports its own terminal event. Otherwise none follows the direction path
+  0; the canceled worker then reports its own terminal event. Otherwise none follows the direction path
   with direction NONE: a stop command, or a timed NONE move when duration_sec is given. INFERRED: motion
   NONE is a controller stop. A compass direction while a goto, home or horizon move runs gives 203. Without
   duration_sec it starts continuous motion and replies 0 (a repeat of the last continuous direction is

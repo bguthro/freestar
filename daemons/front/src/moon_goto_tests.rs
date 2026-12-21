@@ -197,7 +197,7 @@ fn press(name: &str, now: f64, mut sky: Sky, stop_after: Option<usize>, site: Op
     let (view, stack, mount) = (sky.view(name), sky.stack(name), sky.mount());
     let answer = begin_with(&moon_button(), &view, &stack, mount, &hub, &|| site, now);
     let t = Instant::now();
-    while hub.initialising.load(Ordering::SeqCst) && answer.is_some() {
+    while hub.initializing.load(Ordering::SeqCst) && answer.is_some() {
         assert!(t.elapsed() < Duration::from_secs(30), "the goto never ended");
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -244,7 +244,7 @@ fn a_stop_during_the_centering_sends_no_further_slew() {
     let (run, _) = press("stopped", now, Sky::new(now, (0.7, -0.4), 30.0, false), Some(3), Some(SITE));
     assert_eq!(run.sky.gotos.lock().unwrap().len(), 3, "nothing after the stop");
     assert_eq!(run.end()["state"], "cancel");
-    assert!(!run.hub.goto_running.load(Ordering::SeqCst) && !run.hub.initialising.load(Ordering::SeqCst));
+    assert!(!run.hub.goto_running.load(Ordering::SeqCst) && !run.hub.initializing.load(Ordering::SeqCst));
 }
 
 #[test]
@@ -281,7 +281,7 @@ fn a_stop_on_the_way_to_the_star_field_sends_nothing_more() {
     assert_eq!(run.sky.gotos.lock().unwrap().len(), FIELD_SLEW);
     assert!(run.sky.solves.lock().unwrap().is_empty() && run.sky.syncs.lock().unwrap().is_empty());
     assert_eq!(run.end()["state"], "cancel");
-    assert!(!run.hub.goto_running.load(Ordering::SeqCst) && !run.hub.initialising.load(Ordering::SeqCst));
+    assert!(!run.hub.goto_running.load(Ordering::SeqCst) && !run.hub.initializing.load(Ordering::SeqCst));
 }
 
 #[test]

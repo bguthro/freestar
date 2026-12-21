@@ -5,7 +5,7 @@
 #   front-redirect.sh del   remove every copy of that rule
 # Loopback is not in PREROUTING, so 127.0.0.1:4700 stays the stock imager, which the front relays to.
 # iptables-legacy: the unit's kernel has no nftables. Both always exit 0: a failure here must not fail the
-# service, and without the rule 4700 simply stays direct (the stock behaviour).
+# service, and without the rule 4700 simply stays direct (the stock behavior).
 # -w 5: wait up to 5 s for the xtables lock; without it a lock held by any other iptables caller fails the call at
 # once, and a del would stop with outside 4700 still redirected to a closed port.
 set -u

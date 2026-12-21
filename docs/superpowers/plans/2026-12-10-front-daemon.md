@@ -61,7 +61,7 @@
   - `signature_check`: a SHA1withRSA signature made with the test private key over a challenge verifies; a different challenge does not; garbage base64 does not.
   - `challenge_is_32_chars_of_base64`.
 - [ ] **Step 3: Run** `cd daemons/seestar-crypto && cargo test`. Expected: compile errors (functions missing).
-- [ ] **Step 4: Implement** in `src/lib.rs` with the Global Constraints values. `Session` keeps send counter (starts 0, increments before use) and last accepted receive counter (0). Role `Device` seals with the s2c keys and direction byte `0x01`, opens with c2s and `0x00`; `Client` the reverse. Signature code moves from `daemons/guider/src/bridge.rs` (`parse_public_key`, `new_challenge`, the body of `signature_ok`) with the same behaviour.
+- [ ] **Step 4: Implement** in `src/lib.rs` with the Global Constraints values. `Session` keeps send counter (starts 0, increments before use) and last accepted receive counter (0). Role `Device` seals with the s2c keys and direction byte `0x01`, opens with c2s and `0x00`; `Client` the reverse. Signature code moves from `daemons/guider/src/bridge.rs` (`parse_public_key`, `new_challenge`, the body of `signature_ok`) with the same behavior.
 - [ ] **Step 5: Run** `cargo test` and `cargo clippy -- -D warnings`. Expected: all pass, no warnings.
 - [ ] **Step 6: Commit** `feat(seestar-crypto): wire crypto for the signed handshake and rpc1 records`.
 
@@ -76,7 +76,7 @@
 - Produces: `freestar_guider::bridge::parse_public_key` stays exported as a re-export so `main.rs` and tests are unchanged in shape.
 
 - [ ] **Step 1: Run the guider's tests first** `cd daemons/guider && cargo test 2>&1 | tail -3` and record the pass count. Expected: all pass.
-- [ ] **Step 2: Replace** the three functions in `bridge.rs` with calls into `seestar_crypto`; keep the bridge's behaviour (9.31-style `0` reply, no envelope: the guider ports are outside the `rpc1` gate).
+- [ ] **Step 2: Replace** the three functions in `bridge.rs` with calls into `seestar_crypto`; keep the bridge's behavior (9.31-style `0` reply, no envelope: the guider ports are outside the `rpc1` gate).
 - [ ] **Step 3: Run** `cargo test` (same count, all pass), `cargo clippy -- -D warnings`, and `cd ../../tools && uv run pytest -q tests/test_guider_daemon_wiring.py`. Expected: pass.
 - [ ] **Step 4: Commit** `refactor(guider): signed admission uses seestar-crypto`.
 
@@ -152,7 +152,7 @@
 **Files:**
 - Create: `tools/tests/test_front_interop.py`
 
-- [ ] **Step 1: Write the test**: build `daemons/front` (`cargo build --quiet`), start a fake upstream in Python (same echo behaviour as Task 5), write a temporary `front.json` pointing `public_key` at `daemons/seestar-crypto/src/testdata/signed-test-key.pub.pem`, start the binary on an ephemeral port, then import `rpc_crypto` from `~/dev/seestar_alp/device` (skip the test if that path or `cryptography` is missing), sign the challenge with the throwaway private key (`cryptography`), unwrap the envelope with `RpcSession.from_envelope`, and assert: an encrypted `get_device_state` round trip decrypts to the echo; a pushed event arrives as `rpc1:` and decrypts; a plain `test_connection` gets a plain reply. Kill the daemon by exact pid in a `finally`.
+- [ ] **Step 1: Write the test**: build `daemons/front` (`cargo build --quiet`), start a fake upstream in Python (same echo behavior as Task 5), write a temporary `front.json` pointing `public_key` at `daemons/seestar-crypto/src/testdata/signed-test-key.pub.pem`, start the binary on an ephemeral port, then import `rpc_crypto` from `~/dev/seestar_alp/device` (skip the test if that path or `cryptography` is missing), sign the challenge with the throwaway private key (`cryptography`), unwrap the envelope with `RpcSession.from_envelope`, and assert: an encrypted `get_device_state` round trip decrypts to the echo; a pushed event arrives as `rpc1:` and decrypts; a plain `test_connection` gets a plain reply. Kill the daemon by exact pid in a `finally`.
 - [ ] **Step 2: Run** `cd tools && uv run pytest -q tests/test_front_interop.py`. Expected: PASS (or SKIP on a machine without seestar_alp).
 - [ ] **Step 3: Commit** `test(front): interop with seestar_alp's rpc1 client`.
 

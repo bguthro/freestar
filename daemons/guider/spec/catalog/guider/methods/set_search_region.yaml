@@ -51,7 +51,7 @@ errors:
 - code: 103
   trigger: 'Dispatcher: unregistered method'
   label: method not found
-errors_note: Behaviour with an absent guide object (possible crash) and downstream search limits are unresolved.
+errors_note: Behavior with an absent guide object (possible crash) and downstream search limits are unresolved.
 examples:
 - name: request
   of: request

@@ -26,7 +26,7 @@ before opening 4030, and keep the 4040 connection open while it uses the bridge.
 
 R2. Bytes from the client are written to the opened serial file descriptor, and bytes read
 from the serial device are written back to the client. INFERRED (ser2net role and reader
-loop); there is no framing, header or acknowledgement on this socket in the evidence.
+loop); there is no framing, header or acknowledgment on this socket in the evidence.
 
 R3. (See also [mount-serial-commands.md R2](mount-serial-commands.md#transport-and-framing): the guider's own mount driver opens the line at 115200 baud.) The bridge uses the same serial link as the guider's mount driver, chosen by the guider's
 device auto-selection (by USB vendor and product id); there is no fixed device path. READ. The

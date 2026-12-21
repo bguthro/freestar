@@ -24,7 +24,7 @@ this repository is about that unit.
 | Focus motor | ZWO `eaf` stepper, 0 to 2600 (**OBSERVED**) | the `eaf` driver has an S30 variant (**READ**) | `dw9800` appears in the older Pro folders (**READ**) | the same |
 | On-device AI | light | medium (**READ**) | heavy: a large `rknn2` model set (**READ**) | heavy (**READ**) |
 | How ZWO updates it | dpkg packages and `.ko` swaps; no `updateEngine` | `updateEngine` full-image OTA with a recovery partition (**READ**) | the same (**READ**) | the same (**READ**) |
-| Recovery lifeline | USB-C maskrom, **proven** | expected to be the same RV1126 behaviour, **UNKNOWN** | **UNKNOWN**, and the exact SoC is unresolved | **UNKNOWN** |
+| Recovery lifeline | USB-C maskrom, **proven** | expected to be the same RV1126 behavior, **UNKNOWN** | **UNKNOWN**, and the exact SoC is unresolved | **UNKNOWN** |
 | Optics and sensor size | 250 mm, 2.9 um pixels, 1920 x 1080 (**OBSERVED**) | different; about a 1080p sensor (**RECALLED**) | different; about a 4K sensor (**RECALLED**) | **RECALLED** only if at all |
 
 The S30 is the nearest relative: the same SoC and word size, a newer sensor, and a full ISP. The two Pro models are a different
@@ -54,7 +54,7 @@ Each item is a place the code or the build names the S50. These are the real wor
    a different kernel, a different device tree, and the open drivers in `drivers/zwo/` (written against 4.19) would need porting. The S30 is
    on the S50's SoC and probably its kernel generation, so its device tree and a handful of drivers are the work.
 3. **The sensor and capture drivers.** `drivers/zwo/imx462` and `video_rkcif` are for the IMX462 over sub-LVDS. The S30 needs an open
-   `imx662` driver, and a Pro model needs one for the `imx585` family, each written the way the IMX462 one was: study the stock behaviour,
+   `imx662` driver, and a Pro model needs one for the `imx585` family, each written the way the IMX462 one was: study the stock behavior,
    write a spec, write the driver from the spec and public datasheets.
 4. **The capture pipeline.** The S50 takes raw frames and runs its own processing, and so never needs ZWO's closed ISP tuning library
    (`librkaiq`). The S30 and Pro models are built around that ISP. Either the raw path exists on them too (to be checked on the
@@ -65,7 +65,7 @@ Each item is a place the code or the build names the S50. These are the real wor
 6. **A second camera.** On the two-camera models the stock imager runs a second process for the wide camera. Freestar has no wide camera
    support. The imager notes already recommend a model row in a device table, not code, for this.
 7. **Build targets.** `os/build.sh` cross-builds for `armv7-unknown-linux-gnueabihf` only. The Pro models need an `aarch64` target. The NEON
-   colour stage is written for `__ARM_NEON`, which aarch64 defines, so it may build there unchanged; that has not been tried.
+   color stage is written for `__ARM_NEON`, which aarch64 defines, so it may build there unchanged; that has not been tried.
 8. **The AI features.** Denoise, star removal, sky segmentation and object detection run on the NPU with ZWO's models on the Pro models.
    Matching them is a machine-learning project of its own. The S50 does not need it, which is part of why it was the first target.
 
@@ -88,7 +88,7 @@ port, and the full camera path may not be possible without reimplementing the IS
 - **A person with an S30, S30 Pro or S50 Pro**, willing to take a backup, open the case for a serial console, and run read-only probes
   from this repository's tools. Without hardware, nothing past the lists above can be settled.
 - **Corrections to this page.** The RECALLED and UNKNOWN entries are the weakest. If you know a model's real sensor, camera count, SoC or
-  recovery behaviour, open an issue with how you know it (a photo of the board, a boot log, an `/etc/version`, a partition table).
+  recovery behavior, open an issue with how you know it (a photo of the board, a boot log, an `/etc/version`, a partition table).
 - **Do not use these steps to flash anything yet.** The S50 recovery proof does not transfer, and a wrong write to a Pro unit could brick
   it with no known way back.
 

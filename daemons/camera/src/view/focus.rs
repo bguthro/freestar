@@ -221,7 +221,7 @@ fn most(points: &[(i64, f64)]) -> (i64, f64) {
 mod tests {
     use super::*;
 
-    /// Vertical stripes `period` pixels apart with the given contrast around mid grey.
+    /// Vertical stripes `period` pixels apart with the given contrast around mid gray.
     fn stripes(period: usize, amplitude: u8) -> Vec<u8> {
         (0..64 * 64).map(|i| if (i % 64 / period).is_multiple_of(2) { 128 - amplitude } else { 128 + amplitude }).collect()
     }

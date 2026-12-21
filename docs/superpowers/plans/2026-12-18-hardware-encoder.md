@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans (the owner has not asked for subagents). Steps use checkbox (`- [ ]`) syntax.
 
-**Goal:** the scenery stream and recordings at 1080 x 1920 and as close to 30 fps as the colour stage allows, encoded by the SoC's hardware encoder through Rockchip's MPP built encoder-only, with x264 at 720 x 1280 as the fallback.
+**Goal:** the scenery stream and recordings at 1080 x 1920 and as close to 30 fps as the color stage allows, encoded by the SoC's hardware encoder through Rockchip's MPP built encoder-only, with x264 at 720 x 1280 as the fallback.
 
-**Architecture:** a pinned MPP source is fetched, checked and cross-built in the OS build container (no decoder compiled), installed in the image with its licence texts; a small C shim over MPP (like `x264_shim.c`) sits behind the `Encoder` trait in `daemons/camera/src/view/encode.rs` as `MppEncoder`; viewd tries it first and falls back to `X264`. The colour stage is measured, then made fast enough in the cheapest order.
+**Architecture:** a pinned MPP source is fetched, checked and cross-built in the OS build container (no decoder compiled), installed in the image with its license texts; a small C shim over MPP (like `x264_shim.c`) sits behind the `Encoder` trait in `daemons/camera/src/view/encode.rs` as `MppEncoder`; viewd tries it first and falls back to `X264`. The color stage is measured, then made fast enough in the cheapest order.
 
 **Tech Stack:** C (MPP, shim), CMake in the Docker build image, Rust 1.94.1 (`daemons/camera`), shell, Python (repo wiring tests in `tools/tests/`).
 
@@ -46,10 +46,10 @@
 - [ ] **Step 5: Wire into the Dockerfile**, build the image (`docker build os/`), and read `objects.txt` yourself. Expected: no `codec/dec`; `librockchip_mpp.so` is ELF 32-bit ARM hard-float (`file`).
 - [ ] **Step 6: Run the test; commit** (`os: build Rockchip MPP encoder-only in the image build container`).
 
-### Task 2: Install the library and its licences in the image
+### Task 2: Install the library and its licenses in the image
 
 **Files:**
-- Modify: `os/build.sh` (copy `librockchip_mpp.so*` and the library's licence texts and a `NOTICE` into the root; list the compiled objects as `/usr/share/doc/freestar-mpp/objects.txt`), `os/packages.txt` (the runtime package for libdrm, `libdrm2`), `os/README.md` (one paragraph)
+- Modify: `os/build.sh` (copy `librockchip_mpp.so*` and the library's license texts and a `NOTICE` into the root; list the compiled objects as `/usr/share/doc/freestar-mpp/objects.txt`), `os/packages.txt` (the runtime package for libdrm, `libdrm2`), `os/README.md` (one paragraph)
 - Test: `tools/tests/test_mpp_build.py` (extend: `build.sh` mentions the library, the notice and has no apostrophe in the lines added)
 
 **Interfaces:**
@@ -101,17 +101,17 @@
 - [ ] **Step 1: Failing tests:** `a_hardware_encoder_that_opens_gives_a_full_size_stream_at_zoom_0` and `one_that_does_not_open_falls_back_to_720_x_1280_at_90_ms` (fake factory); zoom 1 and 2 keep 536 x 960 and 264 x 480 either way.
 - [ ] **Step 2: Implement; run the suite and clippy.** Commit.
 - [ ] **Step 3: Build a release in the background (`os/build.sh out/p2 out/os`), package with `out/p3i/zImage`, park, install, reopen to the horizon.**
-- [ ] **Step 4: On the unit with the app's scenery view open:** `ffprobe` on `rtsp://<unit>:4554/stream`: expected 1080x1920 H.264; measure frames a second. This is the number the colour stage then has to lift (expected well under 30 until Task 6).
+- [ ] **Step 4: On the unit with the app's scenery view open:** `ffprobe` on `rtsp://<unit>:4554/stream`: expected 1080x1920 H.264; measure frames a second. This is the number the color stage then has to lift (expected well under 30 until Task 6).
 
-### Task 6: The colour stage at full size
+### Task 6: The color stage at full size
 
 **Files:**
-- Modify: `daemons/camera/src/view/colour.rs`, `control.rs` as the measurement dictates; `docs/validation/hardware-encoder-on-unit.md`
-- Test: `colour.rs` tests (outputs must not change: every existing test stays green, plus a golden-pixel test for any rewritten loop)
+- Modify: `daemons/camera/src/view/color.rs`, `control.rs` as the measurement dictates; `docs/validation/hardware-encoder-on-unit.md`
+- Test: `color.rs` tests (outputs must not change: every existing test stays green, plus a golden-pixel test for any rewritten loop)
 
 - [ ] **Step 1: Measure** per stage on the unit at 1080 x 1920 (capture copy, unpack, luma and chroma, encode, write), with the existing logging or a timing build; write the table.
 - [ ] **Step 2: Apply wins in this order, re-measuring after each, stopping when 30 fps is reached or the list is exhausted:** (a) loop restructuring and NEON for the luma pass; (b) the chroma pass at half resolution only where it is not already; (c) the hardware 2D unit (`/dev/rga`, root only) for any conversion it can do, if the daemon can run with the access; (d) a lower picture rate (never a smaller picture): the highest steady rate the stage holds.
-- [ ] **Step 3:** each change test-first: the new loop equals the old on the existing tests and a golden-pixel test of a coloured mosaic. Commit each.
+- [ ] **Step 3:** each change test-first: the new loop equals the old on the existing tests and a golden-pixel test of a colored mosaic. Commit each.
 - [ ] **Step 4: Record the rate reached, CPU use of viewd and camerad, SoC temperature, and the guider's request latency under load** (`freestar-guider` traces in the owner's Tempo are available).
 
 ### Task 7: Recordings at full size, the app, the docs

@@ -1,20 +1,20 @@
 # Imager replacement: what can be reused
 
-Every licence statement below is INFERRED from the projects' public licence terms as I know them (not re-fetched this pass, no
-network research was done): verify the exact licence and version before depending on any of it. Nothing here comes from ZWO's binary
+Every license statement below is INFERRED from the projects' public license terms as I know them (not re-fetched this pass, no
+network research was done): verify the exact license and version before depending on any of it. Nothing here comes from ZWO's binary
 beyond the library names in `imager-survey.md`.
 
 ## Question
 
 For each subsystem of the stock imager (`imager-anatomy.md`), is there an open-source implementation Freestar can use or follow, and
-under what licence, so the replacement is written from published behaviour and not from ZWO's code?
+under what license, so the replacement is written from published behavior and not from ZWO's code?
 
-## Licence rules for this project
+## License rules for this project
 
 Freestar's daemons are GPL-3.0-or-later Rust. Allowed: permissive (MIT, BSD, Apache-2.0, Zlib) and LGPL libraries used as separate
 shared libraries or by Rust bindings; GPL-3-compatible code. Not allowed without a separate decision: GPL-2-only code, anything with
 a non-commercial or no-redistribution clause. When reuse is not possible, implement from the published algorithm. The stock imager's own
-ZWO libraries (`libstar_detection`, `libstar_match`, `libzhistogram`, `libsensor_tilt`) are never reused, only specified by behaviour.
+ZWO libraries (`libstar_detection`, `libstar_match`, `libzhistogram`, `libsensor_tilt`) are never reused, only specified by behavior.
 The target is armv7 Linux with 512 MB-class memory, so pure Rust or small C libraries beat large frameworks.
 
 ## Outside projects checked (2026-12-10)
@@ -23,7 +23,7 @@ The target is armv7 Linux with 512 MB-class memory, so pure Rust or small C libr
   (ASI120MM-S, Aptina MT9M034 sensor) and its `libASICamera2` SDK; it also commits ZWO's SDK binaries. **Not usable**: the S50's camera is
   an IMX462 on the RV1126's own LVDS/ISP path, with no USB camera and no `libASICamera2`. Nothing in it applies, and we must not take the
   ZWO binaries it carries.
-- **mconsidine/diofinder** (GPL-3.0, same licence as Freestar, active). A Raspberry Pi plate-solving finder: camera process, solver
+- **mconsidine/diofinder** (GPL-3.0, same license as Freestar, active). A Raspberry Pi plate-solving finder: camera process, solver
   process, Flask web UI, LX200 output, three-point polar alignment, dark/hot-pixel handling, OTA. Useful parts, in order:
   1. **Plate solver.** Its solver stack is Rust: `mconsidine/olive-solve` (Apache-2.0; a Rust port of cedar-solve/tetra3; the `tetra3`
      crate is plain Rust, the Python binding is a separate crate) and `mconsidine/sycamore-extract` (Apache-2.0 star extractor; pyo3 is
@@ -68,7 +68,7 @@ S50 field total about 335 MB.
 
 The stock imager appears to run **astrometry.net** (BSD-3-Clause) as a separate `astrometry-engine` process. Reusing the same engine,
 packaged for the Freestar image with index files, is the cheapest path and keeps solves compatible. Alternatives: ASTAP (also an
-open solver; check its licence and Pascal build), or a Rust implementation of a quad-hash solver from the published method. The star
+open solver; check its license and Pascal build), or a Rust implementation of a quad-hash solver from the published method. The star
 finder is separate: SEP (Source Extractor as a library, LGPL-3 or BSD) or a small Rust detector.
 
 ## Stacking and calibration
@@ -80,7 +80,7 @@ library is acceptable; cross-building it for armv7 is heavy.
 
 ## Image formats and EXIF
 
-FITS: cfitsio (a permissive NASA licence) via a Rust binding, or a pure-Rust FITS crate. JPEG and PNG: `image`, `jpeg-encoder` (already
+FITS: cfitsio (a permissive NASA license) via a Rust binding, or a pure-Rust FITS crate. JPEG and PNG: `image`, `jpeg-encoder` (already
 in the image filer's tree) and the standard codecs. EXIF: the stock `exiv2` helper is GPL-2+; Freestar can write EXIF itself with a Rust
 crate. The image filer already produces ZWO-shaped JPEGs.
 
@@ -107,14 +107,14 @@ solve.
 
 ## Verdicts
 
-| subsystem | candidate | licence | verdict | notes |
+| subsystem | candidate | license | verdict | notes |
 |---|---|---|---|---|
 | plate solving | astrometry.net engine, or olive-solve (tetra3, Rust) | GPL-3.0-or-later as distributed (own code BSD-3, links GPL libraries incl. GSL); olive-solve Apache-2.0 | reuse | astrometry.net is what the stock imager runs; olive-solve needs the narrow-field test (below) |
-| star detection | SEP, or sycamore-extract (Rust) | SEP mixed per file: LGPL-3.0 (SExtractor-derived), BSD-3, MIT; sycamore Apache-2.0 | reuse | replaces `libstar_detection` by behaviour |
-| star matching | published quad/triangle matching | n/a | implement | replaces `libstar_match` by behaviour |
+| star detection | SEP, or sycamore-extract (Rust) | SEP mixed per file: LGPL-3.0 (SExtractor-derived), BSD-3, MIT; sycamore Apache-2.0 | reuse | replaces `libstar_detection` by behavior |
+| star matching | published quad/triangle matching | n/a | implement | replaces `libstar_match` by behavior |
 | stacking | Siril / DSS algorithms | Siril GPL-3.0; DeepSkyStacker BSD-3-Clause | implement from method, optional reuse | large; staged after capture works |
-| FITS and JPEG | cfitsio binding, `image` crate | cfitsio NASA permissive licence; `image` MIT/Apache-2.0 | reuse | |
-| EXIF | `kamadak-exif` (Rust) | BSD-2-Clause | reuse | Exiv2 is GPL-2.0-or-later, so licence-compatible, but a C++ dependency we do not need |
+| FITS and JPEG | cfitsio binding, `image` crate | cfitsio NASA permissive license; `image` MIT/Apache-2.0 | reuse | |
+| EXIF | `kamadak-exif` (Rust) | BSD-2-Clause | reuse | Exiv2 is GPL-2.0-or-later, so license-compatible, but a C++ dependency we do not need |
 | autofocus | KStars/PHD2 methods | KStars mostly GPL-2.0-or-later (mixed); PHD2 BSD-3-Clause | implement | focuser driver already open |
 | polar alignment | published geometry | n/a | implement | needs solver and mount |
 | streaming | ffmpeg or live555; Rockchip MPP for hardware encode | FFmpeg LGPL-2.1-or-later (GPL only with `--enable-gpl`); live555 LGPL-3.0 (from memory, not re-checked); MPP Apache-2.0 and MIT | reuse as library | MPP is open source, not a vendor binary; the kernel side is the BSP's `mpp_service` driver |
@@ -122,10 +122,10 @@ solve.
 
 ## Evidence
 
-INFERRED from public licence terms known to the author, no fetch this pass. READ: library names from `imager-survey.md`.
+INFERRED from public license terms known to the author, no fetch this pass. READ: library names from `imager-survey.md`.
 
 ## Still unknown
 
-Versions to pin (licences verified 2026-12-10 from each project's own licence files; live555 not re-checked); whether astrometry.net's engine is present on the unit and how big its index set is; armv7
+Versions to pin (licenses verified 2026-12-10 from each project's own license files; live555 not re-checked); whether astrometry.net's engine is present on the unit and how big its index set is; armv7
 build cost for Siril-grade stacking; whether the open `rkisp` replacement exists in mainline for the RV1126; the Rockchip MPP encoder's
-licence terms for redistribution.
+license terms for redistribution.

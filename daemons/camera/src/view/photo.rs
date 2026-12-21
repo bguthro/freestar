@@ -1,6 +1,6 @@
 //! Photos and thumbnails in the album, named as stock names them.
 
-use super::colour::Picture;
+use super::color::Picture;
 use jpeg_encoder::{ColorType, Encoder};
 use std::io::Write;
 use std::path::Path;
@@ -101,10 +101,10 @@ pub fn save(album: &Path, picture: &Picture, stamp: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::view::colour::Picture;
+    use crate::view::color::Picture;
     use std::path::PathBuf;
 
-    fn grey(width: u32, height: u32) -> Picture {
+    fn gray(width: u32, height: u32) -> Picture {
         let n = (width * height) as usize;
         let mut i420 = vec![120; n];
         i420.resize(n * 3 / 2, 128);
@@ -128,7 +128,7 @@ mod tests {
     #[test]
     fn a_photo_is_a_jpeg_with_its_thumbnail_named_as_stock_does() {
         let a = album("one");
-        let name = save(&a, &grey(64, 96), "2026-12-16-062826").unwrap();
+        let name = save(&a, &gray(64, 96), "2026-12-16-062826").unwrap();
         assert_eq!(name, "MyWorks/Scenery_photo/2026-12-16-062826-Scenery.jpg");
         assert_eq!(size(&a.join(&name)), (64, 96));
         assert_eq!(size(&a.join("MyWorks/Scenery_photo/2026-12-16-062826-Scenery_thn.jpg")), (296, 532));
@@ -137,8 +137,8 @@ mod tests {
     #[test]
     fn a_second_photo_in_the_same_second_does_not_overwrite() {
         let a = album("two");
-        let one = save(&a, &grey(16, 16), "2026-12-16-062826").unwrap();
-        let two = save(&a, &grey(32, 32), "2026-12-16-062826").unwrap();
+        let one = save(&a, &gray(16, 16), "2026-12-16-062826").unwrap();
+        let two = save(&a, &gray(32, 32), "2026-12-16-062826").unwrap();
         assert_eq!(two, "MyWorks/Scenery_photo/2026-12-16-062826-1-Scenery.jpg");
         assert_eq!(size(&a.join(one)), (16, 16));
     }

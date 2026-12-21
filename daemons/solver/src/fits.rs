@@ -36,7 +36,7 @@ pub struct Header {
     pub ra_deg: Option<f64>,
     /// `DEC`, degrees.
     pub dec_deg: Option<f64>,
-    /// `FOCALLEN`, millimetres.
+    /// `FOCALLEN`, millimeters.
     pub focal_mm: Option<f64>,
     /// `XPIXSZ`, micrometres.
     pub pixel_um: Option<f64>,

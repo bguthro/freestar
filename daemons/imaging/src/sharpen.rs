@@ -10,7 +10,7 @@ const ITERATIONS: usize = 7;
 const PEDESTAL: f32 = 5.0;
 
 /// Sharpens the picture in place: the luminance (the mean of the three planes) is deconvolved, and what that changes is added to every
-/// plane, so a star keeps its colour (sharpening each plane alone made bright cores magenta). A pixel missing (NaN) in any plane
+/// plane, so a star keeps its color (sharpening each plane alone made bright cores magenta). A pixel missing (NaN) in any plane
 /// stays as it is in all of them.
 pub fn sharpen(img: &mut Rgb) {
     let (w, h) = (img.width, img.height);
@@ -65,7 +65,7 @@ fn sharpen_plane(plane: &mut [f32], w: usize, h: usize) {
     }
 }
 
-/// The normalised Gaussian, one side and the center: `k[0]` is the center, `k[i]` the weight `i` pixels away.
+/// The normalized Gaussian, one side and the center: `k[0]` is the center, `k[i]` the weight `i` pixels away.
 fn kernel() -> Vec<f32> {
     let radius = (3.0 * SIGMA).ceil() as usize;
     let mut k: Vec<f32> = (0..=radius).map(|i| (-((i * i) as f32) / (2.0 * SIGMA * SIGMA)).exp()).collect();
@@ -184,7 +184,7 @@ mod tests {
     }
 
     #[test]
-    fn every_plane_gets_the_same_change_so_a_star_keeps_its_colour() {
+    fn every_plane_gets_the_same_change_so_a_star_keeps_its_color() {
         // the planes differ (a reddish star, wider in red): what sharpening adds must be the same in all three
         let (cx, cy) = (20.0f32, 20.0f32);
         let blob = |sigma: f32, amp: f32| move |x: usize, y: usize| 100.0 + amp * (-((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)) / (2.0 * sigma * sigma)).exp();

@@ -107,7 +107,7 @@
 ### Task 5: Docs, release, first recording
 
 **Files:**
-- Modify: `CLAUDE.md` (a line under the conventions: the recorder is the one place bodies are written, debug-only, private, never committed), `docs/STATUS.md` (also bring it up to release 414: it still names 407), `docs/research/deferred.md` (pure-stock boot recording, approach A; the normalisation rules to settle after the first pair of recordings), `docs/validation/app-run.md` (a "Recording a run" section: `handover.sh record on`, the run, `record off`, copy the file to a private folder, delete it on the unit).
+- Modify: `CLAUDE.md` (a line under the conventions: the recorder is the one place bodies are written, debug-only, private, never committed), `docs/STATUS.md` (also bring it up to release 414: it still names 407), `docs/research/deferred.md` (pure-stock boot recording, approach A; the normalization rules to settle after the first pair of recordings), `docs/validation/app-run.md` (a "Recording a run" section: `handover.sh record on`, the run, `record off`, copy the file to a private folder, delete it on the unit).
 
 - [ ] **Step 1:** write the docs above; `uv run pytest` in `tools/` still passes (wiring tests read some docs).
 - [ ] **Step 2: Commit** `docs: the session recorder`.

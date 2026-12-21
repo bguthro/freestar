@@ -3,7 +3,7 @@
 Freestar's open replacement for ZWO's `zwoair_updater`: it serves the updater protocol on
 TCP 4350 (JSON control and events) and TCP 4361 (raw upload), and hands a Freestar release to
 Freestar's own gate and installer. Design: `docs/superpowers/specs/2026-12-06-updater-daemon-design.md`;
-plan: `docs/superpowers/plans/2026-12-06-updater-daemon.md`. Wire behaviour comes from
+plan: `docs/superpowers/plans/2026-12-06-updater-daemon.md`. Wire behavior comes from
 `seestar-spec` (`spec/updater/`), with rule numbers in the code's comments.
 
 Status: run on a unit 2026-12-06 (`docs/validation/updates.md`, "The updater daemon on the unit").

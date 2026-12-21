@@ -306,7 +306,7 @@ def test_plan_offline_identity_degrades(tmp_path):
     good = _manifest(_gpt_img("pi", data, pi.start_sector, partuuid=pi.partuuid))
     acts = plan_restore(good, prof, ["pi"], bundle_dir=b, allow_foreign=True)
     assert acts[0].target_dev == f"/dev/mmcblk0p{pi.index}" and acts[0].size_bytes == 1024
-    # model/arch degraded: manifest model/arch differ yet accepted; needs acknowledgement
+    # model/arch degraded: manifest model/arch differ yet accepted; needs acknowledgment
     with pytest.raises(RestoreError, match="allow_foreign|acknowledg"):
         plan_restore(good, prof, ["pi"], bundle_dir=b, allow_foreign=False)
     # start_sector still enforced

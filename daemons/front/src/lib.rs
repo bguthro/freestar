@@ -6,7 +6,7 @@ pub mod config;
 mod dispatch;
 mod events;
 mod goto;
-mod initialise;
+mod initialize;
 mod moon;
 mod mount;
 mod plan;

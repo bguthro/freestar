@@ -4,7 +4,7 @@ summary: Fetch the current camera image as a binary transfer.
 description: Params are not consumed. Registered in the imager image table of both builds; the response
   is the current camera image as uncompressed raw (dataType 2) or the text "there is no image now", not
   ordinary command JSON. READ. The 32-bit build follows the same handler flow over a different camera-driver
-  backend and lacks the 64-bit wide-camera denoise and newer-model branches (READ). Acknowledgement semantics
+  backend and lacks the 64-bit wide-camera denoise and newer-model branches (READ). Acknowledgment semantics
   are unresolved.
 grade: MUTATOR / established (64-bit build; 32-bit build same handler flow on a different camera-driver
   backend (READ))

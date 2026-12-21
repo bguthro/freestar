@@ -14,7 +14,7 @@ what is done, in progress and blocked.
 | A component's design | `docs/superpowers/specs/<date>-<topic>-design.md` (one per daemon: camera, solver, guider, front, updater, ...) |
 | How a piece is being built | `docs/superpowers/plans/<date>-<topic>.md`. The imaging plan is `2026-12-11-imaging-stage4.md`; it has the phase table (4a to 4z). |
 | Evidence that something works on the real unit | `docs/validation/*-on-unit.md` |
-| Stock behaviour we must match (protocols, methods, files) | `docs/validation/` (`image-socket-4800.md`, `imager-anatomy.md`, `guider-reference.md`, ...) and `docs/research/stock-host-contract.md` |
+| Stock behavior we must match (protocols, methods, files) | `docs/validation/` (`image-socket-4800.md`, `imager-anatomy.md`, `guider-reference.md`, ...) and `docs/research/stock-host-contract.md` |
 | Hardware and driver specs | `docs/CAMERA_SPEC.md`, `docs/specs/drivers/` |
 | Anything decided "not now" | `docs/research/deferred.md` |
 | Building and releasing the OS | `os/README.md`, `daemons/README.md`, `tools/README.md` |
@@ -33,7 +33,7 @@ disagree, the validation note (real evidence) wins over the plan, and the spec w
 
 This project is developed with the `superpowers` plugin. Invoke the skill before acting; do not skip it because a task looks small.
 
-- New feature or behaviour: `superpowers:brainstorming`, then a design doc in `docs/superpowers/specs/`, then `superpowers:writing-plans`
+- New feature or behavior: `superpowers:brainstorming`, then a design doc in `docs/superpowers/specs/`, then `superpowers:writing-plans`
   into `docs/superpowers/plans/`. Name files `YYYY-MM-DD-<topic>[-design].md`.
 - Executing a plan: `superpowers:executing-plans` (inline) or `superpowers:subagent-driven-development`. **Do not spawn
   subagents unless the owner asks.**
@@ -75,7 +75,7 @@ Sources, so you can read what a tool does or install it:
 - **No apostrophes in `os/build.sh` comments.** The script is passed quoted to mmdebstrap, and one apostrophe breaks the build.
 - Rust: `cargo test` and `cargo clippy --all-targets -- -D warnings` clean per crate before committing. Python: `uv run pytest` in `tools/`.
 - Don't log request or reply bodies. The one exception is the front's debug session recorder (`handover.sh record on`): it writes bodies to a private 0600 file on the unit, only while its flag file exists, never to the log; recordings are never committed (a repo fixture is made up or scrubbed). Don't commit build output (`out/`), keys or captured frames.
-- macOS shell: `sed -i ''`; use Python for multi-line edits; use `/bin/ls` or `find` when ls output is parsed (ls is aliased with colour).
+- macOS shell: `sed -i ''`; use Python for multi-line edits; use `/bin/ls` or `find` when ls output is parsed (ls is aliased with color).
   zsh aborts a `&&` chain on an unmatched glob, so quote remote globs and never put destructive cleanup after a chain that may have failed.
 - Never `pkill -f` with a self-matching pattern; stop only processes you started, by exact pid.
 - Use the session scratchpad for temp files, not `/tmp` or the repo.

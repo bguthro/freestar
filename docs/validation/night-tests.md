@@ -40,7 +40,7 @@ galactic latitude. Build a regional Gaia DR3 database (G < 12, 10 degree radius,
 the field width as the estimate (0.71 degrees for the portrait frame). Compare against astrometry.net's solve (the stock imager's) of the
 same frame. Time the solve on the unit.
 
-Answers: success rate and error on single frames; the faintest catalogue limit needed in a sparse field; seeded (`attitude_hint` from the
+Answers: success rate and error on single frames; the faintest catalog limit needed in a sparse field; seeded (`attitude_hint` from the
 mount) versus blind timing; a tile size and database budget for a whole-sky set of regional databases.
 
 Partly answered 2026-12-11 from the saved frames (`docs/validation/solver-on-unit.md`): single 10 s frames in sparse, high-latitude

@@ -66,7 +66,7 @@ pub struct RunOptions {
     /// `(ra_deg, dec_deg)`; overrides the header's `RA`/`DEC`.
     pub hint: Option<(f64, f64)>,
     pub max_stars: usize,
-    /// Name the catalogue objects in the field (Task 6).
+    /// Name the catalog objects in the field (Task 6).
     pub annotate: bool,
     /// Where stock's astrometry.net is: a frame with no tile for its sky is solved with it. Off when `None`.
     pub astrometry: Option<Astrometry>,
@@ -101,7 +101,7 @@ pub struct Solved {
     pub t_extract_ms: f64,
     pub t_load_ms: f64,
     pub t_solve_ms: f64,
-    /// The catalogue objects in the field, with `--annotate` only (the key is absent without it).
+    /// The catalog objects in the field, with `--annotate` only (the key is absent without it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub objects: Option<Vec<Placed>>,
 }
@@ -142,7 +142,7 @@ impl SolveReport {
 
     /// One line of JSON.
     pub fn to_json(&self) -> String {
-        serde_json::to_string(self).expect("a report always serialises")
+        serde_json::to_string(self).expect("a report always serializes")
     }
 
     fn set_file(&mut self, file: String) {
@@ -243,7 +243,7 @@ impl Solver {
             points[[i, 1]] = x;
         }
         let (h, w) = plane.dim();
-        // With --annotate, the catalogue objects within the tile's radius of the hint, for tetra3 to project.
+        // With --annotate, the catalog objects within the tile's radius of the hint, for tetra3 to project.
         let targets = if opts.annotate { near(catalog(), ra, dec, tile.radius_deg) } else { Vec::new() };
         let options = SolveOptions {
             fov_estimate: Some(width_deg),

@@ -166,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn a_half_pixel_shift_is_the_mean_of_the_two_neighbours() {
+    fn a_half_pixel_shift_is_the_mean_of_the_two_neighbors() {
         let mut img = Rgb { width: 4, height: 1, planes: [vec![0.0; 4], vec![0.0; 4], vec![0.0; 4]] };
         img.planes[0] = vec![0.0, 10.0, 20.0, 30.0];
         let out = warp(&img, &Transform { m: [1.0, 0.0, 0.5, 0.0, 1.0, 0.0] });

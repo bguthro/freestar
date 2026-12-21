@@ -27,14 +27,14 @@ talk to the imager only through those ports. INFERRED: the app and the Android/i
 INFERRED. No `4700`/`4800` port strings or a `--port` option were found in the binary, so the ports are probably compiled in and cannot be
 moved. Loopback clients count as already verified in the stock secure-communication scheme (`control/secure-communication.md` R8), so a
 relay on 127.0.0.1 would give every relayed client the trust of a local one: the relay must do its own admission check. A relayed client
-appears to the imager as one loopback client, which can change per-client behaviour (client counts, per-connection events); unproven.
+appears to the imager as one loopback client, which can change per-client behavior (client counts, per-connection events); unproven.
 
 ## Options
 
 - **(a) Front and relay.** Freestar listens for the outside on 4700/4800 and relays to the stock imager on loopback, answering the methods it
   owns and forwarding the rest. Because the stock imager still binds 0.0.0.0:4700, the front takes outside traffic with an nftables
   redirect (outside 4700 to the front's port) and reaches the stock imager over loopback, which the rule does not touch. Rollback is
-  deleting the rule. Cost: one front daemon plus the redirect; behaviour of relayed methods is unchanged; the front can start as a pure
+  deleting the rule. Cost: one front daemon plus the redirect; behavior of relayed methods is unchanged; the front can start as a pure
   pass-through, so the proof step is cheap.
 - **(b) Replace subsystems behind the stock method table.** Needs hooks inside ZWO's binary; not possible without patching it. Rejected.
 - **(c) Full replacement, no stock imager.** Needs every group, the camera path and the ISP at once. Highest risk and no early value.
@@ -42,7 +42,7 @@ appears to the imager as one loopback client, which can change per-client behavi
 
 ## Recommendation
 
-(a), staged: first a pure pass-through front with the redirect and its own admission check (stage 0, no behaviour change, proves the
+(a), staged: first a pure pass-through front with the redirect and its own admission check (stage 0, no behavior change, proves the
 approach and the client-count question); then move method groups from the stock imager to Freestar in the order of
 `docs/validation/imager-request-surface.md` (network, power, time and object lists first, then solving from stored frames, then camera,
 stacking and focus last). The stock imager stays until the last group moves.
@@ -62,6 +62,6 @@ No packet or process test.
 
 ## Still unknown
 
-Whether the imager's behaviour changes with all clients appearing on loopback; whether nftables is available in Freestar's kernel and image
+Whether the imager's behavior changes with all clients appearing on loopback; whether nftables is available in Freestar's kernel and image
 (not checked); the "slave" imager process and what starts it; how the app handles a unit whose answer to some methods comes from a
 different implementation (response-shape fidelity is the main risk); whether 4701 is needed by anything.

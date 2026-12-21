@@ -180,7 +180,7 @@ their own procedure.
 A conformance test checks a driver's userspace interface (writes, reads,
 errnos, line levels) against its spec, case by case, on the scope. It must pass
 against the **stock** module first, which shows the test matches reality, and
-then against ours. Running one is a physical action (the LED changes colour
+then against ours. Running one is a physical action (the LED changes color
 for about 30 s): only with the owner's approval for that run.
 
 Copy the harness as in [Copying to the scope](#copying-to-the-scope) and stop
@@ -338,7 +338,7 @@ channel guard, in `tools/tests/test_pwm_gpio_conf.py`.
     train 1: ... dir=['out/hi'] ... (same otherwise)
 
 **Power LED** (commands 1–12): steady commands show one state, blink and
-breathe toggle. Colours: A (1, 4, 7) red, B (2, 5, 8) green, A+B (3, 6, 9)
+breathe toggle. Colors: A (1, 4, 7) red, B (2, 5, 8) green, A+B (3, 6, 9)
 yellow/orange, C (10, 11, 12) blue. Imager idle style: `2`.
 
 **Heater**: 10/20/30/80 % → about 10.0/21.1/31.0/79.5 % of samples high.

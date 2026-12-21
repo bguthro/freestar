@@ -13,7 +13,7 @@ other runs. See [`2026-12-13-battery-metrics-design.md`](2026-12-13-battery-metr
 `freestar-system --park-below PERCENT` (1 to 50): when the kernel gauge is at or below PERCENT and the charger is not online, `freestar-system` sends stock's
 `scope_park` once. 5 is the value the owner picked. Set it in `/home/pi/freestar/system.env` (`FREESTAR_SYSTEM_ARGS`), like `--metrics`.
 
-- Opt-in: no flag, no behaviour. The release never turns it on. The owner's enabling it is the authorization for an unattended park.
+- Opt-in: no flag, no behavior. The release never turns it on. The owner's enabling it is the authorization for an unattended park.
 - Read every 10 seconds from the same kernel files as the metrics (`battery/capacity`, `bq25890-charger/online`); works without `--metrics`.
 - Once per low episode (latched). A failed park (stock down or refusing) is retried on the next read. The latch re-arms when the charger comes online or the
   gauge is back at PERCENT + 5 or more, so a second low episode parks again.

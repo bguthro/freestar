@@ -8,7 +8,7 @@ With the hand-over on, the app's Scenery mode answers 207. The owner wants every
 
 ## Goals
 
-- `iscope_start_view {"mode":"scenery"}` gives the app a live colour picture, and `iscope_stop_view` ends it.
+- `iscope_start_view {"mode":"scenery"}` gives the app a live color picture, and `iscope_stop_view` ends it.
 - Auto exposure good enough from a dim room to daylight.
 - The zoom setting (`rtsp_roi_index` 0 and 1) works.
 - `start_auto_focuse` focuses on what the picture shows (added 2026-12-16: missed at first).
@@ -36,7 +36,7 @@ Not yet known: whether zoom 1 crops the center or shrinks the whole frame; wheth
 
 ## Approaches
 
-**Encoder** (decided by the owner): x264 from Debian. Rockchip's hardware encoder library is under a licence dispute. See `docs/validation/video-encoder-on-unit.md`.
+**Encoder** (decided by the owner): x264 from Debian. Rockchip's hardware encoder library is under a license dispute. See `docs/validation/video-encoder-on-unit.md`.
 
 **Stream server:**
 
@@ -51,14 +51,14 @@ A fits how the view daemon already serves the image socket, with one process own
 ## Design
 
 ```
-camerad --raw frames--> viewd --colour, scale--> x264 --> RTSP :4555  <-- redirect from outside :4554
+camerad --raw frames--> viewd --color, scale--> x264 --> RTSP :4555  <-- redirect from outside :4554
                           |--> auto exposure --> camerad
                           '--> photo: JPEG into MyWorks/Scenery_photo
 ```
 
 - **viewd** gains a `scenery` mode beside `star`. Switching modes stops one and starts the other; a second start of the running mode succeeds.
 - **Picture:** Bayer straight to 4:2:0 in one pass, with white balance and a display curve, turned to portrait. Black level from the camera service as now.
-- **Rate and size:** 10 fps, taking the newest frame and dropping the rest. 1080x1920 if the unit sustains it with encode, colour and exposure together; otherwise 720x1280. Decided by measurement before the app sees it. Zoom 1 is 536x960. Measured 2026-12-16: full size gives 6 a second, so it is 720x1280.
+- **Rate and size:** 10 fps, taking the newest frame and dropping the rest. 1080x1920 if the unit sustains it with encode, color and exposure together; otherwise 720x1280. Decided by measurement before the app sees it. Zoom 1 is 536x960. Measured 2026-12-16: full size gives 6 a second, so it is 720x1280.
 - **Auto exposure:** hold the mean brightness at a target, moving exposure first and gain only after exposure reaches 100 ms. Small steps each few frames so it does not pump.
 - **Autofocus:** stock sweeps the focuser for about 17 s (`AutoFocus working` with its graph points, then `complete`). The stacking daemon's focus measures stars and cannot have the camera meanwhile, so the front sends the request to viewd during scenery. viewd judges contrast in the middle of the picture, sweeps 1300 to 2600 (coarse, then fine), moves through stock's `move_focuser`, and goes back where it was if nothing stands out or on `stop_auto_focuse`.
 - **Camera service:** a stream takes a new exposure and gain while running, as a line from its client read between frames. Restarting the stream on each change would stutter and exercises the camera driver for nothing.
@@ -72,13 +72,13 @@ Camera fails: `View fail` and `RTSP fail`, as the star view does. Encoder cannot
 
 ## Testing
 
-Unit tests first for the colour conversion (known Bayer patterns), the exposure loop (a simulated scene), the RTP packing and the RTSP exchange, and the events in the order above. On the unit: `ffprobe` through the outside port for size, rate and codec; CPU and temperature over ten minutes; a photo opened; then the owner's app, which is the only proof that it accepts our stream. Indoors first; a daylight check of the exposure needs the owner, and the scope is never pointed near the Sun.
+Unit tests first for the color conversion (known Bayer patterns), the exposure loop (a simulated scene), the RTP packing and the RTSP exchange, and the events in the order above. On the unit: `ffprobe` through the outside port for size, rate and codec; CPU and temperature over ten minutes; a photo opened; then the owner's app, which is the only proof that it accepts our stream. Indoors first; a daylight check of the exposure needs the owner, and the scope is never pointed near the Sun.
 
 ## Order
 
 1. Measure: zoom crop or shrink, the app's transport, and conversion plus encode speed on the unit.
 2. RTSP server with a test pattern, and the app shows it. This settles the biggest unknown before any picture work.
-3. Real frames with colour and a fixed exposure.
+3. Real frames with color and a fixed exposure.
 4. Auto exposure.
 5. Zoom and photo.
 6. Recording.
@@ -86,8 +86,8 @@ Unit tests first for the colour conversion (known Bayer patterns), the exposure 
 ## Risks
 
 - The app may want exactly stock's profile or size. Step 2 finds out early.
-- Full size at 10 fps may not fit beside the colour work; the picture is then softer than stock's.
-- H.264 is patented apart from any copyright licence.
+- Full size at 10 fps may not fit beside the color work; the picture is then softer than stock's.
+- H.264 is patented apart from any copyright license.
 - Images handed to others must offer the source of the GPL packages in them; the repo has no written offer yet.
 
 ## Manual exposure, gain and brightness (added 2026-12-16, asked for by the owner)

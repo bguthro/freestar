@@ -2,7 +2,7 @@
 
 What ZWO's app packages (v3.3.0+) write to an S50's boot chain, and what the
 `ext32k` variant changes. Analysis of the v3.5.0 package files, compared with
-this unit's stock 7.75 partitions (golden backup 2026-11-14). Analysed
+this unit's stock 7.75 partitions (golden backup 2026-11-14). Analyzed
 2026-12-02.
 
 Labels follow [the driver-spec convention](../specs/drivers/README.md):

@@ -50,7 +50,7 @@ reply_error:
 errors: []
 errors_note: Failures are returned as textual errors on the binary endpoint; they do not establish a top-level
   JSON code field, and the ordinary dispatcher codes are not shown to apply. Exact runtime directory,
-  wildcard matches and zip/shell behaviour are unresolved.
+  wildcard matches and zip/shell behavior are unresolved.
 examples:
 - name: fetch
   summary: Params omitted; wire form symbolic

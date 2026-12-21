@@ -9,7 +9,7 @@ Design: `docs/superpowers/specs/2026-12-07-image-filer-daemon-design.md`; plan:
 
 Status: built, host-tested (96 library tests, 11 loopback tests, a 1 500-stream fuzz run) and run on the unit on
 2026-12-07 (`docs/validation/updates.md`): bind-first, parity with the stock replies, real FITS files, log bundles with
-the licence redacted, hostile input and the phone's album all pass. Not exercised: the app's log upload (the option
+the license redacted, hostile input and the phone's album all pass. Not exercised: the app's log upload (the option
 was not found).
 
 ## What it serves
@@ -34,9 +34,9 @@ A reply carries at most 64 MiB; a larger file is read in pieces with `offset`. M
 
 The log bundles hold only the kernel log, the `dhcpcd` and `dnsmasq` journals and the stock world's own
 `/tmp/zwo/log/log_*.txt`, with the stock entry names. Wi-Fi logs, hostapd logs and anything under `/home/pi`
-are never included. The stock imager logs its licence check; the serial and the authorisation strings
+are never included. The stock imager logs its license check; the serial and the authorization strings
 (`sn`, `auth_code`, `digest`, `sign`) are replaced with `<redacted>` wherever they appear in those files: on the
-licence line, in the shell lines of the check, and anywhere else the same value turns up. Wi-Fi and app credentials
+license line, in the shell lines of the check, and anywhere else the same value turns up. Wi-Fi and app credentials
 in those files are redacted the same way (a `key=`, `psk=`, `passphrase=` or `password=` value, JSON `"password"`
 and `"psk"` strings, and the contents of a `key_envelope` object). The SSID still appears, because the
 kernel and `dhcpcd` logs carry it.
@@ -48,7 +48,7 @@ median minus 4 sigma, white is the 99.999th percentile, and the curve puts the s
 JPEG quality is 85 (thumbnails: long edge 264 px like ZWO's (148 x 264 for a 1080 x 1920 frame), quality 80). The spec does not define a stretch, so this is ours,
 fitted on 14 real stacks against ZWO's own JPEGs. On 12 stacks it was not fitted on, the mean difference from
 ZWO's JPEG is 4.6 of 255 levels and the sky median is within about two levels. Raw 2-axis frames with a `BAYERPAT`
-header (the scope's subs) are demosaiced with plain bilinear interpolation first; each colour plane is stretched on its
+header (the scope's subs) are demosaiced with plain bilinear interpolation first; each color plane is stretched on its
 own (black, white and midtone per plane, as ZWO's JPEGs behave), which removes the green cast raw subs otherwise show.
 A better demosaic is future work. The per-plane stretch costs about 0.1 level against ZWO's JPEGs on stacks (4.7).
 
@@ -79,4 +79,4 @@ Tests: `cd daemons/image-filer && cargo test`; the wire-level tests are in `tool
 ## Credits
 
 This software is based in part on the work of the Independent JPEG Group (through the `jpeg-encoder`
-crate, licence `(MIT OR Apache-2.0) AND IJG`; its licence files are in `vendor/jpeg-encoder/`).
+crate, license `(MIT OR Apache-2.0) AND IJG`; its license files are in `vendor/jpeg-encoder/`).

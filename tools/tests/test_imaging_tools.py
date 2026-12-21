@@ -47,7 +47,7 @@ def scene(seed=1, shift=(0.0, 0.0), noise=5.0, stars=None):
     return np.stack([1000 + 0.9 * luma, 1100 + luma, 900 + 0.8 * luma]) + rng.normal(0, noise, (3, H, W))
 
 
-def test_a_stack_compared_with_a_near_copy_has_no_offset_and_matching_colour(tmp_path):
+def test_a_stack_compared_with_a_near_copy_has_no_offset_and_matching_color(tmp_path):
     a = write_rgb(tmp_path / "a.fit", scene(seed=1))
     b = write_rgb(tmp_path / "b.fit", scene(seed=2))
     r = cs.compare(a, b)
@@ -67,7 +67,7 @@ def test_a_shifted_copy_shows_the_shift(tmp_path):
     assert r["offset_px"]["dy"] == pytest.approx(-1.0, abs=0.15)
 
 
-def test_a_noisier_stack_has_a_lower_snr_ratio_and_a_colour_cast_is_seen(tmp_path):
+def test_a_noisier_stack_has_a_lower_snr_ratio_and_a_color_cast_is_seen(tmp_path):
     ours = scene(seed=1, noise=20.0)
     ours[0] *= 1.2  # a red cast
     a = write_rgb(tmp_path / "a.fit", ours)

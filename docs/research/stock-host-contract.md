@@ -3,10 +3,10 @@
 Research note for Freestar P2 (`docs/superpowers/plans/2026-12-04-freestar-p2-first-boot.md`,
 Task 1). Written by a researcher who read ZWO's start-up scripts on the
 owner's S50 (stock firmware 7.75, app 3.2.0) over SSH, read-only, on
-2026-12-04. It records **behaviour and data only**. Later tasks build host
+2026-12-04. It records **behavior and data only**. Later tasks build host
 stand-ins from this note and do not read ZWO's scripts.
 
-All facts are OBSERVED (2026-12-04) unless labelled otherwise. "The stock
+All facts are OBSERVED (2026-12-04) unless labeled otherwise. "The stock
 world" means stock p6 run as a chroot that shares the host's namespaces
 (design §6).
 

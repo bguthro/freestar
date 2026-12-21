@@ -15,7 +15,7 @@
 - **A proof corpus.** `MyWorks/Unknown_sub` holds 607 saved 10 s sub-frames (1080 x 1920, Bayer GRBG, gain 80) and `MyWorks/Unknown` holds stock's own stacks of them: `Stacked_1`, `Stacked_7`, `Stacked_9` and `Stacked_588` (header `STACKCNT` 1, 7, 9, 588; `TOTALEXP` 10, 70, 90, 5880 s). A stacked file is 1080 x 1920 with **three planes** (`NAXIS3` 3, `BZERO` 32768, 16-bit), i.e. debayered RGB. Freestar can re-stack the same sub-frames and compare. The sub-frames that make up `Stacked_7` are the seven `Light_..._2118xx` to `_211945` files.
 - **Registration is already solved.** `freestar-solve` gives RA, Dec and roll for a sub-frame in about 4 ms with 0 false solves on 594 frames. Two solves give the shift and rotation between frames (alt-az field rotation included), so registration needs no separate star matcher to begin with.
 - **The camera path is open** (stage 3): raw SRGGB12, controls, 10 s exposures. Only one process can stream the sensor, and with the imager idle nothing holds a video node (observed 2026-12-11), so a Freestar camera owner only conflicts while the stock imager is itself viewing, stacking or running focus, polar alignment or goto-solving.
-- **Stock's own list of parts** (names only): live stacking, comet and mosaic stacking, star trails, batch preprocess, an ECC stabiliser, star removal, meteor and trail detection, RTSP and AVI output. Stage 4 does not need all of them.
+- **Stock's own list of parts** (names only): live stacking, comet and mosaic stacking, star trails, batch preprocess, an ECC stabilizer, star removal, meteor and trail detection, RTSP and AVI output. Stage 4 does not need all of them.
 
 ## Design decisions (mine; the owner can overrule)
 
@@ -30,7 +30,7 @@
    **Mosaic and plan runs also drive the camera inside the stock imager** (they start views, stacks and gotos themselves), so they
    belong to the same cut-over; storing plans and object lists stays where stage 1 put it.
 3. **Raw in, RGB out.** Stacking works on raw Bayer sub-frames, debayers once per frame, registers with the solver, and averages in float with sigma-clipped rejection. The output is stock's file shape (three planes, 16-bit, `STACKCNT` and `TOTALEXP`). No vendor ISP.
-4. **Exact equality with stock is not the target.** The target is the same field, scale, orientation, colour balance within a stated tolerance, and noise no worse than stock's for the same sub-frames; the comparison script states the numbers.
+4. **Exact equality with stock is not the target.** The target is the same field, scale, orientation, color balance within a stated tolerance, and noise no worse than stock's for the same sub-frames; the comparison script states the numbers.
 5. **Later, not now:** comet, mosaic, star-trail and meteor stacking, star removal, RTSP and AVI recording. Each goes in `docs/research/deferred.md` when phase 4a lands.
 
 ## Phases
@@ -68,13 +68,13 @@ New crate `daemons/imaging` (library `freestar_imaging`, binary `freestar-stack`
 - Frames of different size, gain or exposure are refused, not mixed; a single frame is a valid stack of one.
 - A satellite trail, hot pixel or cosmic-ray hit in one frame must not show in the stack when 5 or more frames are stacked (rejection), and must not darken the pixels around it.
 - Field rotation: frames minutes apart rotate by tenths of a degree; registration must carry rotation, not only shift.
-- Colour: Bayer order GRBG after stock's rotation; swapped red and blue must fail a test, not pass silently.
+- Color: Bayer order GRBG after stock's rotation; swapped red and blue must fail a test, not pass silently.
 
 ### Task 1: Crate, FITS in and out, debayer
 
 **Files:** Create `daemons/imaging/{Cargo.toml,Cargo.lock,rust-toolchain.toml,.cargo/config.toml,.gitignore,src/lib.rs,src/fits.rs,src/debayer.rs,src/error.rs}`.
 **Interfaces:** Produces `fits::read_raw(path) -> Result<Raw, StackError>` (`Raw { width, height, data: Vec<u16>, header: Header }`, GRBG, BZERO applied), `fits::write_rgb(path, &Rgb, &Meta)` (new file only), `debayer::bilinear_grbg(&Raw) -> Rgb` (`Rgb { width, height, planes: [Vec<f32>; 3] }`), `StackError::reason()`.
-- [ ] Failing tests: a synthetic GRBG mosaic of known colours debayers to those colours in the interior; a red-blue swap changes the result; write then read round trips; an existing output path is refused; a header with `SITELAT` is not copied.
+- [ ] Failing tests: a synthetic GRBG mosaic of known colors debayers to those colors in the interior; a red-blue swap changes the result; write then read round trips; an existing output path is refused; a header with `SITELAT` is not copied.
 - [ ] Implement; `cargo test`, clippy clean. Commit.
 
 ### Task 2: Calibration
@@ -115,6 +115,6 @@ New crate `daemons/imaging` (library `freestar_imaging`, binary `freestar-stack`
 
 ## Open questions for the owner
 
-1. **Tolerance.** What counts as a good enough stack: same stars within 0.5 px, colour ratios within 5%, noise no worse than stock's? I will use those unless told otherwise.
+1. **Tolerance.** What counts as a good enough stack: same stars within 0.5 px, color ratios within 5%, noise no worse than stock's? I will use those unless told otherwise.
 2. **Feature cut.** Are comet, mosaic stacking, star trails, meteor detection, star removal and AVI/RTSP recording out for now (decision 5)? Mosaic runs and plan runs stay in 4i, since they drive the camera; only the special stacking modes are cut. If recording is cut, the switch-over must still answer `start_record_avi` and the stream methods with a named refusal.
 3. **Order after 4a.** 4b to 4f can be done without a night sky; 4g to 4i need clear nights. Do you want 4a to 4f first, so the sky-dependent work starts with a working imager?

@@ -22,7 +22,7 @@
 - A warm-up with 0 stars (median 0) must not divide by zero or reject everything: width and elongation checks are skipped when their median is 0.
 - A sparse field (few stars, all frames alike) must pass: the star check is relative to the frames before it.
 - A rejected frame must not enter the history, become the reference, or count as stacked.
-- Flags unreadable: save every frame (today's behaviour). Stock defaults (`all` false, `ok` true): a failed frame is not saved.
+- Flags unreadable: save every frame (today's behavior). Stock defaults (`all` false, `ok` true): a failed frame is not saved.
 - Slowly worsening seeing passes (the median follows it); a sudden step does not.
 
 ### Task 1: measure a frame

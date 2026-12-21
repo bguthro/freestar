@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The mount driver: `:cmd#` text over a serial link, behind a trait so tests use a fake mount.
-//! Behaviour follows `spec/guider/mount-serial-commands.md` and `docs/validation/guider-reference.md`:
+//! Behavior follows `spec/guider/mount-serial-commands.md` and `docs/validation/guider-reference.md`:
 //! commands go out only on request (the stock guider never polls), one exchange at a time, replies end at `#`.
 use crate::server::Failure;
 use std::fs::File;
@@ -73,7 +73,7 @@ pub fn configure_line(f: &File) -> io::Result<()> {
     const TCSANOW: i32 = 0;
     const TCIOFLUSH: i32 = 2;
     let fd = f.as_raw_fd();
-    // SAFETY: `fd` is an open descriptor owned by `f`; `t` is a properly laid out, zero-initialised termios that the
+    // SAFETY: `fd` is an open descriptor owned by `f`; `t` is a properly laid out, zero-initialized termios that the
     // libc calls fill and read within this function.
     unsafe {
         let mut t: Termios = std::mem::zeroed();

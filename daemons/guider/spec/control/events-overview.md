@@ -16,7 +16,7 @@ generated event cards (`docs/<service>/events/<Name>.md`); one worked operation 
 | [events/envelope.md](events/envelope.md) | Envelope, timestamp, framing (ABNF), channels I/I2/W/G/U, recipients, peer forwarding, observer idle timeout, ordering, client rules |
 | [events/families.md](events/families.md) | Helper families N, S, SR, V, P, F; F state enum and lifecycle; `lapse_ms`; suppression flags; `PiStatus` delta and rate rules |
 | [events/nested-schemas.md](events/nested-schemas.md) | Station object, 3PPA stage table, legacy plan progress, `ViewPlan.plan`, `Setting` producers and member inventory |
-| [events/variants-and-consumers.md](events/variants-and-consumers.md) | D32 differences, app consumer behaviour and names without an emitter (non-normative), coverage, synthetic wire examples |
+| [events/variants-and-consumers.md](events/variants-and-consumers.md) | D32 differences, app consumer behavior and names without an emitter (non-normative), coverage, synthetic wire examples |
 
 ## Conventions
 
@@ -101,7 +101,7 @@ likewise for the auxiliary imager. All are ordinary broadcasts unless a special 
 |---|---|---|---|---|
 | [`View`](../../docs/control/events/View.md) | control | F + view formatters | 4700 | Main view (imaging session) lifecycle, mode and target. |
 | [`SecondView`](../../docs/control/events/SecondView.md) | control | F + view formatters | 4702 → 4700 | Wide-camera view lifecycle (auxiliary process). |
-| [`Initialise`](../../docs/control/events/Initialise.md) | control | F | 4700 | View initialisation stage. |
+| [`Initialise`](../../docs/control/events/Initialise.md) | control | F | 4700 | View initialization stage. |
 | [`Sleep`](../../docs/control/events/Sleep.md) | control | F | 4700 | View sleep stage. |
 | [`Demonstrate`](../../docs/control/events/Demonstrate.md) | control | F | 4700 | Demonstration mount/view loop. |
 | [`Exposure`](../../docs/control/events/Exposure.md) | control | F + legacy | 4700, 4702 | Exposure and download transitions; legacy and F payload variants. |

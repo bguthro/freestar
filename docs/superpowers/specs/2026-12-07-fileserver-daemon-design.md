@@ -64,10 +64,10 @@ Conventions are those in `daemons/README.md`. Specific to this daemon:
 Scope: downloads first, uploads second, as two tasks in one plan; port 80 is taken over on the
 unit only when both are done (§8).
 
-## 5. Behaviour
+## 5. Behavior
 
 Rule numbers are `files-and-album.md`'s. Labels: READ/INFERRED are the spec's; **OURS** marks a
-call this design makes where the spec is silent or a ZWO behaviour is a defect.
+call this design makes where the spec is silent or a ZWO behavior is a defect.
 
 ### 5.1 Connections (R19)
 - Listens on `0.0.0.0:80`. Keep-alive: at most 5 requests per connection, 5 s keep-alive
@@ -122,7 +122,7 @@ this on connect, OBSERVED 2026-10-22.)
 
 ### 5.7 Everything else
 Another method, or a path no route owns: `404`, `text/plain`, `File not found`. OURS (the spec
-records no behaviour; `cpp-httplib`'s defaults were not examined).
+records no behavior; `cpp-httplib`'s defaults were not examined).
 
 ## 6. Architecture
 

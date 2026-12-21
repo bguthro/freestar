@@ -59,7 +59,7 @@ READ (imager 32-bit decompile):
 
 **B.** It matches how every other Freestar daemon runs (host unit, ordered before the stock world, journald logs,
 `READY=1` once the ports are bound) and keeps the stock world untouched except for one bind-mounted stub. The stub
-must not open `/dev/ttyS3` and must keep running. The `-H` behaviour belongs to our daemon: the unit starts it with
+must not open `/dev/ttyS3` and must keep running. The `-H` behavior belongs to our daemon: the unit starts it with
 a go-home flag on the first start of a boot only, using a marker in `/run` (tmpfs) so a restart in the same boot
 does not repeat it, as the stock loop does. What the flag does is Task 7's first thing to find out.
 

@@ -72,7 +72,7 @@ development layout above.
   `~/Development/firmware/**`, `drivers_decompiled`, ZWO `.ko` files or REA
   output. **ZWO-written scripts on the unit** (`/etc/rc.local`,
   `/etc/usb_gadgets.sh`, `/home/pi/ASIAIR/**/*.sh`, ZWO's systemd units) are
-  read **only in Task 1**, by a researcher. Task 1 writes their behaviour
+  read **only in Task 1**, by a researcher. Task 1 writes their behavior
   (what they call, which paths and services they use) into a note, and later
   tasks cite that note. Debian's own config files on the unit (`sshd`,
   `sudoers`, `hostname`, `fstab`) may be read by anyone.
@@ -122,7 +122,7 @@ development layout above.
 - Create: `docs/research/stock-host-contract.md`
 
 **Interfaces:**
-- Produces: the note that Tasks 4 and 6 cite. Every fact is labelled.
+- Produces: the note that Tasks 4 and 6 cite. Every fact is labeled.
 
 - [ ] **Step 1: Collect, read-only, over SSH.**
   - The boot path that starts ZWO's daemons: who calls `zwoair_daemon.sh` /
@@ -141,7 +141,7 @@ development layout above.
   - The OTP/efuse device nodes (`/dev`, `/sys`).
   - Identity: hostname, `pi`'s uid/gid and groups, SSH host key paths.
   - Enabled systemd units and running services.
-- [ ] **Step 2: Write the note.** It covers behaviour and data only: no
+- [ ] **Step 2: Write the note.** It covers behavior and data only: no
   script text beyond single command lines. It ends with a list headed
   "**Stand-ins the Freestar host must provide**". Tasks 4 and 6 work from
   that list.

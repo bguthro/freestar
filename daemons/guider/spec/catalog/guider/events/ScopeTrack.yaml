@@ -8,7 +8,7 @@ description: Custom guider producer (not S or F). Sent by the guider's tracking-
   timer; a reader (a tracking or coordinate getter, goto arrival, or the imager's focus and position polling)
   drives the emission. When not tracking, the fault code is the mount controller's tracking reason mapped by
   the guider, 270 (below horizon), 527 (alt exceed limit), 203 during a home or horizon move, or 207 (fail to
-  operate) for a reply the guider does not recognise; the below-horizon decision is the controller's, not a
+  operate) for a reply the guider does not recognize; the below-horizon decision is the controller's, not a
   guider altitude computation. Emitted by the
   guider on TCP 4400 to every retained socket; the main imager process forwards the line unchanged onto
   TCP 4700 (the auxiliary imager process suppresses guider forwarding). The event can precede the reply

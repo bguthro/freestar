@@ -7,7 +7,7 @@ Written 2026-12-14. Status: draft for the owner's approval. Builds on the stage 
 
 The owner wants two things, in this order: (1) prove that the Freestar imaging stack works with the real phone app; (2) end up with no ZWO
 software running on the unit. They also want everything that can be built before a clear night built and tested first, so the night validates
-hardware behaviour only, not plumbing.
+hardware behavior only, not plumbing.
 
 ## Goals
 
@@ -20,7 +20,7 @@ hardware behaviour only, not plumbing.
 ## Non-goals
 
 - Recording and RTSP (4f is a documented cut; the front refuses those methods by name).
-- Bluetooth and the vendor ISP, GPU and Wi-Fi modules (stage 6, a separate programme).
+- Bluetooth and the vendor ISP, GPU and Wi-Fi modules (stage 6, a separate program).
 - Anything that needs a clear night to prove (stars in the frame): it is built and host-tested, and listed in `validation/night-tests.md`. Mount and
   focus motion is not in that class: it can be exercised wherever the unit sits, with the unit owner's permission for that motion.
 

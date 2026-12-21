@@ -45,7 +45,7 @@ and is TCP 4400 established between imager and guider), `/tmp/probe.log` (who tr
 2. **B. TCP 4030 and 4040 held** (the guider's serial bridge).
 3. **C. TCP 4801 held** (the imager's file-method port; a bigger imager port, only if A is clean).
 4. **D (control).** No holder: stop and start the world the same way, to see what a normal restart
-   looks like, so a difference in A to C is not an artefact of stopping the world.
+   looks like, so a difference in A to C is not an artifact of stopping the world.
 
 Each result is one of: **carries on** (PIDs unchanged, no loop, other ports up), **exits** (process
 gone and not back), **loops** (new PIDs repeatedly; record the rate and CPU), or **degraded** (alive but

@@ -16,13 +16,13 @@ pub const QUALITY_THUMB: u8 = 80;
 /// Not optimal. A second version; can be better.
 ///
 /// The spec does not define a stretch (files-and-album R4a: "converted whole"), so this is ours, an automatic
-/// midtone stretch fitted to ZWO's own JPEGs, applied to each colour plane separately. Black is `median - black_sigmas * sigma`, where sigma is the median
+/// midtone stretch fitted to ZWO's own JPEGs, applied to each color plane separately. Black is `median - black_sigmas * sigma`, where sigma is the median
 /// minus the 15.87th percentile (one standard deviation of the sky, read from the lower half so stars do not
 /// inflate it); white is the `white_percentile`; the curve is a midtone transfer function chosen so the sky median
 /// lands at `median_target` of full scale. Fitted by grid search on 14 real stacks (3 planes, 16-bit) it leaves a
 /// mean error of about 6 of 255 against ZWO's JPEGs (the first version, a 1st to 99.5th percentile clip with a
 /// 0.6 power, was off by about 75, and a fixed power curve by about 24). Not understood: ZWO's residual, which
-/// may be colour balance or local processing. Raw Bayer frames are demosaiced in `fits` (bilinear); the per-plane stretch balances their sky.
+/// may be color balance or local processing. Raw Bayer frames are demosaiced in `fits` (bilinear); the per-plane stretch balances their sky.
 pub struct Stretch {
     pub black_sigmas: f64,
     pub white_percentile: f64,
@@ -114,8 +114,8 @@ pub fn percentile(values: &[f32], p: f64) -> Option<f32> {
 pub fn stretch(img: &Image) -> Result<Vec<u8>, ImageError> {
     let plane_len = img.width as usize * img.height as usize;
     let mut out = Vec::with_capacity(img.data.len());
-    // Each plane has its own black point, white point and midtone, so the sky of every colour comes out equally
-    // bright (ZWO's JPEGs do the same) and a raw sub shows no colour cast.
+    // Each plane has its own black point, white point and midtone, so the sky of every color comes out equally
+    // bright (ZWO's JPEGs do the same) and a raw sub shows no color cast.
     for plane in img.data.chunks(plane_len.max(1)) {
         out.extend(stretch_plane(plane)?);
     }

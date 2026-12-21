@@ -4,7 +4,7 @@ summary: Fetch an image from the device starting at a transfer offset.
 description: Served by the imager process (4801). Params select a file by name and an optional offset.
   The reply is the file data from the offset as a binary transfer, or a text error. The offset and length
   are clamped to the file; an offset past the end gives a reply with payload length 0, not an error (READ).
-  The unit is bytes (INFERRED). Path normalisation and FITS loader effects are unresolved.
+  The unit is bytes (INFERRED). Path normalization and FITS loader effects are unresolved.
 grade: 'MUTATOR / established (64-bit imager build: conditional diagnostics; 32-bit build matches (READ))'
 side_effect_tier: D
 confidence: READ

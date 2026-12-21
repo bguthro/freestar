@@ -203,7 +203,7 @@ tests are as for the updater: vendored crate (`httparse`), offline cross-build i
 `freestar-discovery` answers the phone app's LAN scan (`scan_iscope` on UDP 4720) in place of the
 stock imager's responder: a Rust program (`daemons/discovery/`, written from `seestar-spec`, with
 the owner's recorded exceptions for board strings and the lock's setting path names) that builds
-each reply from the host (licence, AP configuration, interface address, the settings file, the
+each reply from the host (license, AP configuration, interface address, the settings file, the
 kernel's socket table), never from a ZWO daemon. `freestar-discovery.service` starts before the
 stock world, as user `pi` with no capability, so it holds UDP 4720 first; the stock imager carries
 on without that port (OBSERVED 2026-12-07). It runs only under a Freestar boot: on a stock boot

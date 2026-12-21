@@ -56,10 +56,10 @@ attempts. Default: skip.
 
 ## What is never recorded
 
-- Location (latitude, longitude, altitude, any coordinates the mount reports), the unit serial, the ZWO licence, Wi-Fi
+- Location (latitude, longitude, altitude, any coordinates the mount reports), the unit serial, the ZWO license, Wi-Fi
   names and passwords, MAC addresses, and the owner's name or account.
 - In captured text, replace each with a placeholder before saving: coordinates become `<coord>`, serials `<serial>`,
-  the licence `<licence>`. Keep shapes, lengths, field names and enumerated words.
+  the license `<license>`. Keep shapes, lengths, field names and enumerated words.
 - Raw `strace` output stays in `/tmp` on the unit (or a scratch file on the host) and is deleted after the redacted
   excerpts are written to the reference document.
 
@@ -76,7 +76,7 @@ Stop at the first of these, tell the owner, and do not retry on our own:
 
 ## Reference document outline
 
-`docs/validation/guider-reference.md`, written in Task 7 from the redacted excerpts, with every fact labelled OBSERVED:
+`docs/validation/guider-reference.md`, written in Task 7 from the redacted excerpts, with every fact labeled OBSERVED:
 
 1. `## Setup` (date, firmware, boot, the tools used, what the owner did).
 2. `## Idle serial traffic` (commands, period, replies).

@@ -23,7 +23,7 @@ All from the unit's own `zwoair_imager` (sha256 `00134ab9...`, identical to firm
 The catalog has 93 guider methods. Calibration of the method on the other groups: 236 of 285 imager methods,
 13 of 15 file methods, 7 of 8 updater methods appear in the app, so an absent name is real evidence.
 
-- The stock **imager** hard-codes JSON request templates to the guider: 34 catalogued methods, plus `get_app_state`,
+- The stock **imager** hard-codes JSON request templates to the guider: 34 catalogd methods, plus `get_app_state`,
   `get_setting` (`dither_raonly`, `guide_log_name`), `set_setting` (`dither_raonly`) and `test_connection`, which
   the 93-method catalog does not list. The dithering path is `loop`, `find_star`, `guide`, `dither`,
   `stop_capture`, `flip_calibration`, `get_flip_calibration`; the imager also has its own `StartDither`,
@@ -45,7 +45,7 @@ The catalog has 93 guider methods. Calibration of the method on the other groups
 ## Goals
 
 1. A Rust daemon, `freestar-guider`, that replaces `zwoair_guider` completely: the same four listeners, the same
-   wire behaviour for every method the app or the stock imager sends, so neither can tell the difference.
+   wire behavior for every method the app or the stock imager sends, so neither can tell the difference.
 2. Dithering works: `loop`, `find_star`, `guide` (calibrate, guide, settle), `dither`, `stop_capture` and their
    events, as the stock imager drives them.
 3. It owns `/dev/ttyS3` (115200 8N1), including the mount command set, goto/park watcher, status flags, version
@@ -53,12 +53,12 @@ The catalog has 93 guider methods. Calibration of the method on the other groups
    `signed`, device table keyed on `/proc/device-tree/model`, no termios on open).
 4. Verified: host tests with a fake mount and a fake imager, then on-unit tasks with the owner, under a Freestar
    boot only (the stock world never runs Freestar daemons).
-5. Every claim the daemon relies on is labelled OBSERVED, READ or INFERRED in the spec, and gaps are reported to
+5. Every claim the daemon relies on is labeled OBSERVED, READ or INFERRED in the spec, and gaps are reported to
    `seestar-spec`.
 
 ## Non-goals
 
-- The 42 unreferenced methods are not built to the stock behaviour in v1. Each is specified, and v1 answers it
+- The 42 unreferenced methods are not built to the stock behavior in v1. Each is specified, and v1 answers it
   with a documented, deliberate reply (the spec says which: a faithful getter where it is cheap, `210 not
   supported` otherwise). Revisit if something is found to use one.
 - No PHD2 user interface, no INDI, no ST4 output, no AO, no dark library beyond what `guide` needs (the stock
@@ -71,11 +71,11 @@ The catalog has 93 guider methods. Calibration of the method on the other groups
 
 - Anything that can drive the mount where the stock guider would not (a bridge in `open` mode lets any LAN
   client write to the motor controller: the README says so).
-- Silently diverging from stock where the app or the imager can see it. A guess is labelled INFERRED and tested
+- Silently diverging from stock where the app or the imager can see it. A guess is labeled INFERRED and tested
   against the stock guider on a stock boot before it is relied on.
-- Copying ZWO code. ZWO will not release source and we do not ask; binary-only behaviour goes through a clean-room
-  spec. The guiding algorithms are PHD2's, which is open source: implement from PHD2's published behaviour and
-  source, not from the guider binary, and check PHD2's licence against GPL-3.0-or-later before any code is reused
+- Copying ZWO code. ZWO will not release source and we do not ask; binary-only behavior goes through a clean-room
+  spec. The guiding algorithms are PHD2's, which is open source: implement from PHD2's published behavior and
+  source, not from the guider binary, and check PHD2's license against GPL-3.0-or-later before any code is reused
   (believed BSD-3-Clause; **verify**, do not assume).
 
 ## Constraints
@@ -92,11 +92,11 @@ The catalog has 93 guider methods. Calibration of the method on the other groups
 
 ## Approaches considered
 
-1. **One Rust daemon, guiding reimplemented from PHD2's public behaviour (chosen).** One process, one language,
+1. **One Rust daemon, guiding reimplemented from PHD2's public behavior (chosen).** One process, one language,
    testable on the host with a fake camera feed and a fake mount. Costs the most code (star detection,
    calibration, guide algorithms, settle logic).
 2. **Embed PHD2 as a library.** Least new algorithm code, but a large C++/wxWidgets-era codebase to cross-build
-   for armhf with no network, a licence check on the whole tree, a memory cost on a 1750 MB unit, and an FFI
+   for armhf with no network, a license check on the whole tree, a memory cost on a 1750 MB unit, and an FFI
    seam in the middle of the safety-relevant path. Rejected unless approach 1 proves too costly.
 3. **Phase it (mount, settings and bridge first; dithering later).** Faster to ship, but the stock imager sends
    `guide` and `dither` and would fail. Rejected by the owner: full v1.
@@ -142,9 +142,9 @@ only `set_settings` changes the line. The bridge belongs in this daemon.
 2. **How to run the stock world without the stock guider.** `zwoair_daemon.sh` starts and may restart it. Options:
    a Freestar-boot override that omits it; a bind-mounted stub. The mechanism, and what the stock imager does when
    4400 answers from a different process, must be shown on the unit.
-3. **The four uncatalogued methods** (`get_app_state`, `get_setting`, `set_setting`, `test_connection`) and what
+3. **The four uncatalogd methods** (`get_app_state`, `get_setting`, `set_setting`, `test_connection`) and what
    the stock guider answers; also `get_fov`, `get_device_state` and `scan_am5` as seen in the imager's templates.
-4. **The guiding algorithms' exact parameters and the PHD2 licence check** (item above).
+4. **The guiding algorithms' exact parameters and the PHD2 license check** (item above).
 5. **Events the imager consumes** (`MoveByAngle`, `GuideStarLostTooMuch`, `MountConnection`, `AutoOpenCamera`,
    `AppStateChange`, `MountMode`): exact shapes and timing.
 6. **`flip_calibration`**: the imager sends it, but the name is not among the 32-bit guider's strings; check
@@ -158,7 +158,7 @@ only `set_settings` changes the line. The bridge belongs in this daemon.
 - "Full v1" means the guiding workflow the imager and app use (dithering), not all 93 methods; the other 42 are
   specified and answered deliberately.
 - The daemon follows the image-filer's layout and verification style, and the same release flow.
-- Guiding is reimplemented from PHD2's public behaviour, not embedded and not taken from the guider binary.
-- The 4400/4040 client-auth step follows the stock behaviour for non-local clients; the stock imager's local
+- Guiding is reimplemented from PHD2's public behavior, not embedded and not taken from the guider binary.
+- The 4400/4040 client-auth step follows the stock behavior for non-local clients; the stock imager's local
   connection is treated as verified, as stock does.
-- Observation under a stock boot, read-only, comes before any code that depends on an unobserved behaviour.
+- Observation under a stock boot, read-only, comes before any code that depends on an unobserved behavior.

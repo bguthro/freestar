@@ -30,7 +30,7 @@ fn unterminated_input_is_never_a_line() {
 }
 
 #[test]
-fn buffer_capped_and_resynchronises() {
+fn buffer_capped_and_resynchronizes() {
     let mut r = LineReader::new();
     let big = vec![b'a'; 70 * 1024];
     assert!(r.feed(&big).is_empty());

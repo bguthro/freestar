@@ -50,10 +50,10 @@ The tests need no network and no cedar-solve:
      position.
 3. Run `Tetra3.generate_database(max_fov=1.4, min_fov=0.6, star_catalog=<path>, save_as=<OUT>/<id>.npz)`.
 
-### How the catalogue path is passed
+### How the catalog path is passed
 
 cedar-solve 0.5.1's `Tetra3._build_catalog_path` accepts either a bare name (`'tyc_main'`, which is looked up in the
-package directory) or a full path. With a full path, it takes the catalogue type from the file name. So the builder
+package directory) or a full path. With a full path, it takes the catalog type from the file name. So the builder
 writes `tyc_main.dat` into a per-tile temporary directory and passes that full path. Nothing is written into
 site-packages.
 

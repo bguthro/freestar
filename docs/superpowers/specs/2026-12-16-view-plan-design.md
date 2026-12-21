@@ -54,8 +54,8 @@ the plan's bodies or the site.
 
 ## Design
 
-New `daemons/front/src/plan.rs`, reusing `goto::Goto` (split so the goto job is callable from a thread that already holds the "initialising"
-claim), `mount.rs`, `sun.rs`, and the stack path through `initialise.rs` (wheel, LP, darks) as `iscope_start_stack` does today.
+New `daemons/front/src/plan.rs`, reusing `goto::Goto` (split so the goto job is callable from a thread that already holds the "initializing"
+claim), `mount.rs`, `sun.rs`, and the stack path through `initialize.rs` (wheel, LP, darks) as `iscope_start_stack` does today.
 
 **Intercepts** (hand-over only, in `camera_worker` beside `goto::begin`): `set_view_plan` -> `plan::begin`, `stop_func` with name `ViewPlan`
 and `clear_view_plan` -> `plan::stop`. `begin` answers `{"code":0,"result":0}` at once and runs a thread, exactly as `goto::begin`. A plan
@@ -65,7 +65,7 @@ already running is replaced: the old one is stopped first. Refused with 203 whil
 - `skip` true: no event, next. `camera_mode` not "tele": `Target fail` (code 207, "fail to operate"), next.
 - Window: `start_min` to `start_min + duration_min` in unit local time (a window past midnight wraps; 1440 and up mean the next day). Window over:
   `Target fail` 513 "target time out", next. Not yet open: **wait** (cancellable, polls the stop counters) and then run. (My call: stock's
-  behaviour for a future window was not recorded.)
+  behavior for a future window was not recorded.)
 - `Target working`; goto with the item's `target_ra_dec` (the goto's own Sun refusal applies; a refused or failed goto is `Target fail` with the
   goto's code and the plan moves on). Set the LP filter to the item's `lp_filter` through the existing `set_setting stack_lenhance` path.
   Start the stack (`iscope_start_stack`, `restart` true, `exposure_ms` from `exp_ms.stack_l`, `target_name`). Run until the window closes or a
@@ -76,7 +76,7 @@ already running is replaced: the old one is stopped first. Refused with 203 whil
 guider at that moment and is never logged, stored or put in an event; a failed read counts as daylight. Daylight: `Target fail` 207, next item.
 
 **Busy and interrupt:** while a plan runs, `goto::busy`-style refusal (203) for camera-taking requests other than stops; `goto::interrupted`
-generalised so `scope_park`, `scope_move`, `pi_shutdown`, `pi_reboot` etc. stop the plan as well as a goto. A view or stack stop from the app
+generalized so `scope_park`, `scope_move`, `pi_shutdown`, `pi_reboot` etc. stop the plan as well as a goto. A view or stack stop from the app
 stops the plan. Stop emits the recorded cancel sequence: the stack or goto cancel events from the running part, then `Target cancel`,
 `ViewPlan cancel`.
 

@@ -12,7 +12,7 @@ Status: draft. Labels: **READ**, **OBSERVED** (date), **INFERRED**, **DOC**,
 
 | build | file | sha256 | `.modinfo` |
 |---|---|---|---|
-| S50, packages v2.6.1–v3.5.0 (unchanged), and the unit (7.75) | `iscope/others/S50/eaf.ko` | `7039f119c5c3…` | licence GPL, author JerryCui, description "Eaf pwm driver", vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8` |
+| S50, packages v2.6.1–v3.5.0 (unchanged), and the unit (7.75) | `iscope/others/S50/eaf.ko` | `7039f119c5c3…` | license GPL, author JerryCui, description "Eaf pwm driver", vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8` |
 | S30, packages v2.6.1–v3.5.0 (unchanged) | `iscope/others/S30/eaf.ko` | `1009ab3cd963…` | description "Eaf PWM driver V2" (see [Model variants](#model-variants)) |
 
 Provenance (READ, DWARF): one source file, `eaf.c`, built out of tree
@@ -71,7 +71,7 @@ Evidence for this section: READ, `eaf.ko` `7039f119…` v3.5.0, `pwm_gpio_dev_pr
 No other properties are read (READ). The S50 node is in the
 [observations](observations-2026-12.md#eaf-compatible--zwoeaf).
 
-Probe behaviour (READ):
+Probe behavior (READ):
 - No OF node, or zero GPIOs: probe fails with `-EINVAL` and logs "of node
   failed".
 - Each GPIO is requested as an input, with the platform device name as its
@@ -121,7 +121,7 @@ Argument structures (little-endian `u32` fields, READ from DWARF):
 | 2 | `0x400C4502` | `_IOW('E',2,12)` | `work_mode` in | **SET_MODE.** `mode` 0 makes the line an input; `mode` 1 makes it an output driven **low**. If the requested mode equals the current one, nothing happens. Leaving mode 2 stops the pulse train first. Other `mode` values are accepted and do nothing. `cntr` is ignored. Returns 0 (READ) |
 | 3 | `0x80144503` | `_IOR('E',3,20)` | `pwm_param` out | **GET_PWM.** Returns the stored `period_ns`, `duty`, `cntr` (the **configured** count) and `backlash` (READ) |
 | 4 | `0x40144504` | `_IOW('E',4,20)` | `pwm_param` in | **SET_PWM.** First stops any pulse train on the channel and returns the line to **input**, mode 0 (see STOP). Then, if `duty` ≤ 100, stores `period_ns`, `duty`, `backlash`, and the count (`cntr` = 0 means "unlimited", stored as 0xFFFFFFFF). Otherwise it returns `-EINVAL` ("period_ns = %d, duty = %d") and stores nothing (READ) |
-| 5 | `0x40044505` | `_IOW('E',5,4)` | `u32 index` | **START.** Rejected with `-EINVAL` if the channel is already in mode 2 ("GPIO %d already in PWM mode"), if the stored `period_ns` is 0, or if `duty` is not 1–100 ("period_ns = %d, duty_cycle = %d"). Otherwise it starts a pulse train (see [Behaviour](#pulse-train)) and returns 0 (READ) |
+| 5 | `0x40044505` | `_IOW('E',5,4)` | `u32 index` | **START.** Rejected with `-EINVAL` if the channel is already in mode 2 ("GPIO %d already in PWM mode"), if the stored `period_ns` is 0, or if `duty` is not 1–100 ("period_ns = %d, duty_cycle = %d"). Otherwise it starts a pulse train (see [Behavior](#pulse-train)) and returns 0 (READ) |
 | 6 | `0x40044506` | `_IOW('E',6,4)` | `u32 index` | **STOP.** If in mode 2, cancels the timer. In every case it then sets the line to **input** and the mode to 0. The ioctl's **return value** is the number of counted pulses completed (configured count minus remaining) when a train was stopped, otherwise 0 (READ). This also applies to a train that ended by itself (still mode 2, remaining 0): STOP then returns the configured count, for example 20 (OBSERVED 2026-12-02). After a STOP mid-train, GET_MODE keeps the remaining count: a train of 400 stopped after 66 returned 66, then reported mode 0 with remaining 334 (OBSERVED 2026-12-02) |
 | 7 | `0x40084507` | `_IOW('E',7,8)` (encoded as write, but also copies the result back) | `gpio_level` in/out | **GET_LEVEL.** Mode 2 gives `-EINVAL` ("NOT in GPIO mode"). In mode 0, reads the raw line level (and logs "GPIO[%d] = %d"). In mode 1, returns the last level written. The result is written back into `level` (READ) |
 | 8 | `0x40084508` | `_IOW('E',8,8)` | `gpio_level` in | **SET_LEVEL.** Only in mode 1, otherwise `-EINVAL` ("NOT in GPIO OUTPUT mode"). Drives the raw line to 1 if `level` ≠ 0, else to 0 (READ) |
@@ -134,7 +134,7 @@ the stock daemon relies on them.
 
 None (READ, OBSERVED).
 
-## Behaviour
+## Behavior
 
 Evidence for this section: READ, `pwm_gpio_misc_ioctl` (START/STOP), `pwm_gpio_timer_func` (edges, counting, ramp), `pwm_gpio_dev_remove`.
 
@@ -321,7 +321,7 @@ open at idle, OBSERVED 2026-12-02):
   and `zwoair_imager` has a `dw9800` (I²C voice-coil) focuser back end for
   camera id 1 and an S30P path (READ). Out of scope here.
 - **64-bit `S30 Pro` / `S50 Pro`** (v3.4.0+): no `eaf.ko` either; their focuser
-  path is not analysed.
+  path is not analyzed.
 - Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 aarch64; owner's statement, consistent with the packages). The 32-bit packages v2.6.1–v3.3.1 also carry **`S30P` / `S50P`** folders (imx585/imx586 sensors, `dw9800` focus motor), and the 32-bit update script handles a unit reporting itself as `S30P` (READ, `update_package.sh`). These folders disappear in v3.4.0, when the 64-bit Pro packages appear, so they most likely served pre-release 32-bit Pro hardware (INFERRED); no shipping 32-bit Pro model is known.
 
 ## Version history

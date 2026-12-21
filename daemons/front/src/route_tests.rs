@@ -117,7 +117,7 @@ fn a_missing_malformed_or_wrong_version_file_sends_everything_to_stock() {
         let r = routes(text, &[]);
         assert_eq!(r.target(r#"{"id":1,"method":"pi_get_time"}"#), Stock, "{text}");
         assert_eq!(r.target(r#"{"id":1,"method":"set_setting","params":{"lang":"en"}}"#), Stock, "{text}");
-        // no refuse list: stage 0 behaviour, the request goes to stock as it is
+        // no refuse list: stage 0 behavior, the request goes to stock as it is
         assert_eq!(r.refusal(r#"{"id":1,"method":"format_emmc"}"#), None, "{text}");
     }
     let r = Routes::load(Path::new("/nonexistent/classification.json"), &[]);

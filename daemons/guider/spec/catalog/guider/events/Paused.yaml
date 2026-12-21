@@ -3,7 +3,7 @@ name: Paused
 summary: The guider was paused.
 description: 'Sent when the guider is paused (transition notification, no periodic timer). Sent by
   the guider process (zwoair_guider) on its TCP 4400 event server to every retained connection
-  (G/all). The main imager process, which is a client of 4400, recognises event lines and forwards
+  (G/all). The main imager process, which is a client of 4400, recognizes event lines and forwards
   them unchanged onto TCP 4700 (I/all), so 4700 clients also receive it; the auxiliary imager
   process deliberately does not forward 4400 events. The imager''s forwarding test is lexical (the
   exact text "Event":" in the line). Family N (notification): Event and Timestamp only, no state,

@@ -19,7 +19,7 @@ const MAX_NAME: usize = 4096;
 pub struct Store {
     /// The canonical root, for the confinement check.
     root: PathBuf,
-    /// The root as it was given (`/boot/Image`), so an absolute name under it is recognised either way.
+    /// The root as it was given (`/boot/Image`), so an absolute name under it is recognized either way.
     given: PathBuf,
 }
 

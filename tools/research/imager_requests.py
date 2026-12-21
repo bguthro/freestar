@@ -17,9 +17,9 @@ from research.command_usage import _REQUEST, _strings, exact_names
 
 
 def destination(name: str, guider_strings: set, catalog: set) -> str:
-    """Who answers a request the imager sends: the guider (and is it catalogued) or the imager itself."""
+    """Who answers a request the imager sends: the guider (and is it catalogd) or the imager itself."""
     if name in guider_strings:
-        return "guider (catalogued)" if name in catalog else "guider (NOT in catalog)"
+        return "guider (catalogd)" if name in catalog else "guider (NOT in catalog)"
     return "imager or elsewhere"
 
 
@@ -59,7 +59,7 @@ def render(rows: list, meta: dict) -> str:
         "## Limits",
         "",
         "- Static strings only: a request assembled at run time from pieces is not seen.",
-        "- \"(NOT in catalog)\" means not catalogued in the **guider** group; the name may have a card in another group "
+        "- \"(NOT in catalog)\" means not catalogd in the **guider** group; the name may have a card in another group "
         "(the Catalog card column shows which).",
         "- Only the first template seen for a name is shown; a name may be sent with several parameter shapes.",
         "- \"Registered by the guider\" means the name occurs as a whole string in the guider binary; a name the "

@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "validation" / "drivers" / "host"))
 from focuser_move import trains  # noqa: E402
-from long_exposure import summarise  # noqa: E402
+from long_exposure import summarize  # noqa: E402
 
 
 def _r(t, rem, en="out/lo", dir="out/lo", step="out/lo", count=100, mode3=2):
@@ -29,7 +29,7 @@ def test_trains_keeps_an_unfinished_train():
     assert len(ts) == 1 and "end" not in ts[0]
 
 
-def test_summarise_states_and_hrtimer_period():
+def test_summarize_states_and_hrtimer_period():
     lines = ["1.0 master=lo xvs=hi pwm=off timer=none",
              "2.0 master=hi xvs=hi pwm=off timer=none",
              "2.3 master=hi xvs=hi pwm=on timer=7063305954754",
@@ -37,7 +37,7 @@ def test_summarise_states_and_hrtimer_period():
              "7.0 master=hi xvs=hi pwm=on timer=7068138954754",
              "12.0 master=hi xvs=hi pwm=on timer=7072971954754",
              "13.0 master=hi xvs=hi pwm=off timer=none"]
-    states, periods = summarise(lines)
+    states, periods = summarize(lines)
     assert states == [("lo", "off", "no-timer"), ("hi", "off", "no-timer"),
                       ("hi", "on", "timer"), ("hi", "off", "no-timer")]
     assert periods == [4.833]

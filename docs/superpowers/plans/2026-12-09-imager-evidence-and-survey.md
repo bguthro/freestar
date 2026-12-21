@@ -14,11 +14,11 @@
 
 ## Global Constraints
 
-- Clean room: documents describe behaviour (bytes, texts, order, timing, formats), never ZWO code. No ZWO binary, script, capture file or library is committed. Open-source components found inside the imager are named with their licence, and implementing from their public behaviour is a separate, recorded decision (Task 5). Never suggest asking ZWO for source (memory `project-zwo-no-gpl-source`).
+- Clean room: documents describe behavior (bytes, texts, order, timing, formats), never ZWO code. No ZWO binary, script, capture file or library is committed. Open-source components found inside the imager are named with their license, and implementing from their public behavior is a separate, recorded decision (Task 5). Never suggest asking ZWO for source (memory `project-zwo-no-gpl-source`).
 - Every claim carries a label: OBSERVED (seen on the unit, with date and boot), READ (static analysis, with binary name, firmware version and sha256 prefix), INFERRED, or unresolved. A READ claim names the function or address it came from. "Still unknown" lists what could not be shown.
 - Binary under study: the unit's `zwoair_imager`, firmware v3.5.0 armhf, at `~/Development/firmware/unpacked/v3.5.0/iscope/deb/out/home/pi/ASIAIR/bin/` (sha256 begins `00134ab9fc29296b`; re-check it in Task 1 and stop if it differs from the unit's).
 - The unit (192.168.11.124) is touched read-only: `ps`, `ss`, `lsmod`, `modinfo`, reading `/proc` and `/sys`, listing directories, `journalctl`. **No** module load or unload (memory `project-camera-stack-unload-hangs`), no write to `/dev/ttyS3`, no slew, no `set_*`/`scope_*` setter, no Seestar app (memory `project-app-forces-upgrade`), no reboot without the owner. `strace` or `ltrace` of the imager happens only in Task 4, only in a window the owner approves, short, with the scope indoors and parked, and its raw output stays in the session scratchpad.
-- Secrets and private data (licence values, Wi-Fi credentials, the owner's location, serial numbers, file contents under the home directory) are never printed, saved or committed: record shapes and lengths only.
+- Secrets and private data (license values, Wi-Fi credentials, the owner's location, serial numbers, file contents under the home directory) are never printed, saved or committed: record shapes and lengths only.
 - Freestar daemons only ever run under a Freestar boot (memory `feedback-stock-means-no-freestar`): this plan needs no stock boot.
 - Standing rules: commit and push straight to main; commit trailer exactly `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>` then `Claude-Session: https://claude.ai/code/session_01VrJF2bf1Rxr9UmxmVEEKmF`; a command that depends on state is never handed over and then followed by a state change; never `pkill -f` a pattern that appears in its own command.
 
@@ -26,7 +26,7 @@
 
 - A static finding written up as fact: each needs its label, binary version and function or address, and "Still unknown" must list what could not be shown (Tasks 2 to 5).
 - A survey that counts only processes: kernel modules (stock and open), shell scripts, and libraries loaded by the imager are ZWO code too, and must each be classed (Task 1).
-- Private data in an observation: the imager opens licence and settings files; record paths and sizes only (Tasks 1, 4).
+- Private data in an observation: the imager opens license and settings files; record paths and sizes only (Tasks 1, 4).
 - A trace that disturbs the unit: `strace` slows the imager and its camera threads; stop at the first sign of dropped frames or a stalled socket, and never attach while the scope moves (Task 4).
 - Estimating before the evidence is in: the estimate in Task 7 must cite the other documents and give ranges with their assumptions, not one number.
 - Assuming the imager can be wrapped: whether the stock imager tolerates a different 4700 owner or port is unproven until Task 6 says so.
@@ -34,10 +34,10 @@
 ## Interfaces (documents later plans consume)
 
 - `docs/validation/imager-survey.md` (Task 1): every ZWO-origin item still running or loaded, class, size, and its Freestar status.
-- `docs/validation/imager-anatomy.md` (Task 2): linked libraries, embedded components with licences, subsystems, threads, files and devices it opens.
+- `docs/validation/imager-anatomy.md` (Task 2): linked libraries, embedded components with licenses, subsystems, threads, files and devices it opens.
 - `docs/validation/imager-request-surface.md` (Task 3): the 4700 method table by subsystem, with dependencies and usage.
 - `docs/validation/imager-camera-path.md` (Task 4): the frame path from sensor to socket, formats, rates, and what the open drivers already provide.
-- `docs/research/imager-reuse.md` (Task 5): per subsystem, the open-source components that can be reused and their licence verdicts.
+- `docs/research/imager-reuse.md` (Task 5): per subsystem, the open-source components that can be reused and their license verdicts.
 - `docs/validation/imager-takeover-options.md` (Task 6): can the stock imager and a Freestar front coexist, and how.
 - `docs/research/imager-roadmap.md` (Task 7): staged order, per-stage size, estimate ranges, open risks.
 
@@ -66,7 +66,7 @@
 
 - [ ] **Step 1: Add the entry** with headings `## Question`, `## Build and linkage`, `## Embedded components`, `## Subsystems`, `## Threads and queues`, `## Files and devices it opens`, `## Ports and protocols it serves`, `## Evidence`, `## Still unknown`.
 - [ ] **Step 2: Run the test.** Expected: FAIL.
-- [ ] **Step 3: Establish the facts** with the REA tools (open the binary, `binary_overview`, strings, imports, named procedures; close it when done) and write the document. Questions, each answered or listed under "Still unknown": (a) language, compiler, static or dynamic linkage, and the libraries linked; (b) embedded third-party components identified by version strings and licence texts (image I/O, EXIF, FITS, solvers, linear algebra, JSON, RTSP/RTMP, anything GPL, LGPL or otherwise copyleft); (c) the subsystems, each named from evidence: camera capture, live view, stacking, plate solving, polar alignment, autofocus, scheduler, mosaic, file and album, settings, events, log; (d) threads and the queues between them; (e) which device nodes, files and sockets it opens at start-up; (f) which of 4700, 4701, 4800, 4554 and 4555 it serves.
+- [ ] **Step 3: Establish the facts** with the REA tools (open the binary, `binary_overview`, strings, imports, named procedures; close it when done) and write the document. Questions, each answered or listed under "Still unknown": (a) language, compiler, static or dynamic linkage, and the libraries linked; (b) embedded third-party components identified by version strings and license texts (image I/O, EXIF, FITS, solvers, linear algebra, JSON, RTSP/RTMP, anything GPL, LGPL or otherwise copyleft); (c) the subsystems, each named from evidence: camera capture, live view, stacking, plate solving, polar alignment, autofocus, scheduler, mosaic, file and album, settings, events, log; (d) threads and the queues between them; (e) which device nodes, files and sockets it opens at start-up; (f) which of 4700, 4701, 4800, 4554 and 4555 it serves.
 - [ ] **Step 4: Run the test.** Expected: PASS.
 - [ ] **Step 5: Commit** `docs/validation/imager-anatomy.md tools/tests/test_imager_evidence_docs.py` as `docs(imager): what the stock imager is made of`.
 
@@ -99,19 +99,19 @@
 - [ ] **Step 5: Run the test.** Expected: PASS.
 - [ ] **Step 6: Commit** `docs/validation/imager-camera-path.md tools/tests/test_imager_evidence_docs.py` as `docs(imager): the camera data path`.
 
-### Task 5: Reuse and licence verdicts
+### Task 5: Reuse and license verdicts
 
 **Files:**
 - Create: `docs/research/imager-reuse.md`
 - Modify: `tools/tests/test_imager_evidence_docs.py`
 
-**Interfaces:** Consumes Task 2's embedded components and subsystem list. Produces, per subsystem, either "reuse X (licence, GPL-3.0-compatible)", "implement from published behaviour of X" or "no open candidate", the same shape as `docs/research/phd2-reuse.md`.
+**Interfaces:** Consumes Task 2's embedded components and subsystem list. Produces, per subsystem, either "reuse X (license, GPL-3.0-compatible)", "implement from published behavior of X" or "no open candidate", the same shape as `docs/research/phd2-reuse.md`.
 
-- [ ] **Step 1: Add the entry** with headings `## Question`, `## Licence rules for this project`, `## Plate solving`, `## Stacking and calibration`, `## Image formats and EXIF`, `## Autofocus`, `## Polar alignment`, `## Streaming and recording`, `## Scheduler and mosaic`, `## Verdicts`, `## Evidence`, `## Still unknown`; and a check that `## Verdicts` holds a table with columns `subsystem | candidate | licence | verdict | notes`.
+- [ ] **Step 1: Add the entry** with headings `## Question`, `## License rules for this project`, `## Plate solving`, `## Stacking and calibration`, `## Image formats and EXIF`, `## Autofocus`, `## Polar alignment`, `## Streaming and recording`, `## Scheduler and mosaic`, `## Verdicts`, `## Evidence`, `## Still unknown`; and a check that `## Verdicts` holds a table with columns `subsystem | candidate | license | verdict | notes`.
 - [ ] **Step 2: Run the test.** Expected: FAIL.
-- [ ] **Step 3: Research** (WebSearch/WebFetch for published licences, nothing from ZWO's binary beyond Task 2's labels): for each subsystem, the open projects that do the same job (for example astrometry.net, ASTAP, Siril, libraw, cfitsio, OpenCV, GStreamer, live555, PHD2's focus routines), each with its licence, language and whether it can ship in a GPL-3.0 Rust workspace on armv7. State the rule used: reuse only code whose licence allows it; otherwise implement from published behaviour. Record the verdict table.
+- [ ] **Step 3: Research** (WebSearch/WebFetch for published licenses, nothing from ZWO's binary beyond Task 2's labels): for each subsystem, the open projects that do the same job (for example astrometry.net, ASTAP, Siril, libraw, cfitsio, OpenCV, GStreamer, live555, PHD2's focus routines), each with its license, language and whether it can ship in a GPL-3.0 Rust workspace on armv7. State the rule used: reuse only code whose license allows it; otherwise implement from published behavior. Record the verdict table.
 - [ ] **Step 4: Run the test.** Expected: PASS.
-- [ ] **Step 5: Commit** `docs/research/imager-reuse.md tools/tests/test_imager_evidence_docs.py` as `docs(imager): reuse candidates and licence verdicts`.
+- [ ] **Step 5: Commit** `docs/research/imager-reuse.md tools/tests/test_imager_evidence_docs.py` as `docs(imager): reuse candidates and license verdicts`.
 
 ### Task 6: Can Freestar take the imager over in stages?
 

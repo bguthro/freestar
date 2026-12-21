@@ -132,7 +132,7 @@ them. The front keeps a hard cap of 2 clients.
   local connection is unknown. Clients send `test_connection` heartbeats, which the front forwards, so this should not bite; the on-unit
   test checks it.
 - **Event classification edge** (spec R39): a forwarded guider event carrying an allowlisted `method` would go plain on the stock imager;
-  the front applies the same classifier so behaviour matches.
+  the front applies the same classifier so behavior matches.
 
 ## What is left to the builder
 
@@ -149,4 +149,4 @@ them. The front keeps a hard cap of 2 clients.
 - The redirect lives in the service's start and stop hooks, not in a separate unit, so it can never outlive the daemon.
 - A shared crypto crate, with the guider bridge moved onto it.
 - 2-client hard cap, mirroring the stock default with guest mode off.
-- Unverified clients get exactly the stock behaviour (only `test_connection`, 15 s idle close).
+- Unverified clients get exactly the stock behavior (only `test_connection`, 15 s idle close).

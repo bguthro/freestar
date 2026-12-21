@@ -10,7 +10,7 @@ How much work is left until no ZWO code runs on the S50, in what order, and what
 ## Inputs
 
 `imager-survey.md` (what is left, with sizes), `imager-anatomy.md` (what the imager contains), `imager-request-surface.md` (285 control
-methods in groups), `imager-reuse.md` (open components, licences to verify), `imager-takeover-options.md` (front and relay with an nftables
+methods in groups), `imager-reuse.md` (open components, licenses to verify), `imager-takeover-options.md` (front and relay with an nftables
 redirect), and the guider daemon's experience as the unit of measure below.
 
 ## What is left
@@ -35,10 +35,10 @@ focuser, beeper, magnetometer and LED drivers already have open versions. Five d
 ## Estimates
 
 One guider-equivalent (G) is the effort the guider daemon took, from plan to proven on the unit. Ranges, not points. This **assumes** the
-takeover front works as in `imager-takeover-options.md` (unproven), the reuse verdicts hold after licence verification, the open sensor and
+takeover front works as in `imager-takeover-options.md` (unproven), the reuse verdicts hold after license verification, the open sensor and
 capture drivers meet the imager's needs without changes, and no stage needs a stock-boot analysis of a new binary beyond one capture.
 Stage 0: 0.2 to 0.5 G. Stage 1: 0.5 to 1 G. Stage 2: 0.5 to 1.5 G. Stage 3: 1 to 3 G. Stage 4: 1.5 to 4 G. Stage 5: 1 to 2 G. Stages 0 to 5, the
-imager itself: about 5 to 12 G. Stage 6 is a separate programme: the supervisor and scripts 0.2 to 0.5 G; Bluetooth 1 to 3 G; the vendor
+imager itself: about 5 to 12 G. Stage 6 is a separate program: the supervisor and scripts 0.2 to 0.5 G; Bluetooth 1 to 3 G; the vendor
 ISP, GPU and Wi-Fi modules, which would need clean-room kernel drivers for undocumented hardware, 2 to 6 G or more, with no confidence that
 all are feasible (the ISP and NPU depend on vendor firmware blobs). "All ZWO code replaced" is therefore on the order of 8 to 20+ G, the
 imager being the first half.
@@ -47,7 +47,7 @@ imager being the first half.
 
 The camera and ISP path (Task 4 is open; `strace` needs an owner-approved window); the camera stack hangs on runtime unload, so testing is
 boot-time only; the app's tolerance of answers from a different implementation (shape fidelity); whether nftables is in the image; the
-unverified licences; the vendor blobs (RKAIQ, MPP, RKNN) with no open replacement found; the method grouping, which is by name only and unchecked against the handlers; on-sky behaviour (stacking quality, alignment) only provable at night and with the owner.
+unverified licenses; the vendor blobs (RKAIQ, MPP, RKNN) with no open replacement found; the method grouping, which is by name only and unchecked against the handlers; on-sky behavior (stacking quality, alignment) only provable at night and with the owner.
 
 ## Recommended next plan
 

@@ -1,6 +1,6 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 title: scope_sync params
-description: Coordinates to synchronise the mount's pointing model to, as {ra, dec} or positional [ra,
+description: Coordinates to synchronize the mount's pointing model to, as {ra, dec} or positional [ra,
   dec]. Both are required.
 anyOf:
 - type: object

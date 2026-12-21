@@ -5,7 +5,7 @@ use crate::events::Hub;
 use crate::goto::{self, Outcome};
 use crate::mount::Mount;
 use serde_json::{json, Value};
-use crate::initialise::{self, stock_call};
+use crate::initialize::{self, stock_call};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -136,7 +136,7 @@ impl Runner {
         }
     }
 
-    fn cancelled(&self) -> bool {
+    fn canceled(&self) -> bool {
         self.hub.plan_cancels.load(Ordering::SeqCst) != self.cancels
     }
 
@@ -165,7 +165,7 @@ impl Runner {
     fn run(&self) {
         self.plan_event("working");
         for item in self.plan.items.iter().filter(|i| !i.skip) {
-            if self.cancelled() {
+            if self.canceled() {
                 return self.cancel(None, false);
             }
             let began = Instant::now();
@@ -185,7 +185,7 @@ impl Runner {
                         fail(513, "target time out");
                         break;
                     }
-                    Window::Waiting(_) if self.cancelled() => return self.cancel(None, false),
+                    Window::Waiting(_) if self.canceled() => return self.cancel(None, false),
                     Window::Waiting(_) => std::thread::sleep(self.env.pause),
                 }
             }
@@ -201,7 +201,7 @@ impl Runner {
                     fail(code, "fail to operate");
                     continue;
                 }
-                Outcome::Cancelled => return self.cancel(Some(began), false),
+                Outcome::Canceled => return self.cancel(Some(began), false),
             }
             // never image in daylight
             if !self.dark() {
@@ -210,12 +210,12 @@ impl Runner {
             }
             if self.plan.target_af {
                 (self.env.focus)(item);
-                if self.cancelled() {
+                if self.canceled() {
                     return self.cancel(Some(began), false);
                 }
             }
             if !(self.env.start_stack)(item) {
-                if self.cancelled() {
+                if self.canceled() {
                     return self.cancel(Some(began), true);
                 }
                 fail(207, "fail to operate");
@@ -224,7 +224,7 @@ impl Runner {
             // the window may run into dawn: what was stacked is kept, and the item ends there
             let stacking_since = Instant::now();
             while matches!(window(item, (self.env.clock)().0), Window::Open(_)) && self.dark() && item.stack_cap.is_none_or(|cap| stacking_since.elapsed() < cap) {
-                if self.cancelled() {
+                if self.canceled() {
                     return self.cancel(Some(began), true);
                 }
                 std::thread::sleep(self.env.pause);
@@ -233,12 +233,12 @@ impl Runner {
             (self.env.end_stack)();
             self.send(target("complete", began.elapsed().as_millis() as u64, None));
         }
-        if self.cancelled() {
+        if self.canceled() {
             return self.cancel(None, false);
         }
         self.plan_event("complete");
         // told to stop in the moment since the check above: the arm stays where it is
-        if self.plan.go_home && !self.cancelled() {
+        if self.plan.go_home && !self.canceled() {
             self.env.mount.park();
         }
     }
@@ -251,7 +251,7 @@ fn stack_item(item: &Item, view: &Path, stack: &Path, stock: SocketAddr, hub: &A
     stock_call(stock, "set_setting", json!({"stack_lenhance": item.lp}));
     let request = json!({"id": 0, "method": "iscope_start_stack", "params": {"restart": true, "exposure_ms": item.exposure_ms, "target_name": item.name}});
     let prelude = [(view.to_path_buf(), json!({"id": 0, "method": "iscope_stop_view"}))];
-    let started = initialise::begin(&request, stack, &prelude, stock, hub)
+    let started = initialize::begin(&request, stack, &prelude, stock, hub)
         .and_then(|lines| serde_json::from_str::<Value>(lines.first()?).ok())
         .is_some_and(|reply| reply["code"] == 0);
     if !started {
@@ -262,11 +262,11 @@ fn stack_item(item: &Item, view: &Path, stack: &Path, stock: SocketAddr, hub: &A
     })
 }
 
-/// The opening steps (dark, focus) run on a thread of their own and hold `initialising` until the frames begin. If the plan is stopped or
+/// The opening steps (dark, focus) run on a thread of their own and hold `initializing` until the frames begin. If the plan is stopped or
 /// they take too long, they are told to give up (the stop counter they watch), so no stack starts later with no plan behind it.
 fn wait_for_start(hub: &Hub, cancels: u64, limit: Duration, step: Duration, stacking: &dyn Fn() -> bool) -> bool {
     let end = Instant::now() + limit;
-    while hub.initialising.load(Ordering::SeqCst) {
+    while hub.initializing.load(Ordering::SeqCst) {
         if hub.plan_cancels.load(Ordering::SeqCst) != cancels || Instant::now() >= end {
             hub.view_stopped();
             return false;
@@ -326,10 +326,10 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
         // the live view holds the camera while the arm settles on the target: it ends first, as it does before a stack
         focus: Arc::new(move |_| {
             let _ = call(&v2, "iscope_stop_view", &json!({}), CALL_TIMEOUT);
-            initialise::auto_focus(&s2, stock, &h2)
+            initialize::auto_focus(&s2, stock, &h2)
         }),
         end_stack: Arc::new(move || {
-            initialise::wheel(stock, 1);
+            initialize::wheel(stock, 1);
         }),
         pause: Duration::from_millis(500),
     }

@@ -417,7 +417,7 @@ Reading (INFERRED where marked): the Bluetooth patch now has a public copy to
 point at. The Wi-Fi firmware is a newer build for the same chip, not a drop-in
 match for the unit's. The nvram is board-specific (power and antenna tuning for
 the Khadas board) and must stay the unit's own. The repo has no `apsta` or
-`p2p` variants, only the one `.bin`, and no licence file (the GitHub licence
+`p2p` variants, only the one `.bin`, and no license file (the GitHub license
 field is empty), so redistribution rights are unresolved; the same holds for
 the unit's own copy. Not tried on the unit: a different firmware changes the
 radio that carries the owner's only way in, so a trial would be one armed
@@ -609,12 +609,12 @@ installed with `freestar-upload` under Freestar: `0.3.1-53-g8ccdb80`, `0.3.1-54-
   4) in 5.6 s and 6.2 s; peak `VmHWM` 44 700 kB. Each wrote exactly one `_thn.jpg` (144 x 256, owned by `pi`), a second
   request left the mtime unchanged, and no dot files remained. `{"thumbnails":"never"}` wrote none, `"write"` wrote one.
   The ZIP of each FITS inflated to the SHA-256 of the original. The owner's view of the app (below): photos and
-  thumbnails look right; the pictures were right way up and neutral in colour.
+  thumbnails look right; the pictures were right way up and neutral in color.
 - **Task F, log bundles.** Entries: `dmesg.txt`, `dhcpcd.txt`, `dnsmasq.txt`, `log_guider.txt`, `log_httpserver.txt`,
   `log_imager.txt`, `log_updater.txt` (no Wi-Fi, hostapd, `dump/`, `svr_log_bk/` or `/home/pi`). **Finding:** on
-  `0.3.1-53` the stock `log_imager.txt` held the licence serial, `auth_code`, `digest` and `sign` (13 occurrences in
+  `0.3.1-53` the stock `log_imager.txt` held the license serial, `auth_code`, `digest` and `sign` (13 occurrences in
   three files: the `ParsePlusLicense` line and the check's `openssl` shell lines). The owner chose to redact. `-54`
-  redacted only the licence line and missed the shell lines (found by scanning); `-55` redacts by line shape and by
+  redacted only the license line and missed the shell lines (found by scanning); `-55` redacts by line shape and by
   learned value: none of the values remain in any entry. The SSID is still present in `dmesg.txt`, `dhcpcd.txt` and
   `log_imager.txt` (owner agreed: the kernel and `dhcpcd` logs carry it). `get_user_log`: `open file failed` with no
   `log` folder; with `log/Autorun_Log_test.txt` a ZIP holding exactly that entry (created and removed with permission).
@@ -633,9 +633,9 @@ installed with `freestar-upload` under Freestar: `0.3.1-53-g8ccdb80`, `0.3.1-54-
 - **Corrections to the plan.** `systemctl start --no-block freestar-stock-world` needs `sudo`. A first Task E run
   was spoiled by a bug in my client script, and the thumbnails were deleted and the run repeated.
 - **Own slips, recorded.**
-  1. While locating the leftover licence lines I printed a few log lines unmasked in the session output (the Wi-Fi
+  1. While locating the leftover license lines I printed a few log lines unmasked in the session output (the Wi-Fi
      network name and three device MAC addresses). None of that was written to a file.
-  2. **The real licence values were committed.** I copied the serial, the `auth_code`, the digest and the first
+  2. **The real license values were committed.** I copied the serial, the `auth_code`, the digest and the first
      characters of the `sign` string from that output into the redaction tests (`daemons/image-filer/src/logs_tests.rs`)
      in commits `b6b7df7` and `3c63a9d`, pushed to `bguthro/freestar` (private). An advisor review caught it. The
      fixtures now use fabricated values of the same shape; the values remain in those two commits until history is
@@ -646,13 +646,13 @@ installed with `freestar-upload` under Freestar: `0.3.1-53-g8ccdb80`, `0.3.1-54-
 
 An advisor review of the whole run, after the on-unit tasks, found three things; each was checked.
 
-- **Real licence values were in a test file** (see the slips above). Fixed in `665c0d0`; history rewrite is the owner's call.
+- **Real license values were in a test file** (see the slips above). Fixed in `665c0d0`; history rewrite is the owner's call.
 - **The Task F scan was weaker than it said.** It looked for the station's Wi-Fi password only (none was parsed, so
   it proved nothing). Rescanned against the live configs under `/run/freestar/` (station `psk`, access point
   `wpa_passphrase`): the access point's passphrase was in `log_imager.txt` and a rotated copy (as a `key=` line of a
   config dump), with four JSON `"password"` entries and a `key_envelope` object. Fixed in `bd2862d`, shipped as
-  `0.3.1-59-gbd2862d` (confirmed 2026-12-08T02:48Z, p3 `9752a118…`): the live bundle (7 entries) holds no licence
-  value and no passphrase value, and 36 redaction markers. Against the live stock logs on the Mac: licence 15 and
+  `0.3.1-59-gbd2862d` (confirmed 2026-12-08T02:48Z, p3 `9752a118…`): the live bundle (7 entries) holds no license
+  value and no passphrase value, and 36 redaction markers. Against the live stock logs on the Mac: license 15 and
   passphrase 2 occurrences before, 0 and 0 after, line count unchanged. The SSID stays (owner's decision).
 - **A panic in any thread was invisible to the tests.** Release builds use `panic = "abort"`, so a panic in a
   connection thread would end the daemon. The fuzz test now counts panics in every thread and asserts none

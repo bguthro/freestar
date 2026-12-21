@@ -40,7 +40,7 @@ fn to_jpeg_starts_with_soi_and_has_the_size() {
 }
 
 #[test]
-fn three_planes_make_a_colour_jpeg() {
+fn three_planes_make_a_color_jpeg() {
     let mut data = vec![];
     for p in 0..3 {
         for i in 0..(8 * 8) {
@@ -166,9 +166,9 @@ fn second_conversion_waits_for_the_first() {
 }
 
 #[test]
-fn stretch_balances_the_sky_of_each_colour_plane() {
+fn stretch_balances_the_sky_of_each_color_plane() {
     // A raw sub: the green plane sits 15 counts above red and blue. Each plane gets its own black point and curve, so
-    // the three skies come out equally bright and there is no colour cast.
+    // the three skies come out equally bright and there is no color cast.
     let n = 200 * 200;
     let mut data = Vec::new();
     for offset in [0.0f32, 15.0, 0.0] {

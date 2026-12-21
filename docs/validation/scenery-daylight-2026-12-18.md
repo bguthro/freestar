@@ -76,8 +76,8 @@ The zoom-dependence of that setting on stock (the focus event follows the zoom) 
 ## The focus box, third source (release 608 left it in the corner)
 
 Stock's `get_view_state` has no `AutoFocus` member before a focus; while one runs `View.AutoFocus` is `{state "working", lapse_ms, center_xy [540, 960]}` (with a nested `FocuserMove {state, lapse_ms, position}` and
-`stage` "FocuserMove" inside it from the first move on), and once it ends it **stays** there with `state` "complete" and the final lapse. `View.stage` stays "RTSP". Ours had no such member, so the app had nothing to place or colour
-its box from (its colour follows `state`: red while working, white when complete). viewd's scenery state now carries `AutoFocus {state, lapse_ms, center_xy}` from the start of a focus (without the nested `FocuserMove`), keeps it
+`stage` "FocuserMove" inside it from the first move on), and once it ends it **stays** there with `state` "complete" and the final lapse. `View.stage` stays "RTSP". Ours had no such member, so the app had nothing to place or color
+its box from (its color follows `state`: red while working, white when complete). viewd's scenery state now carries `AutoFocus {state, lapse_ms, center_xy}` from the start of a focus (without the nested `FocuserMove`), keeps it
 after the end with the end's state and lapse, and a new view clears it. Tests in `view/state.rs` and `view/control.rs`.
 
 ## Release 610: still in the corner. The recorded app session (recorder on, then deleted)

@@ -67,7 +67,7 @@ const CAMERA_USERS: [&str; 5] = ["iscope_start_stack", "start_create_dark", "sta
 const MAX_WRITE_THROUGH: usize = 8;
 /// Requests held behind write-throughs; one more closes the client (room for heartbeats over a 10 s wait).
 const MAX_HELD: usize = 64;
-/// Requests `freestar-system` has not answered yet, kept to resend to stock if it is lost and to recognise its replies;
+/// Requests `freestar-system` has not answered yet, kept to resend to stock if it is lost and to recognize its replies;
 /// while this many wait, further ones go to stock.
 const MAX_INFLIGHT: usize = 64;
 /// Timed-out write-throughs whose late stock reply is still to be dropped; the oldest is forgotten.

@@ -12,7 +12,7 @@ Status: draft. Labels: **READ**, **OBSERVED** (date), **INFERRED**, **DOC**,
 
 | build | file | sha256 | `.modinfo` |
 |---|---|---|---|
-| all models, packages v2.6.1–v3.5.0 (unchanged), and the 7.75 unit | `iscope/others/pwrled_gpio.ko` | `432c7108f678…` | licence GPL, author "wpf", description "GPIO_TEST Driver", vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8` |
+| all models, packages v2.6.1–v3.5.0 (unchanged), and the 7.75 unit | `iscope/others/pwrled_gpio.ko` | `432c7108f678…` | license GPL, author "wpf", description "GPIO_TEST Driver", vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8` |
 
 Provenance (READ, DWARF): one source file, `pwrled_gpio.c`
 (`…/zwo/sdk/pwrled_ko/`). Consumers: `zwoair_imager` v3.5.0 (decompiled) and
@@ -20,7 +20,7 @@ the `flash_power_led` helper (strings and disassembly).
 
 ## Purpose and hardware
 
-The driver drives three LED lines in one of four **colour groups** and one of
+The driver drives three LED lines in one of four **color groups** and one of
 three **patterns** (steady, blink, breathe), chosen by writing a number to a
 character device (READ). On the S50 the lines are (pins from
 [observations](observations-2026-12.md#pwrkeyled-compatible--zwopwrkeyled-driver-pwrled_gpio)):
@@ -35,7 +35,7 @@ character device (READ). On the S50 the lines are (pins from
 The driver uses the **fixed Linux GPIO numbers 85, 86 and 87**, not the order
 of the DT list (READ). It writes **raw** levels: "on" is raw high on all three
 lines, including 87, even though the DT marks 87 active-low (READ). All three lines drive one RGB power LED, and raw high lights each
-colour, including blue on line 87: the DT's active-low flag on 87 does not
+color, including blue on line 87: the DT's active-low flag on 87 does not
 describe the LED's polarity (OBSERVED 2026-12-02, below).
 
 ## Loading
@@ -101,12 +101,12 @@ are left as they were, and read reports 0 (READ).
 Evidence for this section: READ, `basic_read`.
 
 The driver fills the caller's buffer with the current command number as
-decimal text (up to 20 bytes) but **returns 0** (READ). Tools that honour the
+decimal text (up to 20 bytes) but **returns 0** (READ). Tools that honor the
 return value, such as `cat`, therefore see nothing. ZWO's helper reads the
 buffer anyway. An open driver should return the text length, since a correct
 reader doesn't depend on a zero return.
 
-## Behaviour
+## Behavior
 
 Evidence for this section: READ, `basic_write`, `my_hrtimer_callback` (initial values from `.data`/`.bss`), `pwrled_misc_dev_remove`.
 
@@ -141,7 +141,7 @@ the imager's style was restored. (OBSERVED)
   and low for the other half (≈ 1 s on, 1 s off by eye).
 - **Breathe (7, 8, 9, 12):** about half high and half low at 50 ms sampling
   (expected for a 1 kHz PWM sampled slowly); by eye a slow fade up and down.
-- Colours as in the [table](#purpose-and-hardware): A red, B green, A+B
+- Colors as in the [table](#purpose-and-hardware): A red, B green, A+B
   yellow/orange, C blue. Only one group lit at a time.
 - The stock conformance run the same day (`pwrled_conf.py`, see
   [open-drivers](../../validation/open-drivers.md)) confirmed the following.
@@ -194,7 +194,7 @@ Unchanged from v2.6.1 to v3.5.0. The unit's copy is the same binary (READ).
 ## Open questions
 
 - Why the DT marks line 87 active-low although raw high lights the blue LED.
-  The stock driver ignores the flag; an open driver that honours DT flags
+  The stock driver ignores the flag; an open driver that honors DT flags
   would invert blue unless the DT is corrected.
 - The imager's style-number mapping (boot, connected, charging, low battery,
   updating, and so on).

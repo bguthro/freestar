@@ -110,7 +110,7 @@ On the S50 the CIF's immediate remote is the CSI D-PHY. Its input comes from
 `csi-dphy@ff4b0000` port 1, `imx462` to port 0). The public driver for that
 D-PHY (`phy-rockchip-mipi-rx`) has no `set_selection` (DOC). So a
 `VIDIOC_S_SELECTION` on the video node most likely crops the sensor and then
-reports failure (INFERRED; ZWO's built-in D-PHY driver is not analysed, so
+reports failure (INFERRED; ZWO's built-in D-PHY driver is not analyzed, so
 **unresolved** for the unit). `zwoair_imager` may set the selection on the
 sensor subdev directly instead (see Consumers).
 
@@ -142,7 +142,7 @@ the public driver stops and restarts the terminal sensor with
 has no quick-stream path: it stops and starts **every** subdev, including the
 sensor, with a normal `s_stream` (READ; the strings and that branch are absent).
 This matches ZWO's `imx462`, which rejects quick stream. A replacement that
-keeps the public behaviour must have the sensor support quick stream, or fall
+keeps the public behavior must have the sensor support quick stream, or fall
 back to `s_stream` as ZWO's does.
 
 ## 4. Crop sanity check tolerates 4 extra columns and 17 extra lines
@@ -239,7 +239,7 @@ written by `rc.local`, the media and V4L2 node layout, and `.modinfo`
 - `zwoair_imager` sets the region of interest through V4L2 selection on the
   capture node or sensor subdev (READ, strings: `/dev/v4l-subdev%d`).
 - `librkaiq` and `rkisp` use the stream through the standard Rockchip paths;
-  not re-analysed.
+  not re-analyzed.
 
 ## Model variants
 
@@ -266,7 +266,7 @@ stock module (READ, sha256 index).
     - `rkcif_g_crop` (+12): §5;
     - `rkcif_g_selection` (−4): §5;
     - `rkcif_lvds_sd_set_selection` (+16): §5.
-  - **No behavioural change found:**
+  - **No behavioral change found:**
     - `rkcif_dynamic_crop` (+20): the public width helper is inlined;
     - `get_input_fmt` (−8);
     - `rkcif_csi_channel_init` (−12): crop and virtual-width set-up;

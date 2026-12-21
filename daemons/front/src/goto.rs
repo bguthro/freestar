@@ -99,7 +99,7 @@ pub(crate) fn busy(hub: &Hub, items: &[(PathBuf, Value)], prelude: &[(PathBuf, V
 enum End {
     Centered,
     Failed(i64, &'static str),
-    Cancelled,
+    Canceled,
 }
 
 struct Goto {
@@ -126,7 +126,7 @@ struct Goto {
 }
 
 impl Goto {
-    fn cancelled(&self) -> bool {
+    fn canceled(&self) -> bool {
         self.hub.stops() != self.stops || self.hub.goto_cancels.load(Ordering::SeqCst) != self.cancels || (self.outside)()
     }
 
@@ -205,14 +205,14 @@ impl Goto {
     /// Sends the mount to (RA hours, Dec) and waits for it to get there: the end it makes of the goto if it cannot.
     fn slew_to(&self, ra: f64, dec: f64) -> Result<(), End> {
         // the mount ignores a slew while it clears backlash after a stop
-        if self.mount.wait_idle(IDLE_LIMIT, &|| self.cancelled()) == Slew::Cancelled {
-            return Err(End::Cancelled);
+        if self.mount.wait_idle(IDLE_LIMIT, &|| self.canceled()) == Slew::Canceled {
+            return Err(End::Canceled);
         }
         {
             // a stop or a park takes this lock too, so no slew is sent after one
             let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
-            if self.cancelled() {
-                return Err(End::Cancelled);
+            if self.canceled() {
+                return Err(End::Canceled);
             }
             // every slew, the corrections too: the Sun moves, and a goto can take minutes
             if near_sun(ra, dec, unix_now()) {
@@ -222,14 +222,14 @@ impl Goto {
                 return Err(End::Failed(code, "fail to operate"));
             }
         }
-        match self.mount.wait_idle(self.mount.1, &|| self.cancelled()) {
+        match self.mount.wait_idle(self.mount.1, &|| self.canceled()) {
             Slew::Done => Ok(()),
-            Slew::Cancelled => {
+            Slew::Canceled => {
                 // a park or abort from the app has the mount (and counts as a cancel); a stop of the view does not move it
                 if self.hub.goto_cancels.load(Ordering::SeqCst) == self.cancels {
                     self.mount.abort();
                 }
-                Err(End::Cancelled)
+                Err(End::Canceled)
             }
             Slew::TooLong => {
                 self.mount.abort();
@@ -292,8 +292,8 @@ impl Goto {
             other => other?,
         }
         let solved = self.solve_at(field, moon::REFERENCE_EXPOSURE_MS, true);
-        if self.cancelled() {
-            return Err(End::Cancelled);
+        if self.canceled() {
+            return Err(End::Canceled);
         }
         let Some((ra, dec)) = solved else {
             eprintln!("freestar-front: no stars were solved at the star field; the mount was not synced");
@@ -302,8 +302,8 @@ impl Goto {
         };
         {
             let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
-            if self.cancelled() {
-                return Err(End::Cancelled);
+            if self.canceled() {
+                return Err(End::Canceled);
             }
             if let Err(code) = self.mount.sync(ra, dec) {
                 return Err(End::Failed(code, "fail to operate"));
@@ -412,8 +412,8 @@ impl Goto {
             }
             self.solving("start", None);
             let mut solved = self.measure(false);
-            if self.cancelled() {
-                return End::Cancelled;
+            if self.canceled() {
+                return End::Canceled;
             }
             let believed = |s: Option<(f64, f64)>| s.is_some_and(|s| separation((s.0 * 15.0, s.1), (ra * 15.0, dec)) <= WRONG_SOLVE_DEG);
             if !believed(solved) && !self.wide_tried {
@@ -422,13 +422,13 @@ impl Goto {
                 self.wide_tried = true;
                 self.step_failed();
                 let wide = self.measure(true);
-                if self.cancelled() {
-                    return End::Cancelled;
+                if self.canceled() {
+                    return End::Canceled;
                 }
                 if let Some(wide) = wide {
                     let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
-                    if self.cancelled() {
-                        return End::Cancelled;
+                    if self.canceled() {
+                        return End::Canceled;
                     }
                     if let Err(code) = self.mount.sync(wide.0, wide.1) {
                         return End::Failed(code, "fail to operate");
@@ -457,8 +457,8 @@ impl Goto {
                 return End::Failed(251, "solve failed");
             }
             let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
-            if self.cancelled() {
-                return End::Cancelled;
+            if self.canceled() {
+                return End::Canceled;
             }
             if let Err(code) = self.mount.sync(solved.0, solved.1) {
                 return End::Failed(code, "fail to operate");
@@ -484,7 +484,7 @@ impl Goto {
                     self.event(e);
                 }
             }
-            End::Cancelled => {
+            End::Canceled => {
                 self.event(aborted());
                 self.event(self.auto("cancel"));
             }
@@ -502,7 +502,7 @@ fn claim(target: (f64, f64), stack: &Path, hub: &Hub) -> Result<(), i64> {
         return Err(207);
     }
     let stacking = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true);
-    if stacking || hub.initialising.swap(true, Ordering::SeqCst) {
+    if stacking || hub.initializing.swap(true, Ordering::SeqCst) {
         return Err(203);
     }
     hub.goto_running.store(true, Ordering::SeqCst);
@@ -515,7 +515,7 @@ fn refusal(code: i64) -> Value {
 
 fn release(hub: &Hub) {
     hub.goto_running.store(false, Ordering::SeqCst);
-    hub.initialising.store(false, Ordering::SeqCst);
+    hub.initializing.store(false, Ordering::SeqCst);
 }
 
 /// A view start with a target: answered at once, as stock does, and run on a thread of its own. `None` for any other request.
@@ -586,7 +586,7 @@ pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Moun
 pub(crate) enum Outcome {
     Centered,
     Failed(i64),
-    Cancelled,
+    Canceled,
 }
 
 /// The goto on the calling thread, for a plan: the same job and the same events as the app's, but the caller is told how it
@@ -620,7 +620,7 @@ pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &
     match end {
         End::Centered => Outcome::Centered,
         End::Failed(code, _) => Outcome::Failed(code),
-        End::Cancelled => Outcome::Cancelled,
+        End::Canceled => Outcome::Canceled,
     }
 }
 
@@ -646,7 +646,7 @@ pub(crate) fn stops_the_view(request: &Value) -> bool {
     request["method"] == "iscope_stop_view" && request["params"]["stage"] != "AutoGoto"
 }
 
-/// The app's stop. A running goto is cancelled and its slew aborted; with `stage` `AutoGoto` the view goes on, so it is answered
+/// The app's stop. A running goto is canceled and its slew aborted; with `stage` `AutoGoto` the view goes on, so it is answered
 /// here. `None` leaves the request to the ordinary path.
 /// After a goto that failed, the app leaves its screen only by this stop, and waits for the events a stop sends: with no goto to
 /// send them, they go with the reply.

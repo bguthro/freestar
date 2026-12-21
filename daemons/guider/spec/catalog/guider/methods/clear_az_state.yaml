@@ -1,7 +1,7 @@
 kind: method
 name: clear_az_state
-summary: Reset the guider's shared mount-azimuth initialisation state.
-description: No parameters are read. The handler tail-calls the helper that clears the azimuth initialisation
+summary: Reset the guider's shared mount-azimuth initialization state.
+description: No parameters are read. The handler tail-calls the helper that clears the azimuth initialization
   state used by the coordinate and motion logic, and the logger also runs. Unlike its siblings it does
   not construct a result or code fragment, so the reply may carry neither; a client MUST NOT assume result
   0 and SHOULD treat an absent error member as success. The downstream lifetime of the azimuth state is
@@ -10,7 +10,7 @@ grade: MUTATOR / established (64-bit build; 32-bit build matches (READ))
 side_effect_tier: C
 confidence: READ
 basis: static analysis of firmware 9.31, guider handler @0x68cd0 (64-bit guider build); clear helper @0xf15b0
-side_effects: Resets shared mount-azimuth initialisation state; the logger writes a diagnostic line.
+side_effects: Resets shared mount-azimuth initialization state; the logger writes a diagnostic line.
 request:
   $schema: https://json-schema.org/draft/2020-12/schema
   type: object

@@ -6,7 +6,7 @@ test of the loaded pwrled_gpio module against docs/specs/drivers/pwrled_gpio.md.
 
     pwrled_conf.py --which stock|ours [--case NAME] [--ko PATH] [--stock-ref VALUE]
 
-Needs conf.py in the same directory. The LED changes colour while it runs.
+Needs conf.py in the same directory. The LED changes color while it runs.
 At exit (also after a failure, Ctrl-C, SIGTERM or SIGHUP) it writes back the style the imager
 had set, read first as led_style.py does. Exit status: the number of failed
 cases; 64 if a precondition is not met.

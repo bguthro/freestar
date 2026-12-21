@@ -25,7 +25,7 @@ bridge was the other candidate and is parked (`2026-12-07-serial-bridge-parked.m
 - G1: serve all nine registered methods on 4801 with the spec's request grammar and 80-byte reply framing, so
   the app's album, thumbnail, big-photo and log-upload flows work.
 - G2: no ZWO daemon is needed: everything comes from the image store and the host.
-- G3: a client sees stock behaviour whenever the spec defines it; where it does not, the deviation is written
+- G3: a client sees stock behavior whenever the spec defines it; where it does not, the deviation is written
   down here and in the README.
 - G4: a config switch for people who keep only FITS and want no JPEG files written by this daemon (§6).
 - G5: Rust, one binary, same conventions as the other daemons; no scope-model constants (nothing here is
@@ -79,7 +79,7 @@ line reader (as discovery), a pure protocol layer and a thin host layer. Same la
 ### 5.1 Requests and replies (READ, `files-and-album` R1 to R3, `image-sockets` R3, R4, R8 to R9)
 
 - One JSON object per line; CR or LF ends a line; lines of 4 bytes or fewer are ignored; the same grammar as
-  the image sockets. An unrecognised method gets the text error `unknown mothod` (the spec's spelling), with
+  the image sockets. An unrecognized method gets the text error `unknown mothod` (the spec's spelling), with
   the request id. A malformed request gets id 0 and one of `can't parse`, `invalid method type`,
   `invalid id type`, `can't find method field`, `can't find id field`.
 - Every reply is the 80-byte big-endian header (magic `0x03C3`, version 2, header length 80, payload length,
@@ -98,7 +98,7 @@ line reader (as discovery), a pure protocol layer and a thin host layer. Same la
 
 ### 5.2 Methods
 
-| Method | Behaviour |
+| Method | Behavior |
 |---|---|
 | `test_connection` | text `server connected!` (imgType 0, dataType 0). |
 | `get_img_thumbnail` | `name` (object, or the app's shape): the file's stored `_thn.jpg`; for a folder, the folder's thumbnail. Missing or invalid path: text error. |
@@ -125,7 +125,7 @@ latter). The temporary thumbnail name is dot-prefixed so no album listing sees i
 The spec says a FITS file is "converted whole" and gives no stretch, size or quality. So this is ours:
 read the primary HDU (`BITPIX` 8, 16 or 32, 1 or 3 planes; `BZERO`/`BSCALE` applied), find the 1st and 99.5th
 percentile of the luminance, map linearly between them to 8 bits with a mild gamma, and encode a baseline JPEG
-at a fixed quality (the exact constants are a plan item and are data in one place). A colour-filter-array
+at a fixed quality (the exact constants are a plan item and are data in one place). A color-filter-array
 image is shown as it is (no debayer). **This stretch is not optimal and can be better; it is a first version
 that only makes the album show something sensible. The README and `get_img_file_in_jpg`'s code comment say
 so.** Any other `BITPIX` or a malformed file gives `fail to operate`.
@@ -142,7 +142,7 @@ its `_thn.jpg`). Host tests use synthetic FITS; the on-unit plan needs an owner-
 `get_server_log`: only logs a `pi`-readable process can read: the kernel ring buffer if readable, the last 5000
 journal lines of the DHCP client unit, and the DNS/DHCP-server logs, written into an in-memory zip. A source
 that is unreadable is omitted and logged once, not a failure. Never include the Wi-Fi configs, `hostapd.conf`,
-the licence, or the settings XML: the app uploads this bundle for support, and those hold secrets.
+the license, or the settings XML: the app uploads this bundle for support, and those hold secrets.
 `get_user_log`: the `Autorun_Log*.txt` files under `/boot/Image/log` (that folder does not exist on the unit
 today, OBSERVED 2026-12-07; with none, the zip is empty or the reply is the "no image" text: plan item). Neither builds a scratch file or runs a
 shell (deviation from stock's scratch archives, deliberate). Which journal units exist on Freestar is a plan item.
@@ -203,7 +203,7 @@ needs to be found**. Recorded in `daemons/README.md` for that daemon.
 5. Path confinement with error 102.
 6. Thumbnail long edge 256 px and the stretch recipe; config file name and the invalid-value fallback.
 7. Pure-Rust vendored dependencies for the JPEG encoder and deflate (`jpeg-encoder`, `miniz_oxide`); everything
-   else std plus `serde_json`, as discovery. **Licence check (2026-12-07, crates.io):** `miniz_oxide` is
+   else std plus `serde_json`, as discovery. **License check (2026-12-07, crates.io):** `miniz_oxide` is
    `MIT OR Zlib OR Apache-2.0`; `jpeg-encoder` 0.7.1 is `(MIT OR Apache-2.0) AND IJG`, so the IJG notice
    (credit to the Independent JPEG Group in the documentation) is carried in the README. **Decided by the owner
    2026-12-07: use the library**, not a hand-written encoder.

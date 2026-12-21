@@ -10,7 +10,7 @@ Status: draft | reviewed. Labels: **READ**, **OBSERVED** (date), **INFERRED**,
 
 ## Sources
 
-| build | file | sha256 | `.modinfo` (version, author, description, licence) |
+| build | file | sha256 | `.modinfo` (version, author, description, license) |
 |---|---|---|---|
 | S50, package vX.Y.Z | `iscope/others/S50/<module>.ko` | `…` | |
 
@@ -43,7 +43,7 @@ default, meaning); the S50's node, as observed.
 
 ### sysfs and module parameters
 
-## Behaviour
+## Behavior
 
 State machines, timers and periods, step or pattern generation, timing
 diagrams, and the limits the original enforces.
@@ -61,7 +61,7 @@ calls with which arguments.
 ## Model variants
 
 Other models' builds of this module (sha256 group, differences in interface
-or behaviour).
+or behavior).
 
 ## Version history
 

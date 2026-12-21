@@ -95,7 +95,7 @@ extern "C" {
     fn fs_copy_uncached(dst: *mut u8, src: *const u8, n: usize);
 }
 
-/// `dst.copy_from_slice(src)` for the driver's uncached buffers (see `colour_neon.c`).
+/// `dst.copy_from_slice(src)` for the driver's uncached buffers (see `color_neon.c`).
 fn copy_uncached(dst: &mut [u8], src: &[u8]) {
     assert_eq!(dst.len(), src.len());
     // SAFETY: both slices are `len` bytes and do not overlap (one is a mapping, the other a Vec).
@@ -123,7 +123,7 @@ pub fn unpack_rows(src: &[u8], stride: usize, width: usize, height: usize, compa
 pub fn unpack_rows_into(src: &[u8], stride: usize, width: usize, height: usize, compact: bool, out: &mut [u16]) {
     assert_eq!(out.len(), width * height);
     let row_bytes = if compact { width * 3 / 2 } else { width * 2 };
-    // two threads read the driver's buffer as fast as four (measured on the unit) and leave the cores to the colour stage
+    // two threads read the driver's buffer as fast as four (measured on the unit) and leave the cores to the color stage
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(2);
     let band = height.div_ceil(cores).max(1);
     std::thread::scope(|scope| {
@@ -148,7 +148,7 @@ pub fn unpack_rows_into(src: &[u8], stride: usize, width: usize, height: usize, 
 /// Samples as they go on the camera socket. The unit and the build host are little-endian, so these are the samples' own bytes (no copy).
 pub fn le_bytes(data: &[u16]) -> std::borrow::Cow<'_, [u8]> {
     if cfg!(target_endian = "little") {
-        // SAFETY: a u16 slice is twice as many initialised bytes, and u8 has no alignment.
+        // SAFETY: a u16 slice is twice as many initialized bytes, and u8 has no alignment.
         std::borrow::Cow::Borrowed(unsafe { std::slice::from_raw_parts(data.as_ptr().cast::<u8>(), data.len() * 2) })
     } else {
         std::borrow::Cow::Owned(data.iter().flat_map(|w| w.to_le_bytes()).collect())

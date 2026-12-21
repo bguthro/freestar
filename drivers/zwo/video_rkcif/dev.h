@@ -208,7 +208,7 @@ enum cif_fmt_type {
  * @fourcc: pixel format in fourcc
  * @fmt_val: the fmt val corresponding to CIF_FOR register
  * @csi_fmt_val: the fmt val corresponding to CIF_CSI_ID_CTRL
- * @cplanes: number of colour planes
+ * @cplanes: number of color planes
  * @mplanes: number of planes for format
  * @raw_bpp: bits per pixel for raw format
  * @fmt_type: image format, raw or yuv

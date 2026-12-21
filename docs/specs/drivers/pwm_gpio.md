@@ -94,7 +94,7 @@ little-endian `u32` (READ, DWARF, identical in every build):
 | 4 | `0x400C4304` `_IOW('C',4,12)` | `pwm_param` in | **SET_PWM**: stops the channel's PWM, if running, and returns the line to **input**. Then requires `period_ns` ≠ 0 and `duty_ns` ≤ `period_ns`, otherwise `-EINVAL`; stores both | the same, and re-times the global PWM if it is on |
 | 5 | `0x40044305` `_IOW('C',5,4)` | `u32 index` | **START**: `-EINVAL` if already in mode 2, or if the period/duty check fails. Otherwise the line becomes an output and the PWM starts | the same; if the global PWM is on and this is channel 1–4, the global timer drives it instead of a per-channel timer |
 | 6 | `0x40044306` `_IOW('C',6,4)` | `u32 index` | **STOP**: cancels the PWM, sets the line to input and the mode to 0; returns 0 | the same |
-| 7 | `0x40084307` `_IOW('C',7,8)` (also writes back) | `gpio_level` in/out | **GET_LEVEL**: mode 0 reads the raw line; mode 1 returns the last level written; mode 2 gives `-EINVAL` | the same, except that mode 1 returns the **effective** output (after global gating), and the level is normalised to 0/1 |
+| 7 | `0x40084307` `_IOW('C',7,8)` (also writes back) | `gpio_level` in/out | **GET_LEVEL**: mode 0 reads the raw line; mode 1 returns the last level written; mode 2 gives `-EINVAL` | the same, except that mode 1 returns the **effective** output (after global gating), and the level is normalized to 0/1 |
 | 8 | `0x40084308` `_IOW('C',8,8)` | `gpio_level` in | **SET_LEVEL**: mode 1 only, otherwise `-EINVAL`; drives the raw line to 0 or 1 | mode 1 only; stores the logical level and drives the effective level (channels 1–4 are gated by the global PWM) |
 | 9 | `0x40084309` `_IOW('C',9,8)` | `global_pwm` in | — (`-EINVAL`) | **GLOBAL_SET**: `period_ns` = 0 or `duty_ns` > `period_ns` gives `-EINVAL`. `duty_ns` = `period_ns` means always on: the global PWM is **disabled** and channels 1–4 behave ungated. Otherwise the global PWM is enabled and channels 1–4 in mode 2 move from their own timers onto the global timer |
 | 10 | `0x8008430A` `_IOR('C',10,8)` | `global_pwm` out | — | **GLOBAL_GET** |
@@ -108,7 +108,7 @@ gives `-EINVAL`. User-copy failures give `-EFAULT`. Unlike `eaf`, STOP returns
 **Compatibility:** commands 1–8 have the same numbers, sizes and meanings in
 both builds. A daemon that uses only 1–8 works with either.
 
-## Behaviour
+## Behavior
 
 ### Per-channel PWM (both builds)
 

@@ -359,7 +359,7 @@ fn a_cancel_mid_stack_stops_the_stack_and_does_not_park() {
     p.r.hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
     p.ended();
     assert_eq!(p.r.world.count("iscope_stop_stack"), 1);
-    assert_eq!(*p.wheel_opened.lock().unwrap(), 1, "a cancelled stack leaves the wheel open too");
+    assert_eq!(*p.wheel_opened.lock().unwrap(), 1, "a canceled stack leaves the wheel open too");
     assert_eq!(&p.events()[2..], [ev("Target", "cancel", 0), ev("ViewPlan", "cancel", 0)]);
     assert_eq!(p.r.world.count("scope_park"), 0);
 }
@@ -485,7 +485,7 @@ fn a_late_stop_does_not_park() {
 fn the_opening_steps_of_a_stack_give_up_when_the_plan_is_stopped_or_they_run_too_long() {
     let hub = Arc::new(Hub::default());
     // stopped: the sequence is told to give up through the stop counter it watches, so it cannot start a stack later
-    hub.initialising.store(true, Ordering::SeqCst);
+    hub.initializing.store(true, Ordering::SeqCst);
     let cancels = hub.plan_cancels.load(Ordering::SeqCst);
     hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
     let before = hub.stops();
@@ -497,7 +497,7 @@ fn the_opening_steps_of_a_stack_give_up_when_the_plan_is_stopped_or_they_run_too
     assert!(!wait_for_start(&hub, cancels, Duration::from_millis(30), Duration::from_millis(5), &|| true));
     assert_eq!(hub.stops(), before + 1);
     // done in time: nothing is stopped
-    hub.initialising.store(false, Ordering::SeqCst);
+    hub.initializing.store(false, Ordering::SeqCst);
     let before = hub.stops();
     assert!(wait_for_start(&hub, cancels, Duration::from_secs(1), Duration::from_millis(5), &|| true));
     assert_eq!(hub.stops(), before);

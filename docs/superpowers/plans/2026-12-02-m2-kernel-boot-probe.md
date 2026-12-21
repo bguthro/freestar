@@ -63,7 +63,7 @@ design doc `docs/superpowers/specs/2026-11-13-freestar-design.md` M2.
   - `test_replace_pads_to_total_size`: `len(out) == total_size`.
   - `test_cli_replace`.
 - [ ] **Step 2: Run them; they fail.** `cd tools && pytest -q tests/test_bootimage.py` → `ImportError`/failures.
-- [ ] **Step 3: Implement.** Verify the input first (else `"does not verify"`). The header FDT is never re-serialised: the sizes, positions and hashes are fixed-width properties. Payloads are copied into a new buffer starting at the original first `data-position`.
+- [ ] **Step 3: Implement.** Verify the input first (else `"does not verify"`). The header FDT is never re-serialized: the sizes, positions and hashes are fixed-width properties. Payloads are copied into a new buffer starting at the original first `data-position`.
 - [ ] **Step 4: Run them; they pass. Full suite passes.** `cd tools && pytest -q`.
 - [ ] **Step 5: Commit** `feat(boot): replace a FIT image payload, re-laying out the rest`.
 

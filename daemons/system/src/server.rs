@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The 4706 loop, modelled on the guider's: a thread per connection under a cap, one `LineReader` each, requests
+//! The 4706 loop, modeled on the guider's: a thread per connection under a cap, one `LineReader` each, requests
 //! answered one at a time in arrival order. Replies go only to the asker; events go to every connection through the
 //! `Broadcaster`, under the same per-connection writer lock, so lines never interleave. Nothing is sent on connect.
 //!

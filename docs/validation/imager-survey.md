@@ -11,7 +11,7 @@ replacement (if any) covers it? This is the denominator for "how much is left un
 
 OBSERVED over `ssh pi@192.168.11.124`: `ps`, `ss -ltnp`, `lsmod`, `ls -l` of `/home/pi/ASIAIR/{bin,lib}`, `ldd` of the imager. Sizes are
 file bytes (binaries) or resident KiB (processes). READ: the firmware tree `~/Development/firmware/unpacked/v3.5.0` for the same
-files. `modinfo` returned no licence or file name for any module on this unit, so module provenance below is INFERRED from names
+files. `modinfo` returned no license or file name for any module on this unit, so module provenance below is INFERRED from names
 and `docs/validation/open-drivers.md`, not from the modules themselves. `ldd` run from a plain shell reports most imager libraries
 "not found" because the supervisor sets the library path; the names are the imager's own dependency list.
 
@@ -62,7 +62,7 @@ at boot, and runtime unload hangs the unit (memory `project-camera-stack-unload-
 | item | kind | size | needed by | notes |
 |---|---|---|---|---|
 | `zwoair_imager` | stock userland | 12.7 MB binary | everything the app does: live view, stacking, solving, alignment, focus, scheduler, 4700/4701/4800 | the large remaining piece; links the libraries above |
-| `libstar_detection`, `libstar_match`, `libzhistogram`, `libsensor_tilt` | stock userland libs | 3.8 MB | imager (star finding and matching, histogram, tilt) | ZWO's own; behaviour only, no source |
+| `libstar_detection`, `libstar_match`, `libzhistogram`, `libsensor_tilt` | stock userland libs | 3.8 MB | imager (star finding and matching, histogram, tilt) | ZWO's own; behavior only, no source |
 | `bsa_server` | stock userland | 15.3 MB | Bluetooth stack for `air_ble` | Broadcom BSA; separate from the imager |
 | `air_ble` | stock userland | 3.4 MB | app discovery and setup over BLE | |
 | `video_rkisp`, `video_rkispp`, `librkaiq`, `librockchip_mpp`, `librknn_api` | Rockchip vendor kernel and userland | modules 0.36 MB; libs not sized | camera ISP path, encoding, NPU | needs a clean-room look; SoC vendor code, not ZWO's |
@@ -80,4 +80,4 @@ Imager anatomy, request surface and camera path are separate documents (plan `20
 
 Which of the seven open-named modules are really the Freestar builds on this boot (needs `/sys/module/*/srcversion` or hashes against
 `open-drivers.md`). Sizes of the Rockchip libraries. The exact boundary between imager code and ZWO libraries (Task 2). What the
-Bluetooth pair does beyond app discovery. The unit's `ZWO` licence and settings files were not read (private data).
+Bluetooth pair does beyond app discovery. The unit's `ZWO` license and settings files were not read (private data).

@@ -97,7 +97,7 @@ fn digits(s: &str) -> Option<u64> {
     s.parse().ok()
 }
 
-/// R19a step 5. A single `bytes=` range is honoured; anything malformed, or several ranges, is
+/// R19a step 5. A single `bytes=` range is honored; anything malformed, or several ranges, is
 /// ignored (RFC 9110 allows it) and the whole file is sent; a different `If-Range` validator
 /// discards the range.
 pub fn parse_range(range: Option<&str>, if_range: Option<&str>, current_etag: &str, size: u64) -> RangeSpec {

@@ -20,7 +20,7 @@ pub(crate) const SLEW_LIMIT: Duration = Duration::from_secs(120);
 #[derive(Debug, PartialEq)]
 pub(crate) enum Slew {
     Done,
-    Cancelled,
+    Canceled,
     TooLong,
 }
 
@@ -87,12 +87,12 @@ impl Mount {
         crate::warn_once("abort-slew", "the guider did not take scope_abort_slew");
     }
 
-    /// Waits for the mount to stop moving, asking `cancelled` between looks.
-    pub(crate) fn wait_idle(&self, limit: Duration, cancelled: &dyn Fn() -> bool) -> Slew {
+    /// Waits for the mount to stop moving, asking `canceled` between looks.
+    pub(crate) fn wait_idle(&self, limit: Duration, canceled: &dyn Fn() -> bool) -> Slew {
         let end = Instant::now() + limit;
         loop {
-            if cancelled() {
-                return Slew::Cancelled;
+            if canceled() {
+                return Slew::Canceled;
             }
             if self.call("scope_is_moving", json!({})).is_ok_and(|v| v == "none") {
                 return Slew::Done;

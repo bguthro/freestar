@@ -4,7 +4,7 @@
 # commit, with the same folder tree, is in iocodev/kernel-4.19 (4.19-dev).
 # Stock ships 101.10.361.29 (r892223-20221214-2), which is in no public tree
 # found (searched 2026-12-05); .28 is the nearest earlier one.
-# Licence: GPL-2.0 (Broadcom, with a linking exception).
+# License: GPL-2.0 (Broadcom, with a linking exception).
 # tree: git tree id of path at commit. sha256: sha256 of the sorted
 # `sha256sum` list of every file in path (fetch-bcmdhd.sh tree_sha256).
 url=https://github.com/friendlyarm/kernel-rockchip

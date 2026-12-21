@@ -161,7 +161,7 @@ impl Direction {
     }
 }
 
-/// The keys and counters of one connection's `rpc1` session. Not thread-safe: serialise `seal` with the socket write,
+/// The keys and counters of one connection's `rpc1` session. Not thread-safe: serialize `seal` with the socket write,
 /// because the peer refuses a counter that arrives out of order.
 pub struct Session {
     session_id: [u8; 16],

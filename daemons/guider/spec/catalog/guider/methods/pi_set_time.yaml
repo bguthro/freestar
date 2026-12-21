@@ -18,7 +18,7 @@ grade: MUTATOR / established (64-bit and 32-bit builds)
 side_effect_tier: C
 confidence: READ
 basis: static analysis of firmware 9.31, guider handler @0x72650 (64-bit guider build; no event-sender call),
-  main-imager relay path; host-command behaviour from static analysis of the packaged scripts (both builds)
+  main-imager relay path; host-command behavior from static analysis of the packaged scripts (both builds)
 side_effects: Runs a host timezone script and a privileged date-set command, then writes the mount clock
   through the driver. No rollback. Shell commands are built with fixed size-bounded buffers; the zone
   name is not quoted.

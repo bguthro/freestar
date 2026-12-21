@@ -209,7 +209,7 @@ def query_gaia(ra0: float, dec0: float, log=print) -> list:
 
 
 def build_tile(out_dir: Path, tile_id: str, log=print) -> dict:
-    """Queries Gaia, writes the catalogue, generates out_dir/<tile_id>.npz and records it. Returns build stats."""
+    """Queries Gaia, writes the catalog, generates out_dir/<tile_id>.npz and records it. Returns build stats."""
     try:
         import tetra3
     except ImportError as e:
@@ -231,15 +231,15 @@ def build_tile(out_dir: Path, tile_id: str, log=print) -> dict:
     log(f"{tile_id}: center RA {ra0:.4f} Dec {dec0:.4f}, {len(rows)} Gaia stars in {t_query:.0f} s")
 
     with tempfile.TemporaryDirectory(prefix=f"freestar-{tile_id}-") as work:
-        catalogue = Path(work) / "tyc_main.dat"
-        catalogue.write_text("\n".join(write_tyc_lines(rows, tile_number=number)) + "\n")
+        catalog = Path(work) / "tyc_main.dat"
+        catalog.write_text("\n".join(write_tyc_lines(rows, tile_number=number)) + "\n")
         t1 = time.monotonic()
         t3 = tetra3.Tetra3(load_database=None)
         # A Path (not a str) is saved as given; a str would be saved inside the tetra3 package.
         t3.generate_database(
             max_fov=FOV_MAX_DEG,
             min_fov=FOV_MIN_DEG,
-            star_catalog=str(catalogue),
+            star_catalog=str(catalog),
             save_as=out_dir / f"{tile_id}.npz",
         )
         t_gen = time.monotonic() - t1

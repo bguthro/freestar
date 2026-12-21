@@ -10,7 +10,7 @@ can be offered upstream. Method: whole-string matches in the v3.5.0 armhf `zwoai
 
 The imager sends these as hard-coded requests and the 32-bit guider binary carries each name (READ). None has a card in
 the **guider** group; all but `scan_am5` have a card in the **control** group (the imager's own methods), so the gap is
-the guider-side behaviour: it also answers them.
+the guider-side behavior: it also answers them.
 
 | Method | Template the imager sends | 32-bit guider strings | Card |
 |---|---|---:|---|
@@ -29,7 +29,7 @@ Implications (INFERRED from the templates; the replies were not captured):
   There is no card at all.
 
 Two more, not in the table: `get_fov` is sent by the imager but appears in **neither** guider build (32-bit 0, 64-bit 0),
-so it is the imager's own method relayed through its table; `flip_calibration` is sent by the imager and catalogued
+so it is the imager's own method relayed through its table; `flip_calibration` is sent by the imager and catalogd
 under the guider, but is in the 64-bit guider (1 string) and **not in the 32-bit one** (0).
 
 ## Differences between the 32-bit and 64-bit builds

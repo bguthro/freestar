@@ -16,7 +16,7 @@ side_effect_tier: B
 confidence: READ
 basis: static analysis of firmware 9.31, scan_iscope @0x1e7ae0 and UDP thread @0x1e6a80 (64-bit build;
   32-bit builder @0x17b820); app 3.3.2 UDP scanner
-side_effects: 'None persistent: reads identity, AP state, lock settings and licence files; starts read-only
+side_effects: 'None persistent: reads identity, AP state, lock settings and license files; starts read-only
   helper processes (boot-environment read, interface query); logs and sets a thread-local error code.
   Tier B because of the log writes and thread-local error state.'
 request:

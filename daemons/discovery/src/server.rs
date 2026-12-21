@@ -21,7 +21,7 @@ pub fn bind(addr: SocketAddr) -> io::Result<UdpSocket> {
 
 /// Answer scans until `stop` is set.
 pub fn serve(sock: UdpSocket, sources: Arc<dyn Sources + Send + Sync>, start: Instant, stop: Arc<AtomicBool>) {
-    // A timeout so `stop` is honoured; it also bounds how long a stuck recv can hold a restart.
+    // A timeout so `stop` is honored; it also bounds how long a stuck recv can hold a restart.
     let _ = sock.set_read_timeout(Some(Duration::from_millis(250)));
     let mut reader = LineReader::new();
     let mut buf = vec![0u8; 65_535];

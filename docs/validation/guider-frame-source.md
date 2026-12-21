@@ -28,7 +28,7 @@ camera library). That assumption is wrong; this document replaces it.
   (0x93874) is PHD2's simulated pulse. `MyDev` and `WorkerThread` are PHD2's.
 - `memfd_create` (0x15b0cc) is a libc wrapper; its only caller is Crashpad (`LoggingOpenMemoryFileForReadAndWriteERKN4base8FilePathE`).
   It is not a frame path. `fits_create_file` is called only to **write** (dark libraries, `IMG_DATA::Save`,
-  `write_wcs_key`); no FITS is read. `/tmp/zwo/Image` appears only in a logging initialiser.
+  `write_wcs_key`); no FITS is read. `/tmp/zwo/Image` appears only in a logging initializer.
 - The guider's outgoing TCP connections are `createTcpConnection` (0x122fb8) callers: `createLocalConnection`
   (0x1232a0) and `SendLocalCmdFilter` (0x127f3c), both to `localhost` (the spec: local requests such as `play_sound`
   to 4701), and `CFdHandler::connect_tcp` (0x2d958), which starts an AM5 scan. OBSERVED 2026-12-08 on the unit

@@ -128,7 +128,7 @@ fn mosaic(pattern: &str, w: usize, h: usize, (r, g, b): (u8, u8, u8)) -> Vec<u8>
 }
 
 #[test]
-fn bayer_frame_becomes_three_planes_with_the_right_colour_in_every_pattern() {
+fn bayer_frame_becomes_three_planes_with_the_right_color_in_every_pattern() {
     for pattern in ["RGGB", "BGGR", "GRBG", "GBRG"] {
         let img = read(&mosaic(pattern, 6, 5, (200, 100, 20))).unwrap();
         assert_eq!((img.width, img.height, img.planes), (6, 5, 3), "{pattern}");
@@ -140,7 +140,7 @@ fn bayer_frame_becomes_three_planes_with_the_right_colour_in_every_pattern() {
 }
 
 #[test]
-fn bayer_interpolates_between_neighbours() {
+fn bayer_interpolates_between_neighbors() {
     // GRBG, one row of reds 0 and 100 at x=1 and x=3 on row 0: the green site at x=2 sees red 0 and 100 beside it.
     let data = [50, 0, 50, 100, 50, 50, 50, 50, 50, 0, 50, 100, 50, 50, 50, 50];
     let f = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "4"), ("NAXIS2", "4"), ("BAYERPAT", "'GRBG'")], &data);
@@ -157,7 +157,7 @@ fn stacks_that_carry_bayerpat_are_left_alone() {
 }
 
 #[test]
-fn unknown_or_absent_bayer_pattern_stays_grey() {
+fn unknown_or_absent_bayer_pattern_stays_gray() {
     let f = fits(&[("BITPIX", "8"), ("NAXIS", "2"), ("NAXIS1", "2"), ("NAXIS2", "2"), ("BAYERPAT", "'XXXX'")], &[1, 2, 3, 4]);
     assert_eq!(read(&f).unwrap().planes, 1);
 }

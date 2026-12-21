@@ -6,7 +6,7 @@ hash { algo = "sha256"; value } node; the payloads follow. `resource` is an
 RSCE image whose 512-byte ENTR records each carry a SHA-1 of their data at
 +224. See docs/validation/secure-boot.md.
 
-Patching never re-serialises anything: the edit is same-length, and hash
+Patching never re-serializes anything: the edit is same-length, and hash
 values are fixed-size, so every change is an in-place byte overwrite.
 """
 from __future__ import annotations

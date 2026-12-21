@@ -72,7 +72,7 @@ def test_readme_documents_the_daemon():
 
 def test_stopping_the_unit_never_kills_an_install_in_progress():
     # `freestar install` ignores SIGTERM to protect the p3 write; a control-group kill would
-    # follow it with SIGKILL. Only the daemon itself is signalled on stop or restart.
+    # follow it with SIGKILL. Only the daemon itself is signaled on stop or restart.
     assert "KillMode=process" in UNIT.read_text()
 
 

@@ -52,7 +52,7 @@ temperature) and a black-box test that starts the real binary with stock unreach
 ## One port (release 0.3.1-329-gddb84f9, 2026-12-13)
 
 `freestar-system --metrics` now also folds in stackd (127.0.0.1:9477) and camerad (127.0.0.1:9478) at each scrape, with a `daemon` label on every sample.
-OBSERVED 09:5x from the Mac, imaging daemons not running: port 9479 served the four battery and charger series, each labelled `daemon="system"` (32%, 3.688 V, online, 13 C).
+OBSERVED 09:5x from the Mac, imaging daemons not running: port 9479 served the four battery and charger series, each labeled `daemon="system"` (32%, 3.688 V, online, 13 C).
 NOT YET SEEN on the unit: stackd and camerad series appearing through 9479. Black-box tests cover it with fake sources (one live, one dead); the on-unit run needs stock stopped, so it waits for the next test window.
 FIXED in release 0.3.1-332-g0abdb88: the unit reads `EnvironmentFile=-/home/pi/freestar/system.env` and runs `freestar-system $FREESTAR_SYSTEM_ARGS`. OBSERVED with the /etc drop-in deleted and the file holding `FREESTAR_SYSTEM_ARGS=--metrics 0.0.0.0:9479`: the process ran with that flag and 9479 answered. Surviving a further release is not yet seen (`/home/pi` is a separate mount, so it should).
 FOUND earlier: the systemd drop-in that enables `--metrics` is lost on every release (the unit file ships in the root image and `/etc` is replaced), so it must be reapplied after each install until the flag has a persistent home (deferred).

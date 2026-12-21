@@ -166,11 +166,11 @@ This project is independent and not affiliated with, endorsed by, or supported b
   recovery tools, and the documentation.
 
 Source files say which applies in their `SPDX-License-Identifier` line; a file
-without one follows the directory rule above. New files take the licence of
+without one follows the directory rule above. New files take the license of
 the directory they are in.
 
 The Freestar images also contain other people's software (the Linux kernel,
-BusyBox, Debian packages), each under its own licence.
+BusyBox, Debian packages), each under its own license.
 
 ### Source code of what an image contains
 

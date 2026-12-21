@@ -3,7 +3,7 @@
 Freestar's open replacement for ZWO's `zwoair_file_server`: the plain HTTP server on **TCP 80**
 that serves the album's downloads (images, FITS files, MP4s, thumbnails) from the owner's image
 store, and the `/ai_process` upload routes. Design: `docs/superpowers/specs/2026-12-07-fileserver-daemon-design.md`;
-plan: `docs/superpowers/plans/2026-12-07-fileserver-daemon.md`. Behaviour comes from `seestar-spec`
+plan: `docs/superpowers/plans/2026-12-07-fileserver-daemon.md`. Behavior comes from `seestar-spec`
 (`spec/files-and-album.md`, "HTTP 80" and "HTTP download limiting"), with its rule numbers in the
 code's comments. It reads no ZWO binary, script or decompilation.
 
@@ -11,7 +11,7 @@ Status: built, host-tested, and run on the unit 2026-12-07 (bind-first, download
 
 ## What it does
 
-| Request | Behaviour |
+| Request | Behavior |
 |---|---|
 | `GET /(.*)`, `HEAD` | A file under `/boot/Image` (read-only): `200`, `application/octet-stream`, `Accept-Ranges`, an unquoted `ETag` (path, size, mtime), `Range` and `If-Range` (single ranges; `206`, `416`). A path that escapes the root is `403 Access forbidden`; a missing file `404 File not found`. |
 | `GET /ai_process/(.*)` | The upload directory first, then the image store (this is how `upload.txt` is served). |

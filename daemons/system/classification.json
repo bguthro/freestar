@@ -132,7 +132,7 @@
     "factory_test_control": {
       "group": "factory",
       "disposition": "refuse",
-      "reason": "refused: never rebuilt (design anti-goal): factory operations: delete user data and licence files, shipping mode",
+      "reason": "refused: never rebuilt (design anti-goal): factory operations: delete user data and license files, shipping mode",
       "reply": {
         "result": null,
         "codes": [
@@ -569,7 +569,7 @@
     "pi_is_verified": {
       "group": "system",
       "disposition": "stock",
-      "reason": "ZWO hardware licence check; not part of the front's handshake and not rebuilt",
+      "reason": "ZWO hardware license check; not part of the front's handshake and not rebuilt",
       "reply": {
         "result": "boolean",
         "codes": [

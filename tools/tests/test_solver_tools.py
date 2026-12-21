@@ -1,4 +1,4 @@
-"""The star-database tile builder (tools/solver/build_tiles.py): tiling, catalogue lines and the tile index. No network."""
+"""The star-database tile builder (tools/solver/build_tiles.py): tiling, catalog lines and the tile index. No network."""
 import json
 import math
 import random
@@ -253,14 +253,14 @@ def _ok(ra, dec, t_solve=500.0, t_load=0.0):
     return {"ok": True, "ra_deg": ra, "dec_deg": dec, "t_solve_ms": t_solve, "t_load_ms": t_load}
 
 
-def test_summarise_counts_false_solves():
+def test_summarize_counts_false_solves():
     expected = {"good": {"ra_deg": 100.0, "dec_deg": 10.0}, "false": {"ra_deg": 100.0, "dec_deg": 10.0}, "noref": None}
     freestar = {
         "good": _ok(100.0, 10.0 + 5 / 3600, t_load=900.0),
         "false": _ok(100.0, 10.0 + 2 / 60),
         "noref": _ok(50.0, 50.0),
     }
-    s = cmp.summarise(expected, freestar, {})
+    s = cmp.summarize(expected, freestar, {})
     assert s["frames"] == 3
     assert s["reference_solves"] == 2
     assert s["freestar_solves"] == 3
@@ -270,7 +270,7 @@ def test_summarise_counts_false_solves():
     assert s["freestar_solves_without_reference"] == 1
 
 
-def test_summarise_failures_by_reason_and_timing():
+def test_summarize_failures_by_reason_and_timing():
     expected = {"a": {"ra_deg": 1.0, "dec_deg": 1.0}, "b": {"ra_deg": 2.0, "dec_deg": 2.0}, "c": None}
     freestar = {
         "a": _ok(1.0, 1.0, t_solve=100.0, t_load=800.0),
@@ -278,7 +278,7 @@ def test_summarise_failures_by_reason_and_timing():
         "c": {"ok": False, "reason": "too_few_stars", "t_solve_ms": 0.0, "t_load_ms": 0.0},
     }
     header = {"a": {"ra_deg": 1.0, "dec_deg": 1.0 + 0.5 / 60}}
-    s = cmp.summarise(expected, freestar, header)
+    s = cmp.summarize(expected, freestar, header)
     assert s["missed_reference_solves"] == 1
     assert s["freestar_failures"] == {"no_match": 1, "too_few_stars": 1}
     assert s["t_solve_ms"]["median"] == 100.0 and s["t_solve_ms"]["n"] == 1
@@ -303,7 +303,7 @@ def test_report_has_no_coordinates():
     expected = {f"f{i}": {"ra_deg": 12.3456 + i, "dec_deg": -45.678 + i} for i in range(5)}
     freestar = {f"f{i}": _ok(12.3456 + i, -45.678 + i + 1 / 3600) for i in range(5)}
     header = {f"f{i}": {"ra_deg": 12.4 + i, "dec_deg": -45.6 + i} for i in range(5)}
-    s = cmp.summarise(expected, freestar, header)
+    s = cmp.summarize(expected, freestar, header)
     coords = {v for d in (expected, header) for e in d.values() for v in e.values()}
     coords |= {f[k] for f in freestar.values() for k in ("ra_deg", "dec_deg")}
     assert not coords & set(_floats(s))

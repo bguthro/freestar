@@ -4,7 +4,7 @@
 //! The frame source is a closure that opens the camera stream, so tests run on a fake. A running view has one thread that
 //! reads frames, turns them to stock's orientation and broadcasts them.
 
-use super::colour::{balance, develop_window, haze, Picture};
+use super::color::{balance, develop_window, haze, Picture};
 use super::encode::{EncodeError, Encoder};
 use super::expose::{target, AutoExposure};
 use super::focus::{sharpness, Autofocus, Focuser};
@@ -301,7 +301,7 @@ impl ViewService {
                 Err(code) => (Value::Null, code, vec![]),
             },
             "stop_auto_focuse" => {
-                // a sweep that has not begun is simply dropped; a running one is cancelled by the view's thread
+                // a sweep that has not begun is simply dropped; a running one is canceled by the view's thread
                 let _ = self.focus.compare_exchange(FOCUS_RUNNING, FOCUS_STOPPING, Ordering::SeqCst, Ordering::SeqCst);
                 let _ = self.focus.compare_exchange(FOCUS_WANTED, FOCUS_IDLE, Ordering::SeqCst, Ordering::SeqCst);
                 (json!(0), 0, vec![])
@@ -620,7 +620,7 @@ impl Worker {
     }
 
     /// Ten pictures a second from the newest frames, at one zoom; the next zoom when that is why it ended. The encoder has a
-    /// thread of its own, so capture and colour work run beside it; at most one picture waits for it, and the two buffers go round.
+    /// thread of its own, so capture and color work run beside it; at most one picture waits for it, and the two buffers go round.
     fn stream(&self, source: &mut Source, mut encoder: Box<dyn Encoder>, roi: u32, scene: &mut Scene) -> Option<u32> {
         let (to_encoder, pictures) = sync_channel::<(Vec<u8>, u64)>(1);
         let (give_back, spare) = channel::<Vec<u8>>();
@@ -647,7 +647,7 @@ impl Worker {
             let mut due = started;
             let mut next = None;
             // where a picture's time goes, in milliseconds, summed over 100 pictures and then logged: frame (waiting for the camera and
-            // reading it), colour, the rest, and handing the picture to the encoder
+            // reading it), color, the rest, and handing the picture to the encoder
             let (mut spent, mut counted, mut mark) = ([0f64; 4], 0, Instant::now());
             while !self.flag.load(Ordering::SeqCst) {
                 // a Moon view can be asked for a frame to find the disc in: a short exposure, then its own again
@@ -699,7 +699,7 @@ impl Worker {
                 counted += 1;
                 if counted == 100 {
                     let each = spent.map(|t| t / 100.0);
-                    eprintln!("freestar-viewd: a picture takes {:.1} ms: frame {:.1}, colour {:.1}, other {:.1}, encoder hand-off {:.1}", each.iter().sum::<f64>(), each[0], each[1], each[2], each[3]);
+                    eprintln!("freestar-viewd: a picture takes {:.1} ms: frame {:.1}, color {:.1}, other {:.1}, encoder hand-off {:.1}", each.iter().sum::<f64>(), each[0], each[1], each[2], each[3]);
                     (spent, counted) = ([0.0; 4], 0);
                 }
             }
@@ -1250,7 +1250,7 @@ mod tests {
         let first = rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap().pts_ms;
         let tenth = (0..10).fold(0, |_, _| rx.recv_timeout(std::time::Duration::from_secs(30)).unwrap().pts_ms);
         svc.shutdown();
-        // one after the other would be at least 6000 ms; the debug build also spends over 1000 ms on colour
+        // one after the other would be at least 6000 ms; the debug build also spends over 1000 ms on color
         assert!(tenth - first < 5500, "{} ms for ten pictures", tenth - first);
     }
 
@@ -1302,7 +1302,7 @@ mod tests {
         let (svc, bench) = bench(1298);
         assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 207, "no view, nothing to focus on");
         svc.call("iscope_start_view", &json!({"mode": "scenery"}), 2);
-        // as a person does: the picture's colour and exposure have settled before the tap
+        // as a person does: the picture's color and exposure have settled before the tap
         std::thread::sleep(std::time::Duration::from_secs(3));
         let r = svc.call("start_auto_focuse", &json!({}), 3);
         assert_eq!(r["code"], 0, "{r}");

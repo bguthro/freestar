@@ -196,7 +196,7 @@ fn flip_calibration_is_unregistered_like_the_32_bit_guider() {
 // ---- setters observed in capture B (docs/validation/guider-reference.md, "Setters (capture B)") ----
 
 /// A mount that splits input on `#`, logs each command, and answers from per-command queues (the last answer
-/// repeats). An answer with no `#` is a one-byte acknowledgement.
+/// repeats). An answer with no `#` is a one-byte acknowledgment.
 fn scripted(script: &[(&str, &[&str])]) -> (Arc<Mount>, Arc<Mutex<Vec<String>>>) {
     let (a, mut b) = UnixStream::pair().unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));

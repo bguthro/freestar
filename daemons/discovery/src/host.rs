@@ -115,7 +115,7 @@ impl Sources for HostSources {
             f.custom_model = m.custom_model;
         }
 
-        // sn, from the licence file.
+        // sn, from the license file.
         let sn = self.read(&self.paths.license).and_then(|b| {
             parse_license_sn(&b).ok_or_else(|| format!("{}: no usable sn", self.paths.license.display()))
         });
@@ -130,7 +130,7 @@ impl Sources for HostSources {
             f.serc = serc;
         }
 
-        // is_verified is always sent: a presence check of the licence (not cryptographic), also
+        // is_verified is always sent: a presence check of the license (not cryptographic), also
         // requiring the AP name, when known, to carry the same sn.
         f.is_verified = match (&f.sn, &f.ssid) {
             (Some(sn), Some(ssid)) => ssid.ends_with(sn.as_str()),
@@ -173,12 +173,12 @@ impl Sources for HostSources {
 /// The first address `localhost` resolves to: connections from it are internal, not clients.
 fn localhost_addresses() -> Vec<IpAddr> {
     match ("localhost", 0).to_socket_addrs() {
-        Ok(mut it) => it.next().map(|a| vec![normalise(a.ip())]).unwrap_or_default(),
+        Ok(mut it) => it.next().map(|a| vec![normalize(a.ip())]).unwrap_or_default(),
         Err(_) => vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
     }
 }
 
-fn normalise(ip: IpAddr) -> IpAddr {
+fn normalize(ip: IpAddr) -> IpAddr {
     match ip {
         IpAddr::V6(v6) => v6.to_ipv4_mapped().map(IpAddr::V4).unwrap_or(IpAddr::V6(v6)),
         v4 => v4,
@@ -298,7 +298,7 @@ pub fn lock_fields(l: &LockSetting) -> (Option<bool>, Option<String>) {
 /// Distinct remote addresses with an ESTABLISHED socket on `local_port`, `internal` excluded.
 /// Takes the text of `/proc/net/tcp` and `/proc/net/tcp6`; a line of unexpected shape is skipped.
 pub fn count_clients(tcp: &str, tcp6: &str, local_port: u16, internal: &[IpAddr]) -> u32 {
-    let internal: HashSet<IpAddr> = internal.iter().copied().map(normalise).collect();
+    let internal: HashSet<IpAddr> = internal.iter().copied().map(normalize).collect();
     let mut seen: HashSet<IpAddr> = HashSet::new();
     for text in [tcp, tcp6] {
         for line in text.lines().skip(1) {
@@ -310,7 +310,7 @@ pub fn count_clients(tcp: &str, tcp6: &str, local_port: u16, internal: &[IpAddr]
             if u16::from_str_radix(lport, 16) != Ok(local_port) {
                 continue;
             }
-            if let Some(ip) = parse_ip(rip).map(normalise) {
+            if let Some(ip) = parse_ip(rip).map(normalize) {
                 if !internal.contains(&ip) {
                     seen.insert(ip);
                 }
@@ -533,7 +533,7 @@ mod tests {
         assert_eq!((f.ssid, f.serc), (None, None));
         assert!(f.is_verified, "an unreadable AP file must not make a licensed unit unverified");
         assert_eq!(f.sn.as_deref(), Some("AB12CD34"));
-        // A board with no table row, and a licence whose sn is not in the AP name.
+        // A board with no table row, and a license whose sn is not in the AP name.
         p = d.paths();
         std::fs::write(&p.device_tree, "ZWO SeeStar S50v2 Board\0").unwrap();
         std::fs::write(&p.ap_conf, "ssid=S50_OTHER\n").unwrap();

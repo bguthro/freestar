@@ -4,7 +4,7 @@ summary: The guider dropped a frame because the guide star was lost, with frame 
 description: 'Sent from the guider''s dropped-frame information when the star is lost; one per affected
   frame, callback-driven, no helper throttle. Repeated losses can lead to GuideStarLostTooMuch. Sent by
   the guider process (zwoair_guider) on its TCP 4400 event server to every retained connection (G/all).
-  The main imager process, which is a client of 4400, recognises event lines and forwards them unchanged
+  The main imager process, which is a client of 4400, recognizes event lines and forwards them unchanged
   onto TCP 4700 (I/all), so 4700 clients also receive it; the auxiliary imager process deliberately does
   not forward 4400 events. The imager''s forwarding test is lexical (the exact text "Event":" in the line).
   Custom guider producer: no lowercase state, code or error; Status and ErrorCode are its own members.

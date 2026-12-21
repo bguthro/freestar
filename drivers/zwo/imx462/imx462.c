@@ -1154,7 +1154,7 @@ static int imx462_xhs_enable(struct imx462 *imx462, bool on)
  * "Streaming"). Master: the sensor drives sync. Slave: the master is held,
  * the hrtimer paces XVS every vsync_ms and the PWM supplies XHS.
  */
-/* Stop slave-mode pacing: PWM off, timer and work cancelled, XVS high. */
+/* Stop slave-mode pacing: PWM off, timer and work canceled, XVS high. */
 static void imx462_slave_teardown(struct imx462 *imx462)
 {
 	imx462_xhs_enable(imx462, false);
@@ -1694,7 +1694,7 @@ static int imx462_set_ctrl(struct v4l2_ctrl *ctrl)
 			imx462->cur_vts = exp.vmax;
 		/*
 		 * A running slave timer reads vsync_ms: on a restart it is
-		 * stored only after the halt has cancelled the timer.
+		 * stored only after the halt has canceled the timer.
 		 */
 		if (!restart) {
 			WRITE_ONCE(imx462->vsync_ms, period);

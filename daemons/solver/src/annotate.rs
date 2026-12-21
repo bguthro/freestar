@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Naming the catalogue objects in a solved field, from OpenNGC (`data/openngc.csv`, CC BY-SA 4.0; see
+//! Naming the catalog objects in a solved field, from OpenNGC (`data/openngc.csv`, CC BY-SA 4.0; see
 //! `data/OPENNGC-LICENSE.md`).
 
 use std::sync::OnceLock;
@@ -12,7 +12,7 @@ use crate::tiles::angular_sep_deg;
 /// OpenNGC's `NGC.csv`, embedded.
 pub const OPENNGC_CSV: &str = include_str!("../data/openngc.csv");
 
-/// One catalogue object.
+/// One catalog object.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Object {
     /// OpenNGC's name, such as `NGC6514` or `IC0434`.
@@ -59,7 +59,7 @@ pub fn load_catalog(csv: &str) -> Vec<Object> {
         .collect()
 }
 
-/// The embedded catalogue, parsed once.
+/// The embedded catalog, parsed once.
 pub fn catalog() -> &'static [Object] {
     static CATALOG: OnceLock<Vec<Object>> = OnceLock::new();
     CATALOG.get_or_init(|| load_catalog(OPENNGC_CSV))

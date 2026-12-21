@@ -15,7 +15,7 @@ pub const STOCK_GAIN: u32 = 80;
 enum Phase {
     Idle,
     Working { frames: u64, first_frame_ms: Option<u64> },
-    Cancelled { lapse_ms: u64, ce_lapse_ms: u64, fps: f64 },
+    Canceled { lapse_ms: u64, ce_lapse_ms: u64, fps: f64 },
     /// The camera stopped giving frames; a new start is allowed.
     Failed { lapse_ms: u64 },
 }
@@ -214,7 +214,7 @@ impl View {
         };
         let lapse = now_ms.saturating_sub(self.started_ms);
         let fps = Self::fps(frames, first_frame_ms, now_ms);
-        self.phase = Phase::Cancelled { lapse_ms: lapse, ce_lapse_ms: lapse, fps };
+        self.phase = Phase::Canceled { lapse_ms: lapse, ce_lapse_ms: lapse, fps };
         if self.scenery {
             return vec![
                 Self::event("RTSP", self.rtsp("cancel", lapse), json!(["View"])),
@@ -260,7 +260,7 @@ impl View {
                 Phase::Idle => return json!({}),
                 Phase::Working { .. } => ("working", now_ms.saturating_sub(self.started_ms)),
                 Phase::Failed { lapse_ms } => ("fail", *lapse_ms),
-                Phase::Cancelled { lapse_ms, .. } => ("cancel", *lapse_ms),
+                Phase::Canceled { lapse_ms, .. } => ("cancel", *lapse_ms),
             };
             let working = state == "working";
             let mut view = self.scenery_view(state, lapse, if working { self.video_mode() } else { "none" });
@@ -288,7 +288,7 @@ impl View {
             Phase::Failed { lapse_ms } => json!({"View": {"state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse_ms, "mode": "none",
                 "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN,
                 "ContinuousExposure": {"state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse_ms}, "stage": "ContinuousExposure"}}),
-            Phase::Cancelled { lapse_ms, ce_lapse_ms, fps } => json!({"View": {"state": "cancel", "lapse_ms": lapse_ms, "mode": "none", "cam_id": 0,
+            Phase::Canceled { lapse_ms, ce_lapse_ms, fps } => json!({"View": {"state": "cancel", "lapse_ms": lapse_ms, "mode": "none", "cam_id": 0,
                 "lp_filter": false, "gain": STOCK_GAIN,
                 "ContinuousExposure": {"state": "cancel", "lapse_ms": ce_lapse_ms, "fps": fps}, "stage": "ContinuousExposure"}}),
         }

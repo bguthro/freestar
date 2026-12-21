@@ -107,7 +107,7 @@ examples:
     lapse_ms: 1500
     close: true
 - name: cancel
-  summary: Cancelled (READ shape; value invented)
+  summary: Canceled (READ shape; value invented)
   of: payload
   payload:
     Event: ScopeMoveToHorizon

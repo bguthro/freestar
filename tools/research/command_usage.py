@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which catalogued commands does anything actually send? Writes docs/research/command-usage.md.
+"""Which catalogd commands does anything actually send? Writes docs/research/command-usage.md.
 
 For every method in the seestar-spec catalog (all groups) it asks two questions of ZWO's own software:
 

@@ -116,7 +116,7 @@ fn clear_save_and_restart_behave() {
 }
 
 #[test]
-fn a_catalogue_name_with_a_space_is_a_target() {
+fn a_catalog_name_with_a_space_is_a_target() {
     // the app names its targets "NGC 7000" and "M 31"; the front hands the view's name to the stack, and a 207 here ended every stack on the unit
     let dir = album("space");
     let svc = StackService::new(dir.clone(), camera(), solved());
@@ -1192,9 +1192,9 @@ fn a_stop_does_not_wait_for_the_exposure_in_flight() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let dir = album("stopfast");
     let solve: Solve = Box::new(|_, _| Ok(Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 }));
-    let cancelled = std::sync::Arc::new(AtomicBool::new(false));
+    let canceled = std::sync::Arc::new(AtomicBool::new(false));
     // a camera whose exposure takes until the connection to it is cut
-    let seen = cancelled.clone();
+    let seen = canceled.clone();
     let open: Opener = Box::new(move |_, _| {
         let seen = seen.clone();
         seen.store(false, Ordering::SeqCst);
@@ -1206,12 +1206,12 @@ fn a_stop_does_not_wait_for_the_exposure_in_flight() {
         });
         Ok(source)
     });
-    let hang_up = cancelled.clone();
+    let hang_up = canceled.clone();
     let svc = StackService::new(dir.clone(), open, solve).with_camera_cancel(move || hang_up.store(true, Ordering::SeqCst));
     assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "T", "exposure_ms": 10000}), 1)["code"], 0);
     std::thread::sleep(std::time::Duration::from_millis(100));
     svc.call("iscope_stop_stack", &json!({}), 2);
-    assert!(cancelled.load(Ordering::SeqCst), "the camera connection was not cut");
+    assert!(canceled.load(Ordering::SeqCst), "the camera connection was not cut");
     // the worker leaves quietly: a stack that was stopped did not fail
     std::thread::sleep(std::time::Duration::from_millis(200));
     let events = svc.call("poll_events", &json!({}), 3);

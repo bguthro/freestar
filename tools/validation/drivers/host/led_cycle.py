@@ -2,8 +2,8 @@
 
     led_cycle.py --yes [--lead 15] [--groups 1,4,7 2,5,8 3,6,9 10,11,12]
 
-Physical: the power LED changes colour and pattern; someone must watch it and
-note the colour per group (A red, B green, A+B yellow/orange, C blue on stock,
+Physical: the power LED changes color and pattern; someone must watch it and
+note the color per group (A red, B green, A+B yellow/orange, C blue on stock,
 OBSERVED 2026-12-02). docs/specs/drivers/pwrled_gpio.md
 """
 import argparse

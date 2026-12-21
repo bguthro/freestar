@@ -144,7 +144,7 @@ R7. **Reconnect side effect.** While handling a relayed request the imager may f
 (re)connect to the guider. Its connect callback sends `speed_move_ratio` to the guider
 (updating the guider's motion scaling), refreshes the mount mode and may reapply power-LED
 settings. READ. Hence even a pure getter sent through the relay can have a state-changing
-effect (tier C). A client that needs observation-only behaviour SHOULD NOT assume an earlier
+effect (tier C). A client that needs observation-only behavior SHOULD NOT assume an earlier
 successful request proves the link is stable. INFERRED.
 
 R8. A client MAY instead connect to TCP 4400 directly. INFERRED. The guider server has no
@@ -216,7 +216,7 @@ require `jsonrpc` or `Timestamp`.
 
 R19. A reply means the handler, or the worker start it triggered, returned. It never means
 the physical operation completed (a slew arrived, guiding settled). READ. Completion is
-signalled, if at all, by events ([Events](#events)).
+signaled, if at all, by events ([Events](#events)).
 
 R20. The error string is looked up from the code; an unknown code yields `fail to operate`.
 READ (shared lookup). A table entry does not mean a method can emit that code; each card lists
@@ -345,7 +345,7 @@ state, D not established), for the native handler; relay can add C (R7).
 | Mount | the `scope_*` methods (see `docs/guider/methods/`), [can_goto](../../docs/guider/methods/can_goto.md) A, [clear_az_state](../../docs/guider/methods/clear_az_state.md) C, [speed_move_ratio](../../docs/guider/methods/speed_move_ratio.md) C, [get_user_location](../../docs/guider/methods/get_user_location.md) D, [set_user_location](../../docs/guider/methods/set_user_location.md) C, [scope_get_test_date](../../docs/guider/methods/scope_get_test_date.md) D, [pi_set_time](../../docs/guider/methods/pi_set_time.md) C |
 | Process | [shutdown](../../docs/guider/methods/shutdown.md) C |
 
-Methods registered only in the guider table are catalogued under `guider`, even when the app
+Methods registered only in the guider table are catalogd under `guider`, even when the app
 sends them on 4700 and they reach the guider by the code-103 relay (for example `pi_set_time`
 and `set_user_location`).
 

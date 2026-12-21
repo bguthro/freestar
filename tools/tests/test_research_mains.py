@@ -41,7 +41,7 @@ def test_imager_requests_main_writes_one_row_per_request_name(tree, monkeypatch,
     assert ir.main(["--spec", str(spec), "--firmware", str(fw), "--out", str(out)]) == 0
     text = out.read_text()
     assert "3 request names the stock imager builds itself; 1 are registered by the stock guider" in text
-    assert "| `loop` | guider (catalogued) | guider |" in text
+    assert "| `loop` | guider (catalogd) | guider |" in text
     assert "| `scope_park` | imager or elsewhere | control |" in text
     assert "| `private_call` | imager or elsewhere | none |" in text
     assert "sha256" in text and "wrote" in capsys.readouterr().out

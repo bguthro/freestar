@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! A reader for the primary HDU of a FITS file: `BITPIX` 8, 16, 32 and -32, 2 or 3 axes (1 or 3 planes). A 2-axis
-//! file with a `BAYERPAT` header is a raw colour-filter frame and is demosaiced (bilinear) into 3 planes.
+//! file with a `BAYERPAT` header is a raw color-filter frame and is demosaiced (bilinear) into 3 planes.
 use crate::imaging::{Image, ImageError, MAX_INPUT, MAX_SAMPLES};
 
 const BLOCK: usize = 2880;
@@ -16,7 +16,7 @@ fn value_of(card: &[u8]) -> Option<String> {
     Some(v.trim().to_owned())
 }
 
-/// Colour (0 red, 1 green, 2 blue) at the top-left, top-right, bottom-left and bottom-right of each 2x2 block.
+/// Color (0 red, 1 green, 2 blue) at the top-left, top-right, bottom-left and bottom-right of each 2x2 block.
 fn bayer_pattern(v: &str) -> Option<[u8; 4]> {
     // A string value is quoted and may be followed by a comment: take what is between the first two quotes.
     let t = match v.strip_prefix('\'') {
@@ -41,22 +41,22 @@ fn bayer_pattern(v: &str) -> Option<[u8; 4]> {
     (count(0) == 1 && count(1) == 2 && count(2) == 1).then_some(out)
 }
 
-/// Bilinear demosaic: a site keeps its own colour; each other colour is the mean of that colour's sites in the 3x3
-/// neighbourhood (edges use what exists). Returns three planes, red, green, blue.
+/// Bilinear demosaic: a site keeps its own color; each other color is the mean of that color's sites in the 3x3
+/// neighborhood (edges use what exists). Returns three planes, red, green, blue.
 fn demosaic(raw: &[f32], w: usize, h: usize, pattern: [u8; 4]) -> Vec<f32> {
     let site = |y: usize, x: usize| pattern[(y % 2) * 2 + x % 2];
     let mut out = vec![0f32; 3 * w * h];
     for y in 0..h {
         for x in 0..w {
             let own = site(y, x);
-            for colour in 0..3u8 {
-                let v = if colour == own {
+            for color in 0..3u8 {
+                let v = if color == own {
                     raw[y * w + x]
                 } else {
                     let (mut sum, mut n) = (0f32, 0u32);
                     for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
                         for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
-                            if site(yy, xx) == colour {
+                            if site(yy, xx) == color {
                                 sum += raw[yy * w + xx];
                                 n += 1;
                             }
@@ -64,7 +64,7 @@ fn demosaic(raw: &[f32], w: usize, h: usize, pattern: [u8; 4]) -> Vec<f32> {
                     }
                     if n == 0 { raw[y * w + x] } else { sum / n as f32 }
                 };
-                out[(colour as usize * h + y) * w + x] = v;
+                out[(color as usize * h + y) * w + x] = v;
             }
         }
     }

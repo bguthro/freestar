@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! What stock does before the frames of a stack, and when one is stopped (design `2026-12-15-stack-initialise-design.md`). The wheel is
+//! What stock does before the frames of a stack, and when one is stopped (design `2026-12-15-stack-initialize-design.md`). The wheel is
 //! stock's and the camera jobs are the stack daemon's, and only the front reaches both, so it runs the sequence.
 use crate::backend::{call, event_line, reply_parts, CALL_TIMEOUT};
 use crate::events::{relay, restart_view, star_view, Hub};
@@ -82,7 +82,7 @@ struct Sequence {
 
 impl Sequence {
     /// A client stopped the view or the stack since the capture was asked for.
-    fn cancelled(&self) -> bool {
+    fn canceled(&self) -> bool {
         self.hub.stops() != self.stops || self.plan_cancels.is_some_and(|c| self.hub.plan_cancels.load(Ordering::SeqCst) != c)
     }
 
@@ -104,12 +104,12 @@ impl Sequence {
     /// Start a camera job and wait for it to end (its own events reach the clients through the pump). `stop` cancels it.
     fn job(&self, method: &str, params: Value, stop: &str) {
         if !self.stack(method, params) {
-            crate::warn_once("initialise-job", &format!("{method} did not start; the capture goes on without it"));
+            crate::warn_once("initialize-job", &format!("{method} did not start; the capture goes on without it"));
             return;
         }
         let end = Instant::now() + JOB_LIMIT;
         loop {
-            if self.cancelled() || Instant::now() >= end {
+            if self.canceled() || Instant::now() >= end {
                 let _ = call(&self.stack, stop, &json!({}), CALL_TIMEOUT);
                 return;
             }
@@ -123,7 +123,7 @@ impl Sequence {
     }
 
     fn fail(&self, reason: &str) {
-        crate::warn_once("initialise", reason);
+        crate::warn_once("initialize", reason);
         self.event(json!({"Event": "Stack", "state": "fail", "error": "fail to operate", "code": 207, "route": ["View"]}));
     }
 
@@ -136,7 +136,7 @@ impl Sequence {
         // asked before the wheel moves: stock reports the filter from where the wheel is, so once it is closed it says the filter is off
         let open_at = open_position(self.stock);
         self.event(json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "lp_filter": open_at == 2, "gain": 80, "route": []}));
-        // the record button's stack with a master goes straight on, as stock does once it has initialised
+        // the record button's stack with a master goes straight on, as stock does once it has initialized
         if !continuous && !dark_needed {
             if !self.stack("iscope_start_stack", self.params.clone()) {
                 self.fail("the stack did not start");
@@ -151,14 +151,14 @@ impl Sequence {
             self.event(json!({"Event": "DarkLibrary", "state": "working", "lapse_ms": 0, "percent": 0.0, "route": ["View"]}));
         }
         let closed = wheel(self.stock, 0);
-        if closed && dark_needed && !self.cancelled() {
+        if closed && dark_needed && !self.canceled() {
             let exposure = self.params["exposure_ms"].as_u64().unwrap_or(DEFAULT_EXPOSURE_MS);
             self.hub.hold_dark_complete();
             self.job("start_create_dark", json!({"exposure_ms": exposure, "count": DARK_FRAMES}), "stop_create_dark");
         }
         let open = wheel(self.stock, open_at);
         self.hub.release();
-        if self.cancelled() {
+        if self.canceled() {
             return;
         }
         if !closed || !open {
@@ -166,13 +166,13 @@ impl Sequence {
         }
         if !dark_needed {
             self.job("start_auto_focuse", json!({"route": ["View", "Initialise"]}), "stop_auto_focuse");
-            if self.cancelled() {
+            if self.canceled() {
                 return;
             }
             self.event(json!({"Event": "Initialise", "state": "complete", "route": ["View"]}));
         }
         if !self.stack("iscope_start_stack", self.params.clone()) {
-            self.fail("the stack did not start after the initialise steps");
+            self.fail("the stack did not start after the initialize steps");
         }
     }
 }
@@ -202,7 +202,7 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     let has_dark = asked["result"]["dark"].as_bool()?;
     let continuous = asked["result"]["continuous"] == true;
     let dark_needed = !has_dark && params["use_dark"] != false;
-    if hub.initialising.swap(true, Ordering::SeqCst) {
+    if hub.initializing.swap(true, Ordering::SeqCst) {
         let busy = json!({"code": 203, "error": "stack is already running"});
         return Some(vec![reply_parts(request, &Ok(busy)).0]);
     }
@@ -213,10 +213,10 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params, plan_cancels: None };
     let work = move || {
         sequence.run(dark_needed, continuous);
-        sequence.hub.initialising.store(false, Ordering::SeqCst);
+        sequence.hub.initializing.store(false, Ordering::SeqCst);
     };
-    if std::thread::Builder::new().name("front-initialise".into()).spawn(work).is_err() {
-        hub.initialising.store(false, Ordering::SeqCst);
+    if std::thread::Builder::new().name("front-initialize".into()).spawn(work).is_err() {
+        hub.initializing.store(false, Ordering::SeqCst);
         return None;
     }
     Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
@@ -287,5 +287,5 @@ pub(crate) fn for_scenery(method: &str, view: &Path) -> bool {
 }
 
 #[cfg(test)]
-#[path = "initialise_tests.rs"]
+#[path = "initialize_tests.rs"]
 mod tests;

@@ -23,7 +23,7 @@ if [ -f "$TRY" ]; then
     sync
     mv "$TRYOPEN.new" "$TRYOPEN"
   else
-    # Honouring a list that stays on p5 would retry it every boot.
+    # Honoring a list that stays on p5 would retry it every boot.
     echo "try-open: could not consume $TRY; ignored" >&2
     rm -f "$TRYOPEN.new"
   fi

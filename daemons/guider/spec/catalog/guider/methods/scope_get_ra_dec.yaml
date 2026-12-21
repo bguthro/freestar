@@ -1,6 +1,6 @@
 kind: method
 name: scope_get_ra_dec
-summary: Read the mount's current right ascension and declination, falling back to the last synchronised
+summary: Read the mount's current right ascension and declination, falling back to the last synchronized
   pair when no live position is available.
 description: 'No parameters are read. With a connected, position-capable mount the handler queries the
   controller for the coordinates, updates tracking state (so a ScopeTrack event can follow) and reads

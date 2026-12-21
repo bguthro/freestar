@@ -1,15 +1,15 @@
 fn main() {
     println!("cargo:rerun-if-changed=x264_shim.c");
     println!("cargo:rerun-if-changed=mpp_shim.c");
-    println!("cargo:rerun-if-changed=colour_neon.c");
+    println!("cargo:rerun-if-changed=color_neon.c");
     println!("cargo:rerun-if-env-changed=FREESTAR_MPP_DIR");
-    // The colour stage's loops: NEON where the target has it (the unit, and Apple silicon for the tests), plain C elsewhere.
-    let mut colour = cc::Build::new();
-    colour.file("colour_neon.c").opt_level(3);
+    // The color stage's loops: NEON where the target has it (the unit, and Apple silicon for the tests), plain C elsewhere.
+    let mut color = cc::Build::new();
+    color.file("color_neon.c").opt_level(3);
     if std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("arm") {
-        colour.flag("-mfpu=neon");
+        color.flag("-mfpu=neon");
     }
-    colour.compile("fs_colour_neon");
+    color.compile("fs_color_neon");
     // Only the unit's build links the encoder; tests on the Mac use the trait.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         cc::Build::new().file("x264_shim.c").compile("fs_x264_shim");

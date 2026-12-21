@@ -587,7 +587,7 @@ def rmmod_during_pwm():
     rmmod_preconditions()
     fresh()
     before = dmesg_mark(dmesg_lines())
-    # 0.1 s at 10 %, then STOP (the timer was just cancelled), close, rmmod.
+    # 0.1 s at 10 %, then STOP (the timer was just canceled), close, rmmod.
     P.set_pwm(PERIOD, DUTY_10)
     P.start()
     try:

@@ -97,7 +97,7 @@ struct eaf_chan {
 
 struct eaf {
 	struct miscdevice misc;
-	struct mutex mutex;	/* serialises ioctls and remove */
+	struct mutex mutex;	/* serializes ioctls and remove */
 	unsigned int nchan;
 	struct eaf_chan ch[];
 };
@@ -401,7 +401,7 @@ static int eaf_remove(struct platform_device *pdev)
 
 	misc_deregister(&e->misc);
 	mutex_lock(&e->mutex);
-	/* Every channel stopped (timer cancelled first) and made an input. */
+	/* Every channel stopped (timer canceled first) and made an input. */
 	for (i = 0; i < e->nchan; i++)
 		eaf_halt(&e->ch[i]);
 	mutex_unlock(&e->mutex);

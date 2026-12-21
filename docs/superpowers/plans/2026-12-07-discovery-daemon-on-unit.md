@@ -79,7 +79,7 @@ connection lock is enabled (settles design §7, lock-without-password).
   all get no reply, and a valid scan afterwards still works; `systemctl status` shows the same PID;
   the journal has no panic. A request with no `id` gets one small `code 200` reply.
 
-## Task G: restart behaviour
+## Task G: restart behavior
 
 - [ ] `sudo systemctl restart freestar-discovery`: back and answering within ~3 s; READY after the
   bind. Start a second instance by hand (`sudo -u pi /usr/lib/freestar/freestar-discovery`): it must

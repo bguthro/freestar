@@ -2,7 +2,7 @@
 
 > Research note. Written from analysis of ZWO's shipped userspace binaries,
 > read-only observation of a unit, and public documentation. Describes
-> behaviour and maths only; contains no ZWO code. Labels: **READ** (static
+> behavior and maths only; contains no ZWO code. Labels: **READ** (static
 > analysis; function address and binary sha256 prefix given), **OBSERVED**
 > (on the unit, date given), **INFERRED**, **DOC** (public documentation or
 > kernel source).
@@ -125,7 +125,7 @@ READ `0x96f60`, `0x2f5878`, `0x2f28f4`:
   - a **2×2 symmetric matrix** W = (50 / r)·A^{1/2}, the matrix square root
     from an eigen-decomposition (square roots of the eigenvalues). The
     factor rescales so the corrected circle has radius **50**.
-  - The exact normalising term r is INFERRED. The `50.0 / value` step is
+  - The exact normalizing term r is INFERRED. The `50.0 / value` step is
     READ.
 - The stored W is symmetric on the unit (x12 = y11, OBSERVED). This is
   consistent with a symmetric square root.
@@ -249,7 +249,7 @@ does not use it for pointing.
 READ `0xa2518`, `0xe1df4`:
 - **The compass maths does not change in EQ mode.** The heading is computed
   and reported the same way at any tilt.
-- EQ mode affects only one nearby behaviour.
+- EQ mode affects only one nearby behavior.
   - In **alt-az** mode, a change of g_z larger than 0.1 g makes the imager
     send `clear_az_state` and emit `GSensorMove`: the base moved, so the
     azimuth state is dropped.
@@ -264,7 +264,7 @@ READ `0xa2518`, `0xe1df4`:
   - the only tilt-driven pointing aid is `GetCalibLocatOffset`, which uses
     the accelerometer.
   - Any "point the wedge north" guidance is in the phone app, reading
-    `compass_sensor.direction` (INFERRED; the app was not analysed).
+    `compass_sensor.direction` (INFERRED; the app was not analyzed).
 - How EQ mode is set: seestar_alp sends `scope_park` with
   `{"equ_mode": true|false}` and reads `mount.equ_mode` back from
   `get_device_state` (READ, alp `front/app.py`,
@@ -392,7 +392,7 @@ The unit's own data cannot pin down I.
 - Both include the unknown z offset, so neither is reliable.
 - The sign mismatch (see Uncertain) must also be resolved first.
 
-## 5. Feasibility of a 3D compass that keeps existing behaviour
+## 5. Feasibility of a 3D compass that keeps existing behavior
 
 ### (a) Data availability
 
@@ -529,10 +529,10 @@ v3.2.0.
   (INFERRED: the heading follows azimuth). Whether the MPU-6500 is on the
   same board, so that it shares the magnetometer's frame, is INFERRED, not
   confirmed.
-- **Fit details.** The exact conic-to-matrix normalisation is INFERRED
+- **Fit details.** The exact conic-to-matrix normalization is INFERRED
   (READ: the `50 / value` scaling). Which worker runs the fit on stop is
   INFERRED.
-- **Stale tilt gate.** The behaviour in §1 is READ. Its practical effect
+- **Stale tilt gate.** The behavior in §1 is READ. Its practical effect
   (collection while slowly tilted) is INFERRED.
 - **Later builds.**
   - v3.3.1's tilt compensation is READ.

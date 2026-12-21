@@ -73,7 +73,7 @@ written on device storage, so the method is a MUTATOR with observation-safe (tie
 R4b. `get_batch_stack_thumbnail` takes optional params. Absent or null params select light
 frames. Params that are present and not an object give 107; an object without a string
 `frame_type` gives 105. READ. `frame_type` names: `light`, `dark`, `bias`, `flat`. READ. The
-behaviour for other names is unresolved. A client SHOULD send only these four.
+behavior for other names is unresolved. A client SHOULD send only these four.
 
 R5. The app sends `get_server_log` on the 4801 file socket, through the same queue it uses for
 album file requests. The request is a fixed line with `id` 4, no `params` and a CRLF terminator.
@@ -100,7 +100,7 @@ READ. The unit is bytes. INFERRED. A client SHOULD NOT send a negative offset. I
 
 R8. `get_fits_file` takes `name` and `compress`. When `name` contains one of the known image
 folder names it is used as given; otherwise it is taken relative to the image root. READ. The
-device does not normalise the path and does not reject `..` components. READ. Path confinement
+device does not normalize the path and does not reject `..` components. READ. Path confinement
 to the image store is therefore not enforced. INFERRED. A client SHOULD send names exactly as
 returned by `get_albums`. A client or alternative implementation SHOULD NOT rely on the device to
 confine file names to the image store; a server implementation SHOULD reject names that
@@ -152,7 +152,7 @@ app                                                  device 4801
  |-- close; mark download failed ------------------>|
 ```
 
-Client download state (app behaviour READ; device framing READ, image-sockets [App download queue on 4801](#app-download-queue-on-4801)):
+Client download state (app behavior READ; device framing READ, image-sockets [App download queue on 4801](#app-download-queue-on-4801)):
 
 | State | Event | Next state | Action |
 |---|---|---|---|
@@ -185,7 +185,7 @@ return JSON envelopes. See the `control` cards for full schemas.
 | `fits_to_jpg` | Convert a FITS file; result `{jpg_name}` | [card](../../docs/control/methods/fits_to_jpg.md) | READ |
 | `delete_image` | Delete images | [card](../../docs/control/methods/delete_image.md) | READ |
 | `remove_file` | Remove a file | [card](../../docs/control/methods/remove_file.md) | READ |
-| `set_is_favorite` | Mark a file favourite | [card](../../docs/control/methods/set_is_favorite.md) | READ |
+| `set_is_favorite` | Mark a file favorite | [card](../../docs/control/methods/set_is_favorite.md) | READ |
 | `is_img_file_annotated` | Annotation flag for a file | [card](../../docs/control/methods/is_img_file_annotated.md) | READ |
 | `file_rename` | Rename a file and its accessory files ([File edits on 4700](#file-edits-on-4700)) | [card](../../docs/control/methods/file_rename.md) | READ |
 | `set_img_file_info` | Write planet-stack sharpen values into a FITS header ([File edits on 4700](#file-edits-on-4700)) | [card](../../docs/control/methods/set_img_file_info.md) | READ |
@@ -394,7 +394,7 @@ Firmware 9.75, 64-bit HTTP server (READ): If `/tmp/zwo/Image/upload.txt` is abse
 
 Firmware 9.75, 64-bit imager (READ): `remove_file` requires string `params.name` and passes that pathname directly to filesystem removal, with no image-store prefix check, canonicalization or camera/plan gate. It returns result 0 on success and also when removal reports a missing path or a nonempty directory; a missing or non-string `name` and other removal failures return 105. Firmware 9.75, 64-bit imager (INFERRED): result 0 does not prove a file existed or was deleted, and implies no recursive deletion or upload/AI cancellation.
 
-Firmware 9.75, 64-bit imager and HTTP server (OBSERVED 2026-10-22, iOS app, version unknown; INFERRED meaning): on connect the app sent HTTP GET `/ai_process/upload.txt` and then `remove_file` on `/tmp/zwo/Image/upload.txt`. Reading and then removing the journal is consistent with collecting and clearing records. The inspected paths establish no transactional acknowledgement, cloud delivery or AI-job completion meaning, and the app's use of the records is unresolved.
+Firmware 9.75, 64-bit imager and HTTP server (OBSERVED 2026-10-22, iOS app, version unknown; INFERRED meaning): on connect the app sent HTTP GET `/ai_process/upload.txt` and then `remove_file` on `/tmp/zwo/Image/upload.txt`. Reading and then removing the journal is consistent with collecting and clearing records. The inspected paths establish no transactional acknowledgment, cloud delivery or AI-job completion meaning, and the app's use of the records is unresolved.
 
 ## Open questions
 

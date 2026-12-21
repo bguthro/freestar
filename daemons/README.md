@@ -1,7 +1,7 @@
 # Freestar daemons
 
 Open replacements for ZWO's daemons, one at a time, written clean-room from
-[`seestar-spec`](https://github.com/zmerlynn/seestar-spec) (a separate CC0 repository; the behaviour of the wire
+[`seestar-spec`](https://github.com/zmerlynn/seestar-spec) (a separate CC0 repository; the behavior of the wire
 protocols; never from ZWO binaries, scripts or decompilations). Each runs on the Freestar
 host, beside the stock world, and takes over its ports by starting first. The design is
 in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main design

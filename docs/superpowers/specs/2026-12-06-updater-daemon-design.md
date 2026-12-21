@@ -58,7 +58,7 @@ read-only `/tmp/zwo/update` block of 2026-12-06.
 
 ## 3. Constraints
 
-- Clean room: behaviour from `seestar-spec` only; each handler cites its spec
+- Clean room: behavior from `seestar-spec` only; each handler cites its spec
   rule (R-numbers) in a comment. A gap in the spec goes back to the spec's
   maintainers (a researcher), not to us.
 - No ZWO file is patched. ZWO's start path in the stock world is unchanged.

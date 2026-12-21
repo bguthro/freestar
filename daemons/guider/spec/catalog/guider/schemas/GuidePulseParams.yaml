@@ -11,7 +11,7 @@ oneOf:
     direction:
       type: string
       description: 'Pulse direction, case-insensitive: north, south, east, west or up, down, left, right,
-        mapped to n, s, e, w. Behaviour for other strings is unresolved.'
+        mapped to n, s, e, w. Behavior for other strings is unresolved.'
       x-confidence: READ
       x-basis: static analysis of firmware 9.31, handler 0x7f0d0 (64-bit build)
     amount:

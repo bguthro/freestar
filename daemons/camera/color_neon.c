@@ -1,4 +1,4 @@
-/* The colour stage's inner loops (view/colour.rs, develop_unscaled). The same pixels as the Rust they replaced, eight at a time with
+/* The color stage's inner loops (view/color.rs, develop_unscaled). The same pixels as the Rust they replaced, eight at a time with
  * NEON; the loops after the vector ones are plain C and handle the last few, or everything when there is no NEON.
  * Weights and gains are below 65536 (the Rust side checks), so the 16 x 16 bit products are exact in 32 bits. */
 #include <stddef.h>
@@ -57,9 +57,9 @@ uint32_t fs_luma_row(const uint16_t *a, const uint16_t *b, size_t columns, const
     return total;
 }
 
-/* Colour of one row of 2 x 2 cells of the mosaic (rows a and b, red and green on a): one u and one v value for each. level and
- * gain: the three colours' black levels and gains; chroma: the two matrix rows (u then v), three integers each, in 1/256.
- * sums[3] gets the three colours' linear values added in. */
+/* Color of one row of 2 x 2 cells of the mosaic (rows a and b, red and green on a): one u and one v value for each. level and
+ * gain: the three colors' black levels and gains; chroma: the two matrix rows (u then v), three integers each, in 1/256.
+ * sums[3] gets the three colors' linear values added in. */
 void fs_chroma_row(const uint16_t *a, const uint16_t *b, size_t cells, const uint32_t *level, const uint32_t *gain, const int32_t *chroma, const uint8_t *curve, uint8_t *u, uint8_t *v, uint64_t *sums) {
     size_t j = 0;
 #ifdef __ARM_NEON

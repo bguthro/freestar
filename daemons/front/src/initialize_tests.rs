@@ -139,7 +139,7 @@ fn hub() -> (Arc<Hub>, Arc<Lines>) {
 /// Waits for the sequence's thread to end.
 fn settle(hub: &Hub) {
     let t = Instant::now();
-    while hub.initialising.load(Ordering::SeqCst) {
+    while hub.initializing.load(Ordering::SeqCst) {
         assert!(t.elapsed() < Duration::from_secs(20), "the sequence never ended");
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -179,7 +179,7 @@ fn with_no_master_the_wheel_closes_for_a_dark_and_reopens_before_the_stack() {
 }
 
 #[test]
-fn with_a_master_the_wheel_moves_and_focuses_inside_initialise() {
+fn with_a_master_the_wheel_moves_and_focuses_inside_initialize() {
     let w = World { dark: true, ..World::new() };
     let (_, lines, log) = run(&w, "dark");
     assert_eq!(log, vec!["prepare_stack", "wheel 0", "wheel 1", r#"start_auto_focuse ["View","Initialise"]"#, "iscope_start_stack"]);
@@ -361,7 +361,7 @@ fn resuming_a_stack_runs_no_opening_steps() {
 
 #[test]
 fn a_normal_stack_with_a_master_goes_straight_to_stacking() {
-    // Stock does this once it has initialised, and the app's stop works then; with our opening steps in front it stayed dimmed.
+    // Stock does this once it has initialized, and the app's stop works then; with our opening steps in front it stayed dimmed.
     let w = World { continuous: false, dark: true, answers_prepare: true, ..World::new() };
     let (_, lines, log) = run(&w, "straight");
     assert_eq!(log, vec!["prepare_stack", "iscope_start_stack"]);
@@ -448,7 +448,7 @@ fn a_stop_while_the_view_is_coming_back_is_answered_at_once() {
     let last: Value = serde_json::from_str(reply.last().unwrap()).unwrap();
     assert_eq!((last["Event"].clone(), last["state"].clone(), last["mode"].clone()), (json!("View"), json!("cancel"), json!("none")));
     assert_eq!(w.log(), vec!["iscope_stop_stack"], "the view daemon is not asked");
-    assert!(hub.restart_cancelled());
+    assert!(hub.restart_canceled());
 }
 
 #[test]
@@ -460,7 +460,7 @@ fn a_start_while_the_view_is_coming_back_keeps_it_coming() {
     hub.view_stopped();
     let reply = start_view(&json!({"id": 4, "method": "iscope_start_view"}), &sock, &sock, stock, &hub).expect("answered here");
     assert_eq!(serde_json::from_str::<Value>(&reply[0]).unwrap()["code"], 0);
-    assert!(!hub.restart_cancelled(), "the stop before it no longer cancels the restart");
+    assert!(!hub.restart_canceled(), "the stop before it no longer cancels the restart");
     assert!(w.log().is_empty(), "{:?}", w.log());
 }
 

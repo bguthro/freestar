@@ -14,71 +14,71 @@
 
 | Name | Destination | Catalog card | Template |
 |---|---|---|---|
-| `can_goto` | guider (catalogued) | guider | `{"id":744,"method":"can_goto"}` |
+| `can_goto` | guider (catalogd) | guider | `{"id":744,"method":"can_goto"}` |
 | `can_move` | imager or elsewhere | control | `{"id":7370,"method":"can_move"}` |
 | `clear_autosave_err` | imager or elsewhere | control | `[{"method": "set_page", "params":["%s"], "id": 261},{"id":262,"method":"clear_autosave_err"%s},{"method": "start_exposure","params":{"keep_autosave_dev":true},"id": 263}]` |
-| `clear_az_state` | guider (catalogued) | guider | `{"id":3142,"method":"clear_az_state"}` |
-| `dither` | guider (catalogued) | guider | `{"method": "dither", "params": [%d, {"pixels": %g, "time": %d, "timeout": %d}], "id": 155}` |
-| `find_star` | guider (catalogued) | guider | `{"method":"find_star","id":1413}` |
+| `clear_az_state` | guider (catalogd) | guider | `{"id":3142,"method":"clear_az_state"}` |
+| `dither` | guider (catalogd) | guider | `{"method": "dither", "params": [%d, {"pixels": %g, "time": %d, "timeout": %d}], "id": 155}` |
+| `find_star` | guider (catalogd) | guider | `{"method":"find_star","id":1413}` |
 | `flip_calibration` | imager or elsewhere | guider | `{"method":"flip_calibration","id":250}` |
 | `get_app_state` | guider (NOT in catalog) | control | `{"method":"get_app_state","id":652}` |
-| `get_connected` | guider (catalogued) | guider | `{"method":"get_connected","id":458}` |
+| `get_connected` | guider (catalogd) | guider | `{"method":"get_connected","id":458}` |
 | `get_connected_cameras` | guider (NOT in catalog) | control | `[{"method": "get_connected_cameras","id": 261},{"method":"open_camera","params":["%s"],"id":248}]` |
 | `get_connected_focuser` | imager or elsewhere | control | `[{"method": "get_connected_focuser","id": 261},{"method":"open_focuser","id":248}]` |
 | `get_connected_wheels` | imager or elsewhere | control | `[{"method": "get_connected_wheels","id": 261},{"method":"open_wheel","id":248}]` |
 | `get_device_state` | guider (NOT in catalog) | control | `{"id":8123,"method":"get_device_state","params":{"keys":["camera"]}}` |
-| `get_flip_calibration` | guider (catalogued) | guider | `{"method":"get_flip_calibration","id":273}` |
+| `get_flip_calibration` | guider (catalogd) | guider | `{"method":"get_flip_calibration","id":273}` |
 | `get_fov` | imager or elsewhere | control | `{"method":"get_fov","id":14}` |
 | `get_go_cmd` | imager or elsewhere | control | `{"id":2360,"method":"get_go_cmd"}` |
 | `get_setting` | guider (NOT in catalog) | control | `{"id":7196,"method":"get_setting"}` |
 | `get_view_state` | imager or elsewhere | control | `{"id":7799,"method":"get_view_state"}` |
-| `guide` | guider (catalogued) | guider | `{"method": "guide", "params": [{"pixels": %g, "time": %d, "timeout": %d},%s], "id": 134}` |
+| `guide` | guider (catalogd) | guider | `{"method": "guide", "params": [{"pixels": %g, "time": %d, "timeout": %d},%s], "id": 134}` |
 | `is_func_occupy_mount` | imager or elsewhere | control | `{"id":8720,"method":"is_func_occupy_mount"}` |
 | `is_func_work` | imager or elsewhere | control | `{"id":3364,"method":"is_func_work","params":{"keys":["%s"]}}` |
 | `iscope_start_view` | imager or elsewhere | control | `{"id":7736,"method":"iscope_start_view","params":{"mode":"%s"}}` |
 | `iscope_stop_view` | imager or elsewhere | control | `{"id":7762,"method":"iscope_stop_view"}` |
-| `loop` | guider (catalogued) | guider | `{"method":"loop","id":124}` |
+| `loop` | guider (catalogd) | guider | `{"method":"loop","id":124}` |
 | `not_move` | imager or elsewhere | control | `{"id":7370,"method":"not_move"}` |
 | `open_camera` | imager or elsewhere | control | `[{"method": "get_connected_cameras","id": 261},{"method":"open_camera","params":["%s"],"id":248}]` |
 | `open_focuser` | imager or elsewhere | control | `[{"method": "get_connected_focuser","id": 261},{"method":"open_focuser","id":248}]` |
 | `open_wheel` | imager or elsewhere | control | `[{"method": "get_connected_wheels","id": 261},{"method":"open_wheel","id":248}]` |
 | `scan_am5` | guider (NOT in catalog) | none | `{"method":"scan_am5", "id": 13}` |
-| `scope_abort_slew` | guider (catalogued) | guider | `{"method":"scope_abort_slew","id":53}` |
-| `scope_fine_move` | guider (catalogued) | guider | `{"method":"scope_fine_move","params":{%s%s"speed":[%f,%f]},"id":1367}` |
-| `scope_get_axle_coord` | guider (catalogued) | guider | `{"method":"scope_get_axle_coord","id":3691}` |
-| `scope_get_cap` | guider (catalogued) | guider | `{"method":"scope_get_cap","id":2442}` |
-| `scope_get_location` | guider (catalogued) | guider | `{"method":"scope_get_location","id":914}` |
-| `scope_get_mode` | guider (catalogued) | guider | `{"method":"scope_get_mode","id":273}` |
-| `scope_get_pierside` | guider (catalogued) | guider | `{"method":"scope_get_pierside","id":1192}` |
-| `scope_get_ra_dec` | guider (catalogued) | guider | `{"method":"scope_get_ra_dec","id":14}` |
-| `scope_get_target_pierside` | guider (catalogued) | guider | `{"method":"scope_get_target_pierside","id":1336}` |
-| `scope_get_track_state` | guider (catalogued) | guider | `{"method":"scope_get_track_state","id":273}` |
-| `scope_goto` | guider (catalogued) | guider | `{"method":"scope_goto","params":[%g,%g],"id":37}` |
-| `scope_is_moving` | guider (catalogued) | guider | `{"method":"scope_is_moving","id":526}` |
-| `scope_move` | guider (catalogued) | guider | `{"method":"scope_move", "params":["none"],"id": 13}` |
-| `scope_move_left_by_angle` | guider (catalogued) | guider | `{"method":"scope_move_left_by_angle","params":[%d],"id":3691}` |
-| `scope_move_to_horizon` | guider (catalogued) | guider | `{"id":2643,"method":"scope_move_to_horizon"}` |
-| `scope_park` | guider (catalogued) | guider | `{"method":"scope_park","id":1353}` |
-| `scope_send_cmd` | guider (catalogued) | guider | `{"method":"scope_send_cmd","params":["%s",1],"id":3186}` |
-| `scope_set_location` | guider (catalogued) | guider | `{"method":"scope_set_location","params":[%f,%f],"id":1228}` |
-| `scope_set_slew_rate` | guider (catalogued) | guider | `{"method":"scope_set_slew_rate","params":[7],"id":3691}` |
-| `scope_set_target_pierside` | guider (catalogued) | guider | `{"method":"scope_set_target_pierside","params":["%s"],"id":1367}` |
-| `scope_set_track_mode` | guider (catalogued) | guider | `{"method":"scope_set_track_mode","params":"%s","id":2437}` |
-| `scope_set_track_state` | guider (catalogued) | guider | `{"method":"scope_set_track_state","params":[%s],"id":1228}` |
-| `scope_sync` | guider (catalogued) | guider | `{"method":"scope_sync","params":[%g,%g],"id":20}` |
-| `set_connected` | guider (catalogued) | guider | `{"id":402,"method":"set_connected","params":{"mount":true}}` |
+| `scope_abort_slew` | guider (catalogd) | guider | `{"method":"scope_abort_slew","id":53}` |
+| `scope_fine_move` | guider (catalogd) | guider | `{"method":"scope_fine_move","params":{%s%s"speed":[%f,%f]},"id":1367}` |
+| `scope_get_axle_coord` | guider (catalogd) | guider | `{"method":"scope_get_axle_coord","id":3691}` |
+| `scope_get_cap` | guider (catalogd) | guider | `{"method":"scope_get_cap","id":2442}` |
+| `scope_get_location` | guider (catalogd) | guider | `{"method":"scope_get_location","id":914}` |
+| `scope_get_mode` | guider (catalogd) | guider | `{"method":"scope_get_mode","id":273}` |
+| `scope_get_pierside` | guider (catalogd) | guider | `{"method":"scope_get_pierside","id":1192}` |
+| `scope_get_ra_dec` | guider (catalogd) | guider | `{"method":"scope_get_ra_dec","id":14}` |
+| `scope_get_target_pierside` | guider (catalogd) | guider | `{"method":"scope_get_target_pierside","id":1336}` |
+| `scope_get_track_state` | guider (catalogd) | guider | `{"method":"scope_get_track_state","id":273}` |
+| `scope_goto` | guider (catalogd) | guider | `{"method":"scope_goto","params":[%g,%g],"id":37}` |
+| `scope_is_moving` | guider (catalogd) | guider | `{"method":"scope_is_moving","id":526}` |
+| `scope_move` | guider (catalogd) | guider | `{"method":"scope_move", "params":["none"],"id": 13}` |
+| `scope_move_left_by_angle` | guider (catalogd) | guider | `{"method":"scope_move_left_by_angle","params":[%d],"id":3691}` |
+| `scope_move_to_horizon` | guider (catalogd) | guider | `{"id":2643,"method":"scope_move_to_horizon"}` |
+| `scope_park` | guider (catalogd) | guider | `{"method":"scope_park","id":1353}` |
+| `scope_send_cmd` | guider (catalogd) | guider | `{"method":"scope_send_cmd","params":["%s",1],"id":3186}` |
+| `scope_set_location` | guider (catalogd) | guider | `{"method":"scope_set_location","params":[%f,%f],"id":1228}` |
+| `scope_set_slew_rate` | guider (catalogd) | guider | `{"method":"scope_set_slew_rate","params":[7],"id":3691}` |
+| `scope_set_target_pierside` | guider (catalogd) | guider | `{"method":"scope_set_target_pierside","params":["%s"],"id":1367}` |
+| `scope_set_track_mode` | guider (catalogd) | guider | `{"method":"scope_set_track_mode","params":"%s","id":2437}` |
+| `scope_set_track_state` | guider (catalogd) | guider | `{"method":"scope_set_track_state","params":[%s],"id":1228}` |
+| `scope_sync` | guider (catalogd) | guider | `{"method":"scope_sync","params":[%g,%g],"id":20}` |
+| `set_connected` | guider (catalogd) | guider | `{"id":402,"method":"set_connected","params":{"mount":true}}` |
 | `set_local_storage_info` | imager or elsewhere | control | `{"method":"set_local_storage_info","params":{"path":"%s","disk_gb":%g},"id":273}` |
 | `set_page` | imager or elsewhere | control | `[{"method": "set_page", "params":["%s"], "id": 261},{"id":262,"method":"clear_autosave_err"%s},{"method": "start_exposure","params":{"keep_autosave_dev":true},"id": 263}]` |
 | `set_setting` | guider (NOT in catalog) | control | `{"id":9581,"method":"set_setting","params":{"guest_mode":%s}}` |
-| `speed_move_ratio` | guider (catalogued) | guider | `{"method":"speed_move_ratio","params":{"cam_id":%d,"pix_scale":%g,"sel_wide_cam":%d},"id":1228}` |
+| `speed_move_ratio` | guider (catalogd) | guider | `{"method":"speed_move_ratio","params":{"cam_id":%d,"pix_scale":%g,"sel_wide_cam":%d},"id":1228}` |
 | `start_exposure` | imager or elsewhere | control | `[{"method": "set_page", "params":["%s"], "id": 261},{"id":262,"method":"clear_autosave_err"%s},{"method": "start_exposure","params":{"keep_autosave_dev":true},"id": 263}]` |
 | `start_view_star_sleep` | imager or elsewhere | control | `{"id":7370,"method":"start_view_star_sleep"}` |
-| `stop_capture` | guider (catalogued) | guider | `{"method":"stop_capture","id":3439}` |
+| `stop_capture` | guider (catalogd) | guider | `{"method":"stop_capture","id":3439}` |
 | `test_connection` | guider (NOT in catalog) | control | `{"id":1156,"method":"test_connection"}` |
 
 ## Limits
 
 - Static strings only: a request assembled at run time from pieces is not seen.
-- "(NOT in catalog)" means not catalogued in the **guider** group; the name may have a card in another group (the Catalog card column shows which).
+- "(NOT in catalog)" means not catalogd in the **guider** group; the name may have a card in another group (the Catalog card column shows which).
 - Only the first template seen for a name is shown; a name may be sent with several parameter shapes.
 - "Registered by the guider" means the name occurs as a whole string in the guider binary; a name the guider handles without such a string is shown as "imager or elsewhere".

@@ -7,7 +7,7 @@ Release 0.3.1-649-gcad7864, installed 2026-12-19 (646 plus: a view plan opens th
 
 - Before that 0.3.1-646-g63b5fb2, installed 2026-12-19 (642 plus: a goto solves on 2 s frames as stock does, the Moon view is an RTSP video like stock's with its exposure held at 3 ms; a 75-minute M42 stack through the hand-over took 458 of 459 frames with none dropped, memory flat, 29 C; `docs/validation/night-2026-12-18.md`).
 
-- Before that, 0.3.1-642-g7814300, installed 2026-12-18 (639 plus the fixes from the encoder code review: a stalled client ends a stream, the frame ring is reserved and old ones swept, x264 fallback at the same size; 22.9 pictures a second at 1x, same as 639): the scenery stream and recordings are 1080x1920 High profile from the SoC's hardware H.264 encoder (Rockchip MPP built encoder-only from a pinned community fork, `os/mpp/`; x264 at 720x1280 remains the fallback), at 23 pictures a second at 1x in daylight (stock 30; was 9; NEON colour stage, camerad and viewd hand frames over in shared memory, design `specs/2026-12-18-camera-shm-handoff-design.md`); 2x and 4x keep stock's 536x960 and 264x480. The owner's app check of photo, recording and zoom on this release is pending; the 4x shear on moving needles is in stock's recording too.
+- Before that, 0.3.1-642-g7814300, installed 2026-12-18 (639 plus the fixes from the encoder code review: a stalled client ends a stream, the frame ring is reserved and old ones swept, x264 fallback at the same size; 22.9 pictures a second at 1x, same as 639): the scenery stream and recordings are 1080x1920 High profile from the SoC's hardware H.264 encoder (Rockchip MPP built encoder-only from a pinned community fork, `os/mpp/`; x264 at 720x1280 remains the fallback), at 23 pictures a second at 1x in daylight (stock 30; was 9; NEON color stage, camerad and viewd hand frames over in shared memory, design `specs/2026-12-18-camera-shm-handoff-design.md`); 2x and 4x keep stock's 536x960 and 264x480. The owner's app check of photo, recording and zoom on this release is pending; the 4x shear on moving needles is in stock's recording too.
 
 - Before it, 612 (installed and confirmed on 2026-12-18; the scenery autofocus sweep also sends stock's `FocuserMove` pair per step; the owner's focus box check is open).
 
@@ -37,7 +37,7 @@ Release 0.3.1-649-gcad7864, installed 2026-12-19 (646 plus: a view plan opens th
 
 - Before it, 554: a frame with no star tile for its sky is solved with stock's astrometry.net, read in place from the stock root (proved on the unit: 11 of 11 solvable saved frames, median 1.0 arcsec from the tile solve, about 0.84 s each; the sky proof of a goto and a plan item waits for a clear night).
 
-- Before it, 548: the guider refuses a goto within 30 degrees of the Sun itself (proved on the unit: a raw `scope_goto` at the Sun's position answered 207 "too close to the sun" and the arm did not move), a plan item honours `stack_total_sec`.
+- Before it, 548: the guider refuses a goto within 30 degrees of the Sun itself (proved on the unit: a raw `scope_goto` at the Sun's position answered 207 "too close to the sun" and the arm did not move), a plan item honors `stack_total_sec`.
 
 - Before it, 545: the LP filter survives the darks (wheel back to 2, proved on the unit), a recording checks for disk room on every picture.
 

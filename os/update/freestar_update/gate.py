@@ -6,7 +6,7 @@ by the Freestar key, the manifest names this model, architecture and kernel,
 and every payload's sha256 matches. Payloads are streamed into `workdir`
 (on p6, never /tmp) and nothing else is written; on any failure what was
 written there is removed. A ZWO package (ZWO's trailer, an update_package.sh
-and no manifest.sig) is recognised and refused: nothing in it is run.
+and no manifest.sig) is recognized and refused: nothing in it is run.
 """
 from __future__ import annotations
 

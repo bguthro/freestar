@@ -235,7 +235,7 @@ mod tests {
     }
 
     /// A faint star, binned `(x, y)` and peak: about 5 noise sigmas at its peak, which on this plane the extractor
-    /// finds at sigma 2 but misses at sigma 3 (its threshold-plus-opening needs the neighbours above threshold too).
+    /// finds at sigma 2 but misses at sigma 3 (its threshold-plus-opening needs the neighbors above threshold too).
     /// The sparse 10 s frames are full of these.
     const FAINT: (f64, f64, f64) = (330.4, 330.6, 26.0);
 

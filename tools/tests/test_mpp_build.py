@@ -51,7 +51,7 @@ def mpp_block():
     return b[i:b.index("\n      fi\n", i)]
 
 
-def test_the_image_gets_the_library_its_licences_and_the_object_list_when_it_was_built():
+def test_the_image_gets_the_library_its_licenses_and_the_object_list_when_it_was_built():
     blk = mpp_block()
     assert "if [ -f /opt/mpp-armhf/lib/librockchip_mpp.so.0 ]" in blk
     for want in ("/usr/lib/freestar/librockchip_mpp.so.0", "librockchip_mpp.so.1", "Apache-2.0", "MIT", "objects.txt", "/os/mpp/NOTICE"):

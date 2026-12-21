@@ -45,5 +45,5 @@ then validates a release without the owner at the app.
 3. **Handover helper**: `handover.sh record on|off|status` creates or removes the flag; `freestar-front` restarts to pick it up.
 
 ## Left to the builder
-File rotation, the exact shape-normalisation rules (decide with the first real pair of recordings), whether the replayer waits for events
+File rotation, the exact shape-normalization rules (decide with the first real pair of recordings), whether the replayer waits for events
 the recording shows before the next request.

@@ -28,9 +28,9 @@ with the stock world up, and the process held about 62 MB of stack state plus th
 
 ## Where it disagrees with stock
 
-1. **Colour balance.** Stock's three planes have the same median (about 1229, 1082, 1175 in the three stacks: R, G and B within a
+1. **Color balance.** Stock's three planes have the same median (about 1229, 1082, 1175 in the three stacks: R, G and B within a
    count of each other). Ours are raw: red/green 0.87 and blue/green 0.73 (`Stacked_7`), similar in the others. Stock applies
-   a background and white balance after stacking that Freestar does not. The 5% colour target is **not met** as measured.
+   a background and white balance after stacking that Freestar does not. The 5% color target is **not met** as measured.
 2. **Noise.** Ours is noisier: SNR ratio 0.87, 0.56 and 0.50 against the 0.9 to 1.0 wanted ("no worse than stock's"), and the
    robust sigma of the 588 stack is 196, 225 and 80 (R, G, B) against stock's 120, 111 and 79. The gap grows with the number of
    frames, which an average of independent noise should not do.
@@ -48,11 +48,11 @@ Per the plan, nothing was tuned to make the numbers match.
 - Stock's lower background noise may come from a background-gradient subtraction as well as a better average, since the robust
   sigma here includes the sky gradient; `compare_stacks` does not remove one.
 - 1 is a per-channel offset and gain; the stock values to match are in its stacks' medians.
-- 4 is a fallback ladder (header, then last good solve, then neighbours), already in `docs/research/deferred.md`.
+- 4 is a fallback ladder (header, then last good solve, then neighbors), already in `docs/research/deferred.md`.
 
 ## Not done
 
-Colour of a lit scene by eye; a stack on sky with no stock stack to compare with; resident memory on the unit.
+Color of a lit scene by eye; a stack on sky with no stock stack to compare with; resident memory on the unit.
 
 ## After the fix (same day, commit c1c9e07)
 
@@ -65,7 +65,7 @@ The clip now uses a floor measured from the first two frames (robust sigma of th
 | `Stacked_9` | 9 | 0.27% | 329 | 0.26 px | 0.99 | 994 each / 1082 to 1083 |
 | `Stacked_588` | 583 | 1.1% | 243 | 0.16 px | 0.78 | 1431 each / 1175 |
 
-Colour balance now matches in form (equal medians), rejection is a few tenths of a percent for short stacks, and short stacks are as clean
+Color balance now matches in form (equal medians), rejection is a few tenths of a percent for short stacks, and short stacks are as clean
 as stock's. The 583-frame stack is still noisier than stock's (robust sigma 288, 268, 113 against 120, 111, 79) and brighter in the
 background (1431 against 1175), which is the sky gradient: stock probably subtracts a background model and we do not. The five frames that
 did not solve from the header hint remain skipped. Not tuned further.
@@ -95,7 +95,7 @@ file (smaller shape, as designed) that the comparison does not compare.
 
 ## The star signal-to-noise gap, traced (2026-12-12)
 
-The 0.51 above was a measuring artefact, not a stacking fault. Findings on the Double Cluster set (stock's 36-frame stack as the reference, the stars
+The 0.51 above was a measuring artifact, not a stacking fault. Findings on the Double Cluster set (stock's 36-frame stack as the reference, the stars
 matched after the rigid fit):
 
 - **Stock is not linear on bright stars.** On the *same sub-frames*, stock's flux for a star against ours (aperture sum, radius 4): 0.88 for stars of
@@ -176,7 +176,7 @@ stack that has stars. The unit was put back (view stopped, wheel open, hand-over
 
 The same Double Cluster night as above: our `freestar-stack` of the 40 sub-frames (run on the unit, `--no-gradient`, scratch output removed
 after) against stock's 36-frame stack, ours resampled into stock's frame by the rigid fit (3.88 degrees, 155 stars, 0.18 px residual).
-Background removed from both. Results on isolated stars (no neighbour within 13 px):
+Background removed from both. Results on isolated stars (no neighbor within 13 px):
 
 | | star half-flux diameter (median, px) |
 |---|---|

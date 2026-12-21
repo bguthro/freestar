@@ -43,7 +43,7 @@ struct ak09915_data {
 	struct i2c_client *client;
 	struct iio_trigger *trig;
 	struct iio_mount_matrix orientation;
-	/* Serialises every CNTL2 write and data read. */
+	/* Serializes every CNTL2 write and data read. */
 	struct mutex lock;
 	/* Guards period_ns, which the hrtimer callback reads. */
 	spinlock_t period_lock;

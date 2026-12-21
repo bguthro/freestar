@@ -25,7 +25,7 @@ pub fn debayer(method: Method, mosaic: &[u16], width: usize, height: usize) -> R
 
 /// Debayers `mosaic` (`width * height` values) as GRBG.
 pub fn bilinear_grbg(mosaic: &[u16], width: usize, height: usize) -> Rgb {
-    // An index past the edge is reflected, which keeps its parity and so its colour.
+    // An index past the edge is reflected, which keeps its parity and so its color.
     let reflect = |i: isize, n: usize| -> usize {
         let n = n as isize;
         let j = if i < 0 { -i } else if i >= n { 2 * (n - 1) - i } else { i };
@@ -67,7 +67,7 @@ pub fn mhc_grbg(mosaic: &[u16], width: usize, height: usize) -> Rgb {
     let at = |x: isize, y: isize| mosaic[reflect(y, height) * width + reflect(x, width)] as f32;
     // Each filter is applied as (dx, dy, weight) taps over eight.
     const G_AT_RB: &[(i8, i8, f32)] = &[(0, 0, 4.0), (-1, 0, 2.0), (1, 0, 2.0), (0, -1, 2.0), (0, 1, 2.0), (-2, 0, -1.0), (2, 0, -1.0), (0, -2, -1.0), (0, 2, -1.0)];
-    // Chroma at a green site whose same-colour neighbours are left and right (H) or above and below (V).
+    // Chroma at a green site whose same-color neighbors are left and right (H) or above and below (V).
     const CH_H: &[(i8, i8, f32)] = &[(0, 0, 5.0), (-1, 0, 4.0), (1, 0, 4.0), (-2, 0, -1.0), (2, 0, -1.0), (-1, -1, -1.0), (1, -1, -1.0), (-1, 1, -1.0), (1, 1, -1.0), (0, -2, 0.5), (0, 2, 0.5)];
     const CH_V: &[(i8, i8, f32)] = &[(0, 0, 5.0), (0, -1, 4.0), (0, 1, 4.0), (0, -2, -1.0), (0, 2, -1.0), (-1, -1, -1.0), (1, -1, -1.0), (-1, 1, -1.0), (1, 1, -1.0), (-2, 0, 0.5), (2, 0, 0.5)];
     // The other chroma at a red or blue site: from the four diagonals.
@@ -99,7 +99,7 @@ pub fn mhc_grbg(mosaic: &[u16], width: usize, height: usize) -> Rgb {
 mod tests {
     use super::*;
 
-    /// A GRBG mosaic of a scene whose colours are given by `rgb(x, y)`.
+    /// A GRBG mosaic of a scene whose colors are given by `rgb(x, y)`.
     fn mosaic(w: usize, h: usize, rgb: impl Fn(usize, usize) -> [f32; 3]) -> Vec<u16> {
         let mut m = vec![0u16; w * h];
         for y in 0..h {
@@ -116,7 +116,7 @@ mod tests {
     }
 
     #[test]
-    fn a_uniform_colour_comes_back_everywhere_with_red_and_blue_not_swapped() {
+    fn a_uniform_color_comes_back_everywhere_with_red_and_blue_not_swapped() {
         let m = mosaic(8, 6, |_, _| [1000.0, 2000.0, 300.0]);
         let r = bilinear_grbg(&m, 8, 6);
         assert!(r.planes[0].iter().all(|&v| v == 1000.0), "red plane");
@@ -150,7 +150,7 @@ mod tests {
     }
 
     #[test]
-    fn mhc_returns_a_uniform_colour_and_a_ramp_in_the_interior() {
+    fn mhc_returns_a_uniform_color_and_a_ramp_in_the_interior() {
         let m = mosaic(12, 10, |_, _| [1000.0, 2000.0, 300.0]);
         let r = mhc_grbg(&m, 12, 10);
         assert!(r.planes[0].iter().all(|&v| (v - 1000.0).abs() < 1e-3), "red plane");
@@ -170,7 +170,7 @@ mod tests {
 
     #[test]
     fn mhc_keeps_a_point_sharper_than_bilinear() {
-        // A grey point of 1000 on a flat 100 field, at a red site.
+        // A gray point of 1000 on a flat 100 field, at a red site.
         let mut m = vec![100u16; 16 * 16];
         m[8 * 16 + 9] = 1000;
         let peak = |r: &Rgb| (0..3).map(|c| r.planes[c][8 * 16 + 9]).sum::<f32>();

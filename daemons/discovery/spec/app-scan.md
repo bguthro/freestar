@@ -199,7 +199,7 @@ R20. The builder reads hardware, AP, lock and client-count state. It does not qu
 version or the Kalay UID. READ.
 
 R20a. Answering a scan has no persistent side effect. The builder reads device identity, AP
-state, lock settings and licence files, and starts read-only helper processes (a boot-environment
+state, lock settings and license files, and starts read-only helper processes (a boot-environment
 read on every request, and an interface query once per process). It writes no setting and changes
 no device state; its only other effects are log lines and a thread-local error code. READ.
 
@@ -257,7 +257,7 @@ switch an already selected `REMOTE` session to `LAN`, and answering a scan does 
 `REMOTE` session. A `REMOTE` session keeps loopback targets even when the Kalay SDK picks a LAN
 path underneath ([kalay-search.md: Optional LAN-direct socket bypass](kalay-search.md#optional-lan-direct-socket-bypass)). READ.
 
-R29. `REMOTE` requires the cloud preparation step (device UID, SDK licence and tunnel
+R29. `REMOTE` requires the cloud preparation step (device UID, SDK license and tunnel
 credentials; see [cloud authorization](../../auth/cloud-auth.md)). `LAN` does not use it. A
 working LAN path does not remove that prerequisite from a `REMOTE` connect. READ.
 

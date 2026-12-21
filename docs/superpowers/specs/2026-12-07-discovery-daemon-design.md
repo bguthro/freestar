@@ -68,7 +68,7 @@ the port can be taken without touching the imager.
 3. **Static record**: a fixed JSON written at install. Simple, but `tcp_client_num`
    and `sn` drift from reality; rejected.
 
-## 5. Behaviour (spec rules, all READ)
+## 5. Behavior (spec rules, all READ)
 
 - R1: a datagram with no CR or LF gets no reply.
 - R15: lines of 4 bytes or fewer are ignored; several lines in one datagram are
@@ -133,8 +133,8 @@ and is not special-cased by model. The initial table is the five rows below.
 using the board strings found by running `strings` on ZWO's imager binary (as
 recorded in the `seestar_alp` emulator README) for the models table. That is a
 documented, deliberate exception to this design's otherwise spec-only rule, and
-it covers only the board-string tokens used to recognise a model, not any
-behaviour. Tokens used: `ZWO SeeStar Board` (S50), `...S50P Board`, `...S30 Board`,
+it covers only the board-string tokens used to recognize a model, not any
+behavior. Tokens used: `ZWO SeeStar Board` (S50), `...S50P Board`, `...S30 Board`,
 `...S30P Board`. Matching rule: test the more
 specific tokens first (`S50P`, `S30P`, `S30`), then the S50 row, which matches
 the exact default board string. Each token is matched with its `Board` suffix so
@@ -202,9 +202,9 @@ Checked on the unit 2026-12-07 (stock boot, read-only; values never recorded).
   `.1` (the unit acting as access point) the app reads it, and "a missing value can
   crash the thread". So it is always sent. The real check (`pi_is_verified`) runs
   ZWO's signature utilities; reproducing it is out of scope. This daemon reports
-  `true` when the licence file is present, parses, and carries the same `sn`, which
+  `true` when the license file is present, parses, and carries the same `sn`, which
   is how a normally activated unit looks, and `false` otherwise (the app then shows
-  its "not activated" prompt, which is the honest outcome for a unit with no licence).
+  its "not activated" prompt, which is the honest outcome for a unit with no license).
   It is a presence check, not cryptographic validation, and the doc says so.
 
 **Lock enabled, no stored password.** If the stock imager lets the lock be enabled
@@ -223,7 +223,7 @@ Items for the owner to confirm:
    that the imager has a built-in six-digit default password and where it sits;
    and the hash of the reference reply, which I matched to that default by
    brute force to learn it is a default, not something you set. Only the first
-   is needed to build; the others explain a stock behaviour this daemon
+   is needed to build; the others explain a stock behavior this daemon
    deliberately does not copy. Please confirm all three, or tell me to drop any.
 2. The `is_verified` presence check above, rather than anything stronger.
 

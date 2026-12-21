@@ -43,7 +43,7 @@ properties:
       or exponent tokens (such as 2.0), Booleans, strings, null, arrays and objects keep the default.
       Each axis value is divided by this duration in double precision, then narrowed to single precision,
       and the same integer is passed to the timed move. Zero and negative integers are kept without validation.
-      Duration additions and the millisecond multiplication use 32-bit arithmetic. Device behaviour for
+      Duration additions and the millisecond multiplication use 32-bit arithmetic. Device behavior for
       zero, negative or overflowed durations is unresolved.
     x-default: '1'
     x-confidence: READ
@@ -58,7 +58,7 @@ properties:
       family after a successful rate command; false selects the normal timed-move path (:MT in the checked
       AM5 implementation). The flag does not change the rate calculation or the duration. The stop-wait
       budget is duration plus 6 seconds for true and plus 2 seconds for false; a wait timeout still gives
-      result 0. Physical backlash-compensation behaviour is unresolved.
+      result 0. Physical backlash-compensation behavior is unresolved.
     x-default: 'false'
     x-confidence: READ
     x-basis: static analysis of firmware 9.31, handler 0x7f850 (64-bit build); firmware 9.75, handler

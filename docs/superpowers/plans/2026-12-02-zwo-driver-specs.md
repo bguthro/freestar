@@ -2,17 +2,17 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Clean-room behavioural specs for the S50 kernel drivers that have no
+**Goal:** Clean-room behavioral specs for the S50 kernel drivers that have no
 public source: `eaf` (focuser), `pwm_gpio`, `pwrled_gpio`, `zwo-beeper`, and
 ZWO's changes to `imx462`. Open GPL-2.0 drivers can then be written from the
 specs alone. Also settle whether ZWO modified `video_rkcif`.
 
-**Architecture:** The spec authors analyse the shipped modules: they are
+**Architecture:** The spec authors analyze the shipped modules: they are
 unstripped with DWARF, decompiled with Ghidra 12.1.4 (the
 `~/dev/seestar-api-research` tooling) or REA. They cross-check what the modules
 do against observation on the unit and against how the stock daemons use them.
-Decompiler output stays outside this repo. The specs (behaviour, interfaces,
-timing, labelled evidence) live privately in `docs/specs/drivers/` in
+Decompiler output stays outside this repo. The specs (behavior, interfaces,
+timing, labeled evidence) live privately in `docs/specs/drivers/` in
 freestar. Implementers later work only from those specs, public datasheets
 and public GPL source (design D4).
 
@@ -29,7 +29,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
 ## Global Constraints
 
 - **Clean-room boundary (D4):**
-  - Specs describe behaviour and interfaces in prose, tables and timing
+  - Specs describe behavior and interfaces in prose, tables and timing
     diagrams.
   - No decompiled or disassembled code and no pseudocode transliterations in
     `docs/specs/drivers/`. Short identifiers are allowed as facts: device-node
@@ -67,7 +67,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
 
 - **A spec that a reviewer could turn back into the original source** by
   following it line by line, because it mirrors control flow: rewrite it as
-  observable behaviour and timing.
+  observable behavior and timing.
 - **Unknown or unstated ioctl argument layouts:** every ioctl needs its number,
   direction, argument size and field meaning, or an explicit "unresolved".
 - **Interface drift between the factory and the package builds** (`pwm_gpio`):
@@ -92,7 +92,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
   - Device-tree binding (compatible strings, properties read, defaults)
   - Userspace interface (device nodes, file operations, ioctls table, sysfs and
     parameters)
-  - Behaviour (state machines, timers, timing, limits)
+  - Behavior (state machines, timers, timing, limits)
   - Errors and log messages
   - Consumers (stock daemon usage)
   - Model variants
@@ -156,7 +156,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
 
 **Files:** Create `docs/specs/drivers/eaf.md` from the template.
 
-- [ ] **Step 1: Analyse** S50 `eaf.ko` (v3.5.0, sha `7039f119…dd9f`) with Task 2's output. Cover:
+- [ ] **Step 1: Analyze** S50 `eaf.ko` (v3.5.0, sha `7039f119…dd9f`) with Task 2's output. Cover:
   - the misc device name and fops;
   - every ioctl: number, argument struct from DWARF, semantics;
   - GPIO/PWM mode switching;
@@ -177,7 +177,7 @@ D4 (clean-room boundary), A2 (device-internal drivers), A6 (all models).
 
 **Files:** Create `docs/specs/drivers/pwm_gpio.md`.
 
-- [ ] **Step 1: Analyse** both builds (factory `88ff9a77…`, package `76db4e23…`). Cover:
+- [ ] **Step 1: Analyze** both builds (factory `88ff9a77…`, package `76db4e23…`). Cover:
   - the interface, the channels (which GPIOs drive what: heater, fan, dew,
     other; via the DT and the consumers), and duty/period ranges;
   - an interface-difference table.
@@ -208,7 +208,7 @@ Depends on the boot-probe plan's Task 2 (build container and v2.2.5e tree).
   - gain/exposure handling;
   - HDR, binning and black-level settings;
   - new ioctls, `RKMODULE_*` handling, power sequencing.
-- [ ] **Step 3: Write the delta spec.** Each difference is stated against the public driver: "public: X; ZWO: Y", labelled READ, with consumer use from `zwoair_imager` and `librkaiq` where visible. Register values may be listed as data (sensor programming facts, cross-checked with the IMX462 datasheet where public: DOC).
+- [ ] **Step 3: Write the delta spec.** Each difference is stated against the public driver: "public: X; ZWO: Y", labeled READ, with consumer use from `zwoair_imager` and `librkaiq` where visible. Register values may be listed as data (sensor programming facts, cross-checked with the IMX462 datasheet where public: DOC).
 - [ ] **Step 4: Review check; commit** `docs(drivers): ZWO imx462 changes vs public 00.01.00`.
 
 ### Task 8: `video_rkcif` — modified or not?

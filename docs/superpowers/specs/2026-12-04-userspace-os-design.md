@@ -260,9 +260,9 @@ p1, p2, p4  untouched
 - **Kernel modules:**
   - **Built from source:** our kernel, the open drivers from
     `drivers/zwo/`, and `bcmdhd` built from public GPL source (§3). Matching
-    stock's Wi-Fi behaviour, station and AP, is a validation item.
+    stock's Wi-Fi behavior, station and AP, is a validation item.
   - **Wi-Fi/BT firmware:** packaged like linux-firmware. The repo holds only
-    a manifest (URL, licence, sha256 of each file). The image build fetches
+    a manifest (URL, license, sha256 of each file). The image build fetches
     the pinned files from public sources. First check that they match the
     unit's files; if they don't, test the public ones.
   - **`galcore`:** no public copy exists, so it's taken from the tester's
@@ -493,7 +493,7 @@ in the spirit of the boot tests' `arm.sh`:
 
 | mode | what happens |
 |---|---|
-| **1 `daemons` (default)** | The ZWO package runs **inside the stock world**. Its `dpkg` of the `asiair` deb and its kernel-module copies land in the stock world's writable layer (§6.4). Its `updateEngine` and anything else that would write a partition fail, because the stock world has no block devices. Afterwards, the gate puts itself and the shim back (the `asiair` deb owns `run_update_pack.sh`), the stock world restarts, and our kernel and drivers stay. Risk to note per release: a newer imager may expect driver behaviour our open drivers don't have. Validate per release (§9). |
+| **1 `daemons` (default)** | The ZWO package runs **inside the stock world**. Its `dpkg` of the `asiair` deb and its kernel-module copies land in the stock world's writable layer (§6.4). Its `updateEngine` and anything else that would write a partition fail, because the stock world has no block devices. Afterwards, the gate puts itself and the shim back (the `asiair` deb owns `run_update_pack.sh`), the stock world restarts, and our kernel and drivers stay. Risk to note per release: a newer imager may expect driver behavior our open drivers don't have. Validate per release (§9). |
 | **2 `stock`** | **Back to pristine stock.** The initramfs restores stock p3 and p6 from `p8:/freestar/stock-backup/` (verified first; if missing or bad, the tool says to use the PC backup instead). That copy was taken after the bootstrap ran, so the bootstrap's changes are then undone from its own backups (`first-install/`). The ZWO package is **not** installed automatically: the owner uploads it to the now-stock scope, as on any stock unit. **We never write U-Boot (p1).** A v3.3.1+ ZWO package will flash p1 itself once the scope is stock again. That's the owner's choice, and the tool says so before acting. |
 
 **Required outcome of mode 2:** the stock root matches the PC backup's p6
@@ -529,7 +529,7 @@ byte for byte, or the tool reports which files differ.
   trimmed), and the writable layers. It should fit. The image build and
   the installer check it.
 - **`bcmdhd` from source** versus the unit's 101.10.361.29 binary: Wi-Fi
-  station + AP behaviour and stability must match.
+  station + AP behavior and stability must match.
 - **First-install time:** building the stock-world squashfs and the
   compressed backup on the RV1126 may take a long time, with no progress
   shown except the LED (`pwrled_gpio` can flash it).

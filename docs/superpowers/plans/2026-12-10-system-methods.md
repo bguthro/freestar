@@ -149,7 +149,7 @@
   - `Broadcaster::send` reaches every open connection;
   - the blackbox `serves_lines_on_loopback_only` test.
 - [ ] **Step 2: Run** `cargo test`. Expected: fail.
-- [ ] **Step 3: Implement**, modelled on `daemons/guider` (server loop, protocol helpers, config, `warn_once`, sdnotify READY after the bind and after the seed).
+- [ ] **Step 3: Implement**, modeled on `daemons/guider` (server loop, protocol helpers, config, `warn_once`, sdnotify READY after the bind and after the seed).
 - [ ] **Step 4: Run** `cargo test`, `cargo clippy --all-targets -- -D warnings`. Expected: pass.
 - [ ] **Step 5: Commit** `feat(system): daemon core, classification dispatch, state and seed`.
 

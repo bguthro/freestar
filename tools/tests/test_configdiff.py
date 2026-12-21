@@ -34,7 +34,7 @@ def test_system_map_parsing():
     assert {"stext", "new_feature", "jiffies"} <= parse_system_map(SYSTEM_MAP)
 
 
-def test_builtin_parsing_normalises_paths():
+def test_builtin_parsing_normalizes_paths():
     text = "kernel/fs/exfat/exfat.ko\nkernel/drivers/media/i2c/imx462.ko\n\n"
     assert parse_builtin(text) == {"fs/exfat/exfat", "drivers/media/i2c/imx462"}
 

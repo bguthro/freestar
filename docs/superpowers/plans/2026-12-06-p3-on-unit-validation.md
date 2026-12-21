@@ -11,7 +11,7 @@ unconfirmed boots, (3) stock-once for a confirmed release that keeps failing,
 rolls itself back" on evidence.
 
 **Spec:** `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§5 boot
-counter, §7 updates); behaviour as coded in `os/initramfs/init`,
+counter, §7 updates); behavior as coded in `os/initramfs/init`,
 `os/overlay/usr/lib/freestar/confirm-timeout.sh`, `os/update/freestar_update/`.
 
 ## Constraints (all standing rules apply)

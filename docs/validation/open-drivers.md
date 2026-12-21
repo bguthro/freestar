@@ -32,7 +32,7 @@ with `imx462`. See
 [`video_rkcif`](#video_rkcif-boot-time-test-2026-12-04).
 
 `ak09915` (the compass magnetometer, `ak09915.ko`) has no public source;
-it was written from a full behavioural spec. It is built and host-tested
+it was written from a full behavioral spec. It is built and host-tested
 only: **not run on the unit**. See
 [`ak09915`](#ak09915-built-not-run-on-the-unit).
 
@@ -97,7 +97,7 @@ Each implementer worked from:
 - the specs in `docs/specs/drivers/` listed above;
 - public kernel source: the public 4.19.111 tree this project builds
   (Firefly `rv1126_rv1109/linux_release_v2.2.5e`). It was used for kernel API
-  behaviour, for example that `pinctrl_gpio_direction` takes a mutex, and to
+  behavior, for example that `pinctrl_gpio_direction` takes a mutex, and to
   keep to APIs present in both 4.19 and 6.1 (gpiod descriptors, hrtimer,
   miscdevice, `devm_*`);
 - **black-box results of the stock modules running on the unit**, which the
@@ -150,7 +150,7 @@ NULL subdev and `-ENOIOCTLCMD` for a missing op) and `scripts/Makefile.lib`
 session did not connect to the unit.
 
 **`ak09915`** (2026-12-04) was written by one implementer session from
-`ak09915.md` as of `e33e2ea` (a full behavioural spec: there is no public
+`ak09915.md` as of `e33e2ea` (a full behavioral spec: there is no public
 source to apply a delta to), the plan
 `docs/superpowers/plans/2026-12-04-open-ak09915.md`, this repository's other
 open drivers (structure only) and the public 4.19 tree:
@@ -280,8 +280,8 @@ imager and the node's holders stopped for each conformance run):
 - **Ours conformance:** 8/8 PASS, including `rmmod_during_breathe`. At probe,
   lines 85 and 86 were high and 87 low, as the spec says (Ruling 5).
 - **A/B** (`led_cycle.py`, owner watching): the line states for every command
-  were identical to stock's, and the owner judged the colours and patterns
-  "Same as stock". Only ours was run that session; the stock colours came from
+  were identical to stock's, and the owner judged the colors and patterns
+  "Same as stock". Only ours was run that session; the stock colors came from
   the baseline recorded the same day (Ruling 6).
 - Stock was then restored (`432c7108f678`, style `2`).
 
@@ -293,7 +293,7 @@ imager and the node's holders stopped for each conformance run):
 - **Stock conformance** (`--gating unconfirmed`, first direction 0, focuser at
   1563): 12 PASS, 1 FAIL, 1 SKIP (`rmmod_during_train`, Ruling 10).
   - The FAIL was `count_and_remaining`: STOP after a train that had ended by
-    itself returned 20, not 0. That is the stock behaviour, so the test was
+    itself returned 20, not 0. That is the stock behavior, so the test was
     changed to expect the configured count (Ruling 9, `4208978`).
   - In that first run, `ramp_500us_duration`: **359.0 / 359.9 ms** (two legs
     of 400 pulses at 0.5 ms).
@@ -686,7 +686,7 @@ Made during execution, in order.
    asserted level), not the plan's `GPIOD_OUT_LOW`. *Why:* the spec says stock
    drives each line to its asserted level (85/86 raw high, 87 raw low).
    `GPIOD_OUT_LOW` would have lit blue at load.
-6. The `pwrled_gpio` A/B ran ours only. The stock colours had been observed
+6. The `pwrled_gpio` A/B ran ours only. The stock colors had been observed
    and recorded the same day.
 7. The plan put the conformance outputs in the module commit's body. They are
    recorded in the ledger and in this document instead, because the module
@@ -734,11 +734,11 @@ Unnumbered decisions:
 
 ## Differences from stock
 
-Behaviour left different on purpose, or chosen where the spec is silent.
+Behavior left different on purpose, or chosen where the spec is silent.
 
 ### `pwrled_gpio`
 
-- **`read()` returns the text length** (stock returns 0). Ruling 4. It honours
+- **`read()` returns the text length** (stock returns 0). Ruling 4. It honors
   the file position, so a second `read()` on the same fd returns 0 and `cat`
   ends.
 - **The lines come from the DT by index** (0/1/2 = groups A/B/C), not the
@@ -768,7 +768,7 @@ Behaviour left different on purpose, or chosen where the spec is silent.
 - **Re-arm uses `hrtimer_forward_now`**, not a re-arm from the previous expiry
   (spec item 7). While on time the two are the same. After a late expiry, ours
   skips the missed periods instead of replaying them in a burst, which is
-  gentler on the motor. Stock's behaviour when overrun is not specified.
+  gentler on the motor. Stock's behavior when overrun is not specified.
 - **Probe fails** if any DT GPIO can't be requested. Stock logs and skips the
   line. On the S50 all 13 resolve.
 - **The misc device is registered last** in probe, and bind/unbind through
@@ -776,7 +776,7 @@ Behaviour left different on purpose, or chosen where the spec is silent.
 - **STOP's return is clamped to `INT_MAX`**, for an unlimited (0xFFFFFFFF)
   train.
 - **Remove makes every line an input**: each channel's train is stopped (timer
-  cancelled first) and its line released to input, static outputs included.
+  canceled first) and its line released to input, static outputs included.
   Ours `pwm_gpio` remove differs: it leaves static outputs as they are. Stock's
   removal is not specified.
 - **SET_MODE when the GPIO direction change fails** returns that error and
@@ -800,7 +800,7 @@ Behaviour left different on purpose, or chosen where the spec is silent.
 - **The GET_PWM default (1,000,000,000, 0) is applied to every channel.** It
   was observed on channel 5 only.
 - **SET_LEVEL stores `!!level`**, so GET_LEVEL in mode 1 returns 0 or 1. The
-  factory build returns the last value written; the package build normalises
+  factory build returns the last value written; the package build normalizes
   it, as ours does.
 - **SET_MODE to the current mode does nothing.** So SET_MODE 1 on a channel
   already in mode 1 doesn't drive it low again. Stock behaves the same: the line
@@ -926,7 +926,7 @@ under the boot-time test above have run on the unit):
    the control replay (mode table, crop table, HCG, start). The tables then
    overwrite part of the writes (`0x3020` = 0x02, VMAX = crop height + 45,
    `0x3007` = 0x40, `0x300a` the table value), as stock.
-10. **HDR×2:** the exposure control keeps public's behaviour (SHS1 from the
+10. **HDR×2:** the exposure control keeps public's behavior (SHS1 from the
     current VTS, clamped at 2 so it can't wrap, no slave mode); a stream in
     HDR always starts in master mode with `master-gpios` 0, whatever slave
     choice linear mode left. A crop sets the current mode's VTS default to
@@ -950,7 +950,7 @@ under the boot-time test above have run on the unit):
     hrtimer callback only queues the work; the work never takes the driver
     mutex, so stop can cancel it. The callback never re-arms with a 0
     period, and a restart stores the new period only after the halt has
-    cancelled the timer. A slave start enables the PWM before it arms the
+    canceled the timer. A slave start enables the PWM before it arms the
     timer, and any failure tears the slave pacing down again (review
     fixes, `b1e81e0`).
 15. **Sensor-offset ioctl name:** `RKMODULE_GET_SENSOR_OFFSET`, in
@@ -1074,17 +1074,17 @@ the spec disagree. None has run on the unit.
 1. **Active scan mask ignored** (spec "Buffered sample"): the 16-byte
    record is always pushed as is, and `available_scan_masks` is not
    declared. The spec suggests packing by the mask or declaring {XYZ}; the
-   plan requires stock's behaviour, and the spec's channel list says there
+   plan requires stock's behavior, and the spec's channel list says there
    is no `available_scan_masks`, so the plan wins. *Cost if wrong:* a
    consumer enabling only some axes gets wrong data in the lower slots, as
    with stock; the imager always enables all three.
 2. **Byte order (open question 2):** the six axis bytes are pushed as read
-   from `0x11`–`0x16`, labelled `le`, and `read_raw` decodes the SMBus word
+   from `0x11`–`0x16`, labeled `le`, and `read_raw` decodes the SMBus word
    little-endian, both as the spec. Nothing is "fixed". *Cost if wrong:*
    none relative to stock; whichever side is wrong stays wrong in the same
    way, and the imager's calibration keeps matching.
 3. **`MODULE_AUTHOR("freestar")`**, not the stock author string the
-   plan lists. The description (`AK09915 Compass driver`), licence and
+   plan lists. The description (`AK09915 Compass driver`), license and
    aliases are stock's. *Why:* this is new code; naming a person who did
    not write it would misattribute it, and the other open drivers use
    `freestar`. *Cost if wrong:* one `modinfo` field differs; nothing

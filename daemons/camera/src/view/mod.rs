@@ -3,7 +3,7 @@
 //! `wire` is the byte framing, `state` the view's state and its JSON, `hub` the fan-out of frames to the streaming clients,
 //! `server` the 4800 socket, and `control` the three view methods behind a Unix socket the front will call at the switch-over.
 
-pub mod colour;
+pub mod color;
 pub mod control;
 pub mod encode;
 pub mod expose;

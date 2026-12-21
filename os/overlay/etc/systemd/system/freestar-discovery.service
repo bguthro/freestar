@@ -2,7 +2,7 @@
 Description=Freestar: the LAN discovery responder on UDP 4720 (replaces the stock imager's scan reply)
 # Starts before the stock world so it holds UDP 4720 first: ZWO's imager then cannot bind it (it
 # carries on without that port; OBSERVED 2026-12-07). It binds 0.0.0.0, so it needs no interface up.
-# It reads the licence and settings under /home/pi, so wait for that mount.
+# It reads the license and settings under /home/pi, so wait for that mount.
 Before=freestar-stock-world.service
 After=home-pi.mount local-fs.target
 

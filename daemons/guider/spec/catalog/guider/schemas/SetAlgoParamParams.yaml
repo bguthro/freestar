@@ -15,7 +15,7 @@ properties:
   axis:
     type: string
     description: Guide axis. ra and x address the X algorithm; dec and y address the Y algorithm. A non-string
-      gives 105; behaviour for other strings is not established.
+      gives 105; behavior for other strings is not established.
     x-confidence: READ
     x-basis: static analysis of firmware 9.31, guider handler @0x7ebd0 (64-bit build)
   name:

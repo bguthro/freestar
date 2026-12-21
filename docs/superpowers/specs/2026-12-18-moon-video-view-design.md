@@ -10,7 +10,7 @@ Our first cut ran the star view's raw 4800 frames at `SOLAR_START`; measured on 
 
 The Moon view is the scenery view with different words:
 
-- `viewd` opens `solar_sys` like `scenery`: shared-memory stream, `set_period`, the colour develop and the hardware encoder, the RTSP server, photo and recording.
+- `viewd` opens `solar_sys` like `scenery`: shared-memory stream, `set_period`, the color develop and the hardware encoder, the RTSP server, photo and recording.
 - `state.rs` reports `mode solar_sys` in the start, the cancel and the state; `stage RTSP`; `target_type`, `planet_correction` false and `scan_planet_tip` true. The first event is `View working solar_sys` (with `exp_ms` and `port` 4700), the second `RTSP working`.
 - Exposure: held at `SOLAR_START` (3 ms, lowest gain) and not auto-exposed unless the app sets manual; auto exposure on a bright disc would be driven by the black sky around it. (Stock's own `manual_exp` is false; how stock holds the exposure on a disc is not known, so this is ours.)
 - Moon exposure ladder measured (71 percent Moon, 27 degrees, our view, lowest gain, partial disc in frame): 10 ms clips 6 percent of the frame; 5 ms clips 0.9 percent (lit mean 34.5k); 2 ms max 51k (lit mean 13.5k); 1 ms max 15k; 0.5 ms dark. 3 ms start.

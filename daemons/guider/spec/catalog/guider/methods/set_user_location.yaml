@@ -18,7 +18,7 @@ description: 'Registered in both guider dispatcher tables; the name is not in th
   Precision, units and the value of force were not established by the observation. lon and lat are decimal
   degrees, longitude positive east (INFERRED, strong: the stored value feeds an east-positive astronomy
   routine and is negated for the mount''s west-positive site command). The 32-bit build handler was not
-  analysed; only its registration is READ.'
+  analyzed; only its registration is READ.'
 grade: MUTATOR / established (64-bit build; 32-bit build registration only); stored-site change also OBSERVED
   2026-10-12
 side_effect_tier: C
@@ -78,7 +78,7 @@ errors:
   label: method not found
 errors_note: The 104 label is the shared table text, although the parse is numeric. A failed mount location
   update forwards the code recorded by the native mount layer; those codes are not exhausted by this table.
-  Failure and validation behaviour was not exercised on a device.
+  Failure and validation behavior was not exercised on a device.
 examples:
 - name: positional
   summary: Positional form (values invented); the app sends the equivalent object form with lon, lat and force

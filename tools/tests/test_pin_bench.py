@@ -1,4 +1,4 @@
-"""pin_bench.py: parse freestar-solve output and summarise solve times. The harness itself runs on the unit."""
+"""pin_bench.py: parse freestar-solve output and summarize solve times. The harness itself runs on the unit."""
 import importlib.util
 import pathlib
 

@@ -32,8 +32,8 @@ The owner asked to proceed from the roadmap without a design discussion. These a
 3. **Deliverable: a library crate plus a command-line tool, not a daemon.** `daemons/solver` (crate `freestar-solver`):
    a library and a `freestar-solve` binary installed in the image. With no camera and no 4700 methods in this stage, a
    daemon would have no caller. The 4700 solving methods (29 in `imager-request-surface.md`) are wired in stage 4.
-4. **Annotation is in, small.** After a solve, list the catalogue objects inside the field with their pixel positions.
-   The catalogue is OpenNGC (CC BY-SA 4.0), shipped as a data file with its attribution. Drawing on images, comets and
+4. **Annotation is in, small.** After a solve, list the catalog objects inside the field with their pixel positions.
+   The catalog is OpenNGC (CC BY-SA 4.0), shipped as a data file with its attribution. Drawing on images, comets and
    planets are out.
 5. **The proof uses the 611 saved frames** on the unit's album partition (single 10 s frames, 1080 × 1920 portrait,
    Bayer GRBG, IR-cut filter, BITPIX 16). These are single live frames, so this also covers most of night test 2
@@ -83,7 +83,7 @@ cases the app needs, ASTAP is evaluated next (`docs/research/deferred.md`).
 - **Leaking the owner's site.** The frames' headers carry `SITELAT` and `SITELONG`. No frame, header dump or value from
   those keys goes into the repo, a log, a test fixture or a report. Test fixtures are synthetic, or real frames with
   those keys removed and kept out of git.
-- **Committing catalogue data without attribution**, or any ZWO binary, catalogue or capture.
+- **Committing catalog data without attribution**, or any ZWO binary, catalog or capture.
 - **Disturbing the stock world.** The tool reads frames; it never writes to the album, and it runs under a Freestar boot
   only.
 
@@ -109,10 +109,10 @@ cases the app needs, ASTAP is evaluated next (`docs/research/deferred.md`).
 
 ## Constraints carried over
 
-- Clean room: names only from ZWO binaries; no ZWO code, catalogue or capture in the repo.
+- Clean room: names only from ZWO binaries; no ZWO code, catalog or capture in the repo.
 - Rust stable, pinned; dependencies vendored; `cargo test --locked` and clippy clean. olive-solve is
   pinned by commit; the `generator` crate pinned to 0.8.5.
-- Licences: olive-solve Apache-2.0; Gaia DR3 CC BY-SA 3.0 IGO and OpenNGC CC BY-SA 4.0, each with
+- Licenses: olive-solve Apache-2.0; Gaia DR3 CC BY-SA 3.0 IGO and OpenNGC CC BY-SA 4.0, each with
   attribution in the image and the repo.
 - Releases are packaged with `out/p3i/zImage`; the owner approves each install.
 

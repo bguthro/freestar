@@ -12,7 +12,7 @@ Status: draft. Labels: **READ**, **OBSERVED** (date), **INFERRED**, **DOC**,
 
 | build | file | sha256 | `.modinfo` |
 |---|---|---|---|
-| S50, packages v3.3.1–v3.5.0 | `iscope/others/S50/zwo-beeper.ko` | `51a018e28553…` | licence GPL, description "ZWO PWM beeper driver", alias `platform:zwo-beeper`, vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8` |
+| S50, packages v3.3.1–v3.5.0 | `iscope/others/S50/zwo-beeper.ko` | `51a018e28553…` | license GPL, description "ZWO PWM beeper driver", alias `platform:zwo-beeper`, vermagic `4.19.111 SMP preempt mod_unload ARMv7 p2v8` |
 | common (installed on the S30, and on `S30P` units while that folder existed), v2.6.1–v3.5.0 | `iscope/others/zwo-beeper.ko` | `46d602859d34…` | the same |
 
 The two builds decompile to identical code and differ only in build host
@@ -107,7 +107,7 @@ Magic `'a'` (0x61). Each argument is a `u32` (READ):
 | 8 | `0x80046108` | GET_INTERVALS | |
 | 9 | `0x40046109` | SET_DUTY | percent. Not validated; above 100 the PWM's existing duty is used (READ) |
 | 10 | `0x8004610A` | GET_DUTY | |
-| 11 | `0x4004610B` | SET_STATUS | 1 = start, 0 = stop (see [Behaviour](#behaviour)) |
+| 11 | `0x4004610B` | SET_STATUS | 1 = start, 0 = stop (see [Behavior](#behavior)) |
 | 12 | `0x8004610C` | GET_STATUS | 0 Unused, 1 Ringing, 2 Awaiting (in an interval) |
 
 - Any other command gives `-EINVAL` ("%d is not zwo beeper cmd!").
@@ -127,7 +127,7 @@ There are attributes on the platform device, `freq`, `duration`, `counts`,
 - writing `start` or `stop` to `status` starts or stops a ring. Any other text
   gives `-EINVAL`; `start` while busy gives `-EBUSY`.
 
-## Behaviour
+## Behavior
 
 Evidence for this section: READ, `zwo_beeper_probe` (defaults), `zwo_beeper_work`, `set_status`, `stop_ringing`, `zwo_beeper_remove`.
 
@@ -156,7 +156,7 @@ Defaults after probe: `freq` 1000 Hz (or `beeper-hz`), `duration` 1000 ms,
 
 Each setter logs "<setter>: got %d" at info level, for example "set_freq: got
 1000" (READ). Errors: "Failed to request PWM device: %d", "failed to apply
-initial PWM state: %d", "Unrecognised option: %s", "%s is some error, please
+initial PWM state: %d", "Unrecognized option: %s", "%s is some error, please
 check!" (impossible status, returns -1). Nothing parses these.
 
 ## Consumers
@@ -190,4 +190,4 @@ Naming: the shipping **S30 Pro and S50 Pro are 64-bit** (`iscope_64`, Linux 6.1 
 - How the `compatible = "zwo-beeper"` node binds without an OF modalias.
 - Whether the buzzer sits on `ff430020` channel 0 on every S50 board, or only
   on revisions with the v3.3.1+ DT.
-- Behaviour when `duration` or `intervals` is 0 (a zero-length wait).
+- Behavior when `duration` or `intervals` is 0 (a zero-length wait).

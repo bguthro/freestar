@@ -2,7 +2,7 @@
 /*
  * pwrled_gpio: command parsing, command decoding and the breathe ramp,
  * kept free of kernel calls so they can be tested on the host.
- * Written from docs/specs/drivers/pwrled_gpio.md ("write" and "Behaviour"),
+ * Written from docs/specs/drivers/pwrled_gpio.md ("write" and "Behavior"),
  * freestar commit 98194cd.
  */
 #ifndef PWRLED_LOGIC_H

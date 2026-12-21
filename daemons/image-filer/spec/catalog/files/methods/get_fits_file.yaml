@@ -3,7 +3,7 @@ name: get_fits_file
 summary: Fetch an image file from the device, optionally compressed.
 description: Served by the imager process (4801). Params select a file by `name` and a `compress` flag.
   `name` is used as given if it contains a known image-folder name, otherwise it is taken relative to
-  the image root; the device does not normalise the path or reject `..` components (READ), so confinement
+  the image root; the device does not normalize the path or reject `..` components (READ), so confinement
   to the image store is not enforced (INFERRED). The reply is the file data, raw or zip-compressed (imgType
   6), or a text error; file-size and file-read failures return a message. The compression path (subprocess,
   temporary file, native effects) is unresolved, as is the compress default on each build.

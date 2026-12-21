@@ -8,7 +8,7 @@
 `zwo_beeper`), written from `docs/specs/drivers/zwo-beeper.md`, built by
 `tools/kernel/build-zwo-drivers.sh` and host-tested.
 
-**Spec:** `docs/specs/drivers/zwo-beeper.md` (the behavioural authority).
+**Spec:** `docs/specs/drivers/zwo-beeper.md` (the behavioral authority).
 Existing patterns: `drivers/zwo/{eaf,pwm_gpio,pwrled_gpio}`, their
 `*_logic.h` headers, `drivers/zwo/tests/`, `drivers/zwo/include/zwo_compat.h`
 and `drivers/zwo/Kbuild`.
@@ -36,7 +36,7 @@ Files:
 - `drivers/zwo/Kbuild` and the build script, so `out/zwo/zwo-beeper.ko` is
   produced.
 
-Behaviour, all from the spec:
+Behavior, all from the spec:
 - **Interfaces:** the ioctl numbers and their validation; the sysfs
   attributes and their texts; the probe defaults (including the `beeper-hz`
   property); `/dev/zwo-beeper`.

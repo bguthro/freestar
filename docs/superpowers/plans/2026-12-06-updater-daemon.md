@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Behaviour comes from `seestar-spec` only; each handler carries a comment citing its rule (`// R5a`).
+- Behavior comes from `seestar-spec` only; each handler carries a comment citing its rule (`// R5a`).
 - Ports 4350 (JSON, device lines end CRLF, requests LF or CRLF) and 4361 (raw bytes). At most 2 connections per port (a third is accepted and closed at once); 15 s without data closes a connection; a receive idle for 10 s ends.
 - Greeting on 4350: `{"Event":"Version","Timestamp":"<s.ns>","name":"ASI AIR updater"}` (R2).
 - Error codes: 100 no usable `method`; 103 unknown method (this includes `trigger_test_crash` and every `ota_*`); 102 bad `file_name` or `file_len` over the cap; 1 "expected param"; 107 params not an object; 524 busy or no 4361 connection; 258 cannot create the file.

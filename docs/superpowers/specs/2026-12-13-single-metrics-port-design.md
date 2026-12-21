@@ -12,7 +12,7 @@ whenever imaging is off. `freestar-system` always runs under a Freestar boot, so
 With `freestar-system --metrics ADDR`, one `GET /metrics` returns the system's own series plus whatever `freestar-stackd` and `freestar-camerad` serve on loopback.
 Prometheus scrapes one target (port 9479); the imaging daemons are given `--metrics 127.0.0.1:9477` and `127.0.0.1:9478` and are not reachable from the LAN.
 
-## Behaviour
+## Behavior
 
 - Each source is fetched with a plain HTTP/1.0 `GET /metrics` on loopback, one after another, with a 500 ms limit each. A source that is down or slow is left out of
   that scrape. It never fails or noticeably delays the response (refused loopback connections return at once).
@@ -24,7 +24,7 @@ Prometheus scrapes one target (port 9479); the imaging daemons are given `--metr
 ## Anti-goals
 
 - No change to the series names, so the dashboard's queries are unchanged (a `daemon` label is added, not required).
-- No port opens unless `--metrics` is given. The imaging daemons' flags and behaviour are unchanged: only the documented address moves to loopback.
+- No port opens unless `--metrics` is given. The imaging daemons' flags and behavior are unchanged: only the documented address moves to loopback.
 - No retry, cache or background thread for the sources: the scrape fetches them when asked.
 
 ## Approaches considered

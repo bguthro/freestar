@@ -9,5 +9,5 @@
 #    name                  sha256                                                            size
 file fw_bcm43456c5_ag.bin  4e0d27ab7486d419f2e2c2ef473dad775df9a046428cf0bd2c46fbd80c5c7da9 606190  # Wi-Fi chip firmware 7.45.96.125
 file nvram_ap6256.txt      5296a5d739f28a2a4467b7bfa25bf6ec1331abfcdf12265f72d72aad5ea2eecd 2874    # the chip's board settings
-file BCM4345C5.hcd         75c05deecd707bdb174b6706e3aa84cffef0f4e29fd47f3200434465f51df2a6 59708   # Bluetooth; the stock world still reads its own. Public copy, byte-identical (READ 2026-12-06): LineageOS android_hardware_amlogic_kernel-modules_dhd-driver, commit b002bfa0372e842ffd0a0a55e8f17b828ab23907, firmware/bluetooth/bcm4345c5/BCM4345C5.hcd; its licence is unstated
+file BCM4345C5.hcd         75c05deecd707bdb174b6706e3aa84cffef0f4e29fd47f3200434465f51df2a6 59708   # Bluetooth; the stock world still reads its own. Public copy, byte-identical (READ 2026-12-06): LineageOS android_hardware_amlogic_kernel-modules_dhd-driver, commit b002bfa0372e842ffd0a0a55e8f17b828ab23907, firmware/bluetooth/bcm4345c5/BCM4345C5.hcd; its license is unstated
 link nvram.txt nvram_ap6256.txt   # stock's driver asks for nvram.txt

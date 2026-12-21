@@ -325,29 +325,29 @@ impl Shared {
                 self.hub.remember_target(r);
             }
             // a continuous capture has a sequence of its own (wheel, dark or focus) before the frames
-            let initialised = match (job.0, job.1.as_slice(), self.upstream.peer_addr()) {
+            let initialized = match (job.0, job.1.as_slice(), self.upstream.peer_addr()) {
                 (false, [(stack, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_stack") => {
-                    crate::initialise::begin(request, stack, &job.2, stock, &self.hub)
+                    crate::initialize::begin(request, stack, &job.2, stock, &self.hub)
                 }
                 (false, [(view, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_view") => {
-                    self.dispatch.handover().and_then(|c| crate::goto::begin(request, view, &c.stack, GUIDER, &self.hub).or_else(|| crate::initialise::start_view(request, &c.stack, view, stock, &self.hub)))
+                    self.dispatch.handover().and_then(|c| crate::goto::begin(request, view, &c.stack, GUIDER, &self.hub).or_else(|| crate::initialize::start_view(request, &c.stack, view, stock, &self.hub)))
                 }
                 (false, [(_, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("set_view_plan") => {
                     self.dispatch.handover().and_then(|c| crate::plan::begin(request, crate::plan::live_env(&c.view, &c.stack, GUIDER, stock, &self.hub), &self.hub))
                 }
                 (false, [(_, request)], _) if matches!(request.get("method").and_then(|m| m.as_str()), Some("stop_func" | "clear_view_plan")) => crate::plan::stop(request, &self.hub),
                 (false, [(view, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view") => {
-                    self.dispatch.handover().and_then(|c| crate::goto::stop(request, GUIDER, &self.hub).or_else(|| crate::initialise::stop(request, &c.stack, view, &self.hub)))
+                    self.dispatch.handover().and_then(|c| crate::goto::stop(request, GUIDER, &self.hub).or_else(|| crate::initialize::stop(request, &c.stack, view, &self.hub)))
                 }
                 (false, [(_, request)], _) => self.dispatch.handover().and_then(|c| {
                     let method = request.get("method").and_then(|m| m.as_str())?;
-                    crate::initialise::for_scenery(method, &c.view).then(|| {
+                    crate::initialize::for_scenery(method, &c.view).then(|| {
                         crate::backend::answer(job.0, &[(c.view.clone(), request.clone())], &[], self.camera_timeout, &|| self.reason.get().is_some())
                     })
                 }),
                 _ => None,
             };
-            let lines = initialised.unwrap_or_else(|| crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some()));
+            let lines = initialized.unwrap_or_else(|| crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some()));
             if !self.run(lines.into_iter().map(Act::Deliver).collect()) {
                 return;
             }

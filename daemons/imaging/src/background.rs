@@ -2,7 +2,7 @@
 //!
 //! Stock's stacks have a flat background; a stack of a sky with a gradient (light pollution, moonlight, the lens) does
 //! not. The gradient is estimated per channel from block medians, which stars barely move, and subtracted; the channel's
-//! overall median is kept, so the colour balance stays what `balance_background` set.
+//! overall median is kept, so the color balance stays what `balance_background` set.
 
 use crate::debayer::Rgb;
 
@@ -40,7 +40,7 @@ fn block_medians(p: &[f32], w: usize, h: usize) -> (usize, usize, Vec<f32>) {
     (gw, gh, out)
 }
 
-/// Fills NaN blocks from their valid neighbours, repeating until none is left (or none can be).
+/// Fills NaN blocks from their valid neighbors, repeating until none is left (or none can be).
 fn fill(grid: &mut [f32], gw: usize, gh: usize) {
     for _ in 0..gw + gh {
         let snap = grid.to_vec();

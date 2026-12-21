@@ -13,7 +13,7 @@ oneOf:
       - boolean
       - integer
       description: Request a fresh calibration before guiding. Boolean or integer (nonzero is true). The
-        device may honour or suppress the request depending on a persisted allow-recalibrate setting.
+        device may honor or suppress the request depending on a persisted allow-recalibrate setting.
       x-default: false (INFERRED)
       x-confidence: READ
       x-basis: static analysis of firmware 9.31, handler 0x7c810 (64-bit build)

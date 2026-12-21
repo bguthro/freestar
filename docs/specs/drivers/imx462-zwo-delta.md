@@ -26,10 +26,10 @@ does not publish an IMX462 datasheet.
 Both builds have the same `.modinfo` (GPL v2, "Sony imx462 sensor driver", OF
 alias `sony,imx462`) and DT compatible (READ). The ZWO build has 15 functions
 of its own and 15 changed in size; the comparison below is by function,
-register table and behaviour (READ: DWARF, symbols, data tables, Ghidra
+register table and behavior (READ: DWARF, symbols, data tables, Ghidra
 output).
 
-The analysis artefacts are in
+The analysis artifacts are in
 `<firmware>/v3.5.0/drivers_decompiled/iscope/S50/imx462/`: `dwarf.json`,
 `symbols.txt` and `ghidra/imx462.ko/`. The LVDS, test-pattern, `cam_s_off` and
 exposure findings (2026-12-04) were also checked against the module's own
@@ -193,7 +193,7 @@ ZWO adds `set_selection` and extends `get_selection` (READ):
 Evidence: READ, `imx462.ko` `df5ddeb3e415…`, `imx462_set_fmt` (`.text`+0x77c),
 `imx462_get_fmt` (`.text`+0x5dc), `imx462_open`, the enumeration callbacks,
 and the mode words in `.data` (`lvds_supported_modes`); layouts from DWARF.
-Public behaviour DOC (v2.2.5e `imx462_set_fmt`, `imx462_find_best_fit`).
+Public behavior DOC (v2.2.5e `imx462_set_fmt`, `imx462_find_best_fit`).
 
 **Which mode `set_fmt` picks.** ZWO's driver filters by format first, then by
 size:
@@ -264,7 +264,7 @@ written only at the next stream start. It writes no registers itself.
 `enum_mbus_code` returns the current mode's `bus_fmt` at index 0 only;
 `enum_frame_sizes` matches the requested code against `bus_fmt`;
 `enum_frame_interval` reports `bus_fmt`, size, maximum frame rate and HDR mode.
-Subdev open initialises the try format from mode 0 (`bus_fmt`, its current
+Subdev open initializes the try format from mode 0 (`bus_fmt`, its current
 size, field NONE).
 
 **With ZWO's `video_rkcif`** ([video_rkcif-zwo-delta](video_rkcif-zwo-delta.md),
@@ -272,7 +272,7 @@ S_FMT/TRY_FMT): it reads `get_fmt` first (always 1920×1080 here), then sends an
 ACTIVE `set_fmt` with the fourcc in `code`. So the pixel format the app asks
 for selects the sensor mode: `RG12` → linear, `RG10` → HDR×2. Because the
 call is ACTIVE even for `VIDIOC_TRY_FMT`, a TRY on the video node changes the
-sensor's current mode too (INFERRED from the two READ behaviours).
+sensor's current mode too (INFERRED from the two READ behaviors).
 
 ## Streaming
 
@@ -339,7 +339,7 @@ duty 100 ns, and briefly toggled to check it. The unit shows 29,625 ns and
 
 | control | public | ZWO |
 |---|---|---|
-| `V4L2_CID_EXPOSURE` (lines) | range 2 … VTS default − 4; SHS1 = VTS − exposure − 1 | range 2 … **66,666,666**. Behaviour below |
+| `V4L2_CID_EXPOSURE` (lines) | range 2 … VTS default − 4; SHS1 = VTS − exposure − 1 | range 2 … **66,666,666**. Behavior below |
 | `V4L2_CID_ANALOGUE_GAIN` | `0x3014`, range 0 … 0xee (238) | `0x3014`, range **0 … 0xf0 (240)**, step 1, default 0 (OBSERVED 2026-12-04, `v4l2-ctl -l` on the stock module; the open build, with the public 238, differed only here). Not yet confirmed by READ |
 | `V4L2_CID_VBLANK` | VTS = height + vblank (halved in HDR); writes `0x301a`, `0x3019`, `0x3018` | the same VTS, but writes only `0x301a` (bits 17:16) and `0x3018` (bits 7:0); **`0x3019` is not written** (READ, `imx462_set_ctrl`, `.text`+0x1c14–0x1c58). Range after `set_fmt`: VTS default − height … 0x3FFFF − height |
 | `V4L2_CID_TEST_PATTERN` | menu n: `0x308c` = ((n − 1) << 4) \| 1, `0x300a` = 0, `0x300e` = 0; off: clear bit 0, `0x300a` = 0x3c, `0x300e` = 0x01 | the same 16-entry menu; **`0x300e` is never written**, the pattern number is not decremented, and off restores the `cam_s_off` black level. See [Test pattern](#test-pattern) |
@@ -353,7 +353,7 @@ by `s_stream`, but not at a long-exposure restart (READ; see
 ### Test pattern
 
 Evidence: READ, `imx462.ko` `df5ddeb3e415…`, `imx462_set_ctrl` (control
-`0x009f0903`) and the menu built in `imx462_probe`; public behaviour DOC
+`0x009f0903`) and the menu built in `imx462_probe`; public behavior DOC
 (`imx462_enable_test_pattern`, v2.2.5e).
 
 The menu is the public one: 16 entries, "Disabled" then "Bar Type 1" … "Bar
@@ -492,7 +492,7 @@ sampled every 0.25 s. (OBSERVED)
 | idle before | 0 | requested, **not enabled** (29,625 ns, 83 ns, inverse) | absent |
 | +0 s | **1** (slave) | not enabled | absent |
 | +0.3 s | 1 | **enabled**, same period and duty | **armed**, period exactly **4.833000 s** (8 intervals) |
-| view stopped (+40 s) | 1 | not enabled | **cancelled** |
+| view stopped (+40 s) | 1 | not enabled | **canceled** |
 | idle later | 0 | not enabled | absent |
 
 This confirms, on the hardware:
@@ -500,7 +500,7 @@ This confirms, on the hardware:
 - a long preview exposure switches the sensor to **slave mode**
   (`master-gpios` 1) and the SoC then times frames with the hrtimer while the
   PWM supplies XHS, as in [Streaming](#streaming);
-- on stop, the PWM is disabled and the timer cancelled with XVS left high;
+- on stop, the PWM is disabled and the timer canceled with XVS left high;
   `master-gpios` stays 1 until the next exposure change, which fits it being
   set by the exposure control rather than by stop.
 
@@ -527,7 +527,7 @@ its settings. Use debugfs and `/proc/timer_list` instead.
 
 The public `RKMODULE_*` set is kept, with these changes (READ):
 
-| ioctl | number | ZWO behaviour |
+| ioctl | number | ZWO behavior |
 |---|---|---|
 | `RKMODULE_SET_QUICK_STREAM` | `0x400456CA` | **rejected**, `-EINVAL` ("not quick stream.") |
 | ZWO: get sensor offset (`_IOR('V', BASE_VIDIOC_PRIVATE + 20, struct rkmodule_sensor_offset)`) | `0x800856D4` | returns `{left = 0, top = 13}` |
@@ -607,7 +607,7 @@ Consumer: `zwoair_imager` (`img_cam_mipi::SetCamOffset`) runs `sudo sh -c
   in lines with the long-exposure path; `cam_s_off`; selection (crop) through
   `/dev/v4l-subdev*` (READ, strings and decompiled callers).
 - ZWO's `video_rkcif`: the sensor-offset ioctl (READ, its messages).
-- `librkaiq`: the standard `RKMODULE_*` ioctls (as public; not re-analysed).
+- `librkaiq`: the standard `RKMODULE_*` ioctls (as public; not re-analyzed).
 
 ## Model variants
 

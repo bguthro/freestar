@@ -13,7 +13,7 @@ pub const FALLBACK_FIELD_WIDTH_DEG: f64 = 0.71;
 /// The only index format version this build reads.
 pub const INDEX_VERSION: u32 = 1;
 
-/// `tiles.json`: the catalogue tiles and what they were built for.
+/// `tiles.json`: the catalog tiles and what they were built for.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct TileIndex {
     pub version: u32,

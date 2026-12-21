@@ -27,7 +27,7 @@ pub fn i420_len(width: u32, height: u32) -> usize {
     width as usize * height as usize * 3 / 2
 }
 
-/// The rate the hardware encoder's rate control is told to expect. The stream runs at what the colour stage and the exposure allow
+/// The rate the hardware encoder's rate control is told to expect. The stream runs at what the color stage and the exposure allow
 /// (about 9 to 20 a second), not at 30; a rate control told 30 spends a 30th of the bitrate on each picture and starves them.
 pub const HARDWARE_FPS: u32 = 15;
 

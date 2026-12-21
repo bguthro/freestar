@@ -185,7 +185,7 @@ impl Rig {
 
     pub(crate) fn settle(&self) {
         let t = Instant::now();
-        while self.hub.initialising.load(Ordering::SeqCst) {
+        while self.hub.initializing.load(Ordering::SeqCst) {
             assert!(t.elapsed() < Duration::from_secs(20), "the goto never ended");
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -538,7 +538,7 @@ fn go_returns_centered_on_a_clean_solve() {
     let r = rig(World::solving(&[Some(0.0)]), "go-center");
     let (ra, dec) = far();
     assert!(matches!(r.go_blocking(ra, dec, Box::new(|| false)), Outcome::Centered));
-    assert!(!r.hub.goto_running.load(Ordering::SeqCst) && !r.hub.initialising.load(Ordering::SeqCst));
+    assert!(!r.hub.goto_running.load(Ordering::SeqCst) && !r.hub.initializing.load(Ordering::SeqCst));
     assert_eq!(r.end()["state"], "complete");
     // the view is not announced as running again: a plan stacks next
     assert!(!r.lines.0.lock().unwrap().iter().any(|l| l.contains("ContinuousExposure")));
@@ -560,7 +560,7 @@ fn go_ended_from_outside_aborts_the_slew() {
     let (ra, dec) = far();
     let world = r.world.clone();
     let outside: Box<dyn Fn() -> bool + Send> = Box::new(move || world.count("scope_goto") > 0);
-    assert!(matches!(r.go_blocking(ra, dec, outside), Outcome::Cancelled));
+    assert!(matches!(r.go_blocking(ra, dec, outside), Outcome::Canceled));
     assert_eq!(r.world.count("scope_abort_slew"), 1);
 }
 
@@ -722,6 +722,6 @@ fn a_stop_during_a_moon_slew_releases_the_claim() {
     r.until_slewing();
     stop(&json!({"id": 8, "method": "iscope_stop_view", "params": {"stage": "AutoGoto"}}), r.mount, &r.hub).expect("answered here");
     r.settle();
-    assert!(!r.hub.goto_running.load(Ordering::SeqCst) && !r.hub.initialising.load(Ordering::SeqCst));
+    assert!(!r.hub.goto_running.load(Ordering::SeqCst) && !r.hub.initializing.load(Ordering::SeqCst));
     assert_eq!(r.end()["state"], "cancel");
 }

@@ -28,7 +28,7 @@ fn curve() -> &'static [u8; 1024] {
     })
 }
 
-/// The colour saturation, fitted on the unit to stock's picture of the same scene.
+/// The color saturation, fitted on the unit to stock's picture of the same scene.
 const SATURATION: f32 = 1.4;
 
 /// How much brightness is spread about the picture's mean, fitted by eye on the unit to stock's more contrasty picture (stock's
@@ -55,8 +55,8 @@ fn stretch_table(mean: u8) -> [u8; 256] {
     std::array::from_fn(|y| (f32::from(mean) + (y as f32 - f32::from(mean)) * CONTRAST).round().clamp(0.0, 255.0) as u8)
 }
 
-/// The level to subtract from each colour: the black pedestal plus the veil of scattered light, taken as most of what the
-/// darkest half percent of that colour holds. Never more than 0.6 of the colour's mean, so a plain surface stays a picture.
+/// The level to subtract from each color: the black pedestal plus the veil of scattered light, taken as most of what the
+/// darkest half percent of that color holds. Never more than 0.6 of the color's mean, so a plain surface stays a picture.
 pub fn haze(frame: &RawFrame, black: u16) -> [u16; 3] {
     let (width, height) = (frame.width as usize, frame.height as usize);
     // one mosaic cell in every 8x8 of them
@@ -91,12 +91,12 @@ fn luma_of(v: [u16; 4], w: &[u32; 4], floor: &[u32; 4], curve: &[u8; 1024]) -> u
 
 /// The side of the square tiles the turn is done in.
 const TILE: usize = 16;
-/// The same for the colour planes, which have half the width.
+/// The same for the color planes, which have half the width.
 const CHROMA_TILE: usize = 8;
 
 /// Turns the sensor's frame (landscape, RGGB) 90 degrees clockwise and develops it: output (x, y) is the sensor's
 /// (y, height - 1 - x), scaled to `size` (the whole frame, picked without filtering). Luma has full resolution (every 2x2 window of the mosaic holds one red, two greens and a blue);
-/// colour has one sample per 2x2 block. The work is spread over the cores.
+/// color has one sample per 2x2 block. The work is spread over the cores.
 pub fn develop(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), size: (u32, u32), out: &mut Picture) {
     develop_window(frame, levels, white_balance, (frame.height, frame.width), size, out);
 }
@@ -171,7 +171,7 @@ pub fn develop_window(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f
                             for col in first_col..(first_col + CHROMA_TILE).min(half) {
                                 let line = (row_of[2 * col] & !1) * sw;
                                 for i in first_row..(first_row + CHROMA_TILE).min(chroma_rows) {
-                                    // colour comes from a whole, aligned cell of the mosaic
+                                    // color comes from a whole, aligned cell of the mosaic
                                     let at = line + (col_of[n * band + 2 * i] & !1);
                                     let above = |p: u16, k: usize| u32::from(p).saturating_sub(levels[k]);
                                     let red = above(raw[at], 0);
@@ -201,7 +201,7 @@ pub fn develop_window(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f
     stretch(&mut out.i420[..width * height], out.mean_luma);
 }
 
-/// The colour stage's inner loops, in C (`colour_neon.c`): NEON eight pixels at a time, with plain C for the last few.
+/// The color stage's inner loops, in C (`color_neon.c`): NEON eight pixels at a time, with plain C for the last few.
 mod kernel {
     extern "C" {
         fn fs_luma_row(a: *const u16, b: *const u16, columns: usize, w: *const u32, f: *const u32, curve: *const u8, out: *mut u8) -> u32;
@@ -220,7 +220,7 @@ mod kernel {
         unsafe { fs_luma_row(a.as_ptr(), b.as_ptr(), columns, w.as_ptr(), f.as_ptr(), curve.as_ptr(), out.as_mut_ptr()) }
     }
 
-    /// The colour of `u.len()` cells of the mosaic, from rows `a` (red, green) and `b` (green, blue); the three colours' linear values
+    /// The color of `u.len()` cells of the mosaic, from rows `a` (red, green) and `b` (green, blue); the three colors' linear values
     /// are added to `sums`.
     #[allow(clippy::too_many_arguments)]
     pub fn chroma_row(a: &[u16], b: &[u16], level: &[u32; 3], gain: &[u32; 3], chroma: &[[i32; 3]; 2], curve: &[u8; 1024], u: &mut [u8], v: &mut [u8], sums: &mut [u64; 3]) {
@@ -241,7 +241,7 @@ mod kernel {
     }
 }
 
-/// How much work a thread takes from the queue at a time: rows of the sensor, rows of colour cells, rows of the picture (even). Small
+/// How much work a thread takes from the queue at a time: rows of the sensor, rows of color cells, rows of the picture (even). Small
 /// enough that eight or more chunks wait for the last core to finish, large enough that the setup of each is nothing.
 const LUMA_CHUNK: usize = 32;
 const CELL_CHUNK: usize = 16;
@@ -258,7 +258,7 @@ struct Tables<'a> {
 }
 
 /// `develop_window` for a picture that is the window itself, pixel for pixel. The frame is developed in its own order, where every
-/// read and write is in sequence (luma and colour planes of the sensor's shape), and then the planes are turned into the picture
+/// read and write is in sequence (luma and color planes of the sensor's shape), and then the planes are turned into the picture
 /// in tiles, with the contrast table applied on the way. Same pixels as the general path, in a third of the time.
 fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, top): (usize, usize), (row_of, _col_of): (&[usize], &[usize]), out: &mut Picture) {
     let (width, height) = (out.width as usize, out.height as usize);
@@ -307,7 +307,7 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
     // the exposure's brightness: the mean over the whole developed picture (the first version sampled every 7th pixel)
     out.mean_luma = (total / (rows * columns).max(1) as u64) as u8;
 
-    // colour: one sample per aligned cell of the mosaic, and the channel means the white balance reads
+    // color: one sample per aligned cell of the mosaic, and the channel means the white balance reads
     let work = std::sync::Mutex::new(cell_u.chunks_mut(CELL_CHUNK * cell_columns).zip(cell_v.chunks_mut(CELL_CHUNK * cell_columns)).enumerate());
     let sums = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..cores)
@@ -333,7 +333,7 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
     let (luma, chroma) = out.i420.split_at_mut(width * height);
     let (u_plane, v_plane) = chroma.split_at_mut(width * height / 4);
     let band = TURN_ROWS;
-    // the landscape row behind each picture column, and the cell row behind each colour column
+    // the landscape row behind each picture column, and the cell row behind each color column
     let luma_rows: Vec<u32> = row_of[..width].iter().map(|&r| (r - left) as u32).collect();
     let cell_rows_of: Vec<u32> = (0..width / 2).map(|c| (cell_rows - 1 - c) as u32).collect();
     let work = std::sync::Mutex::new(luma.chunks_mut(band * width).zip(u_plane.chunks_mut(band * width / 4)).zip(v_plane.chunks_mut(band * width / 4)).enumerate());
@@ -354,8 +354,8 @@ fn develop_unscaled(raw: &[u16], (sw, sh): (usize, usize), t: &Tables, (left, to
     out.scratch = scratch;
 }
 
-/// The next white balance (red and blue gains) from the last one and a picture's channel means: grey-world, a tenth of
-/// the way each picture, within 1 and 3 so that a scene of one colour cannot run away with it.
+/// The next white balance (red and blue gains) from the last one and a picture's channel means: gray-world, a tenth of
+/// the way each picture, within 1 and 3 so that a scene of one color cannot run away with it.
 pub fn balance(last: (f32, f32), channels: [f32; 3]) -> (f32, f32) {
     let [r, g, b] = channels;
     if r < 1.0 || g < 1.0 || b < 1.0 {
@@ -448,7 +448,7 @@ mod tests {
                         }
                         let mut sums = [0u64; 3];
                         for (i, (u, v)) in u.chunks_mut(width / 2).zip(v.chunks_mut(width / 2)).enumerate() {
-                            // colour comes from a whole, aligned cell of the mosaic
+                            // color comes from a whole, aligned cell of the mosaic
                             let x = col_of[n * band + 2 * i] & !1;
                             for (col, (u, v)) in u.iter_mut().zip(v).enumerate() {
                                 let at = (row_of[2 * col] & !1) * sw + x;
@@ -543,10 +543,10 @@ mod tests {
         }
     }
 
-    /// On the unit only (`cargo test --release -- --ignored colour_stage_time`): the milliseconds a picture costs at each size.
+    /// On the unit only (`cargo test --release -- --ignored color_stage_time`): the milliseconds a picture costs at each size.
     #[test]
     #[ignore]
-    fn colour_stage_time() {
+    fn color_stage_time() {
         let frame = raw(1920, 1080, |x, y| ((x * 7 + y * 3) % 3000) as u16);
         let mut out = Picture::default();
         for size in [(1080u32, 1920u32), (720, 1280)] {
@@ -566,7 +566,7 @@ mod tests {
     }
 
     #[test]
-    fn the_haze_level_is_the_darkest_of_each_colour_and_never_most_of_the_picture() {
+    fn the_haze_level_is_the_darkest_of_each_color_and_never_most_of_the_picture() {
         // red, green and blue over black: a floor of 6000, 8000 and 4000 under a scene twice as bright
         let hazy = raw(640, 480, |x, y| {
             let floor = match (x % 2, y % 2) { (0, 0) => 6_000, (1, 1) => 4_000, _ => 8_000 };
@@ -593,7 +593,7 @@ mod tests {
     }
 
     #[test]
-    fn a_flat_coloured_frame_develops_flat_at_every_size_the_stream_uses() {
+    fn a_flat_colored_frame_develops_flat_at_every_size_the_stream_uses() {
         // the sensor's size: red, green and blue differ, the scene does not
         let frame = raw(1920, 1080, |x, y| match (x % 2, y % 2) { (0, 0) => 20_000, (1, 1) => 14_000, _ => 30_000 });
         for (window, size) in [((1080, 1920), (720, 1280)), ((1080, 1920), (1080, 1920)), ((536, 960), (536, 960)), ((264, 480), (264, 480))] {
@@ -608,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn each_colour_has_its_own_floor() {
+    fn each_color_has_its_own_floor() {
         let mut p = Picture::default();
         let frame = raw(16, 8, |x, y| match (x % 2, y % 2) { (0, 0) => 3_000, (1, 1) => 9_000, _ => 6_000 });
         develop(&frame, [BLACK + 3_000, BLACK + 6_000, BLACK + 9_000], (1.0, 1.0), (8, 16), &mut p);
@@ -647,17 +647,17 @@ mod tests {
             let (col, row) = (128 - 1 - sy as usize, sx as usize);
             assert!(y[row * 128 + col] > 100, "cell at {sx},{sy}");
             let lit = y.iter().filter(|&&v| v > 100).count();
-            assert!((1..=12).contains(&lit), "only its neighbourhood: {lit} at {sx},{sy}");
+            assert!((1..=12).contains(&lit), "only its neighborhood: {lit} at {sx},{sy}");
         }
     }
 
     #[test]
-    fn a_flat_grey_mosaic_is_flat_grey() {
+    fn a_flat_gray_mosaic_is_flat_gray() {
         let mut p = Picture::default();
         full(&raw(16, 8, |_, _| 20_000), BLACK, (1.0, 1.0), &mut p);
         let (y, u, v) = planes(&p);
         assert!(y.iter().all(|&a| a == y[0]) && y[0] > 100 && y[0] < 200, "gamma lifts the middle: {}", y[0]);
-        assert!(u.iter().chain(v).all(|&c| c.abs_diff(128) <= 1), "no colour: {} {}", u[0], v[0]);
+        assert!(u.iter().chain(v).all(|&c| c.abs_diff(128) <= 1), "no color: {} {}", u[0], v[0]);
         assert_eq!(p.mean_luma, y[0]);
         assert!(p.channels.iter().all(|&c| (c - 20_000.0).abs() < 1.0), "{:?}", p.channels);
     }
@@ -690,7 +690,7 @@ mod tests {
     }
 
     #[test]
-    fn white_balance_follows_the_grey_world_slowly_and_within_limits() {
+    fn white_balance_follows_the_gray_world_slowly_and_within_limits() {
         let mut wb = (1.0, 1.0);
         for _ in 0..100 {
             wb = balance(wb, [1000.0, 2000.0, 1250.0]);

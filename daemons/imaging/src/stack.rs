@@ -185,7 +185,7 @@ mod tests {
         }
         let (out, counts) = s.finish();
         assert!((out.planes[1][6] - 1001.0).abs() < 1.0, "got {}", out.planes[1][6]);
-        assert!((out.planes[1][5] - 1001.0).abs() < 1.0, "the neighbour is untouched");
+        assert!((out.planes[1][5] - 1001.0).abs() < 1.0, "the neighbor is untouched");
         assert_eq!(counts.rejected, 1);
     }
 

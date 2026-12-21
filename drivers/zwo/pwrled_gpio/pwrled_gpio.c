@@ -3,7 +3,7 @@
  * pwrled_gpio: open replacement for ZWO's power-button LED driver.
  *
  * Three LED lines (DT "gpios", index 0/1/2 = groups A/B/C) in one of four
- * colour groups and one of three patterns (steady, blink, breathe), chosen
+ * color groups and one of three patterns (steady, blink, breathe), chosen
  * by writing a decimal command to /dev/pwrled-misc. Raw line levels only:
  * raw high = on on all three lines, whatever the DT's active-low flags.
  *
@@ -34,7 +34,7 @@ struct pwrled {
 	struct gpio_desc *gpio[PWRLED_NLINES];
 	struct miscdevice misc;
 	struct hrtimer timer;
-	struct mutex wlock;	/* serialises write and remove */
+	struct mutex wlock;	/* serializes write and remove */
 	spinlock_t lock;	/* state shared with the timer callback */
 	int mode;		/* reported by read */
 	u32 mask;		/* lines of the current group */
@@ -151,7 +151,7 @@ static ssize_t pwrled_write(struct file *f, const char __user *ubuf,
 /*
  * The current command as decimal text, without a newline. Unlike the stock
  * driver (which fills the buffer but returns 0) this returns the length, as
- * the spec recommends, and honours the file position so `cat` terminates.
+ * the spec recommends, and honors the file position so `cat` terminates.
  * So each open fd gets one read; a consumer reopens to read again (kept).
  */
 static ssize_t pwrled_read(struct file *f, char __user *ubuf, size_t len,

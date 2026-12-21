@@ -2,7 +2,7 @@ kind: method
 name: guide
 summary: Start guiding (calibrating first if required) with the given settle criteria.
 description: Checks that the dark-build workflow is not busy, asks the guide controller whether guiding
-  is possible, optionally honours the recalibrate flag, then starts the controller's guide workflow, which
+  is possible, optionally honors the recalibrate flag, then starts the controller's guide workflow, which
   changes capture, calibration and guiding state. A success reply (result 0) means the start was accepted,
   not that calibration or guiding has settled. Calibration, guide and settling notifications follow as
   events whose full list and ordering are unresolved.

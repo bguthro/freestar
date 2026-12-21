@@ -117,7 +117,7 @@ frame, in original pixels; the list is empty when none does. Without `--annotate
 toolchain here is 1.94.1). olive-solve's build-dependencies (`pyo3-build-config`, `tonic-build`) are never built,
 since `tetra3` has no `build.rs`; no `[patch]` is needed.
 
-## Licences
+## Licenses
 
 `freestar-solver` is GPL-3.0-or-later. olive-solve is Apache-2.0: its `LICENSE.md` and `NOTICE` are copied unmodified
 from the pinned revision into `licenses/olive-solve-LICENSE.md` and `licenses/olive-solve-NOTICE`. The image installs

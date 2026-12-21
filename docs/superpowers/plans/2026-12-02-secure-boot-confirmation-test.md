@@ -73,7 +73,7 @@ boot is undone with the proven USB Maskrom restore.
 - [ ] **Step 3: Run the tests; they fail** (module missing).
   Run: `cd tools && pytest -q tests/test_bootimage.py` → `ModuleNotFoundError` / failures.
 
-- [ ] **Step 4: Implement `freestar_recovery/bootimage.py`** with the interfaces above. Read-only FDT walking only: hash values are fixed-size, so patching overwrites bytes in place and never re-serialises the FDT. `patch_bootargs` order: verify input (else `"does not verify"`) → length check → count occurrences in the whole file and per region (must be exactly 1 in `fdt` and 1 in `rk-kernel.dtb`, 2 total) → replace both → rewrite the RSCE SHA-1 → rewrite the `fdt` and `resource` sha256 values → assert `verify_boot_image(out) == []`.
+- [ ] **Step 4: Implement `freestar_recovery/bootimage.py`** with the interfaces above. Read-only FDT walking only: hash values are fixed-size, so patching overwrites bytes in place and never re-serializes the FDT. `patch_bootargs` order: verify input (else `"does not verify"`) → length check → count occurrences in the whole file and per region (must be exactly 1 in `fdt` and 1 in `rk-kernel.dtb`, 2 total) → replace both → rewrite the RSCE SHA-1 → rewrite the `fdt` and `resource` sha256 values → assert `verify_boot_image(out) == []`.
 
 - [ ] **Step 5: Run the tests; they pass. Run the full suite.**
   Run: `cd tools && pytest -q` → all pass (108 + new).

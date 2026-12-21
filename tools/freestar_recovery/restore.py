@@ -38,7 +38,7 @@ def plan_restore(
     """Validate every target and return write actions; raises before any write.
 
     Guards (all mandatory, evaluated for ALL targets before returning):
-      1. image must not exceed the target partition (would corrupt neighbours)
+      1. image must not exceed the target partition (would corrupt neighbors)
       2. `uboot` is never written unless allow_bootloader (USB-C recovery lifeline)
       3. on-disk image SHA-256 must match the manifest
       4. backup must come from this device: model/arch and each target's
@@ -60,14 +60,14 @@ def plan_restore(
     parts = {p.partlabel: p for p in profile.partitions}
     actions: list[RestoreAction] = []
     # Loader-mode (raw GPT) profiles carry no model/arch. Only those checks are
-    # unavailable: proceeding requires the explicit acknowledgement
+    # unavailable: proceeding requires the explicit acknowledgment
     # (allow_foreign). partuuid, start_sector and size stay enforced.
     ident_unavailable = not profile.model or not profile.arch
     if ident_unavailable and not allow_foreign:
         raise RestoreError(
             "device identity (model/arch) is unavailable (loader-mode partition "
             "table only); cannot verify this backup belongs to this device -- pass "
-            "the acknowledgement (--i-understand-foreign-device, or use "
+            "the acknowledgment (--i-understand-foreign-device, or use "
             "--via usb --offline which implies it) to proceed with reduced checks"
         )
     if not allow_foreign:

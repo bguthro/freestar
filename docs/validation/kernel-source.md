@@ -214,7 +214,7 @@ hosts, and the unpacked firmware update packages in `~/dev/firmware/unpacked/`.
 
 ### Loaded modules
 
-| module | licence (modinfo) | author / origin | public source? |
+| module | license (modinfo) | author / origin | public source? |
 |---|---|---|---|
 | `video_rkcif`, `video_rkisp`, `video_rkispp`, `phy_rockchip_mipi_rx` | GPL v2 / Dual BSD/GPL | Rockchip | yes: the Firefly v2.2.5e tree; `rkcif` v00.01.0a = source v0.1.10 |
 | `imx462` | GPL v2 | Rockchip driver, **ZWO revision** | partly: public copies are version 00.01.00; the unit runs **00.01.09** |
@@ -238,7 +238,7 @@ packages ship it from app v3.3.1. An open clean-room replacement is in
 |---|---|---|---|---|
 | `rockchip-linux/kernel` `develop-4.19` (GitHub) | no: SUBLEVEL 232; the 4.19.111 merge is `bfe2901c20a8` (2020-03-18) | 00.01.00 (added 2021-06-04, `cd98dfb7fd13`) | — | the Rockchip mainline branch |
 | `firefly-linux/kernel` `rv1126_rv1109/linux_release_v2.2.5e` (2023-07-11) | **yes** | 00.01.00 | **v0.1.10** | best match |
-| `firefly-linux/kernel` `rv1126_rv1109/linux_release_v2.2.5d` / `firefly` | yes | 00.01.00 | — | neighbours |
+| `firefly-linux/kernel` `rv1126_rv1109/linux_release_v2.2.5d` / `firefly` | yes | 00.01.00 | — | neighbors |
 | `rockchip-linux/kernel` `develop-5.10` | n/a | absent | — | the newer series; no `imx462` |
 
 The ZWO build tree is dated four days before the v2.2.5e tag, so ZWO's base is

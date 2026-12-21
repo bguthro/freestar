@@ -4,7 +4,7 @@ The question for scenery and planet modes: can we produce the app's video stream
 
 ## Software: Debian's x264, four Cortex-A7 cores
 
-Generated 4:2:0 frames (gradients, blocks, light grain, slow pan), `--tune zerolatency --threads 4`, 4 Mbit/s, encoder alone (no debayer, colour or streaming beside it). Release 0.3.1-467, SoC 43 to 45 C across the run.
+Generated 4:2:0 frames (gradients, blocks, light grain, slow pan), `--tune zerolatency --threads 4`, 4 Mbit/s, encoder alone (no debayer, color or streaming beside it). Release 0.3.1-467, SoC 43 to 45 C across the run.
 
 | Size (portrait) | ultrafast | superfast |
 |---|---|---|
@@ -20,7 +20,7 @@ The vendor kernel has the encoder driver built in (`mpp_rkvenc`, `/dev/mpp_servi
 
 ## Not tested
 
-Encoding real camera frames; the CPU cost of debayer, colour and exposure control beside the encoder; whether the app accepts a stream smaller than 1080x1920; the RTSP server.
+Encoding real camera frames; the CPU cost of debayer, color and exposure control beside the encoder; whether the app accepts a stream smaller than 1080x1920; the RTSP server.
 
 ## The app's stream transport (2026-12-16, stock, app in Scenery)
 
@@ -33,7 +33,7 @@ Whether zoom 1 crops or shrinks is still open: it needs a scene with detail.
 
 - H.264 High, 1080x1920. 200 frames in 20 s: 10 frames a second.
 - `freestar-viewd` about 38 % of one core, `freestar-camerad` about 25 % (a `ps` lifetime average), SoC 46 C.
-- The frame received matches the pattern that was made (grey steps and the moving bar).
+- The frame received matches the pattern that was made (gray steps and the moving bar).
 
 The first build reached only 6.5 frames a second: the camera service alone gave 6, whatever the exposure. Per frame it spent
 65 ms copying out of the uncached capture buffer, 47 ms unpacking 12-bit pixels on one core, 41 ms turning them into bytes one
@@ -45,12 +45,12 @@ Not tested yet: the app playing it.
 ## The scenery view with the real picture (release 0.3.1-479-g9f8f12a, 2026-12-16)
 
 Full size (1080x1920) did not reach 10 frames a second with real frames: 6, after unpacking on all cores, converting in tiles
-and encoding on a thread of its own (colour 80 to 135 ms, x264 70 to 170 ms a picture with the cores shared). So the stream is
+and encoding on a thread of its own (color 80 to 135 ms, x264 70 to 170 ms a picture with the cores shared). So the stream is
 **720x1280**, the design's fallback, and the camera service skips the sensor frames nobody asked for.
 
 Measured at 720x1280 with the arm at the horizon indoors: 92 frames in 9.9 s (about 9.3 a second) at a 100 ms exposure,
 `freestar-viewd` about 35 % and `freestar-camerad` about 14 % of one core (`ps` lifetime average), SoC 47 C. Auto exposure
-settled on 100 ms. The frame was an even, neutral grey: the scope faced a plain surface, so colour and detail are **not yet
+settled on 100 ms. The frame was an even, neutral gray: the scope faced a plain surface, so color and detail are **not yet
 checked**.
 
 ## Autofocus in the scenery view (releases 481 and 483, 2026-12-16)
@@ -66,11 +66,11 @@ peaked at 1920: it scored pictures made before the focuser arrived. Release 483 
 
 Through a test client over the app's signed session, indoors looking out. Not yet tried from the app.
 
-## Colour beside stock, and autofocus that homes in (release 485, 2026-12-16)
+## Color beside stock, and autofocus that homes in (release 485, 2026-12-16)
 
-Beside stock on the same view, release 483 had a grey veil: darkest tones at 90 of 255 (stock 37) and a sixth of stock's
-colour saturation. The black pedestal was right (a 30 us exposure reads 480); the veil is light in the raw frame, which
-stock takes off. 485 subtracts each colour's haze level, raises saturation by 1.4 and aims exposure at a mean of 75.
+Beside stock on the same view, release 483 had a gray veil: darkest tones at 90 of 255 (stock 37) and a sixth of stock's
+color saturation. The black pedestal was right (a 30 us exposure reads 480); the veil is light in the raw frame, which
+stock takes off. 485 subtracts each color's haze level, raises saturation by 1.4 and aims exposure at a mean of 75.
 
 | Same view | Darkest, middle, brightest luma (1, 50, 99 %) | Saturation |
 |---|---|---|

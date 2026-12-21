@@ -21,7 +21,7 @@ dark frames taken by stock.
 
 ## Non-goals
 
-- No vendor ISP (`rkisp`, `rkispp`), no RKAIQ, no MPP encoder. So no colour live view and no auto-exposure in this stage.
+- No vendor ISP (`rkisp`, `rkispp`), no RKAIQ, no MPP encoder. So no color live view and no auto-exposure in this stage.
 - No daemon, no port, no change to `freestar-front` or the 4700 method table.
 - No stacking, no calibration, no solving of live frames (stage 4 and the night tests).
 - No kernel module load or unload, and no change to the kernel or the camera services. The command only opens device nodes.
@@ -62,7 +62,7 @@ solver is.
   driver's controls). Direct I2C registers (route 2) are deferred.
 - `capture`: open the node, request 3 or 4 mmap buffers (bring-up decides), stream, discard the first buffer, return frames; always stream
   off and release buffers on drop and on a signal.
-- `fits`: a writer for 16-bit frames, header cards modelled on stock's saved frames (size 1080 wide by 1920 tall, `BZERO` 32768,
+- `fits`: a writer for 16-bit frames, header cards modeled on stock's saved frames (size 1080 wide by 1920 tall, `BZERO` 32768,
   `EXPTIME`, gain, `BAYERPAT`, pixel size and focal length so the solver derives the scale). No `SITELAT`, `SITELONG`, `RA` or `DEC`.
 - CLI: `freestar-capture --node /dev/video1 --subdev /dev/v4l-subdev2 --exposure-us N --gain N [--count N] --out DIR`; output is one JSON
   line per frame (path, mean, timing). Errors are named reasons, as in `freestar-solve`.

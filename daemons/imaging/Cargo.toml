@@ -40,6 +40,6 @@ codegen-units = 1
 panic = "abort"
 strip = true
 
-# the stack tests run full-size frames through the sharpening, which is too slow unoptimised
+# the stack tests run full-size frames through the sharpening, which is too slow unoptimized
 [profile.dev]
 opt-level = 2

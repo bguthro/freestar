@@ -48,7 +48,7 @@ REQUIRED = {
         "## Not captured",
     ],
     "docs/research/phd2-reuse.md": [
-        "## Licence (checked 2026-12-08)",
+        "## License (checked 2026-12-08)",
         "## Verdict",
         "## Method to PHD2 map",
         "## Parameters and defaults fixed by the spec",

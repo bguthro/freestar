@@ -66,7 +66,7 @@ OBSERVED, in order:
    `msensor thread exit`, and `sendSensorData` stopped. The thread does not treat `EINTR` from `epoll_wait` as retryable. The compass stays
    dead until the imager restarts. **Any future trace must expect this and restart the imager afterwards** (the supervisor restarts it
    within 2 s of exit).
-3. **Idle behaviour** (from the trace, 48 s): about 10 child processes a second (493 dynamic-loader starts: the imager's `popen` shell
+3. **Idle behavior** (from the trace, 48 s): about 10 child processes a second (493 dynamic-loader starts: the imager's `popen` shell
    commands such as `arp`, `ifconfig` and `dmesg | grep`); `ioctl` on `/dev/pwm-gpio-misc` (type `'C'`, commands 1 read and 7 write,
    8-byte argument) 167 times each, about 3.5 per second; a 24-byte `read` loop on `/dev/iio:device1` (the IMU); network `SIOCGIF*` queries;
    battery reads of `/sys/class/power_supply/bq25890-charger/temp` failing every second (file absent under Freestar).
@@ -153,7 +153,7 @@ OBSERVED:
 6. **Focuser:** `eaf-misc` was touched only with the read-only `GET_MODE` ioctl (`0x45`, command 1). The position did not change (1563).
 7. **PWM:** `pwm-gpio-misc` 'C' ioctls run at about 3 per second, as in the idle trace.
 
-NOT answered: the payload of the private `'V'` 0xc6 ioctl (strace prints a pointer); how a 10 s frame's frame period is set; behaviour of a running
+NOT answered: the payload of the private `'V'` 0xc6 ioctl (strace prints a pointer); how a 10 s frame's frame period is set; behavior of a running
 stack (needs stars). These need a clear night.
 
 ## Fourth run: stock's stack on stars, 2026-12-17 (owner-approved window)

@@ -366,7 +366,7 @@ two tables of 8-byte entries (a pointer to the wire-name string, the handler's a
 Consequences. The spec catalog is complete for the S50 v3.5.0 main table: **no undocumented request exists there**, so `scan_iscope`, `GetSetting`
 and `get_pcbid` are not requests (they are internal; `get_pcbid` is the handler for `get_pcdid`) and are no gap to report. A replacement imager
 for this build answers 275 requests plus the two handshake methods, with a five-request guest subset; the whole table, the unverified-client
-behaviour included, is now a checklist.
+behavior included, is now a checklist.
 
 ## Guest table
 
@@ -379,7 +379,7 @@ This matches the spec exactly (`00-overview.md` glossary, `guider/index.md` rela
 requests are `get_device_state`, `get_phone_list`, `set_setting` (handler `set_setting_guest`), `test_connection` and `iscope_get_app_state`.
 Guest mode itself is managed by `switch_guest_mode`, `init_guest_mode`, `guest_mode_set_name` and `guest_mode_set_uuid`, and admits up to 8
 client IPs against 2 normally (spec R44). A request from the same machine (the guider, our daemons) is local and always uses the main table.
-For Freestar: a replacement front must keep this split (master and local get the main table, other guests get the five) and honour the
+For Freestar: a replacement front must keep this split (master and local get the main table, other guests get the five) and honor the
 guest-mode switch; with guest mode off, every client uses the main table.
 
 Observed difference to report: the spec counts the main table at 269 names (264 in the 32-bit build); the v3.5.0 table has 275. The extra
@@ -421,7 +421,7 @@ compared with the spec (`control/session-handshake/verification-and-roles.md` R3
   characters counts as no MAC. OBSERVED on the unit: `arp` exists as a busybox applet and the kernel table is `/proc/net/arp`. The MAC is
   matched against the MACs of connections already open (its length and bytes): a match inherits that connection's client UUID (spec R37), and
   the log line "so%d, ip=%s, mac=%s, uuid=%s" records it. Consequences for a replacement: read `/proc/net/arp` instead of spawning a shell;
-  expect no MAC for clients behind a router or tunnel (the neighbour entry is the gateway's, so every such client shares one MAC and would
+  expect no MAC for clients behind a router or tunnel (the neighbor entry is the gateway's, so every such client shares one MAC and would
   share a UUID and master status, or have none); a relayed 127.0.0.1 connection has no ARP entry at all.
 
 Local connections (our daemons on 127.0.0.1) always use the main table and are never counted as guests, so Freestar's own daemons are

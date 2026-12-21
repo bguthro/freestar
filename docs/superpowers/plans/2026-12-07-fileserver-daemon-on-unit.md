@@ -10,7 +10,7 @@ served byte-identically, with Range, If-Range, HEAD and the rate limit; (3) uplo
 the tmpfs directory and vanish at reboot; (4) traversal is refused and `/boot/Image` is never
 written; (5) the owner's album still lists over SMB.
 
-**Spec:** `docs/superpowers/specs/2026-12-07-fileserver-daemon-design.md` (§3 paths, §5 behaviour,
+**Spec:** `docs/superpowers/specs/2026-12-07-fileserver-daemon-design.md` (§3 paths, §5 behavior,
 §7 service, §9 open questions).
 
 ## Constraints (all standing rules apply)

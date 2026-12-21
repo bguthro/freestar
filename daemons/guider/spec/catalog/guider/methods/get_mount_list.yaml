@@ -2,7 +2,7 @@ kind: method
 name: get_mount_list
 summary: List the mount names of the primary or auxiliary list.
 description: Optional selector param. Returns the primary mount name list, built lazily on first use,
-  or the auxiliary list (initialised as an empty cached list). Names are runtime data (model names). Memoising
+  or the auxiliary list (initialized as an empty cached list). Names are runtime data (model names). Memoising
   the list is a cache effect, not a hardware change.
 grade: MUTATOR / established (64-bit build; 32-bit build matches (READ))
 side_effect_tier: B

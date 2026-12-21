@@ -3,7 +3,7 @@
 > Execute inline. Spec: [`../specs/2026-12-13-single-metrics-port-design.md`](../specs/2026-12-13-single-metrics-port-design.md)
 
 - [ ] Task 1: `daemons/telemetry/src/aggregate.rs`, tests first. `merge(parts: &[(&str, String)]) -> String` (one HELP and TYPE per name; `daemon` label first;
-  unlabelled and histogram samples); `fetch(addr, timeout) -> Option<String>` (a real loopback server in the test; a closed port returns None quickly; a server that
+  unlabeled and histogram samples); `fetch(addr, timeout) -> Option<String>` (a real loopback server in the test; a closed port returns None quickly; a server that
   never answers returns None within the limit). `serve_aggregated`: scrapes own registry plus sources.
 - [ ] Task 2: `freestar-system --source NAME=ADDR`, defaults, loopback-only check; black-box test: two fake sources, one dead source, own battery gauge; update the earlier
   black-box test for the new `daemon` label.

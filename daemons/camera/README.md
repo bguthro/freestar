@@ -68,9 +68,9 @@ socket. The client maps the file read-only, reads the frame in place, and gives 
 is skipped to the newest frame, never given a backlog. Without the flag, or when the file cannot be made, the socket carries the frames as before.
 Code: `src/shm.rs`, `client::Stream::open_shared` and `client::Latest`; design `docs/superpowers/specs/2026-12-18-camera-shm-handoff-design.md`.
 
-### The scenery picture: NEON colour and the hardware encoder
+### The scenery picture: NEON color and the hardware encoder
 
-The scenery view turns the Bayer frame into colour with the C loops in `colour_neon.c` (`src/view/colour.rs` calls them): NEON, eight pixels
+The scenery view turns the Bayer frame into color with the C loops in `color_neon.c` (`src/view/color.rs` calls them): NEON, eight pixels
 at a time, where the target has it (the unit, and Apple silicon for the tests), plain C elsewhere. A plain Rust version of the stage is kept in the
 tests (`reference_develop_window`) and the loops are checked against it. The picture is then
 encoded to H.264 by the SoC's hardware encoder (Rockchip MPP, `mpp_shim.c`, behind the `mpp` feature; 1080 x 1920 High profile), or by x264

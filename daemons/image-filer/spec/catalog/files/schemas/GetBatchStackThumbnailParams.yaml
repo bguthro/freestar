@@ -1,7 +1,7 @@
 $schema: https://json-schema.org/draft/2020-12/schema
 title: GetBatchStackThumbnailParams
 description: 'Optional. Absent or null params select light frames. Present params must be an object (107
-  otherwise) with a string frame_type (105 otherwise). Names other than the four listed: behaviour unresolved.'
+  otherwise) with a string frame_type (105 otherwise). Names other than the four listed: behavior unresolved.'
 type:
 - object
 - 'null'

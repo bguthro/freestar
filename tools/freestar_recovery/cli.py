@@ -275,7 +275,7 @@ def _plan_and_write(args, manifest, targets, bundle, loader, scratch: Path) -> i
     # Planning needs a DeviceProfile: over SSH (device reachable, for --via usb
     # BEFORE entering USB mode), or with --offline from the GPT read in Maskrom.
     # Offline has no model/arch/partuuid, so it implies the foreign-device
-    # acknowledgement; start_sector and size checks still apply.
+    # acknowledgment; start_sector and size checks still apply.
     runner = None
     try:
         if args.offline:

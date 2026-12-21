@@ -11,7 +11,7 @@ prefixItems:
 - type: number
   minimum: -180
   maximum: 180
-  description: Site longitude, normalised by the handler into a +-180 range.
+  description: Site longitude, normalized by the handler into a +-180 range.
   x-confidence: READ
   x-basis: static analysis of firmware 9.31, handler @0x788b0 (64-bit build)
 items: false

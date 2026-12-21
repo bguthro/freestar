@@ -17,7 +17,7 @@ Labels follow `CONVENTIONS.md`: **READ** (seen in firmware 9.31 or app 3.3.2 by 
 analysis), **OBSERVED** (seen on a device, date given; the live build was never matched to 9.31),
 **INFERRED**, **unresolved**. "Firmware" means bundled 9.31; the 64-bit imager build is the
 reference and the 32-bit build is corroborating unless stated. "The app" means Android 3.3.2;
-iOS behaviour is only what was OBSERVED.
+iOS behavior is only what was OBSERVED.
 
 Basis: static analysis of firmware 9.31 (the imager common socket server and dispatcher)
 and app 3.3.2 (control socket, verification and initialization actions), plus wire
@@ -277,8 +277,8 @@ R19. The early errors are READ:
 | `id` present, no string `method` | 100 | `invalid request` | `null` | absent |
 | `method` not registered in the selected table, no relay | 103 | `method not found` | echoed | present |
 
-R20. Registration only means the name is recognised. Parameter validation belongs to each
-handler, and a recognised name says nothing about authorization or success. READ.
+R20. Registration only means the name is recognized. Parameter validation belongs to each
+handler, and a recognized name says nothing about authorization or success. READ.
 
 ### Method tables
 

@@ -2,7 +2,7 @@
 /*
  * Host tests for beeper_logic.h.
  * Written from docs/specs/drivers/zwo-beeper.md ("Device-tree binding",
- * "Userspace interface" and "Behaviour"), freestar commit 24e6237, and the
+ * "Userspace interface" and "Behavior"), freestar commit 24e6237, and the
  * rulings in docs/superpowers/plans/2026-12-03-open-zwo-beeper.md.
  */
 #include <string.h>

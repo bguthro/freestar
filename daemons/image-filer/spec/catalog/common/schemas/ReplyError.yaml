@@ -35,4 +35,4 @@ properties:
   id:
     $ref: './Id.yaml'
     description: The request id echoed with its JSON type; null on dispatcher errors 100 and 200, where
-      it is the only way to recognise the reply and cannot be matched to a request.
+      it is the only way to recognize the reply and cannot be matched to a request.

@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Clean room: behaviour only (bytes, texts, order, timing); no ZWO code or capture committed. GPL-3.0-or-later crate.
+- Clean room: behavior only (bytes, texts, order, timing); no ZWO code or capture committed. GPL-3.0-or-later crate.
 - Reply line exactly: `{"jsonrpc":"2.0","Timestamp":"<s>.<9 digits>","method":"<m>","result":<r>,"code":0,"id":<n>}\r\n`, error form `"error":"<text>","code":<c>` (reference, Getter replies). Events omit `jsonrpc`.
 - Imager lexical tests: replies contain `"result":0`, `"result":"eq"` and `"mount_name"` written with no space after the colon.
 - No polling of the mount: serial is read and written only on request (reference, Idle serial traffic).

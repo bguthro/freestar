@@ -2,7 +2,7 @@ kind: method
 name: scope_get_location
 summary: Read the mount site latitude and longitude as a two-element array.
 description: 'Queries the connected mount for its site coordinates and returns [latitude, longitude].
-  The handler normalises the longitude into a +-180 range. Degrees are INFERRED; the unit is not stated
+  The handler normalizes the longitude into a +-180 range. Degrees are INFERRED; the unit is not stated
   by the evidence. Served by the guider process (TCP 4400); a client on the main command port reaches
   it through the imager unknown-method relay, which is unavailable to guest-table clients. The native-handler
   grade below does not describe the relay. Mount serial (firmware 9.31, READ): :Gt, :Gg.'

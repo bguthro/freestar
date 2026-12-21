@@ -2,8 +2,8 @@
 from research import imager_requests as ir
 
 
-def test_destination_tells_guider_from_imager_and_catalogued_from_not():
-    assert ir.destination("dither", {"dither"}, {"dither"}) == "guider (catalogued)"
+def test_destination_tells_guider_from_imager_and_catalogd_from_not():
+    assert ir.destination("dither", {"dither"}, {"dither"}) == "guider (catalogd)"
     assert ir.destination("get_setting", {"get_setting"}, set()) == "guider (NOT in catalog)"
     assert ir.destination("open_camera", set(), set()) == "imager or elsewhere"
     # a name the guider does not register is never "guider", even when the catalog has it
@@ -23,7 +23,7 @@ def test_request_templates_keeps_the_first_template_seen_for_each_name():
 
 def test_render_has_one_row_per_name_and_names_the_inputs():
     rows = [
-        {"name": "dither", "template": '{"method": "dither"}', "destination": "guider (catalogued)", "card": "guider"},
+        {"name": "dither", "template": '{"method": "dither"}', "destination": "guider (catalogd)", "card": "guider"},
         {"name": "open_camera", "template": '{"method":"open_camera"}', "destination": "imager or elsewhere", "card": "control"},
         {"name": "get_fov", "template": '{"method":"get_fov"}', "destination": "imager or elsewhere", "card": "none"},
     ]

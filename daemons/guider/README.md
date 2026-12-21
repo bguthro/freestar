@@ -1,7 +1,7 @@
 # freestar-guider
 
 Freestar's open replacement for the stock guider (`zwoair_guider`): the JSON server on **TCP 4400**, the mount driver
-for `/dev/ttyS3`, and the serial bridge on **TCP 4030** (raw) and **TCP 4040** (control). Clean room: behaviour only
+for `/dev/ttyS3`, and the serial bridge on **TCP 4030** (raw) and **TCP 4040** (control). Clean room: behavior only
 (bytes, texts, order, timing), never ZWO code.
 
 Design: `docs/superpowers/specs/2026-12-08-guider-daemon-design.md`. Evidence: `docs/validation/guider-reference.md`
@@ -19,7 +19,7 @@ start-up (time and site), and the serial bridge. The stock imager's dithered sta
 hours, no guider restarts). Note that the S50 imager's own dither is `scope_fine_move` plus `scope_sync`: it never sent `guide`,
 `dither` or `loop` to the guider, so those are exercised only on the host. The guiding workflow (`src/guiding.rs`,
 `src/methods_guiding.rs`) drives a **simulated guide star**, because the stock guider has no real frame input; its control laws
-are approximations from behaviour. **Not built or not observed:** real guide pulses to the mount (the serial form is unobserved),
+are approximations from behavior. **Not built or not observed:** real guide pulses to the mount (the serial form is unobserved),
 `:SZ#`, and the stock `-H` go-home.
 
 ## What it answers on 4400
@@ -57,7 +57,7 @@ per-axis rates below are checked with the same test.
 
 ## Per-axis rates and a status snapshot (a Freestar capability)
 
-Not stock guider methods (a stock guider answers them 103) and not needed for parity with the stock app: they generalise the
+Not stock guider methods (a stock guider answers them 103) and not needed for parity with the stock app: they generalize the
 app's joystick (`scope_speed_move`, a timed move) into a rate the guider keeps going, for clients such as an ASCOM Alpaca
 `MoveAxis` layer, a satellite tracker or a jog control. Code: `src/axis.rs`; tests: `src/axis_tests.rs`.
 

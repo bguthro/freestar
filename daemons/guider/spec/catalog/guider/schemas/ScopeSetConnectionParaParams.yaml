@@ -1,6 +1,6 @@
 title: scope_set_connection_para params
 description: Object, or an array whose first element is the object. After unwrapping, a non-object gives
-  107. Unrecognised members are ignored. index is not an additional required member of the TCP form. Parity
+  107. Unrecognized members are ignored. index is not an additional required member of the TCP form. Parity
   of the 32-bit parser is not established.
 anyOf:
 - $ref: ScopeSetConnectionParaBody.yaml

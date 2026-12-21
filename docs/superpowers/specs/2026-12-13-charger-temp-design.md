@@ -54,7 +54,7 @@ Add `POWER_SUPPLY_PROP_TEMP` to `drivers/power/supply/bq25890_charger.c`, as pat
 
 - The wire strings of stock's `charger_status` beyond what the code shows, and the battery gauge's missing device-tree properties (`fb_temperature`,
   `energy_mode`, `zero_reserve_dsoc`; the DTB is ZWO's and stays).
-- Whether the charger refuses a cold pack: that is correct chip behaviour.
+- Whether the charger refuses a cold pack: that is correct chip behavior.
 
 ## Checked against ZWO's driver (2026-12-13)
 

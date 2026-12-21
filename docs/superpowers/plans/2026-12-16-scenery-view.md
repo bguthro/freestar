@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** The app's Scenery mode works with the camera hand-over on: live colour picture, zoom, photo and MP4 recording.
+**Goal:** The app's Scenery mode works with the camera hand-over on: live color picture, zoom, photo and MP4 recording.
 
 **Architecture:** `freestar-viewd` gains a `scenery` mode: raw frames become 4:2:0, x264 encodes them, and its own RTSP server sends them. The front routes the app's methods to it and keeps the wheel and settings with stock.
 
@@ -68,7 +68,7 @@
 
 ### Task 4: Scenery mode showing a test pattern, end to end
 
-**Files:** Modify: `view/{control.rs,state.rs}`, `bin/viewd.rs`, `os/overlay/usr/lib/freestar/view-redirect.sh`, `daemons/front/stack-routes.json` (already routes the view starts), `daemons/front/src/{initialise.rs,events.rs,net.rs}`.
+**Files:** Modify: `view/{control.rs,state.rs}`, `bin/viewd.rs`, `os/overlay/usr/lib/freestar/view-redirect.sh`, `daemons/front/stack-routes.json` (already routes the view starts), `daemons/front/src/{initialize.rs,events.rs,net.rs}`.
 
 **Consumes:** `VideoHub`, `rtsp::serve`, `Encoder`.
 
@@ -80,15 +80,15 @@
 - [ ] **Step 4:** **Gate:** the owner opens Scenery and sees the pattern. If not, record what the app sent and fix before Task 5.
 - [ ] **Step 5:** Time `bayer to 4:2:0` plus encode on the unit (a loop on a saved raw frame) and fix the size; record it. Commit.
 
-### Task 5: Real colour frames
+### Task 5: Real color frames
 
-**Files:** Create: `view/colour.rs`; Modify: `view/control.rs`.
+**Files:** Create: `view/color.rs`; Modify: `view/control.rs`.
 
 **Consumes:** `RawFrame` (1920x1080 landscape, GRBG), `ZOOM_1`.
 
 **Produces:** `pub enum Zoom { Full, Second }`; `pub struct Picture { pub width: u32, pub height: u32, pub i420: Vec<u8>, pub mean_luma: u8 }`; `pub fn develop(frame: &RawFrame, zoom: Zoom, black: u16, white_balance: (f32, f32), out: &mut Picture)`.
 
-- [ ] **Step 1:** Failing tests: `output_is_portrait_and_rotated_clockwise` (a marked corner lands where `rotate_cw` puts it); `flat_grey_bayer_is_grey_with_neutral_chroma`; `a_red_only_mosaic_has_v_above_128`; `black_level_maps_to_zero`; `second_zoom_is_536_by_960`.
+- [ ] **Step 1:** Failing tests: `output_is_portrait_and_rotated_clockwise` (a marked corner lands where `rotate_cw` puts it); `flat_gray_bayer_is_gray_with_neutral_chroma`; `a_red_only_mosaic_has_v_above_128`; `black_level_maps_to_zero`; `second_zoom_is_536_by_960`.
 - [ ] **Step 2:** Implement in one pass with a 1024-entry curve table; white balance constants measured from a daylight or white-wall frame on the unit.
 - [ ] **Step 3:** Pass, commit. Exposure is fixed at 20 ms until Task 6.
 
@@ -104,7 +104,7 @@
 
 ### Task 6b: Autofocus (added 2026-12-16)
 
-**Files:** Create `view/focus.rs`; modify `view/control.rs`, `bin/viewd.rs`, `front/src/{initialise.rs,net.rs}`.
+**Files:** Create `view/focus.rs`; modify `view/control.rs`, `bin/viewd.rs`, `front/src/{initialize.rs,net.rs}`.
 
 - [x] `sharpness`, `Autofocus` sweep, events in stock's shape, stop; the front routes focus to viewd only while scenery is up.
 - [x] On the unit (release 483).

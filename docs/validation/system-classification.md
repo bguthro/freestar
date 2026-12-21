@@ -19,7 +19,7 @@ were resolved from the binary's load segments. Each handler was read for:
 - names, members and types;
 - error codes, and the side effects of the functions it calls.
 
-No code was copied. Behaviour is described in my own words.
+No code was copied. Behavior is described in my own words.
 
 The spec catalog (`seestar-spec`, `catalog/control/methods/*.yaml`, firmware 9.31 basis) gave reply schemas and the codes a
 handler forwards from a thread-local error value. Error texts come from the code table in `daemons/image-filer/spec/control/errors.md`.
@@ -104,7 +104,7 @@ Not owned, so a request with any of these goes to stock whole:
 - `guest_mode`, `master_cli`, `cli_name`, `cli_uuid`: never owned (Global Constraints).
 - Every imaging, stacking, focus, location and wide-camera member.
 
-Behaviour that bears on write-through:
+Behavior that bears on write-through:
 - **Success reply.** Stock replies with result int 0.
 - **The `Setting` event.** After a successful change, stock emits `Setting`, listing the changed members, on its event path.
   Stock processes the write first, so stock still emits it. `freestar-system` must not emit it again, or the client gets it twice.
@@ -151,7 +151,7 @@ imager relays any unknown method to the guider on 4400. So they are `stock` with
 | `clear_autosave_err` | system | `stock` | clears the imager's capture or plan-target error | READ `clear_autosave_err` @0x0006b9d0 |
 | `clear_downgrade` | system | `stock` | appends the updater's downgrade marker through a sudo shell command; belongs with the updater | READ `clear_downgrade` @0x00062290 |
 | `eject_disk` | system | `stock` | unmounts storage through the imager's hot-plug state; the save path may change | READ `eject_disk` @0x00063854 |
-| `factory_test_control` | factory | `refuse` | refused: never rebuilt (design anti-goal): factory operations: delete user data and licence files, shipping mode | READ `factory_test_control` @0x00083ae8 |
+| `factory_test_control` | factory | `refuse` | refused: never rebuilt (design anti-goal): factory operations: delete user data and license files, shipping mode | READ `factory_test_control` @0x00083ae8 |
 | `format_emmc` | factory | `refuse` | refused: never rebuilt (design anti-goal): destroys the internal storage | READ `format_emmc` @0x00074590 |
 | `get_app_setting` | settings | `stock` | free-form keys; stock code also writes and removes keys in that group (GPIO output migration, autogoto default), so a copy can drift | READ `get_app_setting` @0x00080770; `AutoGotoFunc`, `LoadSetting`, `GPIOController::Init` |
 | `get_app_state` | info | `stock` | reports the imager's function states (view, stack, goto, plans) | READ `get_app_state` @0x0007aa28 |
@@ -174,7 +174,7 @@ imager relays any unknown method to the guider on 4400. So they are `stock` with
 | `pi_get_ap_channel` | network | `stock` | network group stays with stock until the Wi-Fi stage | READ `pi_get_ap_channel` @0x00078be8 |
 | `pi_get_info` | info | `stock` | values come from the imager's power-status cache (charger, battery, temperature bands, type-C); string vocabulary and bands not yet specified | READ `pi_get_info` @0x0005dc40; `CPiStatusChecker::FormatStatus`, `CPiStatusChecker::BatteryChange` |
 | `pi_get_time` | time | `answer` | system clock fields plus the contents of `/etc/timezone`; 207 when that file cannot be read | READ `pi_get_time` @0x00078e3c |
-| `pi_is_verified` | system | `stock` | ZWO hardware licence check; not part of the front's handshake and not rebuilt | READ `pi_is_verified` @0x0007551c; `hardwareVerify` |
+| `pi_is_verified` | system | `stock` | ZWO hardware license check; not part of the front's handshake and not rebuilt | READ `pi_is_verified` @0x0007551c; `hardwareVerify` |
 | `pi_output_get` | system | `stock` | reads the imager's GPIO controller cache (heater and aux outputs used by imaging) | READ `pi_output_get` @0x00077238 |
 | `pi_output_get2` | system | `stock` | reads the imager's GPIO controller cache (heater and aux outputs used by imaging) | READ `pi_output_get2` @0x0007699c |
 | `pi_output_set` | system | `stock` | drives GPIO and PWM outputs (heater, DSLR, beeper) the imaging code also drives | READ `pi_output_set` @0x0009cd90 |

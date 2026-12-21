@@ -93,7 +93,7 @@ struct pg_chan {
 
 struct pg {
 	struct miscdevice misc;
-	struct mutex mutex;	/* serialises ioctls and remove */
+	struct mutex mutex;	/* serializes ioctls and remove */
 	unsigned int nchan;
 	struct pg_chan ch[];
 };
@@ -393,7 +393,7 @@ static int pg_remove(struct platform_device *pdev)
 
 	misc_deregister(&p->misc);
 	mutex_lock(&p->mutex);
-	/* Every timer is cancelled before any line is touched. */
+	/* Every timer is canceled before any line is touched. */
 	for (i = 0; i < p->nchan; i++)
 		hrtimer_cancel(&p->ch[i].timer);
 	/*

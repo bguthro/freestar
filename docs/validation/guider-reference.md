@@ -1,7 +1,7 @@
 # Stock guider reference capture (2026-12-08, stock boot, read-only)
 
 Plan: `docs/superpowers/plans/2026-12-08-guider-reference-capture.md` (Task 7). Every fact below is OBSERVED unless
-marked. Coordinates are replaced by `<coord>`; no serial, licence or network identity is recorded.
+marked. Coordinates are replaced by `<coord>`; no serial, license or network identity is recorded.
 
 ## Setup
 
@@ -115,7 +115,7 @@ Notes:
   is **west-positive** (a west-longitude site, sent as a negative east-positive JSON value, is written with a plus sign in `:Sg`),
   while `scope_get_location` returns the east-positive value.
 - `:Sr` takes `hh:mm:ss` (RA hours), `:Sd` `+dd*mm:ss`; `:CD#` was the "coordinate set" command in alt-az mode (`:CE#` not seen).
-- The unit's clock was **5 hours fast** (it showed the right hour labelled EST, i.e. it is set in UTC but zoned EST). The Sun position
+- The unit's clock was **5 hours fast** (it showed the right hour labeled EST, i.e. it is set in UTC but zoned EST). The Sun position
   computed from the unit's clock came out at -5 deg at midday; the check caught it. Anything on the unit that uses time (the
   imager's start, Sun checks, the ephemeris) must not trust that clock before the app sets it.
 

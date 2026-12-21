@@ -4,7 +4,7 @@ Static analysis of `zwoair_imager`, firmware v3.5.0 armhf, sha256 beginning `001
 `imager-survey.md`). Method: `file`, `ldd`, `strings`, and the Ghidra decompilation at
 `~/dev/firmware/unpacked/v3.5.0/iscope_decompiled/zwoair_imager` (one file per function, named `<address>_<symbol>`; symbols are not
 stripped). This pass reads **function and class names and counts only**, no function bodies, so each claim is READ at the symbol level;
-behaviour inside a function is not described here and none of ZWO's code is copied.
+behavior inside a function is not described here and none of ZWO's code is copied.
 
 ## Question
 
@@ -87,7 +87,7 @@ poll (`CMyThread::IsRun` / `IsExpired` with sleeps) and share state under mutexe
 | request to reply | `CReqWaiter` with a map of pending requests (`S_MAP_VAL<S_REQ>`), each with a `CSignal`; `StartSocketHandler` is its reader thread | handler threads waiting for the guider's reply (the 10000 ms relay wait in the spec) |
 | live-stream buffers | `S_RTSP_BUF` (own `CSignal`), written by the capture path, read by the RTSP, RTMP (`RtmpFunc`, `RunRtmpCap`) and AVI writers | capture to stream and record threads |
 | sky replay | `enqueueSkyReplayFrame`: a mutex-guarded (`g_skyReplayLock`) frame list in a shared session object, frames passed as `shared_ptr<IMG_DATA>`, a frame counter and a finished flag; `FinishSkyReplaySession` and `FinishAndWaitSkyReplaySession` | stacking to replay writer |
-| image sending | `ImageSendRateLimiter::acquire(bytes, cancel)`: a token bucket under a mutex and condition variable on `steady_clock`, cancelled by an `atomic<bool>`; `refreshSlaveImageSendRateLimit` adjusts it | the image senders on 4800 and, on dual-camera models, the aux relay |
+| image sending | `ImageSendRateLimiter::acquire(bytes, cancel)`: a token bucket under a mutex and condition variable on `steady_clock`, canceled by an `atomic<bool>`; `refreshSlaveImageSendRateLimit` adjusts it | the image senders on 4800 and, on dual-camera models, the aux relay |
 | camera buffers | V4L2 `v4l2_queue_buffer` / `v4l2_dequeue_buffer` (kernel-side queue of mmap buffers) | the camera driver to the capture thread |
 | follow and tracking | `smartFollowFunc` and `CMyThread::Wait` wait on a condition variable with a timeout | tracking thread to the stop request |
 | remote access | `P2PMonitor::run` waits on a condition variable (TUTK side) | outside the control path |
@@ -104,8 +104,8 @@ Depths and drop policy. READ (v3.5.0: `ASICAM_CreateCache`, `list_cache_create`,
 | sky replay frames | a `std::deque` of `shared_ptr<IMG_DATA>` that grows on demand; **no cap** in the enqueue path | never full; bounded only by the session ending (`FinishSkyReplaySession`) and by memory |
 | new-frame signal (`CSignal` in `ImgSignal`) and guider replies (`CReqWaiter`) | depth 1: a signal, not a queue; consumers read the latest frame | a slow consumer **skips** frames rather than queueing them; the reply wait times out (10000 ms in the spec) |
 
-For a replacement: a fixed ring for the encoded stream with drop-newest-when-busy is the stock behaviour and is fine for live view;
-latest-frame signalling (not a frame queue) for consumers; a blocking token bucket for sending; and a cap on replay frames, which the stock
+For a replacement: a fixed ring for the encoded stream with drop-newest-when-busy is the stock behavior and is fine for live view;
+latest-frame signaling (not a frame queue) for consumers; a blocking token bucket for sending; and a cap on replay frames, which the stock
 code lacks.
 
 Image frames travel as `shared_ptr<IMG_DATA>` (so a frame outlives its producer while any consumer holds it) or as locked buffer objects, not
@@ -118,7 +118,7 @@ An Alpaca server (`SetAlpacaEnable`) and a sensors path (`ICM42670`, `MPU6500`) 
 READ (path strings, not yet confirmed to be opened at start-up). Devices: `/dev/media%d`, `/dev/media2`, `/dev/iio:device%d` (magnetometer
 and IMU), `/dev/i2c-0`, `/dev/eaf-misc` (focuser), `/dev/pwm-gpio-misc`, `/dev/pwrled-misc`, `/dev/input/event0`, `/dev/rga`, `/dev/dri/card0`,
 random sources. Files: `/boot/Image/` (album root, `AF/`, `DarkLibrary/`, `tmp_stitch/`, `solve_fail_img/`, `photometry.json`),
-`/boot/zwoair_license`, `/boot/ASIAIR_Config.txt`. Contents of the licence and settings files were not read (private).
+`/boot/zwoair_license`, `/boot/ASIAIR_Config.txt`. Contents of the license and settings files were not read (private).
 
 ## Ports and protocols it serves
 
@@ -148,6 +148,6 @@ READ: `file`, strings, and the decompiled function names and counts in `iscope_d
 ## Still unknown
 
 What the ONNX/RKNN models are for. The handler-to-method mapping is done by name (`imager-request-surface.md`, "Handler mapping"): 272 exact matches, 13 differences. Whether
-`astrometry-engine` or `solve-field` ships on the unit, and its index files. The behaviour of the four ZWO libraries (specify by inputs and
+`astrometry-engine` or `solve-field` ships on the unit, and its index files. The behavior of the four ZWO libraries (specify by inputs and
 outputs). The RTSP code's origin (a ZWO class with 115 functions, probably own or a small library). Which remote-access features the app
 needs from the TUTK path, if any, for a LAN-only replacement.

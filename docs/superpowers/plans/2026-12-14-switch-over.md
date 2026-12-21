@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. (The owner has said: do not spawn subagents unless asked; use executing-plans.)
 
-**Goal:** With one switch on, the Seestar app's camera-dependent requests are answered by Freestar's daemons (stackd, viewd) through the front, while stock's imager keeps running camera-less and answers everything else; the switch off restores today's behaviour exactly.
+**Goal:** With one switch on, the Seestar app's camera-dependent requests are answered by Freestar's daemons (stackd, viewd) through the front, while stock's imager keeps running camera-less and answers everything else; the switch off restores today's behavior exactly.
 
 **Architecture:** The front (`daemons/front`) gets a third request target, `Stack`, next to `Stock` and `System`: a route file names the methods and which daemon answers them; a small one-request-per-connection Unix client calls the daemon outside the dispatch lock; one process-wide event pump polls both daemons' `poll_events` and broadcasts the events to every verified client. The 4800 image port is redirected to viewd by an iptables hook like the front's 4700 one. A `freestar-handover on|off` script and a flag file switch it; with the flag, `stock-world.sh` leaves the camera nodes out of the stock world's `/dev` and the `Conflicts=` between camerad and stock-world is cleared by a runtime drop-in.
 
@@ -99,7 +99,7 @@
 
 **Interfaces:**
 - `pub struct Pump` with `Pump::start(stack: PathBuf, view: PathBuf, flag: PathBuf, every: Duration) -> Arc<Pump>`, `pub fn subscribe(&self) -> (SubscriberId, std::sync::mpsc::Receiver<String>)`, `pub fn unsubscribe(&self, id: SubscriberId)`.
-- The thread polls `poll_events` on both sockets every `every` (default 250 ms) only while the flag file exists; each returned event object is serialised once and sent to every subscriber's channel. A daemon that is down is skipped without noise (one warn per outage). Events carry no `id`, so `ClientSession::from_upstream` already treats them as broadcasts; each connected client's reader forwards its receiver's lines through `Dispatch::deliver_event`.
+- The thread polls `poll_events` on both sockets every `every` (default 250 ms) only while the flag file exists; each returned event object is serialized once and sent to every subscriber's channel. A daemon that is down is skipped without noise (one warn per outage). Events carry no `id`, so `ClientSession::from_upstream` already treats them as broadcasts; each connected client's reader forwards its receiver's lines through `Dispatch::deliver_event`.
 
 - [ ] **Step 1: Tests (fail first):** `an_event_reaches_every_connected_client_once`; `a_client_that_connects_later_gets_no_old_events`; `a_client_that_leaves_stops_receiving_and_the_pump_goes_on`; `with_the_flag_removed_the_pump_does_not_poll` (the fake daemon counts polls); `a_daemon_that_restarts_is_picked_up_again`; `events_from_both_daemons_keep_their_order_within_each`.
 - [ ] **Step 2: Run:** expected FAIL. **Step 3: Implement.** **Step 4: Run** tests and clippy: PASS. **Step 5: Commit.**
@@ -158,7 +158,7 @@
 - Create: `docs/validation/handover-on-unit.md`; Modify: `docs/STATUS.md`, `docs/research/deferred.md`, `docs/validation/night-tests.md`
 
 - [ ] **Step 1: Release.** Regenerate the initramfs from `os/initramfs/init`, build the kernel only if a kernel patch changed (none here: reuse `out/p3i/zImage`), then `make root`, `make package`, `make verify`, `make install UNIT=...`; wait for `CONFIRMED`.
-- [ ] **Step 2: Off is unchanged.** With the flag off, run `app_session.py --steps connect,status` and a stock getter by hand; compare with the same on release 372's behaviour (the earlier captured replies' shapes).
+- [ ] **Step 2: Off is unchanged.** With the flag off, run `app_session.py --steps connect,status` and a stock getter by hand; compare with the same on release 372's behavior (the earlier captured replies' shapes).
 - [ ] **Step 3: On, camera-less.** `/usr/lib/freestar/handover.sh on`; check stock-world has no camera nodes, camerad/stackd/viewd are active, the stock imager PID is stable for 120 s, and `app_session.py --steps connect,status,view,stack,dark,events` passes with the wheel closed. Record frame counts, event names seen and the merged state's shape.
 - [ ] **Step 4: Motion with stock camera-less (needs the owner's permission for the motion).** With the mount clear, one small `scope_move_to_horizon`-class move away from windows or one park via the front, and a wheel move 1 to 0 to 1, each checked by the position stock reports. Record whether stock refuses either without a camera.
 - [ ] **Step 5: Off again.** `/usr/lib/freestar/handover.sh off`; stock-world restarted with the camera nodes; `status` shows `off`; wheel open.

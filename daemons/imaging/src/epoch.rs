@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Coordinates of date to J2000. Stock's mount and app coordinates (`scope_get_equ_coord`, `target_ra_dec`) are of date; the solver and
-//! the catalogue are J2000 (`docs/validation/sky-night-2026-12-13.md`: 0.4 degrees apart in 2026).
+//! the catalog are J2000 (`docs/validation/sky-night-2026-12-13.md`: 0.4 degrees apart in 2026).
 
 /// Unix seconds of J2000.0 (2000-01-01 12:00 TT, taken as UT: the difference is a minute, 0.0003 degrees of precession at most).
 const J2000_UNIX: f64 = 946_728_000.0;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The two log bundles. Sources are listed here and nowhere else: never Wi-Fi configs, `hostapd.conf`, the
-//! licence or the settings XML (design §5.4).
+//! license or the settings XML (design §5.4).
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -33,21 +33,21 @@ pub fn collect(src: &dyn Sources) -> Vec<(String, Vec<u8>)> {
         out.push((format!("{LOG_PREFIX}dnsmasq.txt"), b));
     }
     let zwo = src.zwo_logs();
-    let mut learned = licence_values(&zwo);
+    let mut learned = license_values(&zwo);
     learned.extend(credential_values(&zwo));
     learned.sort_by_key(|v| std::cmp::Reverse(v.len()));
     learned.dedup();
     for (name, b) in zwo {
-        out.push((format!("{LOG_PREFIX}{name}"), redact_licence(&b, &learned)));
+        out.push((format!("{LOG_PREFIX}{name}"), redact_license(&b, &learned)));
     }
     out
 }
 
-/// Keys whose values on a licence line are secrets: the serial and the three authorisation strings.
-const LICENCE_KEYS: [&str; 5] = ["sn:", "cpuId:", "auth_code:", "digest:", "sign:"];
+/// Keys whose values on a license line are secrets: the serial and the three authorization strings.
+const LICENSE_KEYS: [&str; 5] = ["sn:", "cpuId:", "auth_code:", "digest:", "sign:"];
 const REDACTED: &str = "<redacted>";
 
-fn is_licence_line(text: &str) -> bool {
+fn is_license_line(text: &str) -> bool {
     text.to_ascii_lowercase().contains("licen") || text.contains("auth_code:")
 }
 
@@ -56,7 +56,7 @@ fn key_at(rest: &str, before: Option<char>) -> Option<&'static str> {
     if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
         return None;
     }
-    LICENCE_KEYS.into_iter().find(|k| rest.starts_with(k))
+    LICENSE_KEYS.into_iter().find(|k| rest.starts_with(k))
 }
 
 /// A value runs to the next comma, space or end of line.
@@ -64,11 +64,11 @@ fn value_len(after_key: &str) -> usize {
     after_key.find([',', ' ', '\r', '\n']).unwrap_or(after_key.len())
 }
 
-/// The secret values (6 characters or more) that licence lines of the stock logs carry, longest first.
-fn licence_values(files: &[(String, Vec<u8>)]) -> Vec<String> {
+/// The secret values (6 characters or more) that license lines of the stock logs carry, longest first.
+fn license_values(files: &[(String, Vec<u8>)]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_, bytes) in files {
-        for line in String::from_utf8_lossy(bytes).lines().filter(|l| is_licence_line(l)) {
+        for line in String::from_utf8_lossy(bytes).lines().filter(|l| is_license_line(l)) {
             let mut before = None;
             let mut rest = line;
             while let Some(c) = rest.chars().next() {
@@ -91,12 +91,12 @@ fn licence_values(files: &[(String, Vec<u8>)]) -> Vec<String> {
     out
 }
 
-/// What the stock imager's licence check writes, redacted three ways so a secret does not survive in any of them:
-/// the value after each key on a licence line (`[ParsePlusLicense]sn:..., auth_code:..., digest:..., sign:...`);
-/// the shell lines of that check (the output labelled `sign_ba...` and `dgst_st...`, and the quoted string of the
+/// What the stock imager's license check writes, redacted three ways so a secret does not survive in any of them:
+/// the value after each key on a license line (`[ParsePlusLicense]sn:..., auth_code:..., digest:..., sign:...`);
+/// the shell lines of that check (the output labeled `sign_ba...` and `dgst_st...`, and the quoted string of the
 /// `openssl dgst` command, which is the serial and `auth_code` joined); and every occurrence of a value learned from
-/// a licence line (`learned`). The bundle is uploaded by the app. Every other line is kept byte for byte.
-fn redact_licence(bytes: &[u8], learned: &[String]) -> Vec<u8> {
+/// a license line (`learned`). The bundle is uploaded by the app. Every other line is kept byte for byte.
+fn redact_license(bytes: &[u8], learned: &[String]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     for line in bytes.split_inclusive(|&b| b == b'\n') {
         let mut text = String::from_utf8_lossy(line).into_owned();
@@ -117,7 +117,7 @@ fn redact_licence(bytes: &[u8], learned: &[String]) -> Vec<u8> {
                 }
             }
         }
-        if is_licence_line(&text) {
+        if is_license_line(&text) {
             let mut redacted = String::new();
             let mut rest: &str = &text;
             while let Some(c) = rest.chars().next() {

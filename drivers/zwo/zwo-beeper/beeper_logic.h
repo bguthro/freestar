@@ -7,10 +7,10 @@
  * The ring is a pure step function: the module's work item calls
  * beeper_ring_next() for each step and does what it returns (a tone or a
  * wait of *ms, or the end); stop is beeper_ring_stop(). The caller
- * serialises the calls (the module holds a spinlock).
+ * serializes the calls (the module holds a spinlock).
  *
  * Written from docs/specs/drivers/zwo-beeper.md ("Device-tree binding",
- * "Userspace interface" and "Behaviour"), freestar commit 24e6237, and the
+ * "Userspace interface" and "Behavior"), freestar commit 24e6237, and the
  * rulings in docs/superpowers/plans/2026-12-03-open-zwo-beeper.md.
  * Clean room: no ZWO code.
  */
@@ -23,7 +23,7 @@
 #define BEEPER_FREQ_MIN		20
 #define BEEPER_FREQ_MAX		20000
 
-/* Defaults after probe (spec "Behaviour"). */
+/* Defaults after probe (spec "Behavior"). */
 #define BEEPER_DEFAULT_FREQ		1000
 #define BEEPER_DEFAULT_DURATION_MS	1000
 #define BEEPER_DEFAULT_INTERVALS_MS	1000

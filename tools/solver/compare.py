@@ -123,7 +123,7 @@ def _stats(values, with_p95=False) -> dict:
     return out
 
 
-def summarise(expected: dict, freestar: dict, header: dict) -> dict:
+def summarize(expected: dict, freestar: dict, header: dict) -> dict:
     """Counts and statistics only: never a position or a file name.
 
     expected: {key: {"ra_deg", "dec_deg"} | None} (astrometry.net); freestar: {key: freestar-solve line};
@@ -251,7 +251,7 @@ def arcsec_per_pixel_range(width_px: int = 1080):
 
 def extract_stars(image, limit: int = STAR_LIMIT) -> list:
     """The brightest `limit` sources as (x, y) in original 0-based pixels, brightest first. The raw Bayer frame is
-    binned 2x2 into superpixels (one per colour quad), background-subtracted with sep and extracted at DETECT_SIGMA;
+    binned 2x2 into superpixels (one per color quad), background-subtracted with sep and extracted at DETECT_SIGMA;
     a superpixel centroid c maps to 2c + 0.5 in original pixels. Independent of freestar-solve's own extractor."""
     import numpy as np
     import sep
@@ -406,7 +406,7 @@ def report(scratch: Path, expected_path: Path = None, log=print) -> dict:
     freestar = load_freestar(scratch / "freestar.jsonl")
     index = scratch / "frames-index.json"
     header = {e["file"]: e for e in json.loads(index.read_text())} if index.exists() else {}
-    summary = summarise(expected, freestar, header)
+    summary = summarize(expected, freestar, header)
     log(json.dumps(summary, indent=1))
     return summary
 

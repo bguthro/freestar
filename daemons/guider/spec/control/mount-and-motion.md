@@ -20,7 +20,7 @@ unless marked.
 Keywords and labels are used as in [plan-scheduling.md: Conventions](plan-scheduling.md#conventions):
 MUST/SHOULD/MAY bind clients; **READ** = seen in firmware 9.31 by static analysis,
 **OBSERVED** = seen on a device (dated), **INFERRED**, **unresolved**. READ says what code does,
-not that the motor then moves. No mount behaviour in this chapter was OBSERVED on a device; the
+not that the motor then moves. No mount behavior in this chapter was OBSERVED on a device; the
 only OBSERVED fact is one meridian-setting reply (R49).
 
 Basis: static analysis of firmware 9.31 (64-bit imager and guider builds; 32-bit builds where
@@ -92,7 +92,7 @@ R8. The Android app also sends [`scope_move_to_horizon`][smh], [`scope_get_track
 [`scope_move`][smv], [`scope_get_equ_coord`][sge], [`scope_get_horiz_coord`][sgh] and
 [`scope_send_cmd`][ssc] on 4700. READ (app). None is in the imager tables and all six are
 registered in the guider dispatch table, so they are forwarded by R1. READ. All six handlers
-are analysed: `scope_move_to_horizon` (R38), `scope_get_track_state` (R35), `scope_move` (R38a),
+are analyzed: `scope_move_to_horizon` (R38), `scope_get_track_state` (R35), `scope_move` (R38a),
 and `scope_get_equ_coord`, `scope_get_horiz_coord` and `scope_send_cmd` (R43). READ.
 `scope_get_equ_coord` has the same recovery side effects as `scope_get_ra_dec` (R42), and
 `scope_get_track_state` may emit `ScopeTrack`. A client MUST NOT assume a name beginning
@@ -134,7 +134,7 @@ R12. RA is in **hours** and Dec in **degrees** for `scope_goto`, `scope_sync` an
 `start_auto_goto`. READ. `scope_sync_planet` takes no coordinates; the RA it passes on to
 `scope_sync` is divided by 15 first, so hours are INFERRED there. The device applies no epoch
 conversion to `scope_goto`, `scope_sync` or `start_auto_goto` coordinates. READ. Where the device
-itself starts from J2000 catalogue positions (plan targets), it precesses them to the current date
+itself starts from J2000 catalog positions (plan targets), it precesses them to the current date
 before commanding the mount. READ. Solve results are converted from J2000 to the current date
 when a solve-parameter flag is set; `start_solve` sets it by default and the block-solve path
 takes it from its caller (see [solving-and-annotation.md R5](solving-and-annotation.md#plate-solving)).
@@ -161,7 +161,7 @@ send coordinates of date (JNow). INFERRED.
   device test).
 - `scope_speed_move` angle zero point and sense; physical unit of the native speed (needs a
   device test); the app's re-send interval.
-- Controller behaviour when told to move a parked (folded) mount, and which motions the general
+- Controller behavior when told to move a parked (folded) mount, and which motions the general
   stop halts (needs a device test).
 - 32-bit build parity beyond the primary effects of `scope_goto`, `scope_speed_move`,
   `scope_park`, `scope_set_track_state`, `scope_get_ra_dec` and `scope_sync`, which were

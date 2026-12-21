@@ -1,6 +1,6 @@
 # ZWO driver specs (clean-room)
 
-Behavioural specifications for the Seestar kernel drivers that ZWO ships as
+Behavioral specifications for the Seestar kernel drivers that ZWO ships as
 binary modules with **no public source**: `eaf` (focuser), `pwm_gpio`,
 `pwrled_gpio`, `zwo-beeper`, and ZWO's revision of `imx462`. Open GPL-2.0
 drivers are written from these specs, public datasheets and public GPL kernel
@@ -15,7 +15,7 @@ These are the plan's Global Constraints, verbatim
 ([`2026-12-02-zwo-driver-specs.md`](../../superpowers/plans/2026-12-02-zwo-driver-specs.md)):
 
 - **Clean-room boundary (D4):**
-  - Specs describe behaviour and interfaces in prose, tables and timing
+  - Specs describe behavior and interfaces in prose, tables and timing
     diagrams.
   - No decompiled or disassembled code and no pseudocode transliterations in
     `docs/specs/drivers/`. Short identifiers are allowed as facts: device-node
@@ -50,7 +50,7 @@ These are the plan's Global Constraints, verbatim
 ### Writing a spec
 
 - Describe what the driver does as seen from outside: device nodes, ioctls
-  and their argument layouts, DT properties, GPIO and timer behaviour,
+  and their argument layouts, DT properties, GPIO and timer behavior,
   timing, limits, and log messages. Write it so that someone who never saw the
   binary could implement it, and so that it can't be turned back into the
   original code line by line. Don't mirror the original's function structure

@@ -106,7 +106,7 @@ For each reply report only booleans and lengths. Compare with `image-filer-refer
 
 - [ ] `get_server_log`: a ZIP; list **entry names and sizes only**. Expected: `tmp/zwo/log/dmesg.txt`, `dhcpcd.txt`,
   `dnsmasq.txt` and the stock world's `log_*.txt`; no `wpa_supplicant`, `hostapd`, `dump/`, `svr_log_bk/` or anything
-  from `/home/pi`. Grep the inflated entries on the Mac for the scope's `ssid`, its Wi-Fi passphrase and the licence
+  from `/home/pi`. Grep the inflated entries on the Mac for the scope's `ssid`, its Wi-Fi passphrase and the license
   serial and report only `found: false`. Compare the entry-name set with the stock's 206-entry bundle and note the
   difference (ours is deliberately smaller).
 - [ ] `get_user_log`: with no `/boot/Image/log` folder: `open file failed`. With the owner's permission create

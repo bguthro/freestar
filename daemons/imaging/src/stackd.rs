@@ -434,7 +434,7 @@ impl StackService {
         if exposure_ms == 0 || exposure_ms > 600_000 {
             return Err(207);
         }
-        // The app's coordinates are of date (stock's); the solver and the catalogue are J2000.
+        // The app's coordinates are of date (stock's); the solver and the catalog are J2000.
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let hint = params
             .get("ra_dec")
@@ -662,7 +662,7 @@ impl StackService {
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
         if cont.is_some() {
-            // the front initialises first (dark, focus, wheel), then asks for the frames
+            // the front initializes first (dark, focus, wheel), then asks for the frames
             return Ok(vec![
                 json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "cont_capt_frame": 0, "route": ["View"]}),
                 json!({"Event": "Stack", "state": "start"}),
@@ -706,7 +706,7 @@ impl StackService {
             ev["file_name"] = json!(name);
         }
         drop(s);
-        // the frame in flight is reported as interrupted, then the stack as cancelled, as stock does
+        // the frame in flight is reported as interrupted, then the stack as canceled, as stock does
         let ended = vec![
             json!({"Event": "Exposure", "page": "stack", "state": "fail", "error": "interrupt", "code": 514}),
             json!({"Event": "Exposure", "state": "cancel", "port": 4700, "route": ["View", "Stack"]}),

@@ -8,7 +8,7 @@
 
 **Tech Stack:** C (Linux 4.19 kernel module API, also valid on 6.1), host C tests (`cc`, make), Python 3 on the scope (conformance), Docker toolchain `seestar-kernel-build:gcc6` (`tools/kernel/`).
 
-**Spec:** `docs/specs/drivers/pwrled_gpio.md`, `docs/specs/drivers/eaf.md`, `docs/specs/drivers/pwm_gpio.md` (the behaviour), `docs/specs/drivers/observations-2026-12.md` (the S50's DT), `docs/specs/drivers/README.md` (clean-room rules), design doc `docs/superpowers/specs/2026-11-13-freestar-design.md` D4, A2 and §3.4. Validation harness and stock baselines: `tools/validation/drivers/README.md`.
+**Spec:** `docs/specs/drivers/pwrled_gpio.md`, `docs/specs/drivers/eaf.md`, `docs/specs/drivers/pwm_gpio.md` (the behavior), `docs/specs/drivers/observations-2026-12.md` (the S50's DT), `docs/specs/drivers/README.md` (clean-room rules), design doc `docs/superpowers/specs/2026-11-13-freestar-design.md` D4, A2 and §3.4. Validation harness and stock baselines: `tools/validation/drivers/README.md`.
 
 ## Global Constraints
 
@@ -30,7 +30,7 @@
 
 ## Review Focus
 
-1. **Module removal while a timer runs** (blink/breathe, a pulse train, a PWM): the stock behaviour is unresolved, and ours must cancel the timer and leave lines safe. Tests: `rmmod_during_*` conformance cases in Tasks 2, 4 and 6 (ours only), followed by a clean `dmesg`.
+1. **Module removal while a timer runs** (blink/breathe, a pulse train, a PWM): the stock behavior is unresolved, and ours must cancel the timer and leave lines safe. Tests: `rmmod_during_*` conformance cases in Tasks 2, 4 and 6 (ours only), followed by a clean `dmesg`.
 2. **STOP racing the timer callback**, with several openers at once (the imager, `air_ble`, samplers). Expected: no oops, the final mode is 0, and no flood of "not in PWM mode" logs. Test: `start_stop_storm` (1000 START/STOP cycles) in Tasks 4 and 6.
 3. **Heater off state:** the spec says STOP returns the line to input, but the line was observed as a low output after the app's "off". Expected: our final line state equals stock's under the same app commands. Test: the `heater_duty.py` A/B in Task 6 compares the `final line` row; a mismatch is a spec finding, not a code fix.
 4. **Bad ioctl arguments** (index out of range, wrong magic, number 0 or out of range, `eaf` duty > 100, period 0, `pwm_gpio` duty > period). Expected: the spec's errno and no state change. Test: the `errno_*` conformance cases in Tasks 4 and 6.
@@ -119,7 +119,7 @@ Expected: `fatal error: ../pwrled_gpio/pwrled_logic.h: No such file or directory
 
 The Makefile builds each `test_*.c` with `cc -std=c99 -Wall -Wextra -Werror -I../include` and runs it. Any non-zero exit fails `make`.
 
-- [ ] **Step 3: Implement `zwo_compat.h` and `pwrled_logic.h`** to the Interfaces block. The ramp ends are inclusive: at 0 and at 1,000,000 the direction flips, and that period has a zero-length phase (spec, Behaviour).
+- [ ] **Step 3: Implement `zwo_compat.h` and `pwrled_logic.h`** to the Interfaces block. The ramp ends are inclusive: at 0 and at 1,000,000 the direction flips, and that period has a zero-length phase (spec, Behavior).
 
 - [ ] **Step 4: Run the tests.** `make -C drivers/zwo/tests` → `test_pwrled_logic: 0 failures`.
 
@@ -149,7 +149,7 @@ The Makefile builds each `test_*.c` with `cc -std=c99 -Wall -Wextra -Werror -I..
   - `rmmod_during_breathe` (**ours only**, skipped for stock): write `"9"`, `rmmod pwrled_gpio`, then no oops in `dmesg`, and `insmod` works again.
 
   The runner restores the imager's style (from `led_style.py`) at exit.
-- [ ] **Step 2 ⚠ APPROVAL: run the conformance test against stock.** The LED changes colour for about 30 s, with the imager stopped (`imager.sh stop` … `start`). Expected: all PASS except the skipped ours-only case. A FAIL here means the **spec or the test** is wrong: stop and resolve before writing the module.
+- [ ] **Step 2 ⚠ APPROVAL: run the conformance test against stock.** The LED changes color for about 30 s, with the imager stopped (`imager.sh stop` … `start`). Expected: all PASS except the skipped ours-only case. A FAIL here means the **spec or the test** is wrong: stop and resolve before writing the module.
 - [ ] **Step 3: Implement `pwrled_gpio.c`:**
   - a platform driver with `of_match_table` `zwo,pwrkeyled`;
   - three `devm_gpiod_get_index(dev, NULL, i, GPIOD_OUT_LOW)`;
@@ -160,7 +160,7 @@ The Makefile builds each `test_*.c` with `cc -std=c99 -Wall -Wextra -Werror -I..
   The misc device is registered before the DT checks, as the spec's Loading section describes.
 - [ ] **Step 4: Build.** Run `build-zwo-drivers.sh` in the container (see `tools/kernel/README.md` for the volume mounts). Expected: `pwrled_gpio.ko` with the right vermagic. `make -C drivers/zwo/tests` still passes.
 - [ ] **Step 5 ⚠ APPROVAL: swap in ours and run the conformance test** (`swap.sh pwrled_gpio ours`, conformance `--which ours`). Expected: all PASS, including `rmmod_during_breathe`.
-- [ ] **Step 6 ⚠ APPROVAL: A/B with `host/led_cycle.py`** (the owner watches): stock, then ours. Expected: the same steady/toggling line per command, and the same colours (A red, B green, A+B yellow/orange, C blue). Then `swap.sh pwrled_gpio stock`.
+- [ ] **Step 6 ⚠ APPROVAL: A/B with `host/led_cycle.py`** (the owner watches): stock, then ours. Expected: the same steady/toggling line per command, and the same colors (A red, B green, A+B yellow/orange, C blue). Then `swap.sh pwrled_gpio stock`.
 - [ ] **Step 7: Commit** (`feat(drivers): open pwrled_gpio, conformance-tested against stock`) with the conformance outputs quoted in the message body.
 
 ### Task 3: `eaf` pulse-train logic
@@ -351,7 +351,7 @@ static void test_floor(void) {
   - **Provenance:** for each driver, the spec files and their commit, the public sources consulted, and a statement that no decompiler output or ZWO binary was read during implementation.
   - **Results:** the conformance outputs and A/B summaries for stock and ours, with dates and sha256 prefixes of each `.ko`.
   - **Rulings:** every ruling made during execution.
-  - **Differences:** any behaviour left different on purpose (for example timer cancellation on removal), with the reason.
+  - **Differences:** any behavior left different on purpose (for example timer cancellation on removal), with the reason.
 - [ ] **Step 2: Verify.** `make -C drivers/zwo/tests` passes. `cd tools && uv run --python 3.13 --with pytest python -m pytest -q` is green. The unit runs **stock** modules again (`lsmod`, and the sha256 of each loaded file against `/lib/modules/…/misc/`).
 - [ ] **Step 3: Commit** (`docs(validation): open misc drivers, provenance and results`) and push.
 

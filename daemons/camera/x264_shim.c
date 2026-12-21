@@ -16,7 +16,7 @@ void *fs_x264_open(int width, int height, int fps, int kbps) {
     p.i_width = width;
     p.i_height = height;
     p.i_csp = X264_CSP_I420;
-    p.i_threads = 3; // one core stays for the camera and the colour work
+    p.i_threads = 3; // one core stays for the camera and the color work
     p.i_fps_num = fps;
     p.i_fps_den = 1;
     p.i_timebase_num = 1;
@@ -29,7 +29,7 @@ void *fs_x264_open(int width, int height, int fps, int kbps) {
     p.rc.i_vbv_max_bitrate = kbps;
     p.rc.i_vbv_buffer_size = kbps;
     p.vui.b_fullrange = 1;
-    p.analyse.b_transform_8x8 = 1; // High profile, as stock sends
+    p.analyze.b_transform_8x8 = 1; // High profile, as stock sends
     if (x264_param_apply_profile(&p, "high") < 0)
         return NULL;
     fs_x264 *h = malloc(sizeof *h);

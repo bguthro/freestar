@@ -10,8 +10,8 @@
 
 ## Global Constraints
 
-- Behaviour and parameters exactly as `guiding.md`: `settle` is `{pixels (arcsec), time, timeout}`, all required (102); `dither` refused unless guiding; reply 0 means accepted, not settled; out-of-range algorithm values answer 322 and persist the R34a substitute.
-- PHD2 is BSD-3-Clause: any ported expression keeps its notice (see `phd2-reuse.md`); default is reimplement from behaviour.
+- Behavior and parameters exactly as `guiding.md`: `settle` is `{pixels (arcsec), time, timeout}`, all required (102); `dither` refused unless guiding; reply 0 means accepted, not settled; out-of-range algorithm values answer 322 and persist the R34a substitute.
+- PHD2 is BSD-3-Clause: any ported expression keeps its notice (see `phd2-reuse.md`); default is reimplement from behavior.
 - Events: those in `daemons/guider/spec/` for the typical sequence (LoopingExposures, LockPositionSet, StartCalibration, Calibrating, CalibrationComplete, StartGuiding, SettleBegin, Settling, SettleDone, GuideStep, GuidingDithered, GuidingStopped). `MoveByAngle` carries text containing `complete` or `fail`.
 
 ## Review Focus

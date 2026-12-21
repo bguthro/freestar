@@ -108,7 +108,7 @@ pub fn fetch(addr: SocketAddr, limit: Duration) -> Option<String> {
     head.lines().next()?.contains(" 200 ").then(|| body.to_string())
 }
 
-/// Serves `registry` (labelled `own`) and every reachable source on one port. A source that is down is left out of that scrape.
+/// Serves `registry` (labeled `own`) and every reachable source on one port. A source that is down is left out of that scrape.
 pub fn serve_aggregated(registry: Arc<Registry>, addr: &str, own: &'static str, sources: Vec<(String, SocketAddr)>) -> std::io::Result<SocketAddr> {
     crate::serve::serve_with(
         Arc::new(move || {
@@ -157,7 +157,7 @@ mod tests {
     }
 
     #[test]
-    fn labelled_counters_and_histograms_get_the_daemon_label_first() {
+    fn labeled_counters_and_histograms_get_the_daemon_label_first() {
         let t = "# HELP freestar_n_total N.\n# TYPE freestar_n_total counter\nfreestar_n_total{result=\"stacked\",reason=\"\"} 3\n\
 # HELP freestar_t_seconds T.\n# TYPE freestar_t_seconds histogram\nfreestar_t_seconds_bucket{stage=\"solve\",le=\"0.5\"} 1\nfreestar_t_seconds_bucket{stage=\"solve\",le=\"+Inf\"} 2\n\
 freestar_t_seconds_sum{stage=\"solve\"} 1.5\nfreestar_t_seconds_count{stage=\"solve\"} 2\n";

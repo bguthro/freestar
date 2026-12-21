@@ -4,7 +4,7 @@ Date: 2026-12-18. Status: implemented in release 637 (see `docs/validation/hardw
 
 ## Why
 
-The scenery stream at 1x ran at 16.7 pictures a second against stock's 30. With the colour stage in NEON and camerad's copy sped up, the
+The scenery stream at 1x ran at 16.7 pictures a second against stock's 30. With the color stage in NEON and camerad's copy sped up, the
 four cores were still full, with 39.5% of the time in the kernel: each 4 MB frame went through the camerad to viewd socket (copied in, copied
 out, a fresh 4 MB buffer on each side faulting in). Shared memory removes those copies.
 

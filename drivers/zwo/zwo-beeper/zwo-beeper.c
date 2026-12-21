@@ -60,7 +60,7 @@ struct zb {
 	struct device *dev;
 	struct pwm_device *pwm;
 	struct miscdevice misc;
-	/* Serialises ioctls, sysfs and remove; guards cfg and dying. */
+	/* Serializes ioctls, sysfs and remove; guards cfg and dying. */
 	struct mutex mutex;
 	struct beeper_cfg cfg;	/* the settings; a ring copies them */
 	bool dying;		/* remove has begun: no new ring */

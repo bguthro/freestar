@@ -6,7 +6,7 @@
 //! `SimCfg::frame_secs` seconds per frame, so settle times are deterministic.
 //!
 //! The guide algorithms keep the spec's names, ranges and substitutes (R34, R34a); their control laws are reimplemented from
-//! behaviour and are approximations (no PHD2 code is used, see `docs/research/phd2-reuse.md`).
+//! behavior and are approximations (no PHD2 code is used, see `docs/research/phd2-reuse.md`).
 
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;

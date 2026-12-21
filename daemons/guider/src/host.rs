@@ -130,7 +130,7 @@ impl Host for SystemHost {
 
     fn set_clock(&self, c: &Calendar, zone: Option<&str>) -> Result<(), String> {
         let zone = zone.map(str::to_owned).or_else(|| self.current());
-        // SAFETY: `tm` and `ts` live for the calls; mktime reads and normalises `tm`.
+        // SAFETY: `tm` and `ts` live for the calls; mktime reads and normalizes `tm`.
         let t = with_zone(zone.as_deref(), || unsafe {
             let mut tm: Tm = std::mem::zeroed();
             (tm.year, tm.mon, tm.mday, tm.hour, tm.min, tm.sec, tm.isdst) = (c.year - 1900, c.mon - 1, c.day, c.hour, c.min, c.sec, -1);

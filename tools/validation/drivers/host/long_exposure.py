@@ -16,7 +16,7 @@ import time
 from common import Sampler, Scope, cleanup, push, require_yes
 
 
-def summarise(lines):
+def summarize(lines):
     states, expiries = [], []
     for l in lines:
         parts = dict(p.split("=", 1) for p in l.split()[1:])
@@ -63,7 +63,7 @@ def main():
                     break
         print(f"exp_ms restored: {s.result('get_setting')['exp_ms']}; mount: {mount()}")
         s.close()
-    states, periods = summarise(smp.stop())
+    states, periods = summarize(smp.stop())
     cleanup()
     print("states (master, xhs-pwm, hrtimer):", " -> ".join(",".join(x) for x in states))
     print("hrtimer periods (s):", periods)
