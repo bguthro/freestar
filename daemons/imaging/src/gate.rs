@@ -8,8 +8,9 @@ pub const WARMUP: usize = 5;
 /// A frame with fewer stars than this share of the median is bad (cloud, dew, a washed-out sky).
 pub const MIN_STAR_SHARE: f64 = 0.5;
 /// A frame whose star width or elongation is over this many times the median is bad (wind, a tracking slip, focus drift).
-/// All three constants are a first guess, to be tuned on the sky.
-pub const MAX_SPREAD: f64 = 1.5;
+/// Tuned on the sky 2026-12-20: good frames of one field vary by about 5 percent in width and elongation, and 200 steps of defocus
+/// widen the stars 1.4 to 1.5 times; 1.3 keeps a wide margin over the first and catches the second.
+pub const MAX_SPREAD: f64 = 1.3;
 
 /// The qualities of the frames accepted so far (the gate never takes a rejected one in).
 #[derive(Default, Clone)]
@@ -72,11 +73,11 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_wider_or_more_elongated_than_one_and_a_half_times_the_median_is_rejected() {
+    fn a_frame_wider_or_more_elongated_than_one_and_three_tenths_times_the_median_is_rejected() {
         let mut g = warm();
-        assert!(!g.judge(q(40, 3.1, 1.1)), "wider");
-        assert!(!g.judge(q(40, 2.0, 1.7)), "trailed");
-        assert!(g.judge(q(40, 2.9, 1.6)), "within 1.5 times of each");
+        assert!(!g.judge(q(40, 2.7, 1.1)), "wider");
+        assert!(!g.judge(q(40, 2.0, 1.5)), "trailed");
+        assert!(g.judge(q(40, 2.5, 1.4)), "within 1.3 times of each");
     }
 
     #[test]

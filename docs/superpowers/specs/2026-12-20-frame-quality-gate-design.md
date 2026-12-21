@@ -27,4 +27,4 @@ setting to decide whether they are still written to the album.
 ## Rule (constants are our guess, to be tuned on the sky)
 
 After 5 accepted frames, a frame is bad if its star count is under 0.5 of the median of accepted frames, or its median star width or median
-elongation is over 1.5 times theirs. A bad frame is not added to the history and never becomes the reference.
+elongation is over 1.3 times theirs (first 1.5; tightened 2026-12-20 after the sky run: good frames vary by about 5 percent, 200 steps of defocus widen stars 1.4 to 1.5 times). A bad frame is not added to the history and never becomes the reference.
