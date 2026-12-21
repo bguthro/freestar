@@ -110,7 +110,23 @@ fn card_float(key: &str, v: f64, comment: &str) -> String {
 }
 
 fn card_str(key: &str, v: &str, comment: &str) -> String {
-    format!("{key:<8}= {:<20} / {comment}", format!("'{v:<8}'"))
+    // a FITS card is 80 printable ASCII characters: other characters in the value become `_`, an apostrophe is doubled, and the value (then
+    // the comment) is cut to fit
+    let mut quoted = String::new();
+    for c in v.chars() {
+        let c = if (' '..='~').contains(&c) { c } else { '_' };
+        let piece = if c == '\'' { "''".to_string() } else { c.to_string() };
+        if quoted.len() + piece.len() > 68 {
+            break;
+        }
+        quoted.push_str(&piece);
+    }
+    let head = format!("{key:<8}= {:<20}", format!("'{quoted:<8}'"));
+    let room = 80usize.saturating_sub(head.len() + 3);
+    if room == 0 {
+        return head;
+    }
+    format!("{head} / {}", &comment[..comment.len().min(room)])
 }
 
 /// Writes `bytes` to a new file; an existing path is `exists` and stays untouched.
@@ -205,6 +221,17 @@ mod tests {
             assert!((ra - want_ra).abs() < 1e-9 && (dec - want_dec).abs() < 1e-9, "pixel ({x}, {y}): {ra} {dec} against {want_ra} {want_dec}");
         }
         assert_eq!((num(&h, "IMAGEW"), num(&h, "IMAGEH")), (4.0, 3.0));
+    }
+
+    #[test]
+    fn an_object_name_with_an_apostrophe_or_beyond_ascii_still_makes_a_valid_80_column_card() {
+        let sky = Sky { object: Some("Barnard's Galaxy \u{2013} a very long name of sixty-odd characters for the card".into()), ..sky() };
+        let bytes = to_bytes_with(&rgb(), &meta(), &sky);
+        assert!(bytes[..data_start(&bytes)].chunks(80).all(|c| c.len() == 80 && c.iter().all(|b| (0x20..0x7f).contains(b))), "every card is 80 printable ASCII bytes");
+        let h = header(&bytes);
+        let object = h.iter().find(|c| c.starts_with("OBJECT  =")).unwrap();
+        assert!(object.starts_with("OBJECT  = 'Barnard''s Galaxy _ a very"), "{object}");
+        assert!(card(&h, "FILTER").is_some() && card(&h, "CTYPE1").is_some(), "the cards after it are still in place");
     }
 
     #[test]

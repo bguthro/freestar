@@ -156,8 +156,9 @@ fn stamp(t: SystemTime) -> String {
 }
 
 fn valid_target(t: &str) -> bool {
-    // a space is how the app writes a catalogue name ("NGC 7000"); it is safe in a path, but not at either end
-    !t.is_empty() && t.len() <= 64 && t.trim() == t && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == ' ')
+    // the name is a folder in the album and goes in the FITS OBJECT card, so it may not climb out of the album or name a hidden or odd file;
+    // everything else the app can send ("NGC 7000", "Barnard's Galaxy", "Heart (IC 1805)") is kept as written
+    !t.is_empty() && t.len() <= 64 && t.trim() == t && !t.starts_with('.') && !t.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | ':'))
 }
 
 /// The camera frame as the solver and stacker read it: stock's orientation (GRBG, 1080 by 1920), with the header the solver needs.

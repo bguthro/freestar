@@ -1302,3 +1302,22 @@ fn find_disc_reads_the_saved_frame_and_says_where_the_bright_disc_is() {
     assert_eq!(svc.call("find_disc", &json!({}), 3)["result"], json!({"found": false}));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_name_with_punctuation_is_a_target_and_one_that_climbs_out_of_the_album_is_not() {
+    // the app can send "Barnard's Galaxy" or "Heart (IC 1805)": the album folder keeps the name, only a path trick is refused
+    for (n, name) in ["Barnard's Galaxy", "Heart (IC 1805)", "M 31.", "Messier 42 \u{2013} Orion"].into_iter().enumerate() {
+        let dir = album(&format!("punct{n}"));
+        let svc = StackService::new(dir.clone(), camera(), solved());
+        assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": name, "exposure_ms": 10}), 1)["code"], 0, "{name}");
+        wait_for(&svc, 1);
+        svc.shutdown();
+        assert!(dir.join(format!("MyWorks/{name}_sub")).exists(), "{name}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    let dir = album("climb");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    for name in [".", "..", ".hidden", "a\\b", "a\u{0}b", "line\nbreak", "a:b"] {
+        assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": name, "exposure_ms": 10}), 1)["code"], 207, "{name:?}");
+    }
+}
