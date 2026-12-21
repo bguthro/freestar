@@ -57,6 +57,8 @@ struct Shared {
     events: Vec<Value>,
     /// What the worker is doing: `stack`, `dark` or `exposure`.
     job: &'static str,
+    /// Cuts the camera connection (set with `with_camera_cancel`): a dark, exposure or focus run lets go of it when it ends.
+    release: Option<Arc<dyn Fn() + Send + Sync>>,
     /// The camera failed under the running stack: `working` is false and the state reads `fail` until the next start.
     failed: bool,
     /// The master dark in use by the stack: its name relative to the album.
@@ -267,7 +269,9 @@ impl StackService {
 
     /// Reads the app's DBE setting at each start: true removes the background gradient from the picture it is shown.
     pub fn with_camera_cancel(mut self, f: impl Fn() + Send + Sync + 'static) -> StackService {
-        self.camera_cancel = Some(Arc::new(f));
+        let f: Arc<dyn Fn() + Send + Sync> = Arc::new(f);
+        self.shared.lock().unwrap().release = Some(f.clone());
+        self.camera_cancel = Some(f);
         self
     }
 
@@ -352,6 +356,7 @@ impl StackService {
             first_stamp: String::new(),
             events: vec![],
             job: "stack",
+            release: None,
             failed: false,
             dark_name: None,
             filter: "",
@@ -864,6 +869,11 @@ impl StackService {
     /// next job on seeing it is never refused with 203.
     fn finish(shared: &Mutex<Shared>, name: &str, state: &str, extra: Value) {
         let mut s = shared.lock().unwrap();
+        // the stream is cut first: the connection is kept in the daemon's slot, so dropping the source alone leaves it open, and the next
+        // camera client waits behind it until a send stalls (20 to 31 s seen on the unit)
+        if let Some(release) = &s.release {
+            release();
+        }
         s.working = false;
         Self::push_event(&mut s, name, state, extra);
     }
@@ -1084,6 +1094,10 @@ impl StackService {
         if let Some((flag, handle)) = worker {
             if self.shared.lock().unwrap().job != "stack" {
                 flag.store(true, Ordering::SeqCst);
+                // the frame wait ends at once instead of after the exposure in flight (6.8 s of a 10 s one)
+                if let Some(cancel) = &self.camera_cancel {
+                    cancel();
+                }
                 let _ = handle.join();
             } else {
                 *self.worker.lock().unwrap() = Some((flag, handle));

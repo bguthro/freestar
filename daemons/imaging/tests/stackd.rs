@@ -669,6 +669,29 @@ fn stopping_an_auto_focus_puts_the_focuser_back_and_reports_cancel() {
     assert_eq!(svc.call("get_stack_state", &json!({}), 3)["result"]["state"], "cancel");
 }
 
+/// The camera connection of a dark, exposure or focus run is let go (cut) before its last event is seen, so the next camera client is not kept
+/// waiting by a stream nobody reads (seen on the unit: the next start took 20 to 31 s), and a stop cuts it so the stop does not wait for the
+/// exposure in flight (6.8 s).
+#[test]
+fn a_dark_run_lets_the_camera_go_before_its_last_event_and_a_stop_cuts_it_at_once() {
+    use std::sync::atomic::AtomicUsize;
+    let cuts = Arc::new(AtomicUsize::new(0));
+    let c = cuts.clone();
+    let dir = album("cut");
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_camera_cancel(move || {
+        c.fetch_add(1, Ordering::SeqCst);
+    });
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 2}), 1)["code"], 0);
+    // polling the events is what shows the last one; the cut has happened by then
+    wait_event(&svc, "DarkLibrary", "complete");
+    assert_eq!(cuts.load(Ordering::SeqCst), 1, "cut once, when the run ended");
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 50}), 2)["code"], 0);
+    svc.call("stop_create_dark", &json!({}), 3);
+    assert!(cuts.load(Ordering::SeqCst) >= 2, "the stop cut the stream");
+    wait_event(&svc, "DarkLibrary", "cancel");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Stock answers a second `start_create_dark` 268 `operation is in progress` (seen on the unit, 2026-12-21); the spec lists the same for a
 /// second `start_auto_focuse`. A different job holding the camera stays 203.
 #[test]
