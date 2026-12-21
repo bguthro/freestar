@@ -201,9 +201,17 @@ impl View {
         }
     }
 
-    /// Stops the view at `now_ms`; the events stock sends, or empty when none was working.
+    /// Stops the view at `now_ms`; the events stock sends. With none working only `View none` goes, so an app left on a live screen
+    /// (the view ended by a restart or a stop it never saw) hears that it is over; that event is our guess, stock's idle stop is not recorded.
     pub fn stop(&mut self, now_ms: u64) -> Vec<Value> {
-        let Phase::Working { frames, first_frame_ms } = self.phase.clone() else { return vec![] };
+        let Phase::Working { frames, first_frame_ms } = self.phase.clone() else {
+            let lapse = now_ms.saturating_sub(self.started_ms);
+            return if self.scenery {
+                vec![Self::event("View", self.scenery_view("cancel", lapse, "none"), json!([]))]
+            } else {
+                vec![json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": "none", "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []})]
+            };
+        };
         let lapse = now_ms.saturating_sub(self.started_ms);
         let fps = Self::fps(frames, first_frame_ms, now_ms);
         self.phase = Phase::Cancelled { lapse_ms: lapse, ce_lapse_ms: lapse, fps };
@@ -358,6 +366,22 @@ mod tests {
     }
 
     #[test]
+    fn a_stop_with_nothing_working_still_tells_the_app_the_view_is_none() {
+        // the app stays on its live screen until it hears `View none`; a stop after the view ended another way (a restart, a direct stop) sent nothing (2026-12-20)
+        for stopped in [View::default(), {
+            let mut v = View::default();
+            v.start_solar_sys(0, "moon", 0, 3.0);
+            v.stop(1);
+            v
+        }] {
+            let mut v = stopped;
+            let e = v.stop(5);
+            assert_eq!(e.len(), 1, "{e:?}");
+            assert_eq!((modes(&e), e[0]["state"].clone()), (vec!["none".to_string()], json!("cancel")), "{e:?}");
+        }
+    }
+
+    #[test]
     fn a_star_view_still_says_star_after_a_solar_sys_one() {
         let mut v = View::default();
         v.start_solar_sys(0, "moon", 0, 3.0);
@@ -411,14 +435,14 @@ mod tests {
         assert_eq!((ev.len(), ev[1]["Event"].clone(), ev[1]["state"].clone()), (2, json!("View"), json!("fail")));
         assert!(!v.is_working());
         assert_eq!(v.json(900)["View"]["state"], "fail");
-        assert!(v.stop(1000).is_empty());
+        assert_eq!(modes(&v.stop(1000)), vec!["none"], "a stop after a failure only says none");
         assert!(v.start(1200).is_some());
     }
 
     #[test]
     fn stop_cancels_and_keeps_the_last_numbers() {
         let mut v = View::default();
-        assert!(v.stop(10).is_empty(), "nothing to stop");
+        assert_eq!(modes(&v.stop(10)), vec!["none"], "nothing to stop: only none");
         v.start(0);
         v.frame(500);
         v.frame(1000);
