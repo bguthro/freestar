@@ -357,6 +357,15 @@ The `backup_gpt` offset (`AlternateLBA + 1 - 33`) is confirmed against a real
 capture: the SSH bundle's `backup_gpt.img` and a Maskrom `rl 122159071` read both
 carry the `EFI PART` secondary header and match byte-for-byte.
 
+## Spec shapes (validation)
+
+`validation/spec_shapes.py` checks what we send against the seestar-spec catalog (a checkout at `SEESTAR_SPEC`, default
+`~/Development/seestar-spec`): wrong types, error codes and texts the spec does not list, and keys it does not name. `control HOST --key PEM`
+runs read-only calls and a short star view through the front on 4705, `guider HOST` runs the guider's getters on loopback 4400 over ssh (never
+the ones that return the owner's site), and `events` reads every event literal in `daemons/` (no unit needed). It prints paths and types, not
+values. Run it with `uv run --with cryptography --with jsonschema --with pyyaml python validation/spec_shapes.py ...`; it exits 1 on a problem.
+First findings: `docs/validation/spec-shapes-2026-12-21.md`.
+
 ## Coverage
 
 `uv run --extra dev pytest --cov --cov-report=term` prints line coverage: 85% on 2026-12-14 (1046 tests). Subprocesses are counted
