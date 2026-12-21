@@ -157,6 +157,11 @@ ssh pi@seestar.local sudo reboot
   (or you arm one boot with `touch /home/pi/freestar/boot-freestar` first).
   `--no-reboot` leaves the unit up, for work on the new release's layer first.
   The OTA route through ZWO's updater is not built yet.
+- **After an install, check the shapes** (scope up, parked, hand-over on, wheel open; it starts and stops a short star view):
+  `uv run --with cryptography --with jsonschema --with pyyaml python tools/validation/spec_shapes.py control <unit> --key <pem>`, then the same
+  with `guider <unit>`. It compares replies and events with the seestar-spec catalog and exits 1 on a wrong type, an error code the spec does not
+  list, or a key it does not name. The known differences (`get_pixel_scale`, `scope_get_beep_volume`, and the keys of ours the spec lacks) are in
+  `docs/validation/spec-shapes-2026-12-21.md`; a new line there is the thing to look at. `tools/README.md` has the details.
 - **The journal survives an install.** An install resets the root's writable layer, where journald writes by default, so `freestar-journal.service`
   (`persist-journal.sh`) binds `/home/pi/freestar/journal` (p5) over `/var/log/journal` early in each boot, after copying across what journald had
   already written without overwriting anything on p5; `journald.conf.d/freestar.conf` caps it at 48 MB and keeps 100 MB of p5 free.

@@ -286,6 +286,14 @@ pub(crate) fn for_scenery(method: &str, view: &Path) -> bool {
         })
 }
 
+/// Stock refuses a dark run while a view works (524 `function conflict`); under the hand-over the view is ours, so the refusal is made here,
+/// before the front takes the camera from it. `None` lets the request go on.
+pub(crate) fn dark_in_view(request: &Value, view: &Path) -> Option<Vec<String>> {
+    (request["method"] == "start_create_dark" && call(view, "get_view_state", &json!({}), CALL_TIMEOUT).is_ok_and(|r| r["result"]["View"]["state"] == "working"))
+        .then(|| crate::goto::answer(request, json!({"code": 524, "error": "function conflict"})))
+        .flatten()
+}
+
 #[cfg(test)]
 #[path = "initialize_tests.rs"]
 mod tests;

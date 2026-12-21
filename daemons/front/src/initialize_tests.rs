@@ -379,6 +379,21 @@ fn autofocus_goes_to_the_view_daemon_only_while_scenery_is_up() {
     }
 }
 
+/// Stock refuses a dark run while a View function is active: 524 `function conflict` (seen on the unit, 2026-12-21). Only `start_create_dark`,
+/// and only while the view daemon reports a working view.
+#[test]
+fn a_dark_run_is_refused_with_524_while_a_view_works() {
+    let dark = json!({"id": 7, "method": "start_create_dark", "params": {"wide_cam": false}});
+    let w = World { scenery: true, ..World::new() };
+    let (sock, _) = w.start("dark-in-view");
+    let lines = dark_in_view(&dark, &sock).expect("refused");
+    let r: Value = serde_json::from_str(&lines[0]).unwrap();
+    assert_eq!((r["code"].clone(), r["error"].clone(), r["id"].clone()), (json!(524), json!("function conflict"), json!(7)));
+    assert!(dark_in_view(&json!({"id": 8, "method": "start_exposure"}), &sock).is_none(), "nothing else is refused here");
+    let (idle, _) = World::new().start("dark-no-view");
+    assert!(dark_in_view(&dark, &idle).is_none(), "no view, no conflict");
+}
+
 fn scenery() -> Value {
     json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "scenery"}})
 }

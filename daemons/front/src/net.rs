@@ -339,6 +339,9 @@ impl Shared {
                 (false, [(view, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view") => {
                     self.dispatch.handover().and_then(|c| crate::goto::stop(request, GUIDER, &self.hub).or_else(|| crate::initialize::stop(request, &c.stack, view, &self.hub)))
                 }
+                (false, [(_, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("start_create_dark") => {
+                    self.dispatch.handover().and_then(|c| crate::initialize::dark_in_view(request, &c.view))
+                }
                 (false, [(_, request)], _) => self.dispatch.handover().and_then(|c| {
                     let method = request.get("method").and_then(|m| m.as_str())?;
                     crate::initialize::for_scenery(method, &c.view).then(|| {
