@@ -16,6 +16,7 @@ use crate::register::Pose;
 use freestar_camera::error::CaptureError;
 use freestar_camera::fits::{to_bytes as sub_bytes, Meta as SubMeta};
 use freestar_camera::frame::{rotate_cw, RawFrame};
+use freestar_solver::extract::Quality;
 use freestar_solver::fits::{Frame, Header};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -81,6 +82,23 @@ const FOCUS_EXPOSURE_MS: u64 = 500;
 /// Where the mount points, degrees of date, if it can say.
 /// The frame count of a continuous capture, if the app has asked for one.
 type CaptureMode = Arc<dyn Fn() -> Option<u32> + Send + Sync>;
+/// How good a frame is (see `freestar_solver::extract::frame_quality`); a frame judged poor is left out of the stack.
+type Measure = Arc<dyn Fn(&Frame) -> Quality + Send + Sync>;
+
+/// The app's two stack flags: `all` is stock's `save_discrete_frame` (every frame is saved, failed ones too), `ok` is
+/// `save_discrete_ok_frame` (the frames that stacked are saved).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SaveFlags {
+    pub all: bool,
+    pub ok: bool,
+}
+
+impl SaveFlags {
+    /// Whether a frame goes to the album. Flags that could not be read (`None`) keep every frame.
+    fn keep(flags: Option<SaveFlags>, stacked: bool) -> bool {
+        flags.is_none_or(|f| f.all || (stacked && f.ok))
+    }
+}
 
 type MountHint = Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>;
 
@@ -98,6 +116,10 @@ pub struct StackService {
     mount_hint: Option<MountHint>,
     /// The frame count of the app's continuous capture (stock's `stack.capt_num` while `stack.cont_capt` is on); None: stack until stopped.
     capture_mode: Option<CaptureMode>,
+    /// Judges each frame before it is solved; None: no quality gate.
+    measure: Option<Measure>,
+    /// The app's flags for which frames are saved, read once when a stack starts; None: every frame is saved.
+    save_flags: Option<Arc<dyn Fn() -> Option<SaveFlags> + Send + Sync>>,
     /// Where the view daemon leaves the frame `solve_frame` solves.
     solve_file: Option<PathBuf>,
     /// Where the picture the app is shown is kept, for the view daemon to send.
@@ -242,6 +264,16 @@ impl StackService {
         filter_name(self.lp_filter.as_ref().is_some_and(|f| f()))
     }
 
+    pub fn with_quality(mut self, f: impl Fn(&Frame) -> Quality + Send + Sync + 'static) -> StackService {
+        self.measure = Some(Arc::new(f));
+        self
+    }
+
+    pub fn with_save_flags(mut self, f: impl Fn() -> Option<SaveFlags> + Send + Sync + 'static) -> StackService {
+        self.save_flags = Some(Arc::new(f));
+        self
+    }
+
     pub fn with_dbe(mut self, f: impl Fn() -> bool + Send + Sync + 'static) -> StackService {
         self.dbe = Some(Arc::new(f));
         self
@@ -308,7 +340,7 @@ impl StackService {
             dark_name: None,
             filter: "",
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, preview: None, dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_centre: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -395,6 +427,7 @@ impl StackService {
             .or_else(|| self.mount_hint.as_ref().and_then(|f| f()))
             .map(|(ra, dec)| crate::epoch::to_j2000(ra, dec, now));
         let cont: Option<u32> = self.capture_mode.as_ref().and_then(|f| f()).filter(|n| *n > 0);
+        let (measure, flags) = (self.measure.clone(), self.save_flags.as_ref().and_then(|f| f()));
         let identity = params.get("register").and_then(Value::as_str) == Some("identity");
         {
             let s = self.shared.lock().unwrap();
@@ -506,8 +539,37 @@ impl StackService {
                     }
                 }
                 let when = stamp(SystemTime::now());
-                // The sub-frame goes to the album as the stock imager's does, whether or not it stacks.
-                if std::fs::create_dir_all(&sub_dir).is_ok() {
+                let frame = solver_frame(&raw, exposure_s, gain, hint);
+                let mut solve_time = Duration::ZERO;
+                let stack_span = frame_span.as_ref().map(|f| f.child("stack"));
+                let quality = measure.as_ref().map(|m| m(&frame));
+                let processing = Instant::now();
+                let (outcome, add_time) = {
+                    let mut solve = solve.lock().unwrap();
+                    let mut s = shared.lock().unwrap();
+                    if s.first_stamp.is_empty() {
+                        s.first_stamp = when.clone();
+                    }
+                    let began = Instant::now();
+                    let outcome = match quality.and_then(|q| s.live.screen(q)) {
+                        Some(poor) => Ok(poor),
+                        None => s.live.add(frame, |f| {
+                            if identity {
+                                return Ok(Pose { ra_deg: 0.0, dec_deg: 0.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 });
+                            }
+                            let t = Instant::now();
+                            let span = stack_span.as_ref().map(|s| s.child("solve"));
+                            let r = solve(f, hint);
+                            drop(span);
+                            solve_time = t.elapsed();
+                            r
+                        }),
+                    };
+                    (outcome, began.elapsed())
+                };
+                drop(stack_span);
+                // The sub-frame goes to the album by the app's flags (every frame when they are unknown), once it is known whether it stacked.
+                if SaveFlags::keep(flags, matches!(outcome, Ok(Outcome::Stacked))) && std::fs::create_dir_all(&sub_dir).is_ok() {
                     if let Ok(bytes) = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into(), filter: Some(filter.to_string()).filter(|f| !f.is_empty()), object: Some(target.clone()) }) {
                         // Two frames in one second (short exposures) get a counter on the name; a file is never overwritten,
                         // and a nearly full partition is left alone (the stack still goes on).
@@ -519,31 +581,6 @@ impl StackService {
                         }
                     }
                 }
-                let frame = solver_frame(&raw, exposure_s, gain, hint);
-                let mut solve_time = Duration::ZERO;
-                let stack_span = frame_span.as_ref().map(|f| f.child("stack"));
-                let processing = Instant::now();
-                let (outcome, add_time) = {
-                    let mut solve = solve.lock().unwrap();
-                    let mut s = shared.lock().unwrap();
-                    if s.first_stamp.is_empty() {
-                        s.first_stamp = when.clone();
-                    }
-                    let began = Instant::now();
-                    let outcome = s.live.add(frame, |f| {
-                        if identity {
-                            return Ok(Pose { ra_deg: 0.0, dec_deg: 0.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 });
-                        }
-                        let t = Instant::now();
-                        let span = stack_span.as_ref().map(|s| s.child("solve"));
-                        let r = solve(f, hint);
-                        drop(span);
-                        solve_time = t.elapsed();
-                        r
-                    });
-                    (outcome, began.elapsed())
-                };
-                drop(stack_span);
                 // written before the events, which are what make the app ask for it
                 if let (Some(path), Ok(Outcome::Stacked)) = (&preview, &outcome) {
                     let job = shared.lock().unwrap().live.later();

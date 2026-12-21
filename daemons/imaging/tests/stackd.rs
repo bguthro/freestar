@@ -2,7 +2,8 @@
 
 use freestar_camera::frame::{RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use freestar_imaging::register::Pose;
-use freestar_imaging::stackd::{Opener, Solve, Source, StackService};
+use freestar_imaging::stackd::{Opener, SaveFlags, Solve, Source, StackService};
+use freestar_solver::extract::Quality;
 use freestar_telemetry::Registry;
 use serde_json::json;
 use std::path::PathBuf;
@@ -1217,4 +1218,59 @@ fn a_stop_does_not_wait_for_the_exposure_in_flight() {
     let failed = events["result"].as_array().map(|e| e.iter().any(|e| e["error"] == "camera failed")).unwrap_or(false);
     assert!(!failed, "{events}");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A stack whose first five frames are good and the rest poor, run until two have been dropped: (sub-frame files, stacked, dropped, events).
+fn run_with_poor_frames(name: &str, flags: Option<SaveFlags>) -> (usize, u64, u64, Vec<serde_json::Value>) {
+    let n = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let good = Quality { stars: 40, width: 2.0, elongation: 1.1 };
+    let dir = album(name);
+    let mut svc = StackService::new(dir.clone(), camera(), solved()).with_quality(move |_| {
+        if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 5 { good } else { Quality { stars: 5, ..good } }
+    });
+    if flags.is_some() {
+        svc = svc.with_save_flags(move || flags);
+    }
+    svc.call("iscope_start_stack", &json!({"target_name": "Q", "exposure_ms": 10}), 1);
+    let (mut events, t) = (Vec::new(), Instant::now());
+    while svc.call("get_stack_state", &json!({}), 0)["result"]["dropped_frame"].as_u64().unwrap_or(0) < 2 {
+        assert!(t.elapsed() < Duration::from_secs(60), "frames did not arrive");
+        events.extend(svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let stop = svc.call("iscope_stop_stack", &json!({}), 2);
+    events.extend(svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone());
+    let last = stop["events"].as_array().unwrap().last().unwrap().clone();
+    let subs = names(&dir.join("MyWorks/Q_sub")).len();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (subs, last["stacked_frame"].as_u64().unwrap(), last["dropped_frame"].as_u64().unwrap(), events)
+}
+
+#[test]
+fn a_poor_quality_frame_is_not_stacked_and_is_reported_dropped() {
+    let (_, stacked, dropped, events) = run_with_poor_frames("poor", None);
+    assert_eq!(stacked, 5);
+    assert!(dropped >= 2);
+    let drop = events.iter().find(|e| e["dropped_reason"] == "poor_quality").expect("a Stack event with the reason");
+    assert_eq!((drop["frame_errcode"].clone(), drop["Event"].clone()), (json!(263), json!("Stack")));
+}
+
+#[test]
+fn a_failed_frame_is_saved_only_with_save_discrete_frame_on() {
+    let (subs, stacked, dropped, _) = run_with_poor_frames("save-all", Some(SaveFlags { all: true, ok: false }));
+    assert_eq!(subs as u64, stacked + dropped, "every frame, the poor ones too");
+    let (subs, stacked, _, _) = run_with_poor_frames("save-ok", Some(SaveFlags { all: false, ok: true }));
+    assert_eq!(subs as u64, stacked, "only the frames that stacked (stock's defaults)");
+}
+
+#[test]
+fn a_stacked_frame_is_saved_with_either_flag_and_not_with_both_off() {
+    let (subs, stacked, _, _) = run_with_poor_frames("save-none", Some(SaveFlags { all: false, ok: false }));
+    assert_eq!((subs, stacked), (0, 5));
+}
+
+#[test]
+fn unreadable_flags_save_every_frame() {
+    let (subs, stacked, dropped, _) = run_with_poor_frames("save-unknown", None);
+    assert_eq!(subs as u64, stacked + dropped);
 }
