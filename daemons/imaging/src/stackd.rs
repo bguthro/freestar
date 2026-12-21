@@ -219,15 +219,8 @@ impl StackService {
     fn solve_saved(&self, params: &Value) -> Result<Value, i64> {
         let (ra, dec) = params.get("ra").and_then(Value::as_f64).zip(params.get("dec").and_then(Value::as_f64)).ok_or(207i64)?;
         let exposure_s = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(0) as f64 / 1000.0;
-        let file = self.solve_file.as_ref().ok_or(251i64)?;
-        let bytes = std::fs::read(file).map_err(|_| 251i64)?;
-        let _ = std::fs::remove_file(file);
-        let words: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-        let [width, height, data @ ..] = words.as_slice() else { return Err(251) };
-        if data.len() != usize::from(*width) * usize::from(*height) || data.is_empty() {
-            return Err(251);
-        }
-        let raw = RawFrame { width: u32::from(*width), height: u32::from(*height), data: data.to_vec().into() };
+        let (width, height, data) = self.take_saved_frame(251)?;
+        let raw = RawFrame { width: u32::from(width), height: u32::from(height), data: data.into() };
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let hint = Some(crate::epoch::to_j2000(ra * 15.0, dec, now));
         let frame = solver_frame(&raw, exposure_s, STOCK_GAIN, hint);
@@ -235,6 +228,28 @@ impl StackService {
         let pose = (solver.lock().unwrap())(&frame, hint).map_err(|_| 251i64)?;
         let (ra, dec) = crate::epoch::of_date(pose.ra_deg, pose.dec_deg, now);
         Ok(json!({"ra": ra / 15.0, "dec": dec}))
+    }
+
+    /// Reads and removes the frame the view daemon left (width, height, then the pixels, all LE u16); `code` is the answer when there is none.
+    fn take_saved_frame(&self, code: i64) -> Result<(u16, u16, Vec<u16>), i64> {
+        let file = self.solve_file.as_ref().ok_or(code)?;
+        let bytes = std::fs::read(file).map_err(|_| code)?;
+        let _ = std::fs::remove_file(file);
+        let words: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let [width, height, data @ ..] = words.as_slice() else { return Err(code) };
+        if data.len() != usize::from(*width) * usize::from(*height) || data.is_empty() {
+            return Err(code);
+        }
+        Ok((*width, *height, data.to_vec()))
+    }
+
+    /// Where the Moon's bright disc is in the frame the view daemon left, for the front's Moon centring.
+    fn find_disc(&self) -> Result<Value, i64> {
+        let (width, height, data) = self.take_saved_frame(207)?;
+        Ok(match crate::disc::find(&data, usize::from(width), usize::from(height)) {
+            Some(d) => json!({"found": true, "cx": d.cx, "cy": d.cy, "area": d.area, "touches_edge": d.touches_edge, "width": width, "height": height}),
+            None => json!({"found": false}),
+        })
     }
 
     /// The solver a `solve_frame` with `wide: true` uses (without one such a request answers 251).
@@ -369,6 +384,7 @@ impl StackService {
             }
             "get_job_state" => Ok((json!({"working": self.shared.lock().unwrap().working}), vec![])),
             "solve_frame" => self.solve_saved(params).map(|v| (v, vec![])),
+            "find_disc" => self.find_disc().map(|v| (v, vec![])),
             "get_stack_info" => {
                 let s = self.shared.lock().unwrap();
                 Ok(match s.live.size() {

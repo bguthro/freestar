@@ -1274,3 +1274,31 @@ fn unreadable_flags_save_every_frame() {
     let (subs, stacked, dropped, _) = run_with_poor_frames("save-unknown", None);
     assert_eq!(subs as u64, stacked + dropped);
 }
+
+#[test]
+fn find_disc_reads_the_saved_frame_and_says_where_the_bright_disc_is() {
+    let dir = album("finddisc");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("solve.raw");
+    let svc = StackService::new(dir.clone(), camera(), Box::new(|_, _| Err("no_match"))).with_solve_file(file.clone());
+    let (w, h) = (300usize, 500usize);
+    let write = |disc: Option<(f64, f64)>| {
+        let px = (0..w * h).map(|i| match disc {
+            Some((cx, cy)) if (((i % w) as f64 - cx).powi(2) + ((i / w) as f64 - cy).powi(2)) <= 6400.0 => 4000u16,
+            _ => 100,
+        });
+        let raw: Vec<u8> = [w as u16, h as u16].into_iter().chain(px).flat_map(u16::to_le_bytes).collect();
+        std::fs::write(&file, raw).unwrap();
+    };
+    assert_eq!(svc.call("find_disc", &json!({}), 1)["code"], 207, "no frame saved");
+    write(Some((120.0, 300.0)));
+    let r = svc.call("find_disc", &json!({}), 2);
+    assert_eq!(r["code"], 0, "{r}");
+    let (res, cx) = (&r["result"], r["result"]["cx"].as_f64().unwrap());
+    assert!(res["found"] == true && (cx - 120.0).abs() < 1.0 && (res["cy"].as_f64().unwrap() - 300.0).abs() < 1.0, "{res}");
+    assert!(res["width"] == 300 && res["height"] == 500 && res["touches_edge"] == false, "{res}");
+    assert!(!file.exists(), "the frame is used up, as a solve uses it");
+    write(None);
+    assert_eq!(svc.call("find_disc", &json!({}), 3)["result"], json!({"found": false}));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

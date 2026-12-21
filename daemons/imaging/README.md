@@ -47,7 +47,8 @@ median, is dropped as `poor_quality` (`frame_errcode` 263, counted in `dropped_f
 a frame that stacked is saved if `save_discrete_ok_frame` or `save_discrete_frame` is on, one that did not (poor quality, no solve, not GRBG) only if
 `save_discrete_frame` is on; flags that cannot be read keep every frame. It answers on a Unix socket (default
 `/run/freestar/stack.sock`): `iscope_start_stack`, `iscope_stop_stack`, `get_stack_state`, `save_stack`, `solve_frame` (one frame, for the
-front's goto; a `wide` solve searches the whole sky), `start_auto_focuse`, the dark-library methods and `poll_events` (the events since the last
+front's goto; a `wide` solve searches the whole sky), `find_disc` (where the Moon's bright disc is in the frame the view daemon saved, for the
+front's Moon centring: `{found, cx, cy, area, touches_edge, width, height}`; the frame is used up; `disc.rs`), `start_auto_focuse`, the dark-library methods and `poll_events` (the events since the last
 poll, which the front passes to the app). The front maps stock's method names onto these while the camera hand-over is on. Run on stars on the
 unit: 35 of 35 frames solved and stacked (2026-12-12), and a 75-minute stack through the front took 458 of 459 frames with none dropped
 (2026-12-18). Evidence: `docs/validation/stack-on-unit.md`, `docs/validation/night-2026-12-18.md`.
