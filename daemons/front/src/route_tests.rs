@@ -199,6 +199,19 @@ fn to_stock_does_not_lift_a_refusal() {
     assert!(r.refusal(r#"{"id":1,"method":"format_emmc"}"#).is_some());
 }
 
+/// Stock aborts on this request with or without a camera (stock boot, 2026-12-21), so the front answers it in both modes and it never reaches stock.
+#[test]
+fn the_repository_classification_refuses_get_focuser_caps_with_the_hand_over_on_or_off() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/classification.json");
+    let stack = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/stack-routes.json")).unwrap();
+    let r = Routes::load(&p, &[]);
+    for text in [r#"{"id":4,"method":"get_focuser_caps"}"#, r#"{"id":4,"method":"get_focuser_caps","params":{}}"#] {
+        let v = parsed(&r.refusal(text).expect("refused"));
+        assert_eq!((v["code"].clone(), v["id"].clone()), (json!(207), json!(4)), "{text}");
+    }
+    assert!(!stack.contains("get_focuser_caps"), "no daemon answers it: the front refuses it first");
+}
+
 #[test]
 fn the_repository_classification_refuses_popen() {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/classification.json");
@@ -227,7 +240,7 @@ fn stack_routes_file_has_the_methods_the_daemons_answer() {
     ];
     stack.sort();
     assert_eq!(of("stack"), stack);
-    let view = vec!["get_control_value", "get_focuser_caps", "iscope_start_view", "iscope_stop_view", "save_image", "set_setting", "start_record_avi", "stop_record_avi"];
+    let view = vec!["get_control_value", "iscope_start_view", "iscope_stop_view", "save_image", "set_setting", "start_record_avi", "stop_record_avi"];
     assert_eq!(of("view"), view);
     assert_eq!(routes.len(), stack.len() + view.len(), "no other backend names");
 }

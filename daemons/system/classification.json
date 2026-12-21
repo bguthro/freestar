@@ -252,6 +252,23 @@
       "root": false,
       "probe": false
     },
+    "get_focuser_caps": {
+      "group": "info",
+      "disposition": "refuse",
+      "reason": "refused: the stock imager aborts on this request (signal 6) with or without a camera, found 2026-12-21, and the app never sends it",
+      "reply": {
+        "result": null,
+        "codes": [
+          207
+        ],
+        "errors": {
+          "207": "fail to operate"
+        }
+      },
+      "events": [],
+      "root": false,
+      "probe": false
+    },
     "get_merid_setting": {
       "group": "settings",
       "disposition": "stock",

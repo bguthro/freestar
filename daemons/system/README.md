@@ -50,7 +50,7 @@ The classification decides each method's reply:
 | disposition | reply |
 |---|---|
 | `answer`, `write_through` | the registered handler (`register(name, Box<dyn Handler>)`). Without one, 103 `not built` |
-| `refuse` | the classification's stock refusal: the first non-zero code in `reply.codes`, with its `reply.errors` text (210 `not supported` today) |
+| `refuse` | the classification's stock refusal: the first non-zero code in `reply.codes`, with its `reply.errors` text (210 `not supported` for the factory methods, 207 `fail to operate` for `get_focuser_caps`, which aborts the stock imager, with or without a camera: found 2026-12-21) |
 | `stock`, `front`, or not listed | the top-level `errors["103"]`: 103 `method not found`, as stock answers a name in no table. The front never sends these, so the first one is logged once |
 
 ## Start-up

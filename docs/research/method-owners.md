@@ -7,9 +7,9 @@ Who answers each method in the seestar-spec catalog. `stack` and `view` answer o
 | owner | methods |
 |---|---:|
 | stack | 12 |
-| view | 8 |
+| view | 7 |
 | system | 5 |
-| refuse | 8 |
+| refuse | 9 |
 | stock | 371 |
 
 Catalog methods: 404.
@@ -20,7 +20,7 @@ Catalog methods: 404.
 
 ## view
 
-`get_control_value`, `get_focuser_caps`, `iscope_start_view`, `iscope_stop_view`, `save_image`, `set_setting`, `start_record_avi`, `stop_record_avi`
+`get_control_value`, `iscope_start_view`, `iscope_stop_view`, `save_image`, `set_setting`, `start_record_avi`, `stop_record_avi`
 
 ## system
 
@@ -28,7 +28,7 @@ Catalog methods: 404.
 
 ## refuse
 
-`factory_test_control`, `format_emmc`, `get_factory_test_state`, `popen`, `reset_factory_focal_pos`, `start_demonstrate`, `stop_demonstrate`, `trigger_test_crash`
+`factory_test_control`, `format_emmc`, `get_factory_test_state`, `get_focuser_caps`, `popen`, `reset_factory_focal_pos`, `start_demonstrate`, `stop_demonstrate`, `trigger_test_crash`
 
 ## Group of each stock-answered method
 

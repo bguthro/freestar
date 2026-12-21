@@ -331,8 +331,6 @@ impl ViewService {
                 Ok((result, ev)) => (result, 0, ev),
                 Err(code) => (Value::Null, code, vec![]),
             },
-            // stock aborts on this request with no camera (2026-12-21): answer it here so it never reaches stock under the hand-over
-            "get_focuser_caps" => (Value::Null, 207, vec![]),
             "poll_events" => (json!(std::mem::take(&mut *self.pending.lock().unwrap())), 0, vec![]),
             "get_view_state" => (self.view.lock().unwrap().json(self.now_ms()), 0, vec![]),
             _ => (Value::Null, 103, vec![]),
@@ -1438,16 +1436,6 @@ mod tests {
         }
         svc.shutdown();
         assert!(keys.lock().unwrap()[1..].iter().all(|&k| k), "{:?}", keys.lock().unwrap());
-    }
-
-    /// Stock aborts on this request when it has no camera (found 2026-12-21), so the hand-over answers it: not supported, never a crash.
-    #[test]
-    fn the_focuser_caps_are_refused_so_stock_never_sees_them() {
-        let svc = service(Arc::new(Hub::default()), fake_open());
-        for params in [Value::Null, json!({})] {
-            let r = svc.call("get_focuser_caps", &params, 4);
-            assert_eq!((r["code"].clone(), r["id"].clone()), (json!(207), json!(4)), "{params}");
-        }
     }
 
     #[test]
