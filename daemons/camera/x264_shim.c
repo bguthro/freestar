@@ -29,7 +29,7 @@ void *fs_x264_open(int width, int height, int fps, int kbps) {
     p.rc.i_vbv_max_bitrate = kbps;
     p.rc.i_vbv_buffer_size = kbps;
     p.vui.b_fullrange = 1;
-    p.analyze.b_transform_8x8 = 1; // High profile, as stock sends
+    p.analyse.b_transform_8x8 = 1; // High profile, as stock sends (x264 spells the member with an s: its own name, not ours)
     if (x264_param_apply_profile(&p, "high") < 0)
         return NULL;
     fs_x264 *h = malloc(sizeof *h);
