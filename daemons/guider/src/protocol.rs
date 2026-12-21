@@ -98,16 +98,6 @@ pub fn dispatcher_error(e: &ProtoError) -> String {
     format!("{{\"jsonrpc\":\"2.0\",\"Timestamp\":\"{}\",\"error\":{},\"code\":{},\"id\":null}}\r\n", timestamp(), json_str(text), code)
 }
 
-/// An event line; `members` are `(name, raw JSON)` pairs written after `Timestamp` in the given order.
-pub fn event(name: &str, members: &[(&str, &str)]) -> String {
-    let mut s = format!("{{\"Event\":{},\"Timestamp\":\"{}\"", json_str(name), timestamp());
-    for (k, v) in members {
-        s.push_str(&format!(",{}:{}", json_str(k), v));
-    }
-    s.push_str("}\r\n");
-    s
-}
-
 /// An event line from an event the `freestar-events` crate built: `Event`, a fresh `Timestamp`, then the other members in the
 /// order the constructor gave them.
 pub fn event_value(ev: &serde_json::Value) -> String {

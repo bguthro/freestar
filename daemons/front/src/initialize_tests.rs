@@ -527,3 +527,16 @@ fn a_stack_with_no_view_before_it_is_left_unnamed() {
     let started = started_with(&w, "name-none", None, request());
     assert!(started[0].get("target_name").is_none(), "{started:?}");
 }
+
+#[test]
+fn the_fronts_events_keep_the_member_order_they_had_before_the_events_crate() {
+    // the front keeps member order on the wire, so the order is part of what a client reads
+    use freestar_events::{goto, stack};
+    assert_eq!(goto::initialise("working", Some(0)).to_string(), r#"{"Event":"Initialise","state":"working","lapse_ms":0,"route":["View"]}"#);
+    assert_eq!(goto::initialise("complete", None).to_string(), r#"{"Event":"Initialise","state":"complete","route":["View"]}"#);
+    let moon = stack::AutoFocus { state: "fail", route: Some(json!(["View"])), lapse_ms: Some(0), center_xy: Some([540, 960]), error: Some("fail to operate"), code: Some(207), ..Default::default() };
+    assert_eq!(
+        stack::auto_focus(&moon).to_string(),
+        r#"{"Event":"AutoFocus","state":"fail","lapse_ms":0,"center_xy":[540,960],"route":["View"],"code":207,"error":"fail to operate"}"#
+    );
+}

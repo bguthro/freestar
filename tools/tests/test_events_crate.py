@@ -34,7 +34,8 @@ def test_registry_matches_vendored_catalog():
     for key, row in reg.items():
         assert row["status"] in STATUSES, key
         if row["status"] == "ours":
-            assert row.get("owner") in daemons, key
+            owners = row.get("owner")
+            assert set([owners] if isinstance(owners, str) else owners) <= daemons, key
         else:
             assert row.get("reason"), f"{key} needs a reason"
 

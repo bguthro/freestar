@@ -19,4 +19,4 @@ Tests (`cd tools && uv run pytest tests/test_events_crate.py`): the registry equ
 schema; samples build only `ours` rows; no daemon builds an event with a literal name outside the crate (the scan covers a file's
 production code, up to its first `#[cfg(test)] mod`).
 
-To add an event: add the constructor and its sample, make sure its registry row is `ours` with the owner, run the Python tests.
+To add an event: add the constructor and its sample, make sure its registry row is `ours` with the owner (a daemon name, or a list when several build it), run the Python tests.

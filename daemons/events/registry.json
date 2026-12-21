@@ -26,7 +26,11 @@
  },
  "control/AutoFocus": {
   "status": "ours",
-  "owner": "camera"
+  "owner": [
+   "camera",
+   "front",
+   "imaging"
+  ]
  },
  "control/AutoGoto": {
   "status": "ours",
@@ -82,7 +86,10 @@
  },
  "control/ContinuousExposure": {
   "status": "ours",
-  "owner": "camera"
+  "owner": [
+   "camera",
+   "front"
+  ]
  },
  "control/CreateCalibFrame": {
   "status": "to-build",
@@ -94,7 +101,10 @@
  },
  "control/DarkLibrary": {
   "status": "ours",
-  "owner": "imaging"
+  "owner": [
+   "front",
+   "imaging"
+  ]
  },
  "control/Demonstrate": {
   "status": "not-applicable",
@@ -218,7 +228,10 @@
  },
  "control/ScopeGoto": {
   "status": "ours",
-  "owner": "front"
+  "owner": [
+   "front",
+   "guider"
+  ]
  },
  "control/ScopeMoveRound": {
   "status": "stock",
@@ -258,7 +271,10 @@
  },
  "control/Stack": {
   "status": "ours",
-  "owner": "imaging"
+  "owner": [
+   "front",
+   "imaging"
+  ]
  },
  "control/Station": {
   "status": "stock",
@@ -282,7 +298,10 @@
  },
  "control/View": {
   "status": "ours",
-  "owner": "camera"
+  "owner": [
+   "camera",
+   "front"
+  ]
  },
  "control/ViewPlan": {
   "status": "ours",

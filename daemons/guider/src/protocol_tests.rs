@@ -44,7 +44,7 @@ fn timestamp_is_seconds_dot_nine_digits() {
 
 #[test]
 fn event_has_no_jsonrpc_and_orders_members() {
-    let e = event("ScopeTrack", &[("state", "\"off\""), ("tracking", "false")]);
+    let e = event_value(&json!({"Event": "ScopeTrack", "state": "off", "tracking": false}));
     assert_eq!(strip_ts(&e), "{\"Event\":\"ScopeTrack\",\"Timestamp\":\"<T>\",\"state\":\"off\",\"tracking\":false}\r\n");
 }
 

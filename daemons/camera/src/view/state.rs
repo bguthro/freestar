@@ -80,13 +80,10 @@ impl View {
 
     /// A scenery view's `View` object without its state: stock's members.
     fn scenery_view(&self, state: &str, lapse_ms: u64, mode: &str) -> Value {
-        let mut view = json!({"state": state, "lapse_ms": lapse_ms, "mode": mode, "cam_id": 0, "manual_exp": self.manual,
-            "timelapse": {"enable": false, "delay_sec": 1.0, "src_dura_min": -1}});
-        if self.solar {
-            // what stock's state held after a Moon goto; `planet_correction` and `scan_planet_tip` are reported, their meaning is not known
-            view["target_type"] = json!(self.target_type);
-            view["planet_correction"] = json!(false);
-            view["scan_planet_tip"] = json!(true);
+        // the same members as the event, the way stock's state holds them: no `Event`, no `route`
+        let mut view = self.scenery_event(state, lapse_ms, mode, None, None);
+        for k in ["Event", "route"] {
+            view.as_object_mut().expect("an object").remove(k);
         }
         view
     }

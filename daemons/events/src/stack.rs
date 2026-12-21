@@ -30,11 +30,14 @@ pub fn auto_focus(a: &AutoFocus) -> Value {
     if let Some(x) = a.center_xy {
         m.insert("center_xy".into(), json!(x));
     }
-    if let Some(x) = a.error {
-        m.insert("error".into(), json!(x));
+    if let Some(r) = &a.route {
+        m.insert("route".into(), r.clone());
     }
     if let Some(x) = a.code {
         m.insert("code".into(), json!(x));
+    }
+    if let Some(x) = a.error {
+        m.insert("error".into(), json!(x));
     }
     if let Some(x) = &a.result {
         m.insert("result".into(), x.clone());
@@ -47,9 +50,6 @@ pub fn auto_focus(a: &AutoFocus) -> Value {
     }
     if let Some(x) = a.detail {
         m.insert("detail".into(), json!(x));
-    }
-    if let Some(r) = &a.route {
-        m.insert("route".into(), r.clone());
     }
     v
 }

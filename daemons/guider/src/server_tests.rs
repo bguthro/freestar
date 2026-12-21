@@ -8,7 +8,7 @@ impl Handler for Echo {
         match req.method.as_str() {
             "ping" => Ok(Success::new("0")),
             "shout" => {
-                hub.broadcast(&protocol::event("Shout", &[]));
+                hub.broadcast(&protocol::event_value(&serde_json::json!({"Event": "Shout"})));
                 Ok(Success::new("0"))
             }
             _ => Err((103, "method not found".into())),

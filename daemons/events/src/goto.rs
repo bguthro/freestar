@@ -43,10 +43,11 @@ pub fn scope_goto_complete(lapse_ms: u64, ra: f64, dec: f64) -> Value {
 
 /// `Initialise`: `working` (with `lapse_ms` 0) as the camera's initialize sequence starts, `complete` (none) when it ends.
 pub fn initialise(state: &str, lapse_ms: Option<u64>) -> Value {
-    let mut v = json!({"Event": "Initialise", "state": state, "route": ["View"]});
+    let mut v = json!({"Event": "Initialise", "state": state});
     if let Some(l) = lapse_ms {
         v["lapse_ms"] = json!(l);
     }
+    v["route"] = json!(["View"]);
     v
 }
 
