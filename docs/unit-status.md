@@ -5,12 +5,13 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-723-g9261878**, installed 2026-12-21 (previous 719; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-726-gcb66237**, installed 2026-12-21 (previous 723; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
 
+What 726 adds to 723: `iscope_stop_view` with a `stage` string (`AutoExp`, `DarkLibrary`, a made-up name) leaves the star view running, as the spec says; before, each ended it. Seen: all three answered 0 with no events and the view stayed `working`; a plain stop still ended it with the three cancel events. A second `iscope_start_stack` now answers 259 `stack is already running` (host-tested, not seen on the unit). Findings: `validation/spec-shapes-2026-12-21.md`.
 What 723 adds to 719: `get_focuser_caps` is refused by the front (207) in both modes, not only by viewd under the hand-over. Seen: with the hand-over on and off, stock's pid and uptime unchanged. A stock-baseline session the same day (hand-over off then on, wheel closed first and reopened after each switch) is recorded in `validation/stock-baseline-2026-12-21.md`.
 
 What 719 adds to 717: `freestar-logship.service` posts the whole journal to the owner's VictoriaLogs (address in `/home/pi/freestar/logship.url` on p5, which an install keeps; the file was written by hand on the unit and is not in the repo). Seen: kernel and daemon lines of the new boot found in Grafana (`{app="freestar", unit="..."}`); it started before Wi-Fi was up, logged "Network is unreachable" and backed off, then shipped once the network came; pointed at a dead address on purpose it backed off 5, 10, 20 s while `test_connection` and the hand-over carried on, and the real address was restored.
@@ -45,6 +46,7 @@ after each item's stack, also when canceled, and a stack's `View` event reports 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
 | 723 | 2026-12-21 | `get_focuser_caps` refused by the front in both modes | booted indoors, confirmed; refused with the hand-over on and off, stock unchanged |
+| 726 | 2026-12-21 | A named `iscope_stop_view` stage leaves the view running; a second stack start is 259 | booted indoors, confirmed; three named stages kept the view working, a plain stop ended it; 259 host-tested only |
 | 719 | 2026-12-21 | `freestar-logship.service` (journal to VictoriaLogs, soft failure) | booted indoors, confirmed; lines in Grafana; dead server tested: no effect on the scope |
 | 717 | 2026-12-21 | `get_focuser_caps` answered by viewd (207); stock crash reports kept on p5 | booted indoors, confirmed; stock survives the request; keeper copied a made-up report; journal lists 3 boots |
 | 714 | 2026-12-21 | persistent journal on p5; spelling sweep (no behavior change) | booted indoors, confirmed; `findmnt` shows the bind, the previous boot is listed across the install |

@@ -22,10 +22,10 @@ live replies: no instance values were kept, and the location-bearing getters wer
    `AutoGoto`, `Stack`, `Initialise` and others. The front already handled `Stack` and `AutoGoto`; every other name fell through
    to viewd, which stopped the view (seen live: `AutoExp`, `DarkLibrary` and a made-up name each ended a running star view with
    `ContinuousExposure cancel`, `View cancel`, `View cancel none`). Viewd now answers a named stage with `{code 0, result 0}` and no
-   events, and the view goes on. Test: `a_stop_naming_a_stage_leaves_the_view_running`.
+   events, and the view goes on. Test: `a_stop_naming_a_stage_leaves_the_view_running`. Installed in release 726 and seen: the three names each answered 0 with no events and the view stayed `working`; a plain stop still ended it.
 2. **A second `iscope_start_stack` answered 203 with the text of 259.** The spec's table: 203 is `equipment is moving`, 259 is
    `stack is already running` and is listed for `iscope_start_stack`. Stackd and the front's `Initialise` busy reply now give 259
-   for a second stack start; a stack start while a dark or focus run has the camera stays 203.
+   for a second stack start; a stack start while a dark or focus run has the camera stays 203. Host-tested only: a live second start would run a stack in the room.
 
 ## Spec gaps (stock does this; the spec says otherwise or nothing)
 
