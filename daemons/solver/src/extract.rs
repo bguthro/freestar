@@ -43,6 +43,39 @@ fn stars(plane: &Array2<f32>, max_stars: usize, open: bool) -> Vec<Star> {
         .collect()
 }
 
+/// How good a frame is: how many stars the extractor finds and how sharp and round they are. `width` and `elongation` are
+/// medians over the stars (width in binned pixels, elongation the extractor's major to minor axis ratio, 1.0 for round) and 0.0
+/// when there are no stars.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Quality {
+    pub stars: usize,
+    pub width: f64,
+    pub elongation: f64,
+}
+
+/// The middle value of `values` (the mean of the two middle ones for an even count), 0.0 for none. Sorts in place.
+pub fn median(values: &mut [f64]) -> f64 {
+    values.sort_by(f64::total_cmp);
+    match values.len() {
+        0 => 0.0,
+        n if n % 2 == 1 => values[n / 2],
+        n => (values[n / 2 - 1] + values[n / 2]) / 2.0,
+    }
+}
+
+/// The quality of a frame's binned plane, from the same extraction `extract_stars` does.
+pub fn plane_quality(plane: &Array2<f32>, max_stars: usize) -> Quality {
+    let found = centroids(plane, max_stars, true);
+    let mut width: Vec<f64> = found.iter().map(|c| (c.m2_xx + c.m2_yy).sqrt()).collect();
+    let mut elongation: Vec<f64> = found.iter().map(|c| c.axis_ratio).collect();
+    Quality { stars: found.len(), width: median(&mut width), elongation: median(&mut elongation) }
+}
+
+/// The quality of a Bayer frame (see [`plane_quality`]).
+pub fn frame_quality(frame: &crate::fits::Frame, max_stars: usize) -> Quality {
+    plane_quality(&crate::luma::bin_bayer(frame), max_stars)
+}
+
 /// An edge-convention binned coordinate to an original pixel coordinate (centres at integers): binned centre
 /// `x_bin = x_edge - 0.5`, then `x_orig = 2 * x_bin + 0.5`, since binned pixel `i` covers original pixels `2i` and
 /// `2i + 1`.
@@ -103,13 +136,18 @@ mod tests {
 
     /// A 540 × 960 plane: noise (mean 100, sigma 5) plus the given Gaussian stars (sigma 1.5).
     fn plane_with(stars: &[(f64, f64, f64)]) -> Array2<f32> {
+        plane_with_sigma(stars, 1.5, 1.5)
+    }
+
+    /// As `plane_with`, with the stars' sigma along x and along y given (unequal: a trail).
+    fn plane_with_sigma(stars: &[(f64, f64, f64)], sigma_x: f64, sigma_y: f64) -> Array2<f32> {
         let mut rng = Rng(0x5eed_f00d);
         let mut plane = Array2::<f32>::zeros((540, 960));
         for ((y, x), v) in plane.indexed_iter_mut() {
             let mut value = 100.0 + 5.0 * rng.normal();
             for &(sx, sy, peak) in stars {
-                let r2 = (x as f64 - sx).powi(2) + (y as f64 - sy).powi(2);
-                value += peak * (-r2 / (2.0 * 1.5 * 1.5)).exp();
+                let r2 = (x as f64 - sx).powi(2) / (sigma_x * sigma_x) + (y as f64 - sy).powi(2) / (sigma_y * sigma_y);
+                value += peak * (-r2 / 2.0).exp();
             }
             *v = value as f32;
         }
@@ -132,6 +170,35 @@ mod tests {
             }
         }
         plane
+    }
+
+    #[test]
+    fn a_round_star_field_measures_round() {
+        let q = plane_quality(&synthetic_plane(), 100);
+        assert_eq!(q.stars, 5);
+        assert!(q.elongation < 1.2, "{q:?}");
+        assert!(q.width > 1.5 && q.width < 5.0, "{q:?}");
+    }
+
+    #[test]
+    fn a_trailed_star_field_is_more_elongated_and_wider() {
+        let round = plane_quality(&synthetic_plane(), 100);
+        let trailed = plane_quality(&plane_with_sigma(&STARS, 1.5, 3.5), 100);
+        assert_eq!(trailed.stars, 5, "{trailed:?}");
+        assert!(trailed.elongation > 1.5 * round.elongation, "{trailed:?} vs {round:?}");
+        assert!(trailed.width > 1.5 * round.width, "{trailed:?} vs {round:?}");
+    }
+
+    #[test]
+    fn an_empty_frame_has_no_stars_and_zeroes() {
+        assert_eq!(plane_quality(&plane_with(&[]), 100), Quality { stars: 0, width: 0.0, elongation: 0.0 });
+    }
+
+    #[test]
+    fn the_median_is_the_middle_value_and_zero_for_nothing() {
+        assert_eq!(median(&mut [3.0, 1.0, 2.0]), 2.0);
+        assert_eq!(median(&mut [4.0, 1.0, 2.0, 3.0]), 2.5);
+        assert_eq!(median(&mut []), 0.0);
     }
 
     #[test]
