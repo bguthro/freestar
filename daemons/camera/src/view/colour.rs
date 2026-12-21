@@ -101,7 +101,7 @@ pub fn develop(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), si
     develop_window(frame, levels, white_balance, (frame.height, frame.width), size, out);
 }
 
-/// `develop`, showing only the centre `window` of the turned frame.
+/// `develop`, showing only the center `window` of the turned frame.
 pub fn develop_window(frame: &RawFrame, levels: [u16; 3], white_balance: (f32, f32), window: (u32, u32), size: (u32, u32), out: &mut Picture) {
     let (sw, sh) = (frame.width as usize, frame.height as usize);
     let (width, height) = (size.0 as usize, size.1 as usize);
@@ -582,7 +582,7 @@ mod tests {
     }
 
     #[test]
-    fn a_window_shows_the_centre_only() {
+    fn a_window_shows_the_center_only() {
         let mut p = Picture::default();
         // bright in the middle cell of a 16x16 sensor, and in a corner that the window leaves out
         let frame = raw(16, 16, |x, y| if ((8..10).contains(&x) && (8..10).contains(&y)) || (x < 2 && y < 2) { 60_000 } else { 0 });

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Finds the Moon's bright disc in a raw frame, for the Moon button to centre it. The lit part, not the whole disc: for a crescent its centroid
-//! sits off the disc's centre by a fraction of the radius, which is close enough to frame it.
+//! Finds the Moon's bright disc in a raw frame, for the Moon button to center it. The lit part, not the whole disc: for a crescent its centroid
+//! sits off the disc's center by a fraction of the radius, which is close enough to frame it.
 
 /// A bright region is a disc only if it is this far above the sky (raw counts) and above twice the sky: a glow or a haze is not.
 const MIN_CONTRAST: u16 = 400;

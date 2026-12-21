@@ -176,22 +176,22 @@ fn camera_settings() -> [(&'static str, Value); 3] {
     [("isp_range_exp_us", json!([30, 1_000_000])), ("isp_range_gain", json!([0, 400])), ("wide_cam", json!(false))]
 }
 
-/// Stock's focus box centre, the middle of the 1080 x 1920 picture: it reports [0, 0] while its camera is closed (the hand-over), and
+/// Stock's focus box center, the middle of the 1080 x 1920 picture: it reports [0, 0] while its camera is closed (the hand-over), and
 /// the app then draws the box in the corner.
-const PICTURE_CENTRE: [u32; 2] = [540, 960];
+const PICTURE_CENTER: [u32; 2] = [540, 960];
 
 /// Replaces a `center_xy` of [0, 0] in `setting`; true if it did.
-fn fill_centre(setting: &mut serde_json::Map<String, Value>) -> bool {
+fn fill_center(setting: &mut serde_json::Map<String, Value>) -> bool {
     match setting.get_mut("center_xy").filter(|c| **c == json!([0, 0])) {
         Some(c) => {
-            *c = json!(PICTURE_CENTRE);
+            *c = json!(PICTURE_CENTER);
             true
         }
         None => false,
     }
 }
 
-/// The line to deliver in place of stock's `get_setting` reply with the camera members it lacks added (and the same centre in
+/// The line to deliver in place of stock's `get_setting` reply with the camera members it lacks added (and the same center in
 /// `get_device_state`'s setting block); None if the line is not a successful reply of either with nothing missing. Members stock did
 /// report are never changed.
 pub fn fill_camera_settings_line(line: &str) -> Option<String> {
@@ -200,10 +200,10 @@ pub fn fill_camera_settings_line(line: &str) -> Option<String> {
         return None;
     }
     let added = match v.get("method").and_then(Value::as_str) {
-        Some("get_device_state") => fill_centre(v.get_mut("result")?.get_mut("setting")?.as_object_mut()?),
+        Some("get_device_state") => fill_center(v.get_mut("result")?.get_mut("setting")?.as_object_mut()?),
         Some("get_setting") => {
             let result = v.get_mut("result")?.as_object_mut()?;
-            let mut added = fill_centre(result);
+            let mut added = fill_center(result);
             for (name, value) in camera_settings() {
                 if !result.contains_key(name) {
                     result.insert(name.to_owned(), value);

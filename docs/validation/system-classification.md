@@ -213,7 +213,7 @@ imager relays any unknown method to the guider on 4400. So they are `stock` with
 | `set_user_location` | location | `stock` | guider method: the stock imager relays it to the guider on 4400 | READ: no imager handler; guider catalog method (`daemons/guider/spec/catalog/guider/methods/`) |
 | `set_wifi_country` | network | `stock` | network group stays with stock until the Wi-Fi stage | READ `set_wifi_country` @0x00065acc |
 | `start_demonstrate` | factory | `refuse` | refused: never rebuilt (design anti-goal): demo mode slews the mount to random positions | READ `start_demonstrate` @0x00061c24 |
-| `start_func` | system | `stock` | starts the GoPixel centring function, which moves the mount | READ `start_func` @0x00068218 |
+| `start_func` | system | `stock` | starts the GoPixel centering function, which moves the mount | READ `start_func` @0x00068218 |
 | `stop_demonstrate` | factory | `refuse` | refused: never rebuilt (design anti-goal): pair of start_demonstrate, which is refused | READ `stop_demonstrate` @0x00061bc0 |
 | `stop_func` | system | `stock` | stops an imager function thread | READ `stop_func` @0x00061538 |
 | `test` | info | `answer` | fixed integer 0; the stock handler only loads a file and discards it | READ `test` @0x00067d1c |

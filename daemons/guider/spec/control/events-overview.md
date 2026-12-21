@@ -109,11 +109,11 @@ likewise for the auxiliary imager. All are ordinary broadcasts unless a special 
 | [`ContinuousExposure`](../../docs/control/events/ContinuousExposure.md) | control | F | 4700 | Continuous exposure loop with frame rate. |
 | [`PlateSolve`](../../docs/control/events/PlateSolve.md) | control | F + legacy | 4700 | Plate-solve start, progress and result. |
 | [`Annotate`](../../docs/control/events/Annotate.md) | control | F + legacy | 4700 | Annotation of a solved image. |
-| [`AutoGoto`](../../docs/control/events/AutoGoto.md) | control | F + legacy | 4700 | Goto-and-centre workflow progress. |
+| [`AutoGoto`](../../docs/control/events/AutoGoto.md) | control | F + legacy | 4700 | Goto-and-center workflow progress. |
 | [`AutoGotoStep`](../../docs/control/events/AutoGotoStep.md) | control | custom | 4700 | Mount error during a goto step. |
 | [`AutoFocus`](../../docs/control/events/AutoFocus.md) | control | F + legacy/V | 4700, 4702 | Autofocus run, V-curve samples and result. |
 | [`FocuserMove`](../../docs/control/events/FocuserMove.md) | control | F + custom | 4700, 4702 | Focuser movement and position. |
-| [`GoPixel`](../../docs/control/events/GoPixel.md) | control | F | 4700 | Centring on a selected pixel. |
+| [`GoPixel`](../../docs/control/events/GoPixel.md) | control | F | 4700 | Centering on a selected pixel. |
 | [`FindStar`](../../docs/control/events/FindStar.md) | control | S + V | 4700 | Star finding start and result. |
 | [`DarkLibrary`](../../docs/control/events/DarkLibrary.md) | control | F; guider custom | 4700, 4400 | Dark-frame library capture progress. |
 | [`CreateCalibFrame`](../../docs/control/events/CreateCalibFrame.md) | control | F | 4700 | Calibration-frame creation. |

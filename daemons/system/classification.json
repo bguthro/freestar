@@ -1442,7 +1442,7 @@
     "start_func": {
       "group": "system",
       "disposition": "stock",
-      "reason": "starts the GoPixel centring function, which moves the mount",
+      "reason": "starts the GoPixel centering function, which moves the mount",
       "reply": {
         "result": "integer",
         "codes": [

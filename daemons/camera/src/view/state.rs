@@ -40,7 +40,7 @@ pub struct View {
 #[derive(Debug, Clone, PartialEq)]
 struct Focus {
     began_ms: u64,
-    centre: [u32; 2],
+    center: [u32; 2],
     end: Option<(&'static str, u64)>,
 }
 
@@ -127,8 +127,8 @@ impl View {
 
     /// The zoom changed under a working scenery view: stock restarts the stream; its events.
     /// An autofocus began at `now_ms`: from now the state carries an `AutoFocus` member, which the app draws its focus box from.
-    pub fn focus_start(&mut self, now_ms: u64, centre: [u32; 2]) {
-        self.focus = Some(Focus { began_ms: now_ms, centre, end: None });
+    pub fn focus_start(&mut self, now_ms: u64, center: [u32; 2]) {
+        self.focus = Some(Focus { began_ms: now_ms, center, end: None });
     }
 
     /// The autofocus ended (`complete`, `fail` or `cancel`); the member stays, as stock's does.
@@ -272,7 +272,7 @@ impl View {
             view["stage"] = json!("RTSP");
             if let (true, Some(f)) = (working, &self.focus) {
                 let (state, lapse) = f.end.unwrap_or(("working", now_ms.saturating_sub(f.began_ms)));
-                view["AutoFocus"] = json!({"state": state, "lapse_ms": lapse, "center_xy": f.centre});
+                view["AutoFocus"] = json!({"state": state, "lapse_ms": lapse, "center_xy": f.center});
             }
             return json!({"View": view});
         }

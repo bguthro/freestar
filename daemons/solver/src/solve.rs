@@ -94,7 +94,7 @@ pub struct Solved {
     pub matches: usize,
     pub prob: f64,
     pub rmse_arcsec: f64,
-    /// Great-circle distance from the hint (`--hint`, else the header's `RA`/`DEC`) to the solved centre, degrees.
+    /// Great-circle distance from the hint (`--hint`, else the header's `RA`/`DEC`) to the solved center, degrees.
     /// Not a verdict: a caller that trusts its hint (the mount position) can treat a large value as a wrong hint.
     pub hint_sep_deg: f64,
     pub tile: String,

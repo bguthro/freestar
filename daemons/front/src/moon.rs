@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The Moon button's centring (design `2026-12-20-moon-button-design.md`): where the disc is in a frame, and how far to move the mount to put
+//! The Moon button's centering (design `2026-12-20-moon-button-design.md`): where the disc is in a frame, and how far to move the mount to put
 //! it in the middle. The map from the mount's moves to the picture's shifts is measured with two small test moves, so nothing about the
 //! mount's mode (alt-az or EQ), the camera's roll or the picture's handedness is assumed.
 use serde_json::Value;
 
 /// The exposure (ms) of the frame the disc is looked for in: the lowest the view daemon takes. The Moon is bright at it, a glow is not.
 pub(crate) const FRAME_MS: u64 = 1;
-/// Within this many degrees of the middle the disc counts as centred (the picture is 0.71 by 1.27 degrees, the Moon half a degree across).
-pub(crate) const CENTRED_DEG: f64 = 0.05;
+/// Within this many degrees of the middle the disc counts as centered (the picture is 0.71 by 1.27 degrees, the Moon half a degree across).
+pub(crate) const CENTERED_DEG: f64 = 0.05;
 /// How far the two test moves go, in degrees on the sky.
 pub(crate) const PROBE_DEG: f64 = 0.1;
 /// The most moves toward the middle before the goto gives up where it is.

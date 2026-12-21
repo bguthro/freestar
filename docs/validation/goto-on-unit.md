@@ -18,7 +18,7 @@ before a slew).
 
 ## Not proven here
 
-A goto that solves and centres, and what the app shows (`night-tests.md`). No star tile covers the targets tried.
+A goto that solves and centers, and what the app shows (`night-tests.md`). No star tile covers the targets tried.
 
 ## First run from the app (release 519)
 

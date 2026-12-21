@@ -58,7 +58,7 @@ pub fn to_bytes_with(rgb: &Rgb, meta: &Meta, sky: &Sky) -> Vec<u8> {
         cards.push(card_str("OBJECT", o, "Name of the object of interest"));
     }
     if let Some(p) = &sky.pose {
-        // pixel (x, y), zero-based and top row first (the order the data is written in), is FITS pixel (x + 1, y + 1); the centre is the reference pixel. The pose
+        // pixel (x, y), zero-based and top row first (the order the data is written in), is FITS pixel (x + 1, y + 1); the center is the reference pixel. The pose
         // convention is `register::pixel_to_sky`'s: xi = -s (u cos r - v sin r), eta = -s (u sin r + v cos r), v pointing down.
         let (s, r) = (p.scale_arcsec_per_px / 3600.0, p.roll_deg.to_radians());
         cards.extend([
@@ -213,7 +213,7 @@ mod tests {
             let rho = xi.hypot(eta);
             let c = rho.atan();
             let (ra, dec) = if rho == 0.0 {
-                (ra0, dec0) // the centre pixel
+                (ra0, dec0) // the center pixel
             } else {
                 ((ra0 + (xi * c.sin()).atan2(rho * dec0.cos() * c.cos() - eta * dec0.sin() * c.sin())), (c.cos() * dec0.sin() + eta * c.sin() * dec0.cos() / rho).asin())
             };

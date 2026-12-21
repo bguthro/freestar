@@ -22,16 +22,16 @@ The tests need no network and no cedar-solve:
 ## Tiling
 
 - HEALPix nside 8, nested order: 768 pixels. Tile id `n8-NNNN`, the pixel number in 4 digits.
-- Each tile is a cone around the pixel centre with radius 8.5°. The largest nside-8 circumradius is 7.473°, measured
+- Each tile is a cone around the pixel center with radius 8.5°. The largest nside-8 circumradius is 7.473°, measured
   over all 768 pixels (the pixels near latitude ±41.8° are stretched). Add the 0.75° half-diagonal of the field and a
-  margin, and every field whose centre lies in a pixel fits inside that pixel's cone.
+  margin, and every field whose center lies in a pixel fits inside that pixel's cone.
   `test_tile_radius_covers_every_pixel_corner` checks this.
 - `--frames-index` builds each distinct tile that holds a listed position.
 
 ## Per tile
 
 1. Query Gaia DR3 through astroquery (`launch_job_async`, which avoids the 2000-row cap that synchronous jobs have) for
-   every star brighter than G 12 within 8.5° of the tile centre. On 2026-12-10 the archive answered HTTP 500 after about
+   every star brighter than G 12 within 8.5° of the tile center. On 2026-12-10 the archive answered HTTP 500 after about
    70 s to the brief's `CONTAINS(POINT(ra, dec), CIRCLE(ra0, dec0, r))` cone query for every radius tried from 2° to
    8.5°, and even 1° took 23 to 37 s (the archive was showing a maintenance notice, so it may have been degraded).
    Either way, the range query below returns the same set of stars. So the builder sends one primary-key range query for
@@ -121,9 +121,9 @@ cache out of the repo.
   - `PositionHint`: the frame's own `RA`/`DEC`, radius 5°;
   - a 60 s limit per frame (`logodds_callback`).
 
-  A frame without `RA`/`DEC` is not run and counts as unsolved. A frame that fails (truncated, not a 2-D image, a `sep` overflow, a solver error) is recorded as not solved, logged with its number and the exception class only, and tallied at the end. `FILE` is written even when the run stops early, with the frames done so far. The reference position is the image centre,
+  A frame without `RA`/`DEC` is not run and counts as unsolved. A frame that fails (truncated, not a 2-D image, a `sep` overflow, a solver error) is recorded as not solved, logged with its number and the exception class only, and tallied at the end. `FILE` is written even when the run stops early, with the frames done so far. The reference position is the image center,
   `((W - 1) / 2, (H - 1) / 2)` in 0-based pixels. The match's WCS treats the star positions it was given as 1-based
-  FITS pixels: matched stars project back onto the 0-based positions with origin 1. So the centre is evaluated with
+  FITS pixels: matched stars project back onto the 0-based positions with origin 1. So the center is evaluated with
   `all_pix2world(..., 1)`. On fixture frame 1, astrometry.net and freestar-solve then agree to 1.9″. The command
   writes `{key: {"ra_deg", "dec_deg"} | null}` to `FILE` (default: `expected.json` beside `DIR`), and prints for each
   frame only its number, whether it solved and the time. `--solved-only` leaves out the unsolved frames. That is the

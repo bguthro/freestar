@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 type Sighting = ((f64, f64), Seen);
 
 /// Within this of the target, in degrees, the goto is done (the picture is about 0.7 by 1.3 degrees).
-const CENTRED_DEG: f64 = 0.1;
+const CENTERED_DEG: f64 = 0.1;
 /// A solve further than this from the target is not believed: the mount is never synced to it.
 const WRONG_SOLVE_DEG: f64 = 5.0;
 const CORRECTIONS: u64 = 3;
@@ -97,7 +97,7 @@ pub(crate) fn busy(hub: &Hub, items: &[(PathBuf, Value)], prelude: &[(PathBuf, V
 }
 
 enum End {
-    Centred,
+    Centered,
     Failed(i64, &'static str),
     Cancelled,
 }
@@ -119,8 +119,8 @@ struct Goto {
     wide_tried: bool,
     body: Body,
     /// The target was computed here (a Moon start without coordinates, from this site: latitude, longitude east), so the disc is looked for and
-    /// centred after the slew, and a mount that cannot find it is synced on a star field.
-    centre: Option<(f64, f64)>,
+    /// centered after the slew, and a mount that cannot find it is synced on a star field.
+    center: Option<(f64, f64)>,
     /// A caller that runs the goto as a step of its own (a plan) can end it too.
     outside: Box<dyn Fn() -> bool + Send>,
 }
@@ -283,7 +283,7 @@ impl Goto {
     /// away from the Moon, as a star goto's recovery does, and look again. Once per goto. Stars not found (cloud, haze), or a field too near the Sun to
     /// go to: the mount is not synced and goes back to the computed place, so nothing is worse than before.
     fn recover(&self, home: (f64, f64)) -> Result<Option<Sighting>, End> {
-        let Some((lat, lon)) = self.centre else { return Ok(None) };
+        let Some((lat, lon)) = self.center else { return Ok(None) };
         let now = unix_now();
         let field = moon::reference_field(freestar_sun::sidereal_hours(now, lon), lat, home);
         eprintln!("freestar-front: the Moon's disc was not found around the computed place; the mount is synced on a star field first");
@@ -323,7 +323,7 @@ impl Goto {
 
     /// Puts the Moon's disc in the middle of the picture, from the computed place. Where it cannot, the mount is left at a place the disc was
     /// seen from, or at the computed one when it was not seen anywhere: the goto still completes and the app can nudge with its arrows.
-    fn centre_moon(&self) -> Result<(), End> {
+    fn center_moon(&self) -> Result<(), End> {
         let home = self.target;
         let mut at = home;
         let mut seen = match self.look() {
@@ -351,7 +351,7 @@ impl Goto {
             let Some(m) = &map else { break };
             let (along_ra, along_dec) = m.mount_move(seen.shift());
             let miss = along_ra.hypot(along_dec);
-            if miss <= moon::CENTRED_DEG && !seen.touches_edge {
+            if miss <= moon::CENTERED_DEG && !seen.touches_edge {
                 return Ok(());
             }
             // a move that did not bring it closer: the map was measured on a disc cut by the edge, so it is measured again from here
@@ -387,16 +387,16 @@ impl Goto {
             let mut page = page("working");
             page["count"] = json!(self.count);
             self.event(page);
-            // the second pass of a centred Moon goto stays where the disc was put
-            if !(self.centre.is_some() && self.count == 2) {
+            // the second pass of a centered Moon goto stays where the disc was put
+            if !(self.center.is_some() && self.count == 2) {
                 if let Err(end) = self.slew_to(ra, dec) {
                     return end;
                 }
             }
             self.event(json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": self.lapse(), "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]}));
             if self.body == Body::Moon {
-                if self.centre.is_some() && self.count == 1 {
-                    if let Err(end) = self.centre_moon() {
+                if self.center.is_some() && self.count == 1 {
+                    if let Err(end) = self.center_moon() {
                         return end;
                     }
                 }
@@ -408,7 +408,7 @@ impl Goto {
                     continue;
                 }
                 self.solving("complete", None);
-                return End::Centred;
+                return End::Centered;
             }
             self.solving("start", None);
             let mut solved = self.measure(false);
@@ -448,8 +448,8 @@ impl Goto {
                 return End::Failed(251, "solve failed");
             }
             self.solving("complete", None);
-            if off <= CENTRED_DEG {
-                return End::Centred;
+            if off <= CENTERED_DEG {
+                return End::Centered;
             }
             // each sync moves the mount's idea of where it points: together they may not move it further than one wrong solve may
             self.synced_deg += off;
@@ -472,7 +472,7 @@ impl Goto {
 
     fn finish_with(&self, end: &End) {
         match *end {
-            End::Centred => {
+            End::Centered => {
                 self.event(page("complete"));
                 self.event(self.auto("complete"));
             }
@@ -524,10 +524,10 @@ pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hu
 }
 
 /// `begin` with the site and the time given. The app's Moon button sends no coordinates: the Moon's place is computed here, from `site`
-/// (latitude, longitude east) and `now`, and the disc is centred after the slew. Without a site that button is left to the view daemon.
+/// (latitude, longitude east) and `now`, and the disc is centered after the slew. Without a site that button is left to the view daemon.
 pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>, site: &dyn Fn() -> Option<(f64, f64)>, now: f64) -> Option<Vec<String>> {
     let mut params = request["params"].clone();
-    let (target, centre) = match target(request) {
+    let (target, center) = match target(request) {
         Some(target) => (target, None),
         None if request["method"] == "iscope_start_view" && body(&params) == Some(Body::Moon) => {
             let (lat, lon) = site()?;
@@ -557,7 +557,7 @@ pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Moun
         synced_deg: 0.0,
         wide_tried: false,
         body,
-        centre,
+        center,
         outside: Box::new(|| false),
     };
     let work = move || {
@@ -565,9 +565,9 @@ pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Moun
         // free before the end is told, so what the app does on hearing it is not refused
         release(&goto.hub);
         let view_up = goto.hub.stops() == goto.stops && !matches!(end, End::Failed(_, "no view"));
-        let centred = matches!(end, End::Centred);
+        let centered = matches!(end, End::Centered);
         goto.finish(end);
-        if centred && goto.body == Body::Moon {
+        if centered && goto.body == Body::Moon {
             // stock's auto-focus fails on the Moon, and the app is told so
             goto.event(json!({"Event": "AutoFocus", "state": "fail", "lapse_ms": 0, "center_xy": [540, 960], "route": ["View"], "code": 207, "error": "fail to operate"}));
         }
@@ -584,7 +584,7 @@ pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Moun
 
 /// How a goto that was run as a step of something else ended.
 pub(crate) enum Outcome {
-    Centred,
+    Centered,
     Failed(i64),
     Cancelled,
 }
@@ -611,14 +611,14 @@ pub(crate) fn go(params: &Value, view: &Path, stack: &Path, mount: Mount, hub: &
         synced_deg: 0.0,
         wide_tried: false,
         body: body(params).unwrap_or(Body::Star),
-        centre: None,
+        center: None,
         outside,
     };
     let end = goto.run();
     release(hub);
     goto.finish_with(&end);
     match end {
-        End::Centred => Outcome::Centred,
+        End::Centered => Outcome::Centered,
         End::Failed(code, _) => Outcome::Failed(code),
         End::Cancelled => Outcome::Cancelled,
     }

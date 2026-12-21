@@ -14,7 +14,7 @@ Answer 0, then the events `View working`, `AutoGoto working`, `ScopeGoto`, an ex
 (a Moon frame has no stars), a second goto and solve, `AutoGoto complete`; an `AutoFocus` that **failed** on the Moon (`center_xy`, `route`, `code`,
 `error`). The view state afterwards holds `target_type`, `planet_correction` false, `scan_planet_tip` true and `manual_exp`.
 
-Not known, and not guessed here: stock's exposure and gain in this mode, what `planet_correction` and `scan_planet_tip` do, whether stock centres on the
+Not known, and not guessed here: stock's exposure and gain in this mode, what `planet_correction` and `scan_planet_tip` do, whether stock centers on the
 disc, whether frames go over 4800 or RTSP, and anything about planets (Jupiter was not up).
 
 ## Goals
@@ -26,7 +26,7 @@ disc, whether frames go over 4800 or RTSP, and anything about planets (Jupiter w
 ## Non-goals (first cut)
 
 - Planets (`target_type` other than `moon`): the start still answers 207. They need a recording with a planet up.
-- Stacking, disc centring (`planet_correction`), solving, auto-focus (the event is reported failed, as stock's was; nothing moves the focuser).
+- Stacking, disc centering (`planet_correction`), solving, auto-focus (the event is reported failed, as stock's was; nothing moves the focuser).
 - Tracking at the lunar rate. The mount keeps its normal tracking; the Moon drifts slowly in the view and the owner can re-send the goto.
 - Anti-goal: a Moon mode that slews toward the Sun. A Moon near the Sun (new Moon, eclipse) is refused by the existing check like any target.
 
@@ -68,4 +68,4 @@ slew moves at all (the Moon has not moved; stock slewed again after a failed sol
 
 ## Open (needs the clear night)
 
-Camera trace in `solar_sys` (exposure, gain, 4800 or RTSP), planets, disc centring, the Moon's tracking rate. Record in `docs/research/deferred.md` when built.
+Camera trace in `solar_sys` (exposure, gain, 4800 or RTSP), planets, disc centering, the Moon's tracking rate. Record in `docs/research/deferred.md` when built.

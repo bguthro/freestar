@@ -4,7 +4,7 @@ Approved by the owner 2026-12-17.
 
 ## Intent
 
-A goto and a view plan centre on a target by plate-solving a frame. Freestar's own solver needs a Gaia tile for the patch of sky,
+A goto and a view plan center on a target by plate-solving a frame. Freestar's own solver needs a Gaia tile for the patch of sky,
 and the unit holds 10 of 768, so most gotos end `PlateSolve fail 251` and a plan item fails with it. Stock solves anywhere: it ships
 astrometry.net and its index files (`index-4107` to `4112`, 334 MB) in its own root. That root is already mounted read-only at
 `/run/freestar/stock-world` under a Freestar boot, so using it costs no disk and no download.
@@ -26,7 +26,7 @@ astrometry.net and its index files (`index-4107` to `4112`, 334 MB) in its own r
 
 - `daemons/solver/src/astrometry.rs`: `solve(stars, width, height, hint, scale, root)`. It writes our extracted stars as an `.xyls`
   table (1-based pixels, brightest first) into the root's `/tmp`, runs `solve-field` with `-w -e` (size), `-3 -4 -5` (hint,
-  15 degree radius), `-L -H` (scale +-15 percent from the field width), `--cpulimit 20`, no plots, and reads the field centre and
+  15 degree radius), `-L -H` (scale +-15 percent from the field width), `--cpulimit 20`, no plots, and reads the field center and
   rotation from its output. A 30 s limit kills it. The scratch directory is removed afterwards.
 - `Solver::solve_frame`: where it returns `no_tile` and `RunOptions.astrometry` is set, extract stars and call the above. Failure
   reasons stay the existing ones (`no_match` when `solve-field` finds nothing, `no_tile` when it is not there).

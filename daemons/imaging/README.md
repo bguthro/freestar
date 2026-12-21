@@ -12,7 +12,7 @@ stock's file shape. A command, not a service; nothing starts it.
 
 For each frame: read it (16-bit, `BZERO` 32768, Bayer `GRBG`), solve it with `freestar-solve`'s library (the tiles in
 `/boot/Image/freestar/solver/` by default), subtract the dark if one is given, debayer (bilinear), warp it onto the first
-solved frame from the two solutions (centre, roll, scale; no separate star matcher), and add it to a running mean with
+solved frame from the two solutions (center, roll, scale; no separate star matcher), and add it to a running mean with
 per-pixel sigma clipping (`--kappa`, default 3.5; from the fourth sample of a pixel on, with the spread never below the frame noise measured from the first two frames), then makes the three channel medians equal, as stock's stacks are, and subtracts the background gradient (block medians of 64 px, bilinear, each channel's median kept; `--no-gradient` leaves it).
 
 `--debayer mhc` uses the Malvar-He-Cutler filters: sharper cores but more noise; bilinear (the default) gave the better signal-to-noise on the unit's test set.
@@ -48,7 +48,7 @@ a frame that stacked is saved if `save_discrete_ok_frame` or `save_discrete_fram
 `save_discrete_frame` is on; flags that cannot be read keep every frame. It answers on a Unix socket (default
 `/run/freestar/stack.sock`): `iscope_start_stack`, `iscope_stop_stack`, `get_stack_state`, `save_stack`, `solve_frame` (one frame, for the
 front's goto; a `wide` solve searches the whole sky), `find_disc` (where the Moon's bright disc is in the frame the view daemon saved, for the
-front's Moon centring: `{found, cx, cy, area, touches_edge, width, height}`; the frame is used up; `disc.rs`), `start_auto_focuse`, the dark-library methods and `poll_events` (the events since the last
+front's Moon centering: `{found, cx, cy, area, touches_edge, width, height}`; the frame is used up; `disc.rs`), `start_auto_focuse`, the dark-library methods and `poll_events` (the events since the last
 poll, which the front passes to the app). The front maps stock's method names onto these while the camera hand-over is on. Run on stars on the
 unit: 35 of 35 frames solved and stacked (2026-12-12), and a 75-minute stack through the front took 458 of 459 frames with none dropped
 (2026-12-18). Evidence: `docs/validation/stack-on-unit.md`, `docs/validation/night-2026-12-18.md`.

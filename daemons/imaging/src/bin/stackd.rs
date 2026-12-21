@@ -252,12 +252,12 @@ fn main() -> ExitCode {
         let store = freestar_imaging::focuser::EafXml(PathBuf::from("/home/pi/.ZWO/eaf.xml"));
         Ok(Box::new(freestar_imaging::focuser::EafFocuser::new(device, store)) as Box<dyn freestar_imaging::focus::Focuser + Send>)
     })
-    .with_focus_centre(|| freestar_imaging::focuser::factory_focal_pos(std::path::Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")))
+    .with_focus_center(|| freestar_imaging::focuser::factory_focal_pos(std::path::Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")))
     // The app's stack start carries no coordinates: the hint is where the mount points, asked of the stock imager.
     .with_mount_hint(|| mount_position("127.0.0.1:4700", Duration::from_secs(2)))
     // the app's continuous capture (a frame count) is a stock setting, read at each start
     .with_capture_mode(|| capture_mode("127.0.0.1:4700", Duration::from_secs(2)))
-    // the frame a goto is centred by, left by the view daemon
+    // the frame a goto is centered by, left by the view daemon
     .with_solve_file(PathBuf::from("/run/freestar/solve.raw"))
     // the picture the app is shown, which the view daemon serves on 4800
     .with_preview(PathBuf::from("/run/freestar/stacked.rgb"))

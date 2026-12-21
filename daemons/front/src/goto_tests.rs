@@ -220,8 +220,8 @@ fn a_goto_solves_on_2_second_frames_as_stock_does() {
 }
 
 #[test]
-fn a_goto_slews_then_centres() {
-    let r = rig(World::solving(&[Some(0.5), Some(0.02)]), "centre");
+fn a_goto_slews_then_centers() {
+    let r = rig(World::solving(&[Some(0.5), Some(0.02)]), "center");
     assert_eq!(r.go()["code"], 0);
     r.settle();
     assert_eq!(r.world.log(), ["iscope_start_view", "scope_goto", "save_frame", "solve_frame", "scope_sync", "scope_goto", "save_frame", "solve_frame"]);
@@ -534,10 +534,10 @@ impl Rig {
 }
 
 #[test]
-fn go_returns_centred_on_a_clean_solve() {
-    let r = rig(World::solving(&[Some(0.0)]), "go-centre");
+fn go_returns_centered_on_a_clean_solve() {
+    let r = rig(World::solving(&[Some(0.0)]), "go-center");
     let (ra, dec) = far();
-    assert!(matches!(r.go_blocking(ra, dec, Box::new(|| false)), Outcome::Centred));
+    assert!(matches!(r.go_blocking(ra, dec, Box::new(|| false)), Outcome::Centered));
     assert!(!r.hub.goto_running.load(Ordering::SeqCst) && !r.hub.initialising.load(Ordering::SeqCst));
     assert_eq!(r.end()["state"], "complete");
     // the view is not announced as running again: a plan stacks next
@@ -666,7 +666,7 @@ fn a_moon_goto_sends_stocks_events_in_order() {
 
 #[test]
 fn the_moon_focus_event_names_the_middle_of_the_1080_by_1920_picture() {
-    let r = rig(World::solving(&[Some(0.0)]), "moon-focus-centre");
+    let r = rig(World::solving(&[Some(0.0)]), "moon-focus-center");
     let (ra, dec) = far();
     r.begin(&moon_to(ra, dec, "moon"));
     r.settle();

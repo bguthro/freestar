@@ -47,8 +47,8 @@ Release `0.3.1-242-g2639606` (deployed 2026-12-11, self-confirmed, adds `hint_se
   about 3.7 s, once per process and per tile.
 - **Solves with no reference.** The 10 frames that Freestar solved and astrometry.net did not all lie 21 to 24′ from the header
   pointing. That is the same offset as every solved frame. They are most likely real solves that the reference missed.
-- **Header against solve.** The header `RA`/`DEC` is 22.6′ from the solved centre (median, max 67′). It is the commanded pointing, not
-  the true centre.
+- **Header against solve.** The header `RA`/`DEC` is 22.6′ from the solved center (median, max 67′). It is the commanded pointing, not
+  the true center.
 - **The `bad_fits` frames** also failed astrometry.net's reader (`ValueError`). They are cut off or are not single images.
 
 ## Running it

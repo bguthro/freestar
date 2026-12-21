@@ -196,7 +196,7 @@ impl Runner {
             let (hub, cancels) = (self.hub.clone(), self.cancels);
             let outside = Box::new(move || hub.plan_cancels.load(Ordering::SeqCst) != cancels);
             match goto::go(&item.params, &self.env.view, &self.env.stack, self.env.mount, &self.hub, outside) {
-                Outcome::Centred => {}
+                Outcome::Centered => {}
                 Outcome::Failed(code) => {
                     fail(code, "fail to operate");
                     continue;

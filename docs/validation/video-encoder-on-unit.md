@@ -84,7 +84,7 @@ Autofocus now steps from where the focuser is: from 1920, 11 s and 8 points; fro
 
 ## Zoom, photo and recording (release 490, 2026-12-16)
 
-Stock's zoom is three centre crops: `rtsp_roi_index` 0 (1080x1920), 1 (536x960) and 2 (264x480); 3 is refused. Stock
+Stock's zoom is three center crops: `rtsp_roi_index` 0 (1080x1920), 1 (536x960) and 2 (264x480); 3 is refused. Stock
 refuses the setting unless its own view runs, so the front hands a lone `rtsp_roi_index` to viewd. The first build (489)
 refused zoom, photo and record with 207: the methods were not in the front's route file.
 

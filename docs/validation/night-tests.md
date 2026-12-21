@@ -81,7 +81,7 @@ With `handover.sh on`: `app_session.py --steps connect,status,view,stack,events`
 
 ## The app's goto under the hand-over
 
-Needs solver tiles for the target (`deferred.md`). See whether the goto centres (within 0.1 degrees), whether 0.5 s star-view frames
+Needs solver tiles for the target (`deferred.md`). See whether the goto centers (within 0.1 degrees), whether 0.5 s star-view frames
 solve, and what the app shows during and at the end of it (stock's ends were not recorded, `goto-stock.md`).
 
 ## EQ mode on a wedge, under Freestar

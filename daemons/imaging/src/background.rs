@@ -74,7 +74,7 @@ fn fill(grid: &mut [f32], gw: usize, gh: usize) {
     }
 }
 
-/// The two block indices around pixel `i` of a row of `n` blocks, and the weight of the second (outside 0 to 1 past the outer centres).
+/// The two block indices around pixel `i` of a row of `n` blocks, and the weight of the second (outside 0 to 1 past the outer centers).
 fn cell(i: usize, n: usize) -> (usize, usize, f32) {
     let f = (i as f32 + 0.5) / BLOCK as f32 - 0.5;
     if n < 2 {
@@ -97,8 +97,8 @@ pub fn subtract_gradient(img: &mut Rgb) {
             continue;
         }
         for y in 0..h {
-            // Block centres sit at (b + 0.5) * BLOCK; the model is bilinear between them and continues the outer slope
-            // over the half block beyond the last centre.
+            // Block centers sit at (b + 0.5) * BLOCK; the model is bilinear between them and continues the outer slope
+            // over the half block beyond the last center.
             let (y0, y1, ty) = cell(y, gh);
             for x in 0..w {
                 let v = &mut plane[y * w + x];

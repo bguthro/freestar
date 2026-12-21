@@ -213,10 +213,10 @@ impl Run {
 }
 
 #[test]
-fn the_moon_button_slews_to_the_computed_moon_then_centres_the_disc() {
+fn the_moon_button_slews_to_the_computed_moon_then_centers_the_disc() {
     for (n, (off, roll, mirror)) in [((0.7, -0.4), 30.0, false), ((-0.5, 0.9), 200.0, true), ((0.0, 0.0), 0.0, false)].into_iter().enumerate() {
         let now = a_safe_time();
-        let (run, answer) = press(&format!("centre{n}"), now, Sky::new(now, off, roll, mirror), None, Some(SITE));
+        let (run, answer) = press(&format!("center{n}"), now, Sky::new(now, off, roll, mirror), None, Some(SITE));
         assert_eq!(serde_json::from_str::<Value>(&answer.unwrap()[0]).unwrap()["code"], 0);
         let first = run.sky.gotos.lock().unwrap()[0];
         let home = freestar_sun::moon::topocentric(now, SITE.0, SITE.1);
@@ -239,7 +239,7 @@ fn a_moon_nowhere_near_ends_where_it_was_computed_and_the_goto_still_completes()
 }
 
 #[test]
-fn a_stop_during_the_centring_sends_no_further_slew() {
+fn a_stop_during_the_centering_sends_no_further_slew() {
     let now = a_safe_time();
     let (run, _) = press("stopped", now, Sky::new(now, (0.7, -0.4), 30.0, false), Some(3), Some(SITE));
     assert_eq!(run.sky.gotos.lock().unwrap().len(), 3, "nothing after the stop");
@@ -259,7 +259,7 @@ fn without_a_site_the_moon_button_is_not_ours() {
 const FIELD_SLEW: usize = 1 + 16 + 1 + 1;
 
 #[test]
-fn a_mount_that_is_out_is_synced_on_a_star_field_and_then_the_disc_is_found_and_centred() {
+fn a_mount_that_is_out_is_synced_on_a_star_field_and_then_the_disc_is_found_and_centered() {
     let now = a_safe_time();
     // seven and a half degrees out in RA: far past the rings
     let (run, _) = press("recover", now, Sky::new(now, (0.4, -0.3), 30.0, false).out_by(0.5, 0.0), None, Some(SITE));

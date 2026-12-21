@@ -239,9 +239,9 @@ equipment, 43x stacking, 5xx device operation. Gaps (for example 287 to 299, 324
 | 573 | `cryptographic operation failed` | Firmware 9.75 only. As 570. | as 570 |
 | 9000 | `comet label not found` | Firmware 9.75 table (imager). Raised by the comet stacking steps that locate prepared and all frames (label not found). READ (text and raisers). | none catalogued |
 | 9001 | `comet label invalid` | As 9000 (label invalid, same two steps). | none catalogued |
-| 9002 | `comet center fail` | As 9000. Raised by reference-frame choice, registration (empty temporary read), no valid centre, the dual-stack split detector initialisation, locating all frames, and the new batch preflight when its detector cannot initialise. | none catalogued |
+| 9002 | `comet center fail` | As 9000. Raised by reference-frame choice, registration (empty temporary read), no valid center, the dual-stack split detector initialisation, locating all frames, and the new batch preflight when its detector cannot initialise. | none catalogued |
 | 9003 | `comet register fail` | As 9000. Raised when the registration reference patch fails. | none catalogued |
-| 9004 | `comet too few frame` | As 9000; the code was already used in firmware 9.31 ([Codes outside the table](#codes-outside-the-table)), where it had no table text. Raised when too few frames remain at stacking, registration, centre location or selection, and by the batch worker when too few candidates remain. | none catalogued |
+| 9004 | `comet too few frame` | As 9000; the code was already used in firmware 9.31 ([Codes outside the table](#codes-outside-the-table)), where it had no table text. Raised when too few frames remain at stacking, registration, center location or selection, and by the batch worker when too few candidates remain. | none catalogued |
 | 9005 | `comet not found` | As 9000; the code was already used in firmware 9.31 ([Codes outside the table](#codes-outside-the-table)), where it had no table text. Firmware 9.75: now also raised by the new batch comet preflight when it finds no frame containing a comet. | none catalogued |
 
 Methods shown without a `guider/` prefix are imager methods on 4700; `guider/` methods are

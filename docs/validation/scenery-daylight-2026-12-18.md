@@ -55,12 +55,12 @@ The first photo after a fresh view start was again dark and over-saturated (mean
 The app draws a focus box from `center_xy` in the `AutoFocus` events. On stock it sits in the middle of the picture, red while the focus works and white when it is done. Ours
 showed it small in the upper left. Stock's `AutoFocus working` and `complete` carry `center_xy` [540, 960] (the middle of the 1080 x 1920 picture) at zoom 0, [132, 240] at zoom 2
 (the middle of the 264 x 480 picture); at zoom 1 it answered [540, 960] once, which looks stale (the picture there is 536 x 960), so zoom 1 uses its own middle, [268, 480], unverified.
-Ours sent [360, 640], the middle of the 720 x 1280 stream, which the app takes to be a point a third of the way in. Fixed in the scenery view (`focus_centre(roi)`)
+Ours sent [360, 640], the middle of the 720 x 1280 stream, which the app takes to be a point a third of the way in. Fixed in the scenery view (`focus_center(roi)`)
 and in the Moon sequence's `AutoFocus fail` (the front sent the same wrong value; its stock original is unknown, so it now uses the zoom-0 middle). A star view's own focus events are stock's,
 relayed unchanged; ours sends none there.
 Stock's focus sweep also sends `FocuserMove` events (a move of 40 steps about every 0.4 s) and an `AutoFocus working` per point with `result {x_scale, y_scale, points, status_flag}`; ours is built and host-tested to send the same shape; compare the two on the unit once the fix is installed.
 
-## Release 606 on the unit (focus centre)
+## Release 606 on the unit (focus center)
 
 Installed (current 606, previous 604); the arm was parked first and reopened to the horizon. Our autofocus in the scenery view sent `AutoFocus working` and `complete` both with `center_xy` [540, 960]
 (11 working events with `result {points, status_flag, x_scale, y_scale}`, 10 points). One difference from stock remains: stock also sends a `FocuserMove` (`working`, then `complete`, `route` View and AutoFocus)

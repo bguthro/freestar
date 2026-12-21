@@ -2,12 +2,12 @@
 //!
 //! The pose convention was checked on real frames (two solved sub-frames 80 s apart: 17 of 17 stars matched, median 0.35 px):
 //! `xi = -scale * (u cos r - v sin r)`, `eta = -scale * (u sin r + v cos r)` with `u, v` the pixel offsets from the frame
-//! centre and `r` the solved roll, on the tangent plane at the solved centre.
+//! center and `r` the solved roll, on the tangent plane at the solved center.
 
 use crate::debayer::Rgb;
 use freestar_solver::solve::Solved;
 
-/// What a solution says about the frame: centre, roll and scale.
+/// What a solution says about the frame: center, roll and scale.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
     pub ra_deg: f64,
@@ -70,7 +70,7 @@ fn exact(reference: &Pose, other: &Pose, width: usize, height: usize, x: f64, y:
     sky_to_pixel(other, width, height, ra, dec)
 }
 
-/// The affine map from `reference` pixels to `other` pixels, fitted to the exact tangent-plane map at the centre and a
+/// The affine map from `reference` pixels to `other` pixels, fitted to the exact tangent-plane map at the center and a
 /// point along each axis (over a 0.7 x 1.3 degree field the gnomonic curvature between two near poses is far below a pixel).
 pub fn between(reference: &Pose, other: &Pose, width: usize, height: usize) -> Transform {
     let (cx, cy) = ((width as f64 - 1.0) / 2.0, (height as f64 - 1.0) / 2.0);
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn a_shifted_and_rolled_pose_moves_a_star_to_where_the_other_frame_sees_it() {
-        // Two real solutions 80 s apart: the centre moved by about 0.007 deg and the roll by 0.3 deg.
+        // Two real solutions 80 s apart: the center moved by about 0.007 deg and the roll by 0.3 deg.
         let a = pose(29.5087, -5.8654, 350.0256);
         let b = pose(29.5156, -5.8715, 349.7164);
         let t = between(&a, &b, W, H);

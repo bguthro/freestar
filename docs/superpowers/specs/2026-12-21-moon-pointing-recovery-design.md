@@ -26,7 +26,7 @@ cost 8 slews each), solving near the Moon (its glow hides the stars: 3 stars in 
 
 ## Design
 
-In `Goto::centre_moon`, when `search` returns nothing (today it logs and returns):
+In `Goto::center_moon`, when `search` returns nothing (today it logs and returns):
 
 1. **Pick a reference field** on the local meridian, away from the Moon and the Sun: the zenith (Dec = the site latitude, RA = local sidereal
    time), else the same meridian 55 degrees of Dec north or south of it (altitude 35; over the pole when that passes 90 degrees, at RA + 12 h). The first that is at least 50 degrees from the Moon.
@@ -36,7 +36,7 @@ In `Goto::centre_moon`, when `search` returns nothing (today it logs and returns
    takes its hint as an argument instead of reading `self.target`.
 4. **Solved:** sync the mount to the solution (under the slew lock, cancel checked first, as the star goto does), `synced_deg` not counted
    (a whole-sky solve is believed however far it is). Slew back to the computed Moon place, `look`, `search` once more, then the normal
-   centring. **Not solved** (cloud, haze): slew back to the computed place and complete, as today. A line in the journal says which.
+   centering. **Not solved** (cloud, haze): slew back to the computed place and complete, as today. A line in the journal says which.
 5. Once per goto (`Goto.recovered: bool`). A second failed search ends the goto at the computed place as it does now, with a different
    journal line, so the owner can tell "mount was out and fixed, still no disc" (the finder is the suspect) from "no stars".
 
@@ -46,7 +46,7 @@ so it does not overwrite a pose the owner set by hand with a guess.
 ## Tests (simulated sky, `moon_goto_tests.rs`)
 
 - Mount's idea 8 degrees out in RA: the first search fails, the reference solve finds the truth, the sync fixes the mount, the second search
-  centres the disc within 0.06 degree. Fails today (ends at the computed place).
+  centers the disc within 0.06 degree. Fails today (ends at the computed place).
 - No stars (the solve fails): ends at the computed place after the reference slew and back, goto completes, no sync was sent.
 - Stop during the reference slew, and during the solve: no later slew or sync is sent, the goto cancels.
 - Reference field choice: a Moon at the zenith picks the field 55 degrees north or south (35 degrees was within 50 degrees of a Moon at the zenith, found while writing the test), and never one within 50 degrees of the Moon.

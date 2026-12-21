@@ -269,7 +269,7 @@ def extract_stars(image, limit: int = STAR_LIMIT) -> list:
 class AstrometrySolver:
     """astrometry.net through the `astrometry` package (PyPI), with series 4100 index files 4107-4110 cached in
     cache_dir (downloaded from data.astrometry.net when missing). Call it as solve(path, ra, dec) -> (ra, dec) | None:
-    the sky position of the image centre."""
+    the sky position of the image center."""
 
     def __init__(self, cache_dir: Path = DEFAULT_CACHE):
         import astrometry
@@ -303,7 +303,7 @@ class AstrometrySolver:
             return None
         # The package's WCS reads the star positions it was given as FITS (1-based) pixel coordinates: matched stars
         # project back onto our 0-based positions with origin 1 (median 0.67 px on a fixture frame, 1.47 px with
-        # origin 0). So the 0-based image centre is evaluated with origin 1.
+        # origin 0). So the 0-based image center is evaluated with origin 1.
         wcs = solution.best_match().astropy_wcs()
         ra_c, dec_c = wcs.all_pix2world([[(width - 1) / 2, (height - 1) / 2]], 1)[0]
         return float(ra_c) % 360.0, float(dec_c)
@@ -331,17 +331,17 @@ def reference(frames_dir: Path, out: Path, solve=None, cache_dir: Path = DEFAULT
                     continue
                 if solve is None:
                     solve = AstrometrySolver(cache_dir)
-                centre = solve(path, ra, dec)
+                center = solve(path, ra, dec)
             except Exception as e:  # one odd frame (truncated, not 2-D, sep overflow, solver error) must not stop it
                 # Only the class: a message may name the file.
                 skipped[type(e).__name__] += 1
                 log(f"frame {i}/{len(local)}: skipped ({type(e).__name__})")
                 continue
             dt = time.monotonic() - t0
-            if centre is not None:
-                expected[key] = {"ra_deg": centre[0], "dec_deg": centre[1]}
-            results.append((centre is not None, dt))
-            log(f"frame {i}/{len(local)}: {'solved' if centre is not None else 'not solved'} in {dt:.1f} s")
+            if center is not None:
+                expected[key] = {"ra_deg": center[0], "dec_deg": center[1]}
+            results.append((center is not None, dt))
+            log(f"frame {i}/{len(local)}: {'solved' if center is not None else 'not solved'} in {dt:.1f} s")
     finally:
         written = {k: v for k, v in expected.items() if v is not None} if solved_only else expected
         Path(out).write_text(json.dumps(written, indent=1) + "\n")

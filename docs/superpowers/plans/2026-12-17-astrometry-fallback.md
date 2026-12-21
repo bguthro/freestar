@@ -23,7 +23,7 @@
 
 ### Task 2: fallback in `solve_frame`, stackd wiring
 **Files:** `daemons/solver/src/solve.rs` (RunOptions.astrometry, fallback), `daemons/imaging/src/bin/stackd.rs`.
-- [ ] Test: with no tile and a fake `solve-field`, `solve_frame` returns Solved at the fake's centre; with a tile present the fake is not called; with `astrometry: None` it is `no_tile` as before.
+- [ ] Test: with no tile and a fake `solve-field`, `solve_frame` returns Solved at the fake's center; with a tile present the fake is not called; with `astrometry: None` it is `no_tile` as before.
 - [ ] Implement; wire stackd (`Some` when `/run/freestar/stock-world` exists); full `cargo test` and clippy in solver and imaging; commit.
 
 ### Task 3: on the unit

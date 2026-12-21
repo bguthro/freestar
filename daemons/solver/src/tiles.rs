@@ -79,7 +79,7 @@ fn parse_index(text: &str) -> Result<TileIndex, TileError> {
 }
 
 impl TileIndex {
-    /// The tile with the nearest centre whose cone holds the whole field, or `None`.
+    /// The tile with the nearest center whose cone holds the whole field, or `None`.
     /// A non-finite input matches nothing, and neither does a negative field radius.
     pub fn choose(&self, ra_deg: f64, dec_deg: f64, field_radius_deg: f64) -> Option<&Tile> {
         if field_radius_deg < 0.0 {

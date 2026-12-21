@@ -56,11 +56,11 @@ cases the app needs, ASTAP is evaluated next (`docs/research/deferred.md`).
 
 ## Goals
 
-- G1: `freestar-solve <frame.fit>` on the unit prints one JSON result: success or failure; centre RA/Dec (J2000); roll;
+- G1: `freestar-solve <frame.fit>` on the unit prints one JSON result: success or failure; center RA/Dec (J2000); roll;
   pixel scale; field size; star and match counts; solve time; and the tile used.
 - G2: `freestar-solve --annotate` adds the OpenNGC objects in the field, with pixel positions.
 - G3: **Accuracy:** at least 95 % of the saved frames that astrometry.net solves are also solved by `freestar-solve`, with
-  the centre within 10 arcsec of astrometry.net's, and no false solve (a reported solve more than 1 arcmin off).
+  the center within 10 arcsec of astrometry.net's, and no false solve (a reported solve more than 1 arcmin off).
 - G4: **Speed:** median solve under 1 s on the unit with the tile already loaded. The one-time tile load is reported
   separately.
 - G5: **Stock comparison:** a report of each frame's header RA/Dec (what the stock imager recorded) against Freestar's

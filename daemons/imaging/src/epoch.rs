@@ -39,7 +39,7 @@ mod tests {
 
     #[test]
     fn the_pleiades_move_as_measured_on_the_sky() {
-        // The solved J2000 centre sat 0.395 degrees lower in RA and 0.063 lower in Dec than the position handed to stock.
+        // The solved J2000 center sat 0.395 degrees lower in RA and 0.063 lower in Dec than the position handed to stock.
         let (ra, dec) = to_j2000(56.75, 24.12, NIGHT);
         assert!((56.75 - ra - 0.395).abs() < 0.02, "ra shift {}", 56.75 - ra);
         assert!((24.12 - dec - 0.07).abs() < 0.02, "dec shift {}", 24.12 - dec);

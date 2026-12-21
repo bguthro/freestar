@@ -23,7 +23,7 @@ pub struct Object {
     pub dec_deg: f64,
 }
 
-/// An object placed in the frame, in original pixels (x right, y down, pixel centres at integers).
+/// An object placed in the frame, in original pixels (x right, y down, pixel centers at integers).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Placed {
     pub name: String,

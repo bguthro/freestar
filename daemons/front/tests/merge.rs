@@ -105,16 +105,16 @@ fn the_camera_less_scenery_range_placeholder_is_corrected_and_any_other_value_is
 }
 
 #[test]
-fn the_focus_box_centre_stock_leaves_at_zero_without_a_camera_is_the_middle_of_the_picture() {
+fn the_focus_box_center_stock_leaves_at_zero_without_a_camera_is_the_middle_of_the_picture() {
     // stock reports [0, 0] while its camera is closed and [540, 960] with it open; the app draws its focus box there
     let out: serde_json::Value = serde_json::from_str(&fill_camera_settings_line(&setting(json!({"center_xy": [0, 0]}))).unwrap()).unwrap();
     assert_eq!(out["result"]["center_xy"], json!([540, 960]));
     let kept = setting(json!({"center_xy": [132, 240], "isp_range_exp_us": [1, 2], "isp_range_gain": [3, 4], "wide_cam": true}));
-    assert_eq!(fill_camera_settings_line(&kept), None, "a centre stock did report is left alone");
+    assert_eq!(fill_camera_settings_line(&kept), None, "a center stock did report is left alone");
 }
 
 #[test]
-fn get_device_state_gets_the_same_centre_in_its_setting_block() {
+fn get_device_state_gets_the_same_center_in_its_setting_block() {
     let line = json!({"jsonrpc": "2.0", "method": "get_device_state", "result": {"setting": {"center_xy": [0, 0], "lang": "en"}, "mount": {"close": false}}, "code": 0, "id": 7}).to_string();
     let out: serde_json::Value = serde_json::from_str(&fill_camera_settings_line(&line).unwrap()).unwrap();
     assert_eq!((out["result"]["setting"]["center_xy"].clone(), out["result"]["setting"]["lang"].clone(), out["result"]["mount"].clone()), (json!([540, 960]), json!("en"), json!({"close": false})));

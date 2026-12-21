@@ -175,7 +175,7 @@ ZWO adds `set_selection` and extends `get_selection` (READ):
   and VTS (height + 45).
 - **`V4L2_SEL_TGT_CROP`** get: returns the stored rectangle.
 - **`V4L2_SEL_TGT_CROP_BOUNDS`**: returns 0, 0 and the mode size. Public
-  returns a centred 1920×1080 at top 21 (linear) or 13 (HDR).
+  returns a centered 1920×1080 at top 21 (linear) or 13 (HDR).
 - **Subdev open** sets the crop to 0, 0, 1920×1080 if none is set, applies it,
   and resets HFLIP, VFLIP and the test pattern to 0 and VBLANK to 2 (READ).
 - The crop takes effect at the next stream start. The crop table is written

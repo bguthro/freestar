@@ -26,21 +26,21 @@ def test_tile_for_known_positions():
         assert bt.tile_for(ra, dec) == "n8-%04d" % pix
 
 
-def test_tile_centre_contains_its_pixel():
+def test_tile_center_contains_its_pixel():
     rng = random.Random(4)
     for _ in range(50):
         ra = rng.uniform(0.0, 360.0)
         dec = math.degrees(math.asin(rng.uniform(-1.0, 1.0)))
-        cra, cdec = bt.tile_centre(bt.tile_for(ra, dec))
+        cra, cdec = bt.tile_center(bt.tile_for(ra, dec))
         assert isinstance(cra, float) and isinstance(cdec, float)
         assert angular_sep(ra, dec, cra, cdec) + 0.75 <= bt.TILE_RADIUS_DEG
 
 
 def test_tile_radius_covers_every_pixel_corner():
-    """No pixel's corner is farther from its centre than radius - half field, so every in-pixel field fits the cone."""
+    """No pixel's corner is farther from its center than radius - half field, so every in-pixel field fits the cone."""
     worst = 0.0
     for pix in range(HP.npix):
-        cra, cdec = bt.tile_centre("n8-%04d" % pix)
+        cra, cdec = bt.tile_center("n8-%04d" % pix)
         lon, lat = HP.boundaries_lonlat([pix], step=4)
         for blon, blat in zip(lon.deg[0], lat.deg[0]):
             worst = max(worst, angular_sep(cra, cdec, float(blon), float(blat)))
@@ -113,7 +113,7 @@ def test_gaia_pixel_query_text():
 def test_cone_pixels_cover_the_cone():
     rng = random.Random(8)
     for tile in ("n8-0451", "n8-0000", "n8-0618", "n8-0767"):
-        ra0, dec0 = bt.tile_centre(tile)
+        ra0, dec0 = bt.tile_center(tile)
         pixels = set(bt.cone_pixels(ra0, dec0))
         assert bt.tile_number(tile) in pixels
         # Points sampled inside the cone (rejection sampling on the sphere) all fall in a listed pixel.
@@ -159,7 +159,7 @@ def test_update_index_merges_by_id(tmp_path):
     assert index["fov_min_deg"] == 0.6 and index["fov_max_deg"] == 1.4
     assert [t["id"] for t in index["tiles"]] == ["n8-0001", "n8-0002"]
     t = index["tiles"][0]
-    assert (t["ra_deg"], t["dec_deg"]) == bt.tile_centre("n8-0001")
+    assert (t["ra_deg"], t["dec_deg"]) == bt.tile_center("n8-0001")
     assert t["radius_deg"] == bt.TILE_RADIUS_DEG == 8.5 and t["file"] == "n8-0001.npz"
 
 

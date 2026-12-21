@@ -625,7 +625,7 @@ fn auto_focus_sends_the_graph_after_every_sample_as_stock_does() {
 fn auto_focus_sweeps_around_the_factory_focus_when_there_is_one() {
     // The focuser starts at 1500 but the factory focus is 1100: the nine positions run 940..1260, and the best is still found.
     let (svc, at, moves) = focus_service("af-factory", 1500, 1100, true, Duration::ZERO);
-    let svc = svc.with_focus_centre(|| Some(1100));
+    let svc = svc.with_focus_center(|| Some(1100));
     assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
     let done = wait_event(&svc, "AutoFocus", "complete");
     assert!((done["position"].as_i64().unwrap() - 1100).abs() <= 30, "{done}");
@@ -639,7 +639,7 @@ fn auto_focus_sweeps_around_the_factory_focus_when_there_is_one() {
 #[test]
 fn auto_focus_falls_back_to_where_it_is_when_the_factory_focus_is_unknown() {
     let (svc, _at, moves) = focus_service("af-nofactory", 1500, 1460, true, Duration::ZERO);
-    let svc = svc.with_focus_centre(|| None);
+    let svc = svc.with_focus_center(|| None);
     assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
     wait_event(&svc, "AutoFocus", "complete");
     assert_eq!(moves.lock().unwrap()[0], 1340);

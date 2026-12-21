@@ -69,11 +69,11 @@ fn numbers(text: &str) -> Vec<f64> {
     text.split(',').filter_map(|v| v.trim().parse().ok()).collect()
 }
 
-/// The field centre and rotation in what `solve-field` printed, from `Field center: (RA,Dec) = (x, y) deg.` and
+/// The field center and rotation in what `solve-field` printed, from `Field center: (RA,Dec) = (x, y) deg.` and
 /// `Field rotation angle: up is r degrees E of N`.
 fn read_output(text: &str) -> Option<(f64, f64, f64)> {
-    let centre = text.lines().find(|l| l.contains("(RA,Dec) = ("))?;
-    let v = numbers(centre.split("= (").nth(1)?.split(')').next()?);
+    let center = text.lines().find(|l| l.contains("(RA,Dec) = ("))?;
+    let v = numbers(center.split("= (").nth(1)?.split(')').next()?);
     let roll = text.lines().find_map(|l| l.split("up is ").nth(1)?.split_whitespace().next()?.parse().ok()).unwrap_or(0.0);
     match v[..] {
         [ra, dec] => Some((ra, dec, roll)),
@@ -81,7 +81,7 @@ fn read_output(text: &str) -> Option<(f64, f64, f64)> {
     }
 }
 
-/// `(ra_deg, dec_deg, roll_deg)` of the field centre, J2000, or a failure reason (`no_tile`: not runnable here; `no_match`).
+/// `(ra_deg, dec_deg, roll_deg)` of the field center, J2000, or a failure reason (`no_tile`: not runnable here; `no_match`).
 /// `stars` are `(x, y)` in 0-based pixels, brightest first; `hint` is `(ra_deg, dec_deg)`, J2000.
 pub fn solve(a: &Astrometry, stars: &[(f64, f64)], size: (u32, u32), hint: (f64, f64), scale_arcsec_px: f64) -> Result<(f64, f64, f64), &'static str> {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn a_field_centre_and_rotation_are_read_from_solve_fields_output() {
+    fn a_field_center_and_rotation_are_read_from_solve_fields_output() {
         let a = root("good", GOOD);
         let got = solve(&a, &stars(), (1080, 1920), (10.0, 41.0), 2.4).unwrap();
         assert_eq!(got, (10.5, 41.25, 12.5));

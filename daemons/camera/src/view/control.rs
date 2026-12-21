@@ -280,8 +280,8 @@ impl ViewService {
             return Err(207);
         }
         self.focus.compare_exchange(FOCUS_IDLE, FOCUS_WANTED, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| 203i64)?;
-        self.view.lock().unwrap().focus_start(self.now_ms(), focus_centre(roi));
-        Ok(vec![focus_event("working", json!({"lapse_ms": 0, "center_xy": focus_centre(roi), "route": ["View"]})), focus_event("start", json!({}))])
+        self.view.lock().unwrap().focus_start(self.now_ms(), focus_center(roi));
+        Ok(vec![focus_event("working", json!({"lapse_ms": 0, "center_xy": focus_center(roi), "route": ["View"]})), focus_event("start", json!({}))])
     }
 
     fn now_ms(&self) -> u64 {
@@ -539,7 +539,7 @@ impl Worker {
     /// Ends a running sweep and reports how; an end other than complete puts the focuser back.
     fn end_focus(&self, running: &mut Option<(Autofocus, Instant)>, state: &'static str, error: Option<&str>) {
         let (Some(focuser), Some((af, began))) = (&self.focuser, running.take()) else { return };
-        let mut body = json!({"lapse_ms": began.elapsed().as_millis() as u64, "center_xy": focus_centre(self.view.lock().unwrap().roi()), "route": ["View"]});
+        let mut body = json!({"lapse_ms": began.elapsed().as_millis() as u64, "center_xy": focus_center(self.view.lock().unwrap().roi()), "route": ["View"]});
         if let Some(error) = error {
             body["error"] = json!(error);
             body["code"] = json!(207);
@@ -821,7 +821,7 @@ impl Default for Scene {
     }
 }
 
-/// The stream's size at each zoom, and the centre of the turned sensor it shows: stock's zooms are plain crops.
+/// The stream's size at each zoom, and the center of the turned sensor it shows: stock's zooms are plain crops.
 fn stream_size(roi: u32, hd: bool) -> (u32, u32) {
     match roi {
         0 if hd => SCENERY_HD,
@@ -849,7 +849,7 @@ fn record_event(state: &str, lapse_ms: u64, mut body: Value) -> Value {
     body
 }
 
-/// Stock's 2x and 4x: the sizes it streams and the centre crops they are.
+/// Stock's 2x and 4x: the sizes it streams and the center crops they are.
 const ZOOMED: [(u32, u32); 2] = [(536, 960), (264, 480)];
 /// Reads `rtsp_roi_index`; `None` when it cannot be told.
 pub type ZoomSetting = Box<dyn Fn() -> Option<u32> + Send + Sync>;
@@ -860,7 +860,7 @@ const FOCUS_RUNNING: u8 = 2;
 const FOCUS_STOPPING: u8 = 3;
 /// The middle of the scenery picture, where focus is judged.
 /// The middle of the picture the app shows (and of the photo, 1080 x 1920 at zoom 0), as stock sends it: the app draws its focus box there.
-fn focus_centre(roi: u32) -> [u32; 2] {
+fn focus_center(roi: u32) -> [u32; 2] {
     let (w, h) = if roi == 0 { (1080, 1920) } else { ZOOMED[roi as usize - 1] };
     [w / 2, h / 2]
 }
@@ -1330,7 +1330,7 @@ mod tests {
     }
 
     #[test]
-    fn the_focus_centre_is_the_middle_of_the_picture_at_the_current_zoom() {
+    fn the_focus_center_is_the_middle_of_the_picture_at_the_current_zoom() {
         let (svc, _bench) = bench(1500);
         svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
         std::thread::sleep(std::time::Duration::from_secs(2));

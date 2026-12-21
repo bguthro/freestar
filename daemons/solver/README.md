@@ -16,7 +16,7 @@ Status: `freestar-solve` runs on the unit (`docs/validation/solver-on-unit.md`);
     freestar-solve [--tiles DIR] [--hint RA,DEC] [--annotate] [--max-stars N] FRAME...
 
 - `--tiles DIR`: the tile directory (default `/boot/Image/freestar/solver/`).
-- `--hint RA,DEC`: the field centre in degrees (RA in [0, 360), Dec in [-90, 90]), used instead of the header's
+- `--hint RA,DEC`: the field center in degrees (RA in [0, 360), Dec in [-90, 90]), used instead of the header's
   `RA`/`DEC` to choose the tile.
 - `--annotate`: name the OpenNGC objects in the field (below).
 - `--max-stars N`: the most extracted stars passed to the solver (default 60).
@@ -34,7 +34,7 @@ One JSON line per frame on stdout.
 - Not solved: `ok` (`false`), `file`, `reason`, `stars`, `tile` (`null` when no tile was chosen), `t_extract_ms`,
   `t_load_ms`, `t_solve_ms`.
 
-`hint_sep_deg` is the distance from the hint to the solved centre. It is not a verdict. On the 594 reference frames, whose hint is the
+`hint_sep_deg` is the distance from the hint to the solved center. It is not a verdict. On the 594 reference frames, whose hint is the
 mount position in the header, the median is 0.38 degrees and the largest 1.11 (the field's half-diagonal is about 0.73), so a caller
 that trusts its hint can treat a value past about 1.5 as a wrong hint; stock does the same with a threshold tied to the field of view.
 

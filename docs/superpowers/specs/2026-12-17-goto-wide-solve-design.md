@@ -16,7 +16,7 @@ every stack frame trailed. A `scope_sync` to a blind solve repaired it. Stock do
 - The goto loop: when the hinted solve fails, or lands more than `WRONG_SOLVE_DEG` from the target, **once per goto** it saves a new frame and
   asks for a wide solve. A wide solve is a real astrometry.net solve (not a guess), so the mount is synced to it however far it is (the
   sum of the sync distances is not counted against `WRONG_SOLVE_DEG` for this one), and the loop goes again. The goto after it must
-  centre within `WRONG_SOLVE_DEG` with the hinted solve, as now; if it does not, the goto ends 251 as today. No wide solve gives 251 as today.
+  center within `WRONG_SOLVE_DEG` with the hinted solve, as now; if it does not, the goto ends 251 as today. No wide solve gives 251 as today.
 - The events are stock's: the failed first step is `AutoGotoStep fail 251` (as stock's), then the goto goes round again.
 
 ## Non-goals / anti-goals

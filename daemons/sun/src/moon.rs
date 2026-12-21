@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Where the Moon is from the clock and the site, so the Moon button knows where to point. The almanac's low-precision series (a few
-//! tenths of a degree) plus the parallax, which at the Moon is about a degree: the disc is centred from the picture afterwards.
+//! tenths of a degree) plus the parallax, which at the Moon is about a degree: the disc is centered from the picture afterwards.
 
 /// The Moon's right ascension (hours) and declination (degrees) of date, seen from a site (latitude, longitude east in degrees).
 pub fn topocentric(unix_secs: f64, lat_deg: f64, lon_deg: f64) -> (f64, f64) {

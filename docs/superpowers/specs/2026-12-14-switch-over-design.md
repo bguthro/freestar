@@ -90,7 +90,7 @@ camera-method shim inside stock's world (hold the camera node open but unused) o
   first app run. It needs the owner and the updater refusal checked first.
 - Mount and motion, on the unit, without stars: goto, park, tracking and the guider path through the front, checked against stock's answers and the
   mount's reported position (no pointing accuracy claim without a solve).
-- Clear night: stars in the stack, auto-focus, dither, J2000 hints, goto centring and pointing accuracy; the items in `night-tests.md`.
+- Clear night: stars in the stack, auto-focus, dither, J2000 hints, goto centering and pointing accuracy; the items in `night-tests.md`.
 
 ## Retirement order after the first app run
 

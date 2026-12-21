@@ -4,7 +4,7 @@
 use ndarray::Array2;
 use tetra3::{CentroidResult, ExtractOptions, Extractor};
 
-/// One star in **original** frame pixels: x right, y down, 0-based, pixel centres at integers.
+/// One star in **original** frame pixels: x right, y down, 0-based, pixel centers at integers.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Star {
     pub x: f64,
@@ -13,8 +13,8 @@ pub struct Star {
 }
 
 /// Centroids on the binned plane as `(y, x)`, brightest first, at most `max_stars`, exactly as the extractor gives
-/// them: the edge convention, where binned pixel `i` spans `i .. i + 1` and its centre is `i + 0.5`. This is the
-/// convention tetra3's solver expects (it takes the image centre as `width / 2`), so these go to it unchanged.
+/// them: the edge convention, where binned pixel `i` spans `i .. i + 1` and its center is `i + 0.5`. This is the
+/// convention tetra3's solver expects (it takes the image center as `width / 2`), so these go to it unchanged.
 pub fn extract_binned(plane: &Array2<f32>, max_stars: usize) -> Vec<(f64, f64)> {
     centroids(plane, max_stars, true).iter().map(|c| (c.y, c.x)).collect()
 }
@@ -76,7 +76,7 @@ pub fn frame_quality(frame: &crate::fits::Frame, max_stars: usize) -> Quality {
     plane_quality(&crate::luma::bin_bayer(frame), max_stars)
 }
 
-/// An edge-convention binned coordinate to an original pixel coordinate (centres at integers): binned centre
+/// An edge-convention binned coordinate to an original pixel coordinate (centers at integers): binned center
 /// `x_bin = x_edge - 0.5`, then `x_orig = 2 * x_bin + 0.5`, since binned pixel `i` covers original pixels `2i` and
 /// `2i + 1`.
 pub fn to_original(edge: f64) -> f64 {
@@ -120,7 +120,7 @@ mod tests {
         }
     }
 
-    /// Binned positions `(x, y)`, centre-at-integer, and peaks; off-integer so a half-pixel slip shows.
+    /// Binned positions `(x, y)`, center-at-integer, and peaks; off-integer so a half-pixel slip shows.
     const STARS: [(f64, f64, f64); 5] = [
         (123.3, 401.7, 2000.0),
         (700.6, 88.2, 1500.0),

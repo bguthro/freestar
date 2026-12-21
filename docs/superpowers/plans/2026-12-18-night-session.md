@@ -43,8 +43,8 @@ and is not done at runtime). Restore the imager and confirm the compass lines. R
 Run in this order, each with a result line in the validation note:
 1. **Live stack on stars** through the front (`app_session.py --steps connect,status,view,stack,events`): events, merged `get_view_state`, frames solved and stacked, the saved `.jpg`/`.fit` names.
 2. **Solves:** 2 s single frames (dense field and sparse), seeded against blind timing (open items of night test 2).
-3. **Goto:** a normal goto and the whole-sky fallback (a far-off start azimuth, release 585 path), centring error, time.
-4. **Auto-focus** through the front on stars: the sweep, the graph events, the final position, the focus box centre.
+3. **Goto:** a normal goto and the whole-sky fallback (a far-off start azimuth, release 585 path), centering error, time.
+4. **Auto-focus** through the front on stars: the sweep, the graph events, the final position, the focus box center.
 5. **Moon** (`solar_sys`): goto the Moon if it is up and well clear of the Sun, run the view, check exposure and gain control, the frame rate with the hardware encoder, stock-like state.
 6. **Star and Moon stream rate** with the hardware encoder (viewd's per-100-pictures log): answers whether Moon needs the shared-memory path.
 7. **View plan:** two items, one with the LP filter, one window still in the future; stack stages inside the plan, `Target` and `ViewPlan` completion states, park at the end with `viewplan_gohome`.

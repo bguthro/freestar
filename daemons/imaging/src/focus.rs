@@ -14,7 +14,7 @@ const MIN_SAMPLES: usize = 3;
 const WINDOW: i64 = 7;
 
 /// The half-flux diameter of one star, in sensor pixels, from background-subtracted light in a window around `(x, y)` on the
-/// binned plane (pixel centres at integers); `None` at an edge or with no light.
+/// binned plane (pixel centers at integers); `None` at an edge or with no light.
 fn hfd(plane: &Array2<f32>, x: f64, y: f64) -> Option<f64> {
     let (h, w) = plane.dim();
     let (cx, cy) = (x.round() as i64, y.round() as i64);
@@ -81,7 +81,7 @@ pub fn best_position(samples: &[(f64, f64)]) -> Option<f64> {
         sx4 += u * u * u * u;
         sx2y += u * u * v;
     }
-    // y = a u^2 + b u + c on centred u; with the mean of u^2 removed from the quadratic column.
+    // y = a u^2 + b u + c on centered u; with the mean of u^2 removed from the quadratic column.
     let mean_u2 = sxx / n;
     let s22 = sx4 - n * mean_u2 * mean_u2;
     let s12 = sx3;

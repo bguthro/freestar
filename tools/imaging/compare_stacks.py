@@ -75,7 +75,7 @@ def _plane_stats(p: np.ndarray) -> dict:
 
 
 def _stars(img: np.ndarray):
-    """Star centres and signal-to-noise on a luma image: (x, y, flux, snr, peak) arrays, brightest first."""
+    """Star centers and signal-to-noise on a luma image: (x, y, flux, snr, peak) arrays, brightest first."""
     import sep
 
     img = np.ascontiguousarray(img, dtype=np.float32)

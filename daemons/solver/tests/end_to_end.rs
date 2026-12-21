@@ -5,7 +5,7 @@
 //! `cargo test --release --test end_to_end -- --ignored --nocapture`
 //!
 //! With `frames/expected.json` (`{"<file>": {"ra_deg", "dec_deg"}}`, astrometry.net results), exactly the frames it
-//! lists must solve with their centres within 10" of it; other frames are skipped and counted (a frame neither solver
+//! lists must solve with their centers within 10" of it; other frames are skipped and counted (a frame neither solver
 //! solves is not a Freestar failure). Without that file, every frame must solve within 0.5° of the header's RA/Dec.
 //! Messages carry only separations, never positions.
 
@@ -83,12 +83,12 @@ fn solves_real_frame() {
              t_solve {:.0} ms",
             s.stars, s.matches, s.prob, s.rmse_arcsec, sep * 3600.0, s.t_extract_ms, s.t_load_ms, s.t_solve_ms
         );
-        // These frames carry the mount position as their hint; it lies within a field diagonal and a half of the centre.
+        // These frames carry the mount position as their hint; it lies within a field diagonal and a half of the center.
         if !(s.hint_sep_deg >= 0.0 && s.hint_sep_deg < 1.5) {
             failures.push(format!("{name}: hint_sep_deg {} outside 0..1.5", s.hint_sep_deg));
         }
         if sep > limit_deg {
-            failures.push(format!("{name}: centre off by {:.1}\" (limit {:.1}\")", sep * 3600.0, limit_deg * 3600.0));
+            failures.push(format!("{name}: center off by {:.1}\" (limit {:.1}\")", sep * 3600.0, limit_deg * 3600.0));
         }
     }
     if expected.is_some() {
@@ -102,7 +102,7 @@ fn solves_real_frame() {
 
 /// Annotation on the frames that solve: every object reported lies inside the frame (original pixels), and tetra3's
 /// sky-to-pixel projection (the one annotation relies on) puts the matched catalogue stars back on their centroids
-/// and the solved centre on the image centre. Prints object names and pixel errors only.
+/// and the solved center on the image center. Prints object names and pixel errors only.
 #[test]
 #[ignore]
 fn annotates_real_frame() {
@@ -133,14 +133,14 @@ fn annotates_real_frame() {
         let objects = s.objects.as_ref().expect("--annotate gives an objects list");
         let names: Vec<&str> = objects.iter().map(|o| o.name.as_str()).collect();
         println!("{name}: {} objects {names:?} t_solve {:.0} ms", objects.len(), s.t_solve_ms);
-        // How many targets went to tetra3 (about: the solved centre stands in for the hint), and how far the nearest
-        // catalogue object is from the centre.
+        // How many targets went to tetra3 (about: the solved center stands in for the hint), and how far the nearest
+        // catalogue object is from the center.
         let targets = freestar_solver::annotate::near(freestar_solver::annotate::catalog(), s.ra_deg, s.dec_deg, 8.5);
         let nearest = freestar_solver::annotate::catalog()
             .iter()
             .map(|o| angular_sep_deg(s.ra_deg, s.dec_deg, o.ra_deg, o.dec_deg))
             .fold(f64::INFINITY, f64::min);
-        println!("{name}: ~{} catalogue objects within 8.5 deg; nearest is {nearest:.2} deg from the centre \
+        println!("{name}: ~{} catalogue objects within 8.5 deg; nearest is {nearest:.2} deg from the center \
                   (field half-diagonal ~0.73 deg)", targets.len());
         for o in objects {
             assert!((0.0..1080.0).contains(&o.x) && (0.0..1920.0).contains(&o.y), "{} outside the frame", o.name);
@@ -169,7 +169,7 @@ fn annotates_real_frame() {
         assert_eq!(first.status, SolveStatus::MatchFound);
         let stars = first.matched_stars.unwrap();
         let cents = first.matched_centroids.unwrap();
-        // Targets: the solved centre, then every matched star.
+        // Targets: the solved center, then every matched star.
         let mut sky = Array2::<f64>::zeros((stars.len() + 1, 2));
         sky[[0, 0]] = s.ra_deg;
         sky[[0, 1]] = s.dec_deg;
@@ -179,15 +179,15 @@ fn annotates_real_frame() {
         }
         let second = db.solve(&points, (h as f64, w as f64), SolveOptions { target_sky_coord: Some(sky), ..base });
         let (ty, tx) = (second.target_y.unwrap(), second.target_x.unwrap());
-        let centre_err = (ty[0].unwrap() - h as f64 / 2.0).hypot(tx[0].unwrap() - w as f64 / 2.0);
+        let center_err = (ty[0].unwrap() - h as f64 / 2.0).hypot(tx[0].unwrap() - w as f64 / 2.0);
         let worst = cents
             .iter()
             .enumerate()
             .map(|(i, c)| (ty[i + 1].unwrap() - c[0]).hypot(tx[i + 1].unwrap() - c[1]))
             .fold(0.0f64, f64::max);
-        println!("{name}: centre projects {centre_err:.3} binned px from the image centre; {} matched stars project \
+        println!("{name}: center projects {center_err:.3} binned px from the image center; {} matched stars project \
                   at most {worst:.2} binned px from their centroids", cents.len());
-        assert!(centre_err < 0.5, "{centre_err}");
+        assert!(center_err < 0.5, "{center_err}");
         assert!(worst < 2.0, "{worst}");
     }
     assert!(solved > 0, "no frame solved");

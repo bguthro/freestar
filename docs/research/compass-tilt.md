@@ -121,7 +121,7 @@ READ `0x96f60`, `0x2f5878`, `0x2f28f4`:
     x², xy, y², x, y, 1 (INFERRED from the column layout).
   - The helper uses OpenCV and Eigen matrix routines.
 - From the conic, with quadratic part A (2×2) and linear part b, it derives:
-  - the **centre** o = −½·A⁻¹·b, the hard-iron offset in x/y;
+  - the **center** o = −½·A⁻¹·b, the hard-iron offset in x/y;
   - a **2×2 symmetric matrix** W = (50 / r)·A^{1/2}, the matrix square root
     from an eigen-decomposition (square roots of the eigenvalues). The
     factor rescales so the corrected circle has radius **50**.

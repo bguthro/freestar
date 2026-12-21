@@ -27,7 +27,7 @@ pub fn separation(a: (f64, f64), b: (f64, f64)) -> f64 {
     cos.clamp(-1.0, 1.0).acos().to_degrees()
 }
 
-/// The Sun's altitude in degrees (its centre, no refraction) at a site, latitude and longitude east. The daylight check of a plan.
+/// The Sun's altitude in degrees (its center, no refraction) at a site, latitude and longitude east. The daylight check of a plan.
 pub fn altitude(unix_secs: f64, lat_deg: f64, lon_deg: f64) -> f64 {
     let (ra, dec) = position(unix_secs);
     let gmst = 280.460_618_37 + 360.985_647_366_29 * (unix_secs / 86_400.0 + 2_440_587.5 - 2_451_545.0);

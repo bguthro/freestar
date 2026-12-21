@@ -74,7 +74,7 @@ such as the imager's relay are exempt. INFERRED (from the shared local-connectio
 | Area | Executed by the imager (4700) | Executed by the guider (4400, forwarded from 4700) |
 |---|---|---|
 | Goto | [`start_auto_goto`][sag], [`start_auto_goto_pixel`][sagp], [`stop_auto_goto`][stag] | [`scope_goto`][sg], [`scope_abort_slew`][sab], [`can_goto`][cg], [`scope_is_moving`][sim] |
-| Manual motion | [`start_func`][sf] (`GoPixel` centring), [`not_move`][nm], [`can_move`][cm] | [`scope_speed_move`][ssm], [`scope_fine_move`][sfm], [`scope_move_left_by_angle`][sml], [`speed_move_ratio`][smr] |
+| Manual motion | [`start_func`][sf] (`GoPixel` centering), [`not_move`][nm], [`can_move`][cm] | [`scope_speed_move`][ssm], [`scope_fine_move`][sfm], [`scope_move_left_by_angle`][sml], [`speed_move_ratio`][smr] |
 | Sync | [`scope_sync_planet`][ssp] | [`scope_sync`][ss] |
 | Manual motion (cont.) | - | [`scope_move`][smv] |
 | Tracking | - | [`scope_set_track_state`][sts], [`scope_get_track_state`][sgt] |
@@ -139,7 +139,7 @@ before commanding the mount. READ. Solve results are converted from J2000 to the
 when a solve-parameter flag is set; `start_solve` sets it by default and the block-solve path
 takes it from its caller (see [solving-and-annotation.md R5](solving-and-annotation.md#plate-solving)).
 READ. The block-solve path converts to the current date for the polar-alignment exposure
-solve, the auto-goto retry solve and the stacking re-centre solve. It keeps J2000 for the
+solve, the auto-goto retry solve and the stacking re-center solve. It keeps J2000 for the
 three-point polar-alignment measurement solve and for the photometry solves (the photometry
 check and photometry during stacking). READ (64-bit build; 32-bit not checked). Clients SHOULD
 send coordinates of date (JNow). INFERRED.

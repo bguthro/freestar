@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: superpowers:executing-plans (inline; the owner has not asked for subagents). Steps use checkbox syntax.
 
-**Goal:** A Moon start without coordinates slews to the Moon and centres its disc.
+**Goal:** A Moon start without coordinates slews to the Moon and centers its disc.
 
-**Architecture:** the sun crate gains a topocentric Moon position; `stackd` gets `find_disc`; `viewd` allows `save_frame` in a Moon view; the front's Moon goto replaces its fake solve with a measured centring loop (test moves give the image-to-RA/Dec map).
+**Architecture:** the sun crate gains a topocentric Moon position; `stackd` gets `find_disc`; `viewd` allows `save_frame` in a Moon view; the front's Moon goto replaces its fake solve with a measured centering loop (test moves give the image-to-RA/Dec map).
 
 **Tech Stack:** Rust (crates `daemons/sun`, `imaging`, `camera`, `front`), host tests with the front's existing fakes.
 
@@ -18,7 +18,7 @@
 
 ## Review Focus
 
-- A cancel (stop, park) during the centring loop leaves no running claim and no further slew.
+- A cancel (stop, park) during the centering loop leaves no running claim and no further slew.
 - No Moon found: the goto still completes, the app is not stuck.
 - A Moon start WITH coordinates, and every star goto, behave exactly as before (existing tests stay green).
 
@@ -52,7 +52,7 @@
 **Interfaces:** Consumes Tasks 1 to 3. Adds `Mount::position() -> Result<(f64,f64),i64>` (`scope_get_ra_dec`).
 
 - [ ] Failing tests with the fakes: a Moon start without coordinates slews to the computed place; with the disc 0.3 degree off, the goto moves the mount so the fake disc ends within 0.05 degree; not found anywhere: the goto completes at the computed place; a stop during the loop sends no further slew; a start with coordinates is unchanged.
-- [ ] Implement: `moon_target()` (site from `guider_site`, clock from `unix_now`), the centring loop (`centre_moon`) with the test-move map and the ring search, the changed `begin` and `run`.
+- [ ] Implement: `moon_target()` (site from `guider_site`, clock from `unix_now`), the centering loop (`center_moon`) with the test-move map and the ring search, the changed `begin` and `run`.
 - [ ] Commit with `daemons/front/README.md` and the daemons index.
 
 ### Task 5: release, sky check and docs

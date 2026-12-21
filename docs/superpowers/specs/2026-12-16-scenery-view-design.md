@@ -24,7 +24,7 @@ Time-lapse, raw AVI (`raw: true`, answered with an error), planet and Moon modes
 | | |
 |---|---|
 | Stream | `rtsp://<unit>:4554/stream`, H.264 High, 10 fps |
-| Size | 1080x1920 at `rtsp_roi_index` 0, 536x960 at 1 (2x), 264x480 at 2 (4x): centre crops (measured 2026-12-16); 3 is refused |
+| Size | 1080x1920 at `rtsp_roi_index` 0, 536x960 at 1 (2x), 264x480 at 2 (4x): center crops (measured 2026-12-16); 3 is refused |
 | Exposure | automatic; settings `ae_bri_percent` 50, `manual_exp` false, range 30 us to 1 s. The view reported `exp_ms` 2115 indoors; its unit is not confirmed |
 | Events on start | `ScopeTrack off`, `View working` (mode `scenery`), wheel to 1, then `RTSP working` (`port` 4554, `roi_index`) |
 | New zoom | `RTSP cancel`, `View working`, wheel, `Setting`, `RTSP working` |
@@ -32,7 +32,7 @@ Time-lapse, raw AVI (`raw: true`, answered with an error), planet and Moon modes
 | Recording | `DiskSpace`, `AviRecord working` (`note` "mp4 record", `saved_frames` 0); on stop `AviRecord cancel` with `saved_frames`, `file_saved`, `duration_sec`, `name`. The file is `MyWorks/Scenery_video/<stamp>-Scenery.mp4` (the stream's H.264 and size, 10 fps) with a `_thn.jpg`. The app then sends `clear_app_state {"name": "AviRecord"}` |
 | State query | `View` with `mode`, `exp_ms`, `manual_exp`, `timelapse`, `RTSP {state, lapse_ms, roi_index, port}`, `stage: "RTSP"` |
 
-Not yet known: whether zoom 1 crops the centre or shrinks the whole frame; whether the app pulls RTP over TCP or UDP; whether it accepts another size.
+Not yet known: whether zoom 1 crops the center or shrinks the whole frame; whether the app pulls RTP over TCP or UDP; whether it accepts another size.
 
 ## Approaches
 

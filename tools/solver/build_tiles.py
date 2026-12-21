@@ -60,8 +60,8 @@ def tile_for(ra: float, dec: float) -> str:
     return "n8-%04d" % int(_healpix().lonlat_to_healpix(ra * u.deg, dec * u.deg))
 
 
-def tile_centre(tile_id: str) -> tuple[float, float]:
-    """The pixel centre (ra, dec) in degrees, as plain floats."""
+def tile_center(tile_id: str) -> tuple[float, float]:
+    """The pixel center (ra, dec) in degrees, as plain floats."""
     lon, lat = _healpix().healpix_to_lonlat(tile_number(tile_id))
     return float(lon.deg), float(lat.deg)
 
@@ -164,7 +164,7 @@ def update_index(out_dir: Path, tile_id: str) -> None:
         if old.get("version") != INDEX_VERSION:
             raise ValueError(f"{path}: version {old.get('version')!r}, expected {INDEX_VERSION}")
         tiles = {t["id"]: t for t in old.get("tiles", [])}
-    ra, dec = tile_centre(tile_id)
+    ra, dec = tile_center(tile_id)
     tiles[tile_id] = {"id": tile_id, "ra_deg": ra, "dec_deg": dec, "radius_deg": TILE_RADIUS_DEG, "file": f"{tile_id}.npz"}
     index = {
         "version": INDEX_VERSION,
@@ -220,7 +220,7 @@ def build_tile(out_dir: Path, tile_id: str, log=print) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     number = tile_number(tile_id)
-    ra0, dec0 = tile_centre(tile_id)
+    ra0, dec0 = tile_center(tile_id)
     t0 = time.monotonic()
     rows = query_gaia(ra0, dec0, log=log)
     t_query = time.monotonic() - t0
@@ -228,7 +228,7 @@ def build_tile(out_dir: Path, tile_id: str, log=print) -> dict:
         raise TileBuildError(f"{tile_id}: Gaia returned no stars; refusing an empty tile")
     if len(rows) > 65535 * 65535 - 1:
         raise TileBuildError(f"{tile_id}: too many rows for uint16 ids")
-    log(f"{tile_id}: centre RA {ra0:.4f} Dec {dec0:.4f}, {len(rows)} Gaia stars in {t_query:.0f} s")
+    log(f"{tile_id}: center RA {ra0:.4f} Dec {dec0:.4f}, {len(rows)} Gaia stars in {t_query:.0f} s")
 
     with tempfile.TemporaryDirectory(prefix=f"freestar-{tile_id}-") as work:
         catalogue = Path(work) / "tyc_main.dat"

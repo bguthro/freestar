@@ -65,7 +65,7 @@ fn sharpen_plane(plane: &mut [f32], w: usize, h: usize) {
     }
 }
 
-/// The normalised Gaussian, one side and the centre: `k[0]` is the centre, `k[i]` the weight `i` pixels away.
+/// The normalised Gaussian, one side and the center: `k[0]` is the center, `k[i]` the weight `i` pixels away.
 fn kernel() -> Vec<f32> {
     let radius = (3.0 * SIGMA).ceil() as usize;
     let mut k: Vec<f32> = (0..=radius).map(|i| (-((i * i) as f32) / (2.0 * SIGMA * SIGMA)).exp()).collect();
@@ -135,7 +135,7 @@ mod tests {
         plane(w, h, |x, y| 100.0 + 5000.0 * (-((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)) / (2.0 * sigma * sigma)).exp())
     }
 
-    /// The star's rms radius about the image centre (second moment of the flux above a background of 100).
+    /// The star's rms radius about the image center (second moment of the flux above a background of 100).
     fn width_of(img: &Rgb) -> f32 {
         let (w, h) = (img.width, img.height);
         let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);

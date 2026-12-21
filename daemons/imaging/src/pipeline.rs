@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn a_shifted_second_pose_is_registered_onto_the_first() {
         // A star at (8, 6) in the first frame; the second frame sees the same star 2 px to the left (6, 6), so its pointing
-        // centre is the sky position of the first frame's pixel two to the right of the centre.
+        // center is the sky position of the first frame's pixel two to the right of the center.
         let mut a = frame(100, 80);
         a.pixels[6 * W + 8] = 4000;
         let mut b = frame(100, 80);

@@ -92,7 +92,7 @@
 ### Task 5: viewd chooses the encoder and the stream size
 
 **Files:**
-- Modify: `daemons/camera/src/bin/viewd.rs` (the `encoders` closure: try `MppEncoder` at the asked size and 30 fps first, else `X264`), `daemons/camera/src/view/control.rs` (zoom 0 size and the picture period follow the encoder that opened: 1080 x 1920 and about 33 ms with MPP, 720 x 1280 and 90 ms without; zoom crops unchanged; `FOCUS_CENTRE` and the photo size are already full size)
+- Modify: `daemons/camera/src/bin/viewd.rs` (the `encoders` closure: try `MppEncoder` at the asked size and 30 fps first, else `X264`), `daemons/camera/src/view/control.rs` (zoom 0 size and the picture period follow the encoder that opened: 1080 x 1920 and about 33 ms with MPP, 720 x 1280 and 90 ms without; zoom crops unchanged; `FOCUS_CENTER` and the photo size are already full size)
 - Test: `daemons/camera/src/view/control.rs` tests with a fake encoder factory
 
 **Interfaces:**

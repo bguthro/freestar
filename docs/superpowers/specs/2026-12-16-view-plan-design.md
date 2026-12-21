@@ -100,7 +100,7 @@ sequence for its own design.
 
 ## Not in this design
 
-Mosaic. Its request carries only `{angle, scale, star_map_angle}` and a centre; the panels are stock's own, seen only while stacking, which
+Mosaic. Its request carries only `{angle, scale, star_map_angle}` and a center; the panels are stock's own, seen only while stacking, which
 the indoor run could not reach.
 
 ## Left to the builder
