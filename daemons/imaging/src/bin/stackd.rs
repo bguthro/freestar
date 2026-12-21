@@ -4,7 +4,7 @@
 use freestar_camera::client::Stream;
 use freestar_camera::sensor::sensor_gain_for_stock;
 use freestar_imaging::register::Pose;
-use freestar_imaging::stackd::{serve_control, Opener, Solve, Source, StackService};
+use freestar_imaging::stackd::{serve_control, Opener, SaveFlags, Solve, Source, StackService};
 use freestar_solver::astrometry::Astrometry;
 use freestar_solver::solve::{RunOptions, SolveReport, Solver};
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -155,6 +155,14 @@ fn capture_mode(addr: &str, timeout: Duration) -> Option<u32> {
     (stack["cont_capt"].as_bool() == Some(true)).then(|| u32::try_from(n).unwrap_or(u32::MAX))
 }
 
+/// Stock's `stack.save_discrete_frame` and `stack.save_discrete_ok_frame`: which frames the app wants kept. None when stock cannot
+/// be read or either is not a boolean (every frame is then saved).
+fn save_flags(addr: &str, timeout: Duration) -> Option<SaveFlags> {
+    let v = stock_result(addr, "get_setting", timeout)?;
+    let stack = &v["stack"];
+    Some(SaveFlags { all: stack["save_discrete_frame"].as_bool()?, ok: stack["save_discrete_ok_frame"].as_bool()? })
+}
+
 /// Stock's `stack_lenhance`: the app's light-pollution filter. Off when it cannot be read.
 fn lp_filter_on(addr: &str, timeout: Duration) -> bool {
     stock_result(addr, "get_setting", timeout).is_some_and(|v| v["stack_lenhance"] == true)
@@ -254,6 +262,8 @@ fn main() -> ExitCode {
     // the picture the app is shown, which the view daemon serves on 4800
     .with_preview(PathBuf::from("/run/freestar/stacked.rgb"))
     .with_dbe(|| dbe_enabled("127.0.0.1:4700", Duration::from_secs(2)))
+    .with_quality(|f| freestar_solver::extract::frame_quality(f, 100))
+    .with_save_flags(|| save_flags("127.0.0.1:4700", Duration::from_secs(2)))
     .with_lp_filter(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)))
     .with_camera_cancel(move || {
         if let Some(s) = live.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -437,5 +447,22 @@ mod tests {
         assert_eq!(capture_mode(&zero.to_string(), Duration::from_secs(2)), None);
         let none = fake_stock(vec![r#"{"jsonrpc":"2.0","method":"get_setting","error":"fail","code":207,"id":1}"#.into()]);
         assert_eq!(capture_mode(&none.to_string(), Duration::from_millis(300)), None);
+    }
+
+    #[test]
+    fn save_flags_read_both_booleans_from_the_stack_block() {
+        let reply = |stack: &str| format!(r#"{{"jsonrpc":"2.0","method":"get_setting","result":{{"stack":{stack}}},"code":0,"id":1}}"#);
+        let stock = fake_stock(vec![reply(r#"{"save_discrete_frame":false,"save_discrete_ok_frame":true}"#)]);
+        assert_eq!(save_flags(&stock.to_string(), Duration::from_secs(2)), Some(SaveFlags { all: false, ok: true }));
+        let stock = fake_stock(vec![reply(r#"{"save_discrete_frame":true,"save_discrete_ok_frame":false}"#)]);
+        assert_eq!(save_flags(&stock.to_string(), Duration::from_secs(2)), Some(SaveFlags { all: true, ok: false }));
+    }
+
+    #[test]
+    fn save_flags_are_none_when_a_flag_is_missing_or_stock_is_down() {
+        let reply = |stack: &str| format!(r#"{{"jsonrpc":"2.0","method":"get_setting","result":{{"stack":{stack}}},"code":0,"id":1}}"#);
+        assert_eq!(save_flags(&fake_stock(vec![reply(r#"{"save_discrete_frame":true}"#)]).to_string(), Duration::from_secs(2)), None);
+        assert_eq!(save_flags(&fake_stock(vec![reply(r#"{"save_discrete_frame":"true","save_discrete_ok_frame":true}"#)]).to_string(), Duration::from_secs(2)), None, "a string is not a flag");
+        assert_eq!(save_flags(&fake_stock(vec![]).to_string(), Duration::from_millis(150)), None);
     }
 }
