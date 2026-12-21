@@ -34,3 +34,11 @@ plan: `docs/superpowers/plans/2026-12-21-event-system.md`). No event body is quo
   lacked the `Mount` member the spec requires; it is added.
 - The guards: with a literal event planted in a daemon, the no-literal test fails; with a registry row removed, the registry test fails.
 
+## Release 751 (the review's fixes), 2026-12-21
+
+- Installed with the scope parked indoors; `current` 751, `pending: no`, hand-over on, wheel 1, focuser 1563.
+- `spec_shapes.py control`: 25 checked, 0 problems. `spec_shapes.py guider`: 43 checked, the same two stock-behavior problems as before.
+- A star view start and stop: `View working, ContinuousExposure working`, then `ContinuousExposure cancel, View cancel, Setting, View cancel`: unchanged.
+- A scenery view start and stop: `ScopeTrack off, WheelMove start, WheelMove complete, View working, RTSP working`, then `RTSP cancel, View cancel, Setting, View cancel`. The `View` event has `cam_id`, `exp_ms`, `lapse_ms`, `manual_exp`, `mode`, `port`, `route`, `state` and `timelapse`; `get_view_state` during the view has the same members except `Event` and `route`, with `stage` and the `RTSP` object.
+- Not run: `Initialise working` and the Moon `AutoFocus fail` (they need a stack start and a Moon goto); the front's test pins their member order.
+
