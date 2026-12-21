@@ -202,7 +202,11 @@ High-level motion via port 4700: `scope_move_to_horizon`, `scope_speed_move`
 - Broadcom **BSA** stack (not BlueZ), so `bluetoothctl`/`hcitool` see no
   controller. `bsa_server` owns the radio over UART; `air_ble` is the app.
 - `air_ble` runs a **GATT server that bridges BLE straight into the port-4700
-  JSON API** (shells out to `nc localhost 4700`). Paired access with a passkey.
+  JSON API** (shells out to `nc localhost 4700`). Its strings include passkey
+  and authorization handling, but on fw 4.27 an unbonded BlueZ central
+  connected and wrote to it with no pairing or passkey prompt (2026-12-11);
+  `air_ble`'s own app-level check then refused ordinary methods ("illegal
+  access"). Not tested on fw 7.x.
 - A **firmware-delivery path over BLE** exists, gated by a single SHA-1 RSA
   signature check (`openssl dgst -verify my_public.pem`). Details in
   `BLUETOOTH.md`.
