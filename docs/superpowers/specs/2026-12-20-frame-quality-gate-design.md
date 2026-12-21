@@ -1,0 +1,30 @@
+# Frame quality gate: design
+
+## Intent
+
+A frame that solves can still be bad (thin cloud, wind, a tracking slip, focus drift). Today only the plate solve gates a frame, so such a frame
+stacks at full weight and blurs the result. The owner wants frames judged bad kept out of the stack, and the app's "save failed frames"
+setting to decide whether they are still written to the album.
+
+## Goals / non-goals
+
+- A bad frame never enters the stack. It counts as dropped (`dropped_frame`, `frame_errcode` 263) with reason `poor_quality`.
+- The two stock flags decide what is written to `<target>_sub`: a frame that stacked is saved if `save_discrete_ok_frame` or
+  `save_discrete_frame` is on; a frame that did not stack (poor quality, no solve, not GRBG) is saved only if `save_discrete_frame` is on.
+  Stock reports `save_discrete_frame` false and `save_discrete_ok_frame` true by default, so failed frames are not saved until the owner turns it on.
+  Flags that cannot be read: save everything, as before.
+- Non-goals: options for the thresholds, a score shown to the app, `set_stack_setting` (stock answers 103: the flags live in `get_setting`'s `stack` block and
+  are set with `set_setting {"stack":{...}}`, which stock already handles).
+
+## Approaches
+
+1. **Measure in the solver crate, judge in the imaging crate (chosen).** Stars, width and elongation come from the extractor the solver already uses (its
+   `m2_xx`, `m2_yy`, `m2_xy` per star); a small pure `Gate` judges against the running medians of accepted frames. Costs a second extraction per frame
+   (`shortcut: extract twice; fold into the solve result if the time shows`).
+2. Add the measures to `Solved` and `Pose`: one extraction, but 24 `Solve` closures and every `Pose` literal change. Rejected: too wide a diff.
+3. Judge from the stacked image's residuals: needs a stack first, late, and costs a debayer per bad frame. Rejected.
+
+## Rule (constants are our guess, to be tuned on the sky)
+
+After 5 accepted frames, a frame is bad if its star count is under 0.5 of the median of accepted frames, or its median star width or median
+elongation is over 1.5 times theirs. A bad frame is not added to the history and never becomes the reference.
