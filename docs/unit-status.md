@@ -5,12 +5,13 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-740-gdde05a7**, installed 2026-12-21 (previous 734; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-743-g2ce8acf**, installed 2026-12-21 (previous 740; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
 
+What 743 adds to 740: nothing the app sees. The stack daemon and the front now build their events through the `freestar-events` crate too. Seen: `spec_shapes.py control` 25 checked, 0 problems; a star view's start and stop events as before; a dark run started (0), a second start answered 268, the stop answered 0 in 0.1 s with `DarkLibrary cancel`, the restart answered 0 in 0.4 s; the wheel back at 1, the focuser at 1563. Goto and plan events were not run on the unit (host tests only).
 What 740 adds to 734: nothing the app sees. The view daemon now builds its events through the new `freestar-events` crate (the first step of the event-system work). Seen: `spec_shapes.py control` 25 checked, 0 problems; a star view's start gave `View working, ContinuousExposure working` and its stop `ContinuousExposure cancel, View cancel, Setting, View cancel`, as before; the wheel stayed at 1 and the focuser at 1563.
 What 734 adds to 731: a `start_create_dark` while a view works is refused with 524 `function conflict`, as stock does (the front asks the view daemon). Seen: with a star view running the dark answered 524 in 0.1 s and the view stayed `working`; with no view it ran and stopped as before; the dark library stayed at 12 files; `spec_shapes.py control` came out clean (25 samples, 0 problems).
 What 731 adds to 729: a dark, exposure or focus run lets go of the camera when it ends, and a stop cuts it at once. Before, the connection stayed open: a stop took 6.8 s, the next dark start 31 s, and a view start right after a dark would have waited the same. Seen: stop 0.1 s, restart 1.2 s, a view started 1.3 s after a cancelled dark, through the front as the app goes; the dark library unchanged at 12 files. The open check on 729 (slow answer after `stop_create_dark`) is closed.
@@ -55,6 +56,7 @@ after each item's stack, also when canceled, and a stack's `View` event reports 
 | 731 | 2026-12-21 | A dark, exposure or focus run lets go of the camera when it ends; a stop cuts it | booted indoors, confirmed; stop 0.1 s, restart 1.2 s, view starts 1.3 s after a cancelled dark |
 | 734 | 2026-12-21 | A dark during a view is refused with 524 | booted indoors, confirmed; 524 seen with a view running, the dark runs with none |
 | 740 | 2026-12-21 | The view daemon builds its events through the events crate | parked indoors, installed, confirmed; shape check clean; view start and stop events unchanged |
+| 743 | 2026-12-21 | The stack daemon and the front build their events through the events crate | parked indoors, installed, confirmed; shape check clean; view and dark sequences unchanged |
 | 719 | 2026-12-21 | `freestar-logship.service` (journal to VictoriaLogs, soft failure) | booted indoors, confirmed; lines in Grafana; dead server tested: no effect on the scope |
 | 717 | 2026-12-21 | `get_focuser_caps` answered by viewd (207); stock crash reports kept on p5 | booted indoors, confirmed; stock survives the request; keeper copied a made-up report; journal lists 3 boots |
 | 714 | 2026-12-21 | persistent journal on p5; spelling sweep (no behavior change) | booted indoors, confirmed; `findmnt` shows the bind, the previous boot is listed across the install |
