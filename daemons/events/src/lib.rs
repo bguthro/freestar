@@ -117,6 +117,10 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         ("guiding::move_by_angle", guiding::move_by_angle("start", None)),
         ("guiding::move_by_angle", guiding::move_by_angle("moving", Some(1.5))),
         ("guiding::move_by_angle", guiding::move_by_angle("complete", None)),
+        ("updater::version", updater::version("ASI AIR updater")),
+        ("updater::receive", updater::receive("complete")),
+        ("updater::update", updater::update("working", "install", None)),
+        ("updater::update", updater::update("fail", "error", Some((525, "md5 verify_fail")))),
     ]
 }
 

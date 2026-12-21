@@ -54,3 +54,5 @@ script so nothing reboots the machine it runs on).
 
 Never test the upload path with a real ZWO firmware package: the spec warns against it, and
 the daemon refuses such a package anyway.
+
+Events: `Version`, `Receive` and `Update` come from constructors in `daemons/events` (`updater.rs`), checked on the host against the spec's schemas; `protocol::event_line` writes them.

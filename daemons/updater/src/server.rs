@@ -4,7 +4,7 @@
 use crate::install::{Installer, Verdict};
 use crate::protocol::{self, BeginRecv, Parsed, ProtoError, MAX_LINE};
 use crate::receive::{receive, RecvOutcome};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -129,8 +129,8 @@ fn write_line(w: &Mutex<TcpStream>, line: &str) {
 }
 
 /// Send an event line to every 4350 connection from `ip`.
-fn notify(sh: &Shared, ip: IpAddr, name: &str, members: Map<String, Value>) {
-    let line = protocol::event(name, members, &protocol::timestamp());
+fn notify(sh: &Shared, ip: IpAddr, event: &Value) {
+    let line = protocol::event_line(event, &protocol::timestamp());
     let targets: Vec<_> = {
         let st = sh.state.lock().unwrap();
         matching(&st.writers, ip).cloned().collect()
@@ -140,21 +140,12 @@ fn notify(sh: &Shared, ip: IpAddr, name: &str, members: Map<String, Value>) {
     }
 }
 
-fn members(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()
-}
-
 fn update_working(sh: &Shared, ip: IpAddr, desc: &str) {
-    notify(sh, ip, "Update", members(&[("state", json!("working")), ("desc", json!(desc))]));
+    notify(sh, ip, &freestar_events::updater::update("working", desc, None));
 }
 
 fn update_fail(sh: &Shared, ip: IpAddr, code: i64, error: &str) {
-    notify(
-        sh,
-        ip,
-        "Update",
-        members(&[("state", json!("fail")), ("desc", json!("error")), ("code", json!(code)), ("error", json!(error))]),
-    );
+    notify(sh, ip, &freestar_events::updater::update("fail", "error", Some((code, error))));
 }
 
 // --- 4350 -------------------------------------------------------------------------
@@ -313,12 +304,12 @@ fn run_upload(sh: &Shared, stream: &mut TcpStream, b: BeginRecv, ip: IpAddr) {
                 "fail to create file" => ("recv interrupted", 201),
                 _ => ("recv interrupted", 525),
             };
-            notify(sh, ip, "Receive", members(&[("state", json!(state))]));
+            notify(sh, ip, &freestar_events::updater::receive(state));
             update_fail(sh, ip, code, state);
             finished(sh);
         }
         RecvOutcome::Complete { path } => {
-            notify(sh, ip, "Receive", members(&[("state", json!("complete"))])); // R7, before the gate
+            notify(sh, ip, &freestar_events::updater::receive("complete")); // R7, before the gate
             if !run_update {
                 // R5c: run_update gates installation. We keep nothing we were not asked to install.
                 let _ = std::fs::remove_file(&path);

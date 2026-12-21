@@ -107,11 +107,7 @@ fn line(m: Map<String, Value>) -> String {
 
 /// R2: exactly `Event`, `Timestamp` and `name`.
 pub fn greeting(ts: &str) -> String {
-    let mut m = Map::new();
-    m.insert("Event".into(), json!("Version"));
-    m.insert("Timestamp".into(), json!(ts));
-    m.insert("name".into(), json!("ASI AIR updater"));
-    line(m)
+    event_line(&freestar_events::updater::version("ASI AIR updater"), ts)
 }
 
 /// Success envelope: jsonrpc, Timestamp, method, result, code, id (catalog ReplySuccess).
@@ -140,13 +136,12 @@ pub fn reply_err(method: Option<&str>, id: &Value, e: &ProtoError, ts: &str) -> 
     line(m)
 }
 
-/// An event line: `Event`, `Timestamp`, the members, then an empty `route`.
-pub fn event(name: &str, members: Map<String, Value>, ts: &str) -> String {
+/// An event line from an event the `freestar-events` crate built: `Event`, `Timestamp`, then the other members in the constructor's order.
+pub fn event_line(ev: &Value, ts: &str) -> String {
     let mut m = Map::new();
-    m.insert("Event".into(), json!(name));
+    m.insert("Event".into(), ev["Event"].clone());
     m.insert("Timestamp".into(), json!(ts));
-    m.extend(members);
-    m.insert("route".into(), json!([]));
+    m.extend(ev.as_object().into_iter().flatten().filter(|(k, _)| *k != "Event").map(|(k, v)| (k.clone(), v.clone())));
     line(m)
 }
 
@@ -204,9 +199,7 @@ mod tests {
 
     #[test]
     fn event_ends_with_an_empty_route() {
-        let mut m = Map::new();
-        m.insert("state".into(), json!("complete"));
-        let e = event("Receive", m, "2.000000000");
+        let e = event_line(&freestar_events::updater::receive("complete"), "2.000000000");
         assert_eq!(
             e,
             "{\"Event\":\"Receive\",\"Timestamp\":\"2.000000000\",\"state\":\"complete\",\"route\":[]}\r\n"
