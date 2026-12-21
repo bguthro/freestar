@@ -373,3 +373,7 @@ First findings: `docs/validation/spec-shapes-2026-12-21.md`.
 hardware-facing: `validation/drivers/host/{long_exposure,focuser_move}.py`, the device conformance drivers (`pwrled_conf.py`,
 `eaf_conf.py`) and the `Scope` class, which need a unit or a seestar_alp checkout. Then `research/system_parity.py` (73%),
 `solver/compare.py` (78%) and `solver/build_tiles.py` (79%).
+
+## Event crate tests
+
+`uv run pytest tests/test_events_crate.py` checks `daemons/events`: its registry covers the vendored spec, its samples match the spec schemas, and no daemon builds an event by hand outside the crate (see `daemons/events/README.md`). Needs cargo.

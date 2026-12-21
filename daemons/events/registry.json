@@ -1,0 +1,447 @@
+{
+ "control/3PPA": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: polar alignment"
+ },
+ "control/AIProcess": {
+  "status": "not-applicable",
+  "reason": "AI denoise, which this unit has no worker for"
+ },
+ "control/Alert": {
+  "status": "to-build",
+  "reason": "we do not have fault notices (code/error and Msg/Type shapes) yet"
+ },
+ "control/Annotate": {
+  "status": "to-build",
+  "reason": "we do not have annotation yet"
+ },
+ "control/AppStateChange": {
+  "status": "to-build",
+  "reason": "we do not have reconnect state changes yet"
+ },
+ "control/AutoExp": {
+  "status": "to-build",
+  "reason": "we do not have the auto-exposure loop yet"
+ },
+ "control/AutoFocus": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/AutoGoto": {
+  "status": "ours",
+  "owner": "front"
+ },
+ "control/AutoGotoStep": {
+  "status": "ours",
+  "owner": "front"
+ },
+ "control/AutoOpenDevice": {
+  "status": "to-build",
+  "reason": "we do not have automatic device reopen yet"
+ },
+ "control/AviRecord": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/AviRtmp": {
+  "status": "not-applicable",
+  "reason": "RTMP output of recorded video, not offered"
+ },
+ "control/BalanceSensor": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: the tilt sensor"
+ },
+ "control/BatchStack": {
+  "status": "to-build",
+  "reason": "we do not have batch stacking yet"
+ },
+ "control/BattHiTempShutdown": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: power management"
+ },
+ "control/CalibGSensor": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: the gravity sensor"
+ },
+ "control/CameraStateChange": {
+  "status": "to-build",
+  "reason": "we do not have camera open and close notices yet"
+ },
+ "control/CheckPhotoMetry": {
+  "status": "to-build",
+  "reason": "we do not have the photometry check yet"
+ },
+ "control/Client": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: guest mode (the front does not implement it)"
+ },
+ "control/CompassCalibration": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: the compass"
+ },
+ "control/ContinuousExposure": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/CreateCalibFrame": {
+  "status": "to-build",
+  "reason": "we do not have bias and flat frames yet"
+ },
+ "control/CreateHPC": {
+  "status": "to-build",
+  "reason": "we do not have hot-pixel correction yet"
+ },
+ "control/DarkLibrary": {
+  "status": "ours",
+  "owner": "imaging"
+ },
+ "control/Demonstrate": {
+  "status": "not-applicable",
+  "reason": "the demonstration mount loop"
+ },
+ "control/DeviceChange": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: hot-plug handling"
+ },
+ "control/DiskEject": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: storage"
+ },
+ "control/DiskSpace": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/Dither": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: imager-side guiding"
+ },
+ "control/EqModePA": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: polar alignment"
+ },
+ "control/ExportImage": {
+  "status": "to-build",
+  "reason": "we do not have image export between volumes yet"
+ },
+ "control/Exposure": {
+  "status": "ours",
+  "owner": "imaging"
+ },
+ "control/FactoryTestControl": {
+  "status": "not-applicable",
+  "reason": "factory test"
+ },
+ "control/FindStar": {
+  "status": "to-build",
+  "reason": "we do not have star detection yet"
+ },
+ "control/FirstDelay": {
+  "status": "not-applicable",
+  "reason": "legacy autosave"
+ },
+ "control/FocuserMove": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/FrameDelay": {
+  "status": "not-applicable",
+  "reason": "legacy autosave"
+ },
+ "control/GSensorMove": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: the motion sensor"
+ },
+ "control/GoPixel": {
+  "status": "to-build",
+  "reason": "we do not have center-on-pixel yet"
+ },
+ "control/Initialise": {
+  "status": "ours",
+  "owner": "front"
+ },
+ "control/LoopingFrames": {
+  "status": "not-applicable",
+  "reason": "legacy exposure loop"
+ },
+ "control/MeridianFlip": {
+  "status": "not-applicable",
+  "reason": "legacy meridian flip"
+ },
+ "control/MotionDetection": {
+  "status": "not-applicable",
+  "reason": "firmware 9.75, 64-bit only"
+ },
+ "control/MotionMonitor": {
+  "status": "not-applicable",
+  "reason": "firmware 9.75, 64-bit only"
+ },
+ "control/MountSettle": {
+  "status": "not-applicable",
+  "reason": "legacy meridian flip"
+ },
+ "control/MountUpdate": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: the mount firmware"
+ },
+ "control/ObjectTrack": {
+  "status": "to-build",
+  "reason": "we do not have object tracking yet"
+ },
+ "control/PiStatus": {
+  "status": "stock",
+  "reason": "stock's imager sends it (power and thermal deltas) and the front relays it; our code only reads it (imaging/stocktemp.rs); the system daemon formats event lines it is handed and builds none"
+ },
+ "control/PlanetStack": {
+  "status": "to-build",
+  "reason": "we do not have planetary stacking yet"
+ },
+ "control/PlateSolve": {
+  "status": "ours",
+  "owner": "front"
+ },
+ "control/RTSP": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/RestartGuide": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: imager-side guiding"
+ },
+ "control/SaveImage": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/ScanSun": {
+  "status": "to-build",
+  "reason": "we do not have sun and moon scan yet"
+ },
+ "control/ScopeGoto": {
+  "status": "ours",
+  "owner": "front"
+ },
+ "control/ScopeMoveRound": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: the mount worker"
+ },
+ "control/SecondView": {
+  "status": "to-build",
+  "reason": "we do not have the wide imager process yet"
+ },
+ "control/SelectCamera": {
+  "status": "to-build",
+  "reason": "we do not have camera selection yet"
+ },
+ "control/Sequence": {
+  "status": "not-applicable",
+  "reason": "legacy autosave"
+ },
+ "control/Setting": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/Settle": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: imager-side guiding"
+ },
+ "control/SkyReplay": {
+  "status": "not-applicable",
+  "reason": "firmware 9.75 only"
+ },
+ "control/Sleep": {
+  "status": "to-build",
+  "reason": "we do not have the view Sleep stage yet"
+ },
+ "control/SmartFollow": {
+  "status": "not-applicable",
+  "reason": "firmware 9.75 only"
+ },
+ "control/Stack": {
+  "status": "ours",
+  "owner": "imaging"
+ },
+ "control/Station": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: Wi-Fi station mode"
+ },
+ "control/Target": {
+  "status": "ours",
+  "owner": "front"
+ },
+ "control/TargetChange": {
+  "status": "not-applicable",
+  "reason": "legacy autosave"
+ },
+ "control/TargetDelay": {
+  "status": "not-applicable",
+  "reason": "legacy autosave"
+ },
+ "control/Version": {
+  "status": "ours",
+  "owner": "updater"
+ },
+ "control/View": {
+  "status": "ours",
+  "owner": "camera"
+ },
+ "control/ViewPlan": {
+  "status": "ours",
+  "owner": "front"
+ },
+ "control/ViewTargetNameChanged": {
+  "status": "to-build",
+  "reason": "we do not have a target name accepted or matched during a view yet"
+ },
+ "control/WheelMove": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: the filter wheel"
+ },
+ "control/WheelSlotNum": {
+  "status": "stock",
+  "reason": "stock still runs this function under the hand-over and the front relays its event: the filter wheel"
+ },
+ "guider/AppState": {
+  "status": "to-build",
+  "reason": "we do not have guider application state yet"
+ },
+ "guider/AutoCloseMount": {
+  "status": "to-build",
+  "reason": "we do not have guider mount auto-close yet"
+ },
+ "guider/AutoOpenCamera": {
+  "status": "to-build",
+  "reason": "we do not have guider camera auto-reopen yet"
+ },
+ "guider/Calibrating": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/CalibrationComplete": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/CalibrationDataFlipped": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/CalibrationFailed": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/GuideStarLostTooMuch": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/GuideStep": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/GuidingDithered": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/GuidingStopped": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/INDIServer": {
+  "status": "not-applicable",
+  "reason": "the guider INDI server layer, which we do not run"
+ },
+ "guider/LockPositionLost": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/LockPositionSet": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/LoopingExposures": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/LoopingExposuresStopped": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/MountConnection": {
+  "status": "to-build",
+  "reason": "we do not have guider mount serial connection notices yet"
+ },
+ "guider/MountMode": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/MoveByAngle": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/Paused": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/Resumed": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/ScopeHome": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/ScopeMoveToHorizon": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/ScopeTrack": {
+  "status": "ours",
+  "owner": "guider",
+  "reason": "gap: no event is sent at a view start (stock tells the mount to track there; our view daemon does not); see deferred.md"
+ },
+ "guider/SettleBegin": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/SettleDone": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/Settling": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/StarLost": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/StarPos": {
+  "status": "to-build",
+  "reason": "we do not have guide-star position yet"
+ },
+ "guider/StarSelected": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/StartCalibration": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/StartGuiding": {
+  "status": "ours",
+  "owner": "guider"
+ },
+ "guider/Temperature": {
+  "status": "to-build",
+  "reason": "we do not have guide camera temperature yet"
+ },
+ "updater/OtaUpdate": {
+  "status": "not-applicable",
+  "reason": "firmware 9.75 only (our updater has its own protocol)"
+ },
+ "updater/Receive": {
+  "status": "ours",
+  "owner": "updater"
+ },
+ "updater/Update": {
+  "status": "ours",
+  "owner": "updater"
+ }
+}
