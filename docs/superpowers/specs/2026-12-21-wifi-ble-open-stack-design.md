@@ -1,14 +1,15 @@
 ---
-title: "CLEAN: Open replacement for the S50's stock Wi-Fi and Bluetooth handling (stage 6 design proposal, rev 2)"
+title: "CLEAN: Open replacement for the S50's stock Wi-Fi and Bluetooth handling (stage 6 design proposal, rev 3)"
 date: 2026-12-21
 status: DESIGN ONLY. Nothing in this document has been run on a unit.
 ---
 
-# CLEAN: Open replacement for the S50's stock Wi-Fi and Bluetooth handling (stage 6 design proposal, rev 2)
+# CLEAN: Open replacement for the S50's stock Wi-Fi and Bluetooth handling (stage 6 design proposal, rev 3)
 
 _Proposed for Freestar stage 6 (radio). Contributed from a second S50 (stock
 fw 4.27, rooted, not running Freestar). Rev 2 answers the review on PR 6 and
-takes the owner's answers to the rev 1 questions (section 10)._
+takes the owner's answers to the rev 1 questions (section 10). Rev 3 answers
+the second review on PR 6._
 
 > **CLEAN** — clean-room compliant, handoff-ready. Provenance: (1) the
 > Freestar note `docs/research/stock-host-contract.md` (commit 937d7ca),
@@ -28,6 +29,16 @@ explicit OK first, including stopping processes. No firmware is changed, no
 ZWO file is edited, no log is cleared.
 
 ---
+
+## What changed in rev 3
+
+| Second review point | Where it is answered |
+|---|---|
+| Off switch and try boot do not reliably return stock behaviour (unconfirmed installs, p8 not mounted, stock-boot ordering, try state not recorded) | 4.5: one gate unit before `rc-local.service` loads exfat, mounts p8 privately, consumes the flags, unmounts and unloads; only full success writes `/run/ssnet/enabled`, which every unit and pre-start script requires |
+| Watchdog's last-good config gets overwritten; dnsmasq ignored | 4.1: explicit `ap-mode` `lastgood` in the pre-start script; hotspot health includes dnsmasq on UDP 67 |
+| External-change detection may not be possible | 4.1: detection by state difference against `ssnetd`'s own command record, no event attribution; checked in stage 1 |
+| Stock and Freestar paths mixed | 4.1, 4.5, 4.7: per-host pieces; Freestar keeps its own hostapd generator, units ship in the image, gate is `try-open`; `ttyS0` withholding tied to the same enable file; stale env file deleted |
+| Hotspot should stay up while a client is connected (owner decision) | 4.1, taken as decided |
 
 ## What changed in rev 2
 
@@ -180,45 +191,67 @@ Non-goals
 ### 4.1 Station, hotspot and policy
 
 Keep `wpa_supplicant`, `hostapd`, `dnsmasq`, `dhcpcd`, `iw`, `iptables`.
+The two hosts differ; section 4.7 lists what each one ships. In both, every
+piece below runs only when the gate of 4.5 has enabled it.
 
-- **Station.** Compat: `wpa_supplicant` on a `/run` copy of ZWO's
-  `/home/pi/wpa_supplicant.conf` with write-back, exactly Freestar's
-  `freestar-wifi.service` + `wpa-conf.sh` pattern; control socket in
-  `/run/wpa_supplicant`, so ZWO's `wpa_cli` callers reach it. On a stock
-  boot the same pattern runs as `ssnet-station.service`, conditional on the
-  flags of 4.5.
-- **Hotspot: one unit runs hostapd, stock's own `hostapd.service`.** A
-  drop-in adds `ExecStartPre=/usr/lib/ssnet/hostapd-conf.sh` and a second
-  `EnvironmentFile=-/run/ssnet/hostapd.env` that points `DAEMON_CONF` at
-  `/run/ssnet/hostapd.conf`. The script regenerates that file **before every
-  start from ZWO's `/home/pi/wlan0.conf`** (upper-casing `country_code`, as
-  Freestar's `hostapd-conf.sh` does), so the app's hotspot and 2.4/5 GHz
-  changes take effect when ZWO restarts `hostapd.service`. If the off flag
-  is set, the script writes no env file and hostapd runs on ZWO's file as
-  stock. (Only in the optional full-open profile does it build from our own
-  `/home/pi/ssnet/ap.conf` instead.) `ssnet-uap0.service` is a oneshot that
-  only creates `uap0` if missing, before `hostapd.service`; it never runs
-  hostapd. Regulatory country is set with `iw reg set`, not `wl`.
-- **`dnsmasq`**: a drop-in adding the name blocks of section 7; ranges as
-  stock.
+- **Station.** No new station unit in compat.
+  - *Stock boot:* ZWO's own `wpa_supplicant` (started at boot on ZWO's
+    `/home/pi/wpa_supplicant.conf`) is left as it is; `ssnetd` uses its
+    control socket. A separate station unit exists only in the optional
+    full-open profile.
+  - *Freestar host:* today's `freestar-wifi.service` + `wpa-conf.sh`
+    write-back, unchanged.
+- **Hotspot: one unit runs hostapd.**
+  - *Stock boot:* stock's own `hostapd.service`, plus one drop-in
+    (`hostapd.service.d/ssnet.conf`) with
+    `ExecStartPre=/usr/lib/ssnet/hostapd-conf.sh` and a second
+    `EnvironmentFile=-/run/ssnet/hostapd.env` that points `DAEMON_CONF` at
+    `/run/ssnet/hostapd.conf`. The script first **deletes any stale
+    `hostapd.env`**, then writes nothing more unless `/run/ssnet/enabled`
+    exists (4.5), so a disabled or unconfirmed boot runs hostapd on ZWO's
+    file exactly as stock. When enabled it builds the config according to
+    `/run/ssnet/ap-mode`:
+    - `zwo` (default): from ZWO's `/home/pi/wlan0.conf` before every start,
+      upper-casing `country_code`, so the app's hotspot and 2.4/5 GHz
+      changes take effect when ZWO restarts `hostapd.service`;
+    - `lastgood`: from `/home/pi/ssnet/hostapd.lastgood.conf`, the last
+      config under which the hotspot was seen healthy (4.1 watchdog) for 60
+      s. Set only by the watchdog; cleared at boot and whenever
+      `wlan0.conf` changes after it was set, so the app's next change wins.
+    The drop-in adds no ordering, so ZWO's `systemctl restart
+    hostapd.service` cannot block on it.
+  - *Freestar host:* no new drop-in. Freestar's existing
+    `hostapd.service.d/freestar.conf` and `hostapd-conf.sh` (config in
+    `/run/freestar/hostapd.conf`) stay the one generator; the `lastgood`
+    mode is added to that script instead.
+  - `ssnet-uap0.service` (stock boot) only creates `uap0` if missing; it
+    never runs hostapd. Regulatory country is set with `iw reg set`.
+- **`dnsmasq`**: a drop-in adding the name blocks of section 7 (stock boot;
+  on Freestar, a file in the existing `dnsmasq.d`); ranges as stock.
 - **`ssnetd`** (the controller): standard-library Python, version 3.7 or
   newer, so the same code runs on a stock boot (Debian 10, Python 3.7) and a
-  Freestar host (Debian 13). It listens to `wpa_supplicant` events and `iw`
-  link state and implements:
+  Freestar host (Debian 13). It implements:
   - ordered known networks with per-network minimum signal; move to a
     preferred network only after N good readings; never switch while a
     busy flag is held (a lease file in `/run`, written by long jobs);
   - **hotspot policy `when-no-station`** (default, owner's answer 2): bring
     `uap0`'s AP up within 60 s of losing every station network, drop it
-    once the station has been healthy for 5 minutes; `always` and `off` are
-    the other values;
-  - **standing back from ZWO.** ZWO's changes are seen, not guessed: an
-    "external change" is any `wpa_supplicant` network event (`add`,
-    `remove`, `select`, `reconfigure`, `save`) on a control session that is
-    not `ssnetd`'s own, or an inotify write to `wpa_supplicant.conf` or
-    `wlan0.conf` that `ssnetd` did not make. After an external change
-    `ssnetd` makes no policy move for 120 s after the last one. Stage 4
-    tests this with the app;
+    once the station has been healthy for 5 minutes and no client is
+    associated with the AP (`iw dev uap0 station dump` is empty); `always`
+    and `off` are the other values (decided by the owner on PR 6);
+  - **standing back from ZWO, by state difference, not by event source.**
+    Neither inotify nor `wpa_supplicant` events say who made a change, and
+    `select`/`save` raise no event, so `ssnetd` does not try to attribute
+    events. Instead it keeps a record of every command it issues and the
+    state it expects afterwards: the `wpa_cli list_networks` table and
+    current network, and the content hashes of `wpa_supplicant.conf` and
+    `wlan0.conf` (and, on Freestar, of the write-back's output, which it
+    predicts from the `/run` copy). Every 5 s it reads the same state; any
+    difference its own record does not explain is an **external change**,
+    and `ssnetd` makes no policy move for 120 s after the last one. A ZWO
+    change that lands on exactly the state `ssnetd` expected is
+    indistinguishable, and harmless. Stage 1 checks this read-only against
+    real app use before stage 4 relies on it;
   - post-resume recovery (re-probe `wlan0`; reload the driver once);
   - power-save off with `iw` at start.
 - **Access control.** `ssnetd`'s control interface is a **Unix socket only**,
@@ -229,16 +262,21 @@ Keep `wpa_supplicant`, `hostapd`, `dnsmasq`, `dhcpcd`, `iw`, `iptables`.
   through its own stock path in compat, or from Improv inside an open window
   (4.3). Any web page gets a read-only `status` only.
 - **Reachability watchdog** (`ssnet-watchdog.service`, separate from
-  `ssnetd`, also on a stock boot). Every 15 s it tests what matters:
+  `ssnetd`). Every 15 s it tests what matters:
   - station healthy = `wlan0` associated (`iw dev wlan0 link`) **and** a
     non-link-local IPv4 address **and** the default gateway answers one ARP
     or ping within 2 s;
   - hotspot healthy = a `hostapd` process is running **and** `uap0` is in AP
-    mode (`iw dev uap0 info` type AP).
-  When neither holds for 3 minutes it restarts `hostapd.service` (creating
-  `uap0` first) with the current config, and if that fails twice, with the
-  last config that worked. The `off` hotspot policy does **not** override
-  the watchdog: `off` only means no hotspot while the station is healthy.
+    mode (`iw dev uap0 info` type AP) **and** a `dnsmasq` process is bound
+    to UDP 67 serving `uap0` (`ss -lunp` shows it), so a hotspot without
+    DHCP counts as down.
+  When neither holds for 3 minutes it restarts `dnsmasq` if that is the
+  missing part, else restarts `hostapd.service` (creating `uap0` first)
+  with `ap-mode` `zwo`; if that fails twice it writes `ap-mode` `lastgood`
+  and restarts again. After 60 s healthy in `zwo` mode it copies the current
+  generated config to `hostapd.lastgood.conf`. The `off` hotspot policy does
+  **not** override the watchdog: `off` only means no hotspot while the
+  station is healthy.
 
 ### 4.2 Bluetooth stack: BlueZ on the same UART
 
@@ -295,31 +333,62 @@ Keep `bcmdhd`; optionally Freestar's open-source 101.10.361.28 build,
 loaded for one boot first. Keep the chip firmware, nvram and CLM blobs as on
 the unit. Upstream `brcmfmac` is not proposed.
 
-### 4.5 Off switch and one-boot tries (power-cycle recovery)
+### 4.5 The gate: off switch and one-boot tries (power-cycle recovery)
 
-The flags live on the **images partition** (p8, `/boot/Image`), which the
-owner can reach from any computer on a stock boot, where it is exported as
-the USB drive; no network is needed to set them. Under Freestar, whether p8
-is still exported over USB is Freestar's own open question
-(`stock-host-contract.md`, item 11), so there the flags are set over SSH or
-the cable path, and power-cycle recovery relies on the one-boot try.
+Everything ssnet adds is enabled by **one file, `/run/ssnet/enabled`**
+(`/run/freestar/ssnet` on Freestar), written only by a gate that has
+succeeded. Every ssnet unit has `ConditionPathExists=` on it, and every
+pre-start script checks it. A missing file, for any reason, means stock
+behaviour (or, on Freestar, today's `freestar-wifi.service` behaviour). That
+makes failure safe by construction: nothing defaults to on.
 
-| Flag file on p8 | Effect at the next boot |
+**Stock boot: `ssnet-gate.service`** (oneshot, `DefaultDependencies=no`,
+`After=local-fs.target` so `/home/pi` is mounted, `Before=rc-local.service`
+and before `hostapd.service`/`dnsmasq.service`):
+
+1. load `exfat` if it is not loaded (remembering that it did);
+2. check p8 (found by its partition name, never by number) is exFAT with
+   `blkid`; if not, stop here (rc.local reformats p8 when it does not see
+   exFAT, so the gate must never be the reason it doesn't);
+3. mount p8 read-write on a private directory under `/run/ssnet/`; if p8
+   is already mounted at `/boot/Image` (the contract note lists `nofail`
+   mount options, so an fstab mount before `rc.local` is possible; stage 0
+   records which), use that mount and skip steps 3 and 5's unmount and
+   unload;
+4. read the flags: `ssnet-off` present → stop here (disabled); `ssnet-try`
+   present → delete it, `sync`, and on success write `/run/ssnet/try`;
+   `ssnet-provision` present → delete it and write `/run/ssnet/provision`;
+5. `sync`, unmount cleanly, and `rmmod exfat` if step 1 loaded it, so
+   `rc.local` finds the kernel and p8 as it would without the gate;
+6. **only if every step succeeded** and either `/run/ssnet/try` exists or
+   the persistent marker `/home/pi/ssnet/confirmed` exists, write
+   `/run/ssnet/enabled`.
+
+Any error (no exfat, wrong filesystem, mount or unmount failure, a flag
+that cannot be deleted) leaves no `enabled` file, so the boot is stock.
+`ssnet confirm` writes the persistent marker and refuses unless
+`/run/ssnet/try` exists and the watchdog has reported healthy for the whole
+boot. `ssnet try` writes `ssnet-try` on p8 for the next boot.
+
+| Flag on p8 (set from any computer through the USB drive, or over SSH) | Effect at the next boot |
 |---|---|
-| `ssnet-off` | every ssnet unit is skipped (`ConditionPathExists=!/boot/Image/ssnet-off`), the hostapd and dnsmasq drop-ins fall back to stock behaviour (their pre-start scripts check the flag and write no override), BSA is left alone: **stock Wi-Fi and Bluetooth handling** |
-| `ssnet-try` | ssnet runs **for this boot only**: the boot unit deletes the flag first, so the next boot is stock unless the owner runs `ssnet confirm` |
-| `ssnet-provision` | open one Improv window (4.3); consumed at boot |
+| `ssnet-off` | gate stops: stock Wi-Fi and Bluetooth handling, BSA left alone |
+| `ssnet-try` | this boot only: consumed by the gate; the next boot is stock again unless confirmed |
+| `ssnet-provision` | one Improv window (4.3); consumed by the gate |
 
-Install leaves ssnet in try mode: the units are installed but run only on a
-boot that finds `ssnet-try` (put there by `ssnet try`) or the persistent
-marker `/home/pi/ssnet/confirmed` (written by `ssnet confirm` after a good
-try boot). So until the owner confirms, **a power cycle alone returns stock
+So until the owner confirms, **a power cycle alone returns stock
 behaviour**; after confirming, a power cycle with `ssnet-off` on the drive
-does. `ssnet-undo` disables and removes every unit and drop-in and restores
-every `.bak`.
+does. `ssnet-undo` (stock boot only) disables and removes every unit and
+drop-in and restores every `.bak`.
 
-Units start only after `/boot/Image` is mounted, so the flags are read
-reliably; if p8 cannot be mounted, the units do not start (stock behaviour).
+**Freestar host.** The units ship in the image; there is no install,
+`.bak` or `ssnet-undo`. The gate is Freestar's existing one-boot pattern:
+`ssnet` listed in `/home/pi/freestar/try-open` (consumed into
+`/run/freestar/try-open` by `early-modules.sh`) enables it for one boot,
+and a persistent `/home/pi/freestar/ssnet` file enables it for good;
+either writes `/run/freestar/ssnet` early in boot. Without it the host runs
+exactly today's Wi-Fi units. The `ttyS0` withholding of section 5 is tied
+to the same file, so "off" leaves BSA alone on Freestar too.
 
 ### 4.6 The USB safety line under Freestar
 
@@ -330,6 +399,20 @@ Freestar boot, a host unit `freestar-usbnet.service` must exist and be proven
 (stage U): load `g_ether` (RNDIS + ECM) on the UDC instead of mass storage
 when its flag file is present, `usb0` static at 169.254.100.100/16, `sshd`
 reachable over it, gadget mass storage removed **before** the UDC is freed.
+
+### 4.7 What each host ships
+
+| Piece | Stock boot (fw 4.27, Debian 10) | Freestar host (Debian 13) |
+|---|---|---|
+| Gate | `ssnet-gate.service` before `rc-local.service`; flags on p8; marker `/home/pi/ssnet/confirmed`; enable file `/run/ssnet/enabled` | `ssnet` in `try-open` (one boot) or `/home/pi/freestar/ssnet` (persistent); enable file `/run/freestar/ssnet` |
+| Station | ZWO's own `wpa_supplicant`, untouched | `freestar-wifi.service` + `wpa-conf.sh`, unchanged |
+| hostapd config | new drop-in `hostapd.service.d/ssnet.conf` + `/usr/lib/ssnet/hostapd-conf.sh` | existing `freestar.conf` drop-in + `hostapd-conf.sh`, gaining the `lastgood` mode |
+| dnsmasq blocks | drop-in | file in the image's `dnsmasq.d` |
+| `ssnetd`, watchdog, `ssble` | installed units | units in the image |
+| Keeping BSA off | `ssble-guard.service` + `ssnet check` | `ttyS0` withheld from the stock world while enabled + health check |
+| Improv window trigger | `ssnet-provision` on p8, or SSH | SSH (`freestar net provision-window`) |
+| Install, `.bak`, `ssnet-undo` | yes (read-only root: remount routine) | none; the image is the install, rollback is Freestar's |
+| Cable safety line | ZWO's gadget mode or the owner's `usbnet-on` | `freestar-usbnet.service` (4.6, stage U) |
 
 ## 5. Profiles, and keeping ZWO off the radios
 
@@ -346,14 +429,15 @@ app's screens to keep working (answer 3).
 it (a second `open()` succeeds), and under Freestar `rc-local.service` never
 runs. So:
 
-- **Freestar boot:** withhold `ttyS0` from the stock world in
-  `stock-world.sh` `excluded()`, as for `ttyS3`, and update
+- **Freestar boot:** while `/run/freestar/ssnet` exists (4.5), withhold
+  `ttyS0` from the stock world in `stock-world.sh` `excluded()`, as for
+  `ttyS3` (and as the camera nodes follow the hand-over flag), and update
   `tools/tests/test_guider_unit_wiring.py::test_the_worlds_dev_has_no_ttyS3`
   (it asserts `ttyS0` is visible today). With no `ttyS0`, `bsa_server` cannot
   reach the controller and `air_ble` has nothing to relay. Add a check
   (a `freestar` subcommand, with a host test) that fails if `bsa_server` or `air_ble` is
   running with an open handle on the controller.
-- **Stock boot:** `ssble-guard.service` (conditional on the flags) watches
+- **Stock boot:** `ssble-guard.service` (conditional on `/run/ssnet/enabled`) watches
   for `bsa_server` and `air_ble` (a 2 s `pidof` poll from boot until 10
   minutes after `rc-local.service` finishes, then every 60 s) and stops each
   by exact pid when found, then `rfkill block`s the controller unless a
@@ -410,9 +494,9 @@ can drop Wi-Fi.
 
 | Stage | What | Who/where | Pass | Rollback |
 |---|---|---|---|---|
-| **0. Read-only inventory** | re-confirm every *[contract]* fact used, by observation only (processes with users/args, sockets, files, `systemctl`, `iptables -S`); fw 4.27 file names; `sh_conf.txt` keys; kernel BT options; `bluez` present?; firmware hashes; `iw list` (AP+station limits); rfkill; `ttyS0` owner; power-save | remote, read-only | written inventory | none needed |
+| **0. Read-only inventory** | re-confirm every *[contract]* fact used, by observation only (processes with users/args, sockets, files, `systemctl`, `iptables -S`); how and when p8 is mounted at boot (fstab or `rc.local`) and whether `exfat` is loaded before `rc-local.service`; fw 4.27 file names; `sh_conf.txt` keys; kernel BT options; `bluez` present?; firmware hashes; `iw list` (AP+station limits); rfkill; `ttyS0` owner; power-save | remote, read-only | written inventory | none needed |
 | **U. Freestar USB path** (Freestar only) | build and prove `freestar-usbnet.service` (4.6) | owner at scope, Wi-Fi left as is | SSH over `usb0` after a reboot with the flag; drive mode back without it | remove flag, reboot |
-| **1. Shadow controller** | `ssnetd` observe-only + watchdog in report-only mode for a day | remote | status and watchdog verdicts match reality | stop + disable |
+| **1. Shadow controller** | `ssnetd` observe-only + watchdog in report-only mode for a day, including app use, so the external-change detection (4.1) is checked against real ZWO changes | remote, owner uses the app once | status, watchdog verdicts and every app change flagged as external match reality | stop + disable |
 | **2. BlueZ bring-up (BT only)** | stop `air_ble` and `bsa_server` (with the owner's OK, like every on-scope step), `rfkill unblock`, `hciattach` at candidate bauds, `bluetoothctl show`, advertise a test name, connect from the workstation's dongle; then `ssble-guard` + `ssnet check` across a reboot | remote, BT only | controller up; check passes after reboot | kill `hciattach`/`bluetoothd`; `ssnet-off` on the drive + reboot |
 | **3. Improv window** | open a window by each local action; from a phone browser provision a spare test network (phone hotspot) without switching; then a supervised switch; confirm the window closes and BT is blocked after | owner near scope | joins test network and returns; window closed after 10 min | `ssnet net forget`; cable path |
 | **4. Compat takeover (try boot)** | `ssnet try`, reboot; exercise the ZWO app: join Wi-Fi, hotspot connect, 2.4/5 GHz change, hotspot settings change; check `ssnetd` stood back after each external change | owner with phone, cable connected | app screens work; hotspot config follows the app; `ssnet check` passes | power cycle (try boot is one-boot); later `ssnet-off` on the drive + reboot; `ssnet-undo` |
