@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parent.parent.parent
 CRATE = REPO / "daemons" / "events"
 SPEC = CRATE / "spec"
 STATUSES = {"ours", "stock", "not-applicable", "to-build"}
-PENDING = ["imaging", "front", "guider", "updater"]
+PENDING = ["front", "guider", "updater"]
 
 
 def catalog_events():

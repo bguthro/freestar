@@ -355,6 +355,7 @@ name = "freestar-imaging"
 version = "0.1.0"
 dependencies = [
  "freestar-camera",
+ "freestar-events",
  "freestar-image-filer",
  "freestar-solver",
  "freestar-telemetry",

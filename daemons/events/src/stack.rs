@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 pub struct AutoFocus<'a> {
     pub state: &'a str,
     /// The route, when the event has one (the view daemon's carry `["View"]`).
-    pub route: Option<&'a [&'a str]>,
+    pub route: Option<Value>,
     pub lapse_ms: Option<u64>,
     pub center_xy: Option<[u32; 2]>,
     pub error: Option<&'a str>,
@@ -15,7 +15,8 @@ pub struct AutoFocus<'a> {
     /// The focus graph (`x_scale`, `y_scale`, `points`, `status_flag`).
     pub result: Option<Value>,
     pub position: Option<i64>,
-    pub samples: Option<u64>,
+    /// The measured `(position, sharpness)` points.
+    pub samples: Option<Vec<(i64, f64)>>,
     pub detail: Option<&'a str>,
 }
 
@@ -41,14 +42,136 @@ pub fn auto_focus(a: &AutoFocus) -> Value {
     if let Some(x) = a.position {
         m.insert("position".into(), json!(x));
     }
-    if let Some(x) = a.samples {
+    if let Some(x) = &a.samples {
         m.insert("samples".into(), json!(x));
     }
     if let Some(x) = a.detail {
         m.insert("detail".into(), json!(x));
     }
-    if let Some(r) = a.route {
-        m.insert("route".into(), json!(r));
+    if let Some(r) = &a.route {
+        m.insert("route".into(), r.clone());
     }
     v
+}
+
+/// `Stack start`, the second of the two events that open a stack.
+pub fn stack_start() -> Value {
+    json!({"Event": "Stack", "state": "start"})
+}
+
+/// `Stack working` of a continuous capture: the opening one has `lapse_ms` 0, the per-frame one none.
+pub fn stack_working_continuous(lapse_ms: Option<u64>, cont_capt_frame: u64) -> Value {
+    let mut v = json!({"Event": "Stack", "state": "working", "cont_capt_frame": cont_capt_frame, "route": ["View"]});
+    if let Some(l) = lapse_ms {
+        v["lapse_ms"] = json!(l);
+    }
+    v
+}
+
+/// `Stack working` (the opening one has `frame_errcode` -1) or `cancel` of a stack; a cancel names the saved file when there is one.
+pub fn stack_report(state: &str, lapse_ms: u64, frame_errcode: i64, stacked_frame: u64, dropped_frame: u64, can_annotate: bool, file_name: Option<&str>) -> Value {
+    let mut v = json!({"Event": "Stack", "state": state, "lapse_ms": lapse_ms, "frame_errcode": frame_errcode, "stacked_frame": stacked_frame,
+        "dropped_frame": dropped_frame, "can_annotate": can_annotate, "route": ["View"]});
+    if let Some(n) = file_name {
+        v["file_name"] = json!(n);
+    }
+    v
+}
+
+/// The stack's report after one frame; `dropped_reason` is ours (null when the frame was stacked).
+pub fn stack_frame_report(state: &str, lapse_ms: u64, frame_errcode: i64, stacked_frame: u64, dropped_frame: u64, can_annotate: bool, dropped_reason: Option<&str>) -> Value {
+    json!({"Event": "Stack", "state": state, "lapse_ms": lapse_ms, "frame_errcode": frame_errcode, "stacked_frame": stacked_frame,
+        "dropped_frame": dropped_frame, "can_annotate": can_annotate, "dropped_reason": dropped_reason, "route": ["View"]})
+}
+
+/// `Stack frame_complete` of a light frame. A normal stack's has the processing time (`lapse_ms`) and no route; a continuous capture's has
+/// the route `["View"]` (`lapse_ms` None). `too_few_stars` adds the error 263 stock reports for a dropped frame.
+pub fn stack_frame_complete(stacked_frame: u64, dropped_frame: u64, total_frame: u64, lapse_ms: Option<u64>, too_few_stars: bool) -> Value {
+    let mut v = json!({"Event": "Stack", "state": "frame_complete", "frame_type": "light", "stacked_frame": stacked_frame,
+        "dropped_frame": dropped_frame, "total_frame": total_frame});
+    match lapse_ms {
+        Some(l) => v["lapse_ms"] = json!(l),
+        None => v["route"] = json!(["View"]),
+    }
+    if too_few_stars {
+        v["error"] = json!("stack error, too few stars");
+        v["code"] = json!(263);
+    }
+    v
+}
+
+/// `Stack fail` after the camera failed (ours).
+pub fn stack_fail_camera(lapse_ms: u64, stacked_frame: u64, dropped_frame: u64, can_annotate: bool) -> Value {
+    json!({"Event": "Stack", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse_ms, "stacked_frame": stacked_frame,
+        "dropped_frame": dropped_frame, "can_annotate": can_annotate})
+}
+
+/// `Stack fail` at the end of a continuous capture that stacked nothing.
+pub fn stack_fail_continuous(cont_capt_frame: u64) -> Value {
+    json!({"Event": "Stack", "state": "fail", "error": "stack error, too few stars", "code": 263, "cont_capt_frame": cont_capt_frame, "route": ["View"]})
+}
+
+/// `Stack complete` at the end of a continuous capture.
+pub fn stack_complete_continuous(cont_capt_frame: u64, stacked_frame: u64, dropped_frame: u64) -> Value {
+    json!({"Event": "Stack", "state": "complete", "cont_capt_frame": cont_capt_frame, "stacked_frame": stacked_frame, "dropped_frame": dropped_frame,
+        "route": ["View"]})
+}
+
+/// `Exposure working` or `complete` of a stack's exposure.
+pub fn exposure_run(state: &str, lapse_ms: u64, exp_ms: f64) -> Value {
+    json!({"Event": "Exposure", "state": state, "lapse_ms": lapse_ms, "exp_ms": exp_ms, "port": 4700, "route": ["View", "Stack"]})
+}
+
+/// `Exposure cancel` of a stack's exposure.
+pub fn exposure_cancel() -> Value {
+    json!({"Event": "Exposure", "state": "cancel", "port": 4700, "route": ["View", "Stack"]})
+}
+
+/// `Exposure` on the stack page: `downloading` or `complete`.
+pub fn exposure_page(state: &str) -> Value {
+    json!({"Event": "Exposure", "page": "stack", "state": state})
+}
+
+/// `Exposure` on the stack page as an exposure starts.
+pub fn exposure_page_start(exp_us: u64, gain: u64) -> Value {
+    json!({"Event": "Exposure", "page": "stack", "state": "start", "exp_us": exp_us, "gain": gain})
+}
+
+/// `Exposure` on the stack page when the frame in flight is interrupted.
+pub fn exposure_page_fail(error: &str, code: i64) -> Value {
+    json!({"Event": "Exposure", "page": "stack", "state": "fail", "error": error, "code": code})
+}
+
+/// `Exposure` of a single exposure job: `working`, then `complete` (with the file) or `cancel`.
+pub fn exposure_single(state: &str, lapse_ms: u64, file_name: Option<&str>) -> Value {
+    let mut v = json!({"Event": "Exposure", "state": state, "lapse_ms": lapse_ms});
+    if let Some(n) = file_name {
+        v["file_name"] = json!(n);
+    }
+    v
+}
+
+/// The `Exposure working` event in the reply to a single exposure request.
+pub fn exposure_reply(state: &str) -> Value {
+    json!({"Event": "Exposure", "state": state})
+}
+
+/// `DarkLibrary working`: the run's progress.
+pub fn dark_library_working(count: u64, frames: u64, percent: f64, lapse_ms: u64) -> Value {
+    json!({"Event": "DarkLibrary", "state": "working", "count": count, "frames": frames, "percent": percent, "lapse_ms": lapse_ms, "route": ["View"]})
+}
+
+/// `DarkLibrary cancel`, with the frames taken.
+pub fn dark_library_cancel(lapse_ms: u64, frames: u64) -> Value {
+    json!({"Event": "DarkLibrary", "state": "cancel", "lapse_ms": lapse_ms, "frames": frames, "route": ["View"]})
+}
+
+/// `DarkLibrary complete`, with the master's file name.
+pub fn dark_library_complete(lapse_ms: u64, file_name: &str) -> Value {
+    json!({"Event": "DarkLibrary", "state": "complete", "file_name": file_name, "percent": 100.0, "lapse_ms": lapse_ms, "route": ["View"]})
+}
+
+/// `DarkLibrary fail`.
+pub fn dark_library_fail(lapse_ms: u64, error: &str) -> Value {
+    json!({"Event": "DarkLibrary", "state": "fail", "error": error, "lapse_ms": lapse_ms, "route": ["View"]})
 }

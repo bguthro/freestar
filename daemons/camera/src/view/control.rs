@@ -292,7 +292,7 @@ impl ViewService {
         self.focus.compare_exchange(FOCUS_IDLE, FOCUS_WANTED, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| 203i64)?;
         self.view.lock().unwrap().focus_start(self.now_ms(), focus_center(roi));
         Ok(vec![
-            auto_focus(&AutoFocus { state: "working", route: Some(&["View"]), lapse_ms: Some(0), center_xy: Some(focus_center(roi)), ..Default::default() }),
+            auto_focus(&AutoFocus { state: "working", route: Some(json!(["View"])), lapse_ms: Some(0), center_xy: Some(focus_center(roi)), ..Default::default() }),
             auto_focus(&AutoFocus { state: "start", ..Default::default() }),
         ])
     }
@@ -570,7 +570,7 @@ impl Worker {
         self.view.lock().unwrap().focus_end(self.now_ms(), state);
         self.pending.lock().unwrap().push(auto_focus(&AutoFocus {
             state,
-            route: Some(&["View"]),
+            route: Some(json!(["View"])),
             lapse_ms: Some(lapse_ms),
             center_xy: Some(center_xy),
             error,
@@ -590,7 +590,7 @@ impl Worker {
                     Some(at) => *running = Some((Autofocus::new(at), Instant::now())),
                     None => {
                         self.view.lock().unwrap().focus_end(self.now_ms(), "fail");
-                        self.pending.lock().unwrap().push(auto_focus(&AutoFocus { state: "fail", route: Some(&["View"]), error: Some("focuser"), code: Some(207), ..Default::default() }));
+                        self.pending.lock().unwrap().push(auto_focus(&AutoFocus { state: "fail", route: Some(json!(["View"])), error: Some("focuser"), code: Some(207), ..Default::default() }));
                         self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
                     }
                 }

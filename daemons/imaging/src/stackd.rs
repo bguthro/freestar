@@ -18,6 +18,8 @@ use freestar_camera::fits::{to_bytes as sub_bytes, Meta as SubMeta};
 use freestar_camera::frame::{rotate_cw, RawFrame};
 use freestar_solver::extract::Quality;
 use freestar_solver::fits::{Frame, Header};
+use freestar_events::stack as ev;
+use freestar_events::stack::{auto_focus, AutoFocus};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -519,8 +521,7 @@ impl StackService {
                         s.working = false;
                         s.failed = true;
                         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
-                        let ev = json!({"Event": "Stack", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse,
-                            "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0});
+                        let ev = ev::stack_fail_camera(lapse, u64::from(s.live.stacked()), u64::from(s.live.dropped()), s.live.stacked() > 0);
                         s.events.push(ev);
                     }
                     break;
@@ -543,12 +544,11 @@ impl StackService {
                 drop(capture_span);
                 {
                     let mut s = shared.lock().unwrap();
-                    s.events.push(json!({"Event": "Exposure", "page": "stack", "state": "downloading"}));
-                    s.events.push(json!({"Event": "Exposure", "page": "stack", "state": "complete"}));
-                    s.events.push(json!({"Event": "Exposure", "state": "complete", "lapse_ms": waited.elapsed().as_millis() as u64, "exp_ms": exposure_ms as f64, "port": 4700,
-                        "route": ["View", "Stack"]}));
+                    s.events.push(ev::exposure_page("downloading"));
+                    s.events.push(ev::exposure_page("complete"));
+                    s.events.push(ev::exposure_run("complete", waited.elapsed().as_millis() as u64, exposure_ms as f64));
                     if cont.is_some() {
-                        s.events.push(json!({"Event": "Stack", "state": "working", "cont_capt_frame": done_frames + 1, "route": ["View"]}));
+                        s.events.push(ev::stack_working_continuous(None, u64::from(done_frames) + 1));
                     } else {
                         // stock announces the next exposure before it reports this frame
                         s.events.extend(announce(exposure_ms));
@@ -631,35 +631,31 @@ impl StackService {
                     None => metrics.stacked(solve_time, add_time.saturating_sub(solve_time), u64::from(s.live.stacked())),
                     Some(r) => metrics.dropped(r, solve_time),
                 }
-                let ev = json!({"Event": "Stack", "state": state, "lapse_ms": s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
-                    "frame_errcode": if dropped_reason.is_some() { 263 } else { 0 }, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(),
-                    "can_annotate": s.live.stacked() > 0, "dropped_reason": dropped_reason, "route": ["View"]});
+                let report = ev::stack_frame_report(
+                    state,
+                    s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
+                    if dropped_reason.is_some() { 263 } else { 0 },
+                    u64::from(s.live.stacked()),
+                    u64::from(s.live.dropped()),
+                    s.live.stacked() > 0,
+                    dropped_reason,
+                );
                 if cont.is_none() {
-                    s.events.push(ev);
+                    s.events.push(report);
                 }
                 // every stack: a frame_complete per frame
                 done_frames += 1;
-                let mut ev = json!({"Event": "Stack", "state": "frame_complete", "frame_type": "light", "stacked_frame": s.live.stacked(),
-                    "dropped_frame": s.live.dropped(), "total_frame": done_frames});
                 // stock's report: a normal stack's has the processing time and no route
-                if cont.is_some() {
-                    ev["route"] = json!(["View"]);
-                } else {
-                    ev["lapse_ms"] = json!(processing.elapsed().as_millis() as u64);
-                }
-                if dropped_reason.is_some() {
-                    ev["error"] = json!("stack error, too few stars");
-                    ev["code"] = json!(263);
-                }
-                s.events.push(ev);
+                let lapse = cont.is_none().then(|| processing.elapsed().as_millis() as u64);
+                let frame_done = ev::stack_frame_complete(u64::from(s.live.stacked()), u64::from(s.live.dropped()), u64::from(done_frames), lapse, dropped_reason.is_some());
+                s.events.push(frame_done);
                 if let Some(n) = cont {
                     // the continuous capture ends after the nth
                     if done_frames >= n {
                         let end = if s.live.stacked() == 0 {
-                            json!({"Event": "Stack", "state": "fail", "error": "stack error, too few stars", "code": 263, "cont_capt_frame": done_frames, "route": ["View"]})
+                            ev::stack_fail_continuous(u64::from(done_frames))
                         } else {
-                            json!({"Event": "Stack", "state": "complete", "cont_capt_frame": done_frames, "stacked_frame": s.live.stacked(),
-                                "dropped_frame": s.live.dropped(), "route": ["View"]})
+                            ev::stack_complete_continuous(u64::from(done_frames), u64::from(s.live.stacked()), u64::from(s.live.dropped()))
                         };
                         s.events.push(end);
                         s.working = false;
@@ -672,15 +668,14 @@ impl StackService {
         if cont.is_some() {
             // the front initializes first (dark, focus, wheel), then asks for the frames
             return Ok(vec![
-                json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "cont_capt_frame": 0, "route": ["View"]}),
-                json!({"Event": "Stack", "state": "start"}),
+                ev::stack_working_continuous(Some(0), 0),
+                ev::stack_start(),
             ]);
         }
         let s = self.shared.lock().unwrap();
         Ok(vec![
-            json!({"Event": "Stack", "state": "working", "lapse_ms": 0, "frame_errcode": -1, "stacked_frame": s.live.stacked(),
-                "dropped_frame": s.live.dropped(), "can_annotate": false, "route": ["View"]}),
-            json!({"Event": "Stack", "state": "start"}),
+            ev::stack_report("working", 0, -1, u64::from(s.live.stacked()), u64::from(s.live.dropped()), false, None),
+            ev::stack_start(),
         ])
     }
 
@@ -707,18 +702,21 @@ impl StackService {
         // A stopped stack with frames is saved, as stock's is: the stop event names the file.
         let jpg = self.save().ok();
         let s = self.shared.lock().unwrap();
-        let mut ev = json!({"Event": "Stack", "state": "cancel", "lapse_ms": s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
-            "frame_errcode": -1, "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
-            "route": ["View"]});
-        if let Some(name) = jpg {
-            ev["file_name"] = json!(name);
-        }
+        let canceled = ev::stack_report(
+            "cancel",
+            s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0),
+            -1,
+            u64::from(s.live.stacked()),
+            u64::from(s.live.dropped()),
+            s.live.stacked() > 0,
+            jpg.as_deref(),
+        );
         drop(s);
         // the frame in flight is reported as interrupted, then the stack as canceled, as stock does
         let ended = vec![
-            json!({"Event": "Exposure", "page": "stack", "state": "fail", "error": "interrupt", "code": 514}),
-            json!({"Event": "Exposure", "state": "cancel", "port": 4700, "route": ["View", "Stack"]}),
-            ev,
+            ev::exposure_page_fail("interrupt", 514),
+            ev::exposure_cancel(),
+            canceled,
         ];
         self.shared.lock().unwrap().events.extend(ended.iter().cloned());
         ended
@@ -790,8 +788,8 @@ fn write_preview(path: &Path, image: &Rgb) -> std::io::Result<()> {
 /// What stock sends as an exposure starts.
 fn announce(exposure_ms: u64) -> [Value; 2] {
     [
-        json!({"Event": "Exposure", "state": "working", "lapse_ms": 0, "exp_ms": exposure_ms as f64, "port": 4700, "route": ["View", "Stack"]}),
-        json!({"Event": "Exposure", "page": "stack", "state": "start", "exp_us": exposure_ms * 1000, "gain": STOCK_GAIN}),
+        ev::exposure_run("working", 0, exposure_ms as f64),
+        ev::exposure_page_start(exposure_ms * 1000, u64::from(STOCK_GAIN)),
     ]
 }
 
@@ -811,7 +809,7 @@ impl Progress<'_> {
         if percent > *last {
             *last = percent;
             let lapse = self.began.elapsed().as_millis() as u64;
-            StackService::event(self.shared, "DarkLibrary", "working", json!({"count": self.count, "frames": frames, "percent": percent as f64, "lapse_ms": lapse, "route": ["View"]}));
+            StackService::event(self.shared, |_| ev::dark_library_working(self.count, frames, percent as f64, lapse));
         }
     }
 }
@@ -867,7 +865,7 @@ impl StackService {
 
     /// A job's last event (`complete`, `fail` or `cancel`): the camera is free by the time anyone can see it, so a client that starts the
     /// next job on seeing it is never refused with 203.
-    fn finish(shared: &Mutex<Shared>, name: &str, state: &str, extra: Value) {
+    fn finish(shared: &Mutex<Shared>, make: impl FnOnce(u64) -> Value) {
         let mut s = shared.lock().unwrap();
         // the stream is cut first: the connection is kept in the daemon's slot, so dropping the source alone leaves it open, and the next
         // camera client waits behind it until a send stalls (20 to 31 s seen on the unit)
@@ -875,21 +873,18 @@ impl StackService {
             release();
         }
         s.working = false;
-        Self::push_event(&mut s, name, state, extra);
+        Self::push_event(&mut s, make);
     }
 
-    fn event(shared: &Mutex<Shared>, name: &str, state: &str, extra: Value) {
+    fn event(shared: &Mutex<Shared>, make: impl FnOnce(u64) -> Value) {
         let mut s = shared.lock().unwrap();
-        Self::push_event(&mut s, name, state, extra);
+        Self::push_event(&mut s, make);
     }
 
-    fn push_event(s: &mut Shared, name: &str, state: &str, extra: Value) {
+    /// Queues the event `make` builds from the job's lapse in ms.
+    fn push_event(s: &mut Shared, make: impl FnOnce(u64) -> Value) {
         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
-        let mut ev = json!({"Event": name, "state": state, "lapse_ms": lapse});
-        if let (Some(o), Some(x)) = (ev.as_object_mut(), extra.as_object()) {
-            o.extend(x.clone());
-        }
-        s.events.push(ev);
+        s.events.push(make(lapse));
     }
 
     /// `start_create_dark {exposure_ms (10000), count (5)}`: the camera must be dark (the wheel closed) when this runs.
@@ -955,7 +950,7 @@ impl StackService {
                     r.attr_str("result", result);
                 }
                 metrics.dark_run(result);
-                Self::finish(&shared, "DarkLibrary", "cancel", json!({"frames": frames.len(), "route": ["View"]}));
+                Self::finish(&shared, |lapse| ev::dark_library_cancel(lapse, frames.len() as u64));
                 return;
             }
             let done = master(&frames).map_err(|e| e.reason()).and_then(|m| {
@@ -968,18 +963,18 @@ impl StackService {
                         r.attr_str("result", "ok");
                     }
                     metrics.dark_run("ok");
-                    Self::finish(&shared, "DarkLibrary", "complete", json!({"file_name": name, "percent": 100.0, "lapse_ms": began.elapsed().as_millis() as u64, "route": ["View"]}))
+                    Self::finish(&shared, |_| ev::dark_library_complete(began.elapsed().as_millis() as u64, &name))
                 }
                 Err(reason) => {
                     if let Some(r) = run.as_mut() {
                         r.attr_str("result", "failed");
                     }
                     metrics.dark_run("failed");
-                    Self::finish(&shared, "DarkLibrary", "fail", json!({"error": reason, "route": ["View"]}))
+                    Self::finish(&shared, |lapse| ev::dark_library_fail(lapse, reason))
                 }
             }
         });
-        Ok(vec![json!({"Event": "DarkLibrary", "state": "working", "count": count, "frames": 0, "percent": 0.0, "lapse_ms": 0, "route": ["View"]})])
+        Ok(vec![ev::dark_library_working(count, 0, 0.0, 0)])
     }
 
     /// `start_single_expose {exposure_ms (10000)}`: one frame into `MyWorks/SingleExposure`.
@@ -1000,7 +995,7 @@ impl StackService {
         let (shared, dir) = (self.shared.clone(), self.album.join("MyWorks").join("SingleExposure"));
         let exposure_s = exposure_ms as f64 / 1000.0;
         let filter = self.filter();
-        Self::event(&shared, "Exposure", "working", json!({}));
+        Self::event(&shared, |lapse| ev::exposure_single("working", lapse, None));
         self.spawn_job(move |stop| {
             let saved = source().ok().filter(|_| !stop.load(Ordering::SeqCst)).and_then(|raw| {
                 let bytes = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into(), filter: Some(filter.to_string()).filter(|f| !f.is_empty()), object: None }).ok()?;
@@ -1010,11 +1005,11 @@ impl StackService {
                 Some(format!("MyWorks/SingleExposure/{name}"))
             });
             match saved {
-                Some(name) => Self::finish(&shared, "Exposure", "complete", json!({"file_name": name})),
-                None => Self::finish(&shared, "Exposure", "cancel", json!({})),
+                Some(name) => Self::finish(&shared, |lapse| ev::exposure_single("complete", lapse, Some(&name))),
+                None => Self::finish(&shared, |lapse| ev::exposure_single("cancel", lapse, None)),
             }
         });
-        Ok(vec![json!({"Event": "Exposure", "state": "working"})])
+        Ok(vec![ev::exposure_reply("working")])
     }
 
     /// `start_auto_focuse` (no parameters, as the app sends it): sweeps the focuser around where it is, takes a frame at each position,
@@ -1043,14 +1038,8 @@ impl StackService {
         };
         let center_of = self.focus_center.clone();
         let shared = self.shared.clone();
-        let routed = move |mut extra: Value| {
-            if let Some(r) = &route {
-                extra["route"] = r.clone();
-            }
-            extra
-        };
         // stock's opening pair; they go in the reply only, so a client is told once
-        let first = routed(json!({"Event": "AutoFocus", "state": "working", "lapse_ms": 0}));
+        let first = auto_focus(&AutoFocus { state: "working", route: route.clone(), lapse_ms: Some(0), ..Default::default() });
         let began = Instant::now();
         self.spawn_job(move |stop| {
             use crate::focus::{sweep, FocusError, Focuser};
@@ -1065,27 +1054,39 @@ impl StackService {
                         source().map(|raw| solver_frame(&raw, FOCUS_EXPOSURE_MS as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
                     };
                     // stock's graph: the curve so far, after every sample
-                    let graph = |points: &[(i64, f64)]| Self::event(&shared, "AutoFocus", "working", routed(json!({"result": curve_of(points)})));
+                    let graph = |points: &[(i64, f64)]| {
+                        Self::event(&shared, |lapse| auto_focus(&AutoFocus { state: "working", route: route.clone(), lapse_ms: Some(lapse), result: Some(curve_of(points)), ..Default::default() }))
+                    };
                     sweep(&mut focuser, grab, (center - FOCUS_RANGE).max(MIN_POSITION), (center + FOCUS_RANGE).min(MAX_POSITION), FOCUS_STEP, || {
                         stop.load(Ordering::SeqCst)
                     }, graph)
                 }
             };
             match outcome {
-                Ok(r) => Self::finish(&shared, "AutoFocus", "complete", routed(json!({"position": r.best, "samples": r.samples}))),
-                Err(FocusError::Stopped) => Self::finish(&shared, "AutoFocus", "cancel", routed(json!({}))),
+                Ok(r) => Self::finish(&shared, |lapse| {
+                    auto_focus(&AutoFocus { state: "complete", route: route.clone(), lapse_ms: Some(lapse), position: Some(r.best), samples: Some(r.samples.clone()), ..Default::default() })
+                }),
+                Err(FocusError::Stopped) => {
+                    Self::finish(&shared, |lapse| auto_focus(&AutoFocus { state: "cancel", route: route.clone(), lapse_ms: Some(lapse), ..Default::default() }))
+                }
                 Err(FocusError::NoStars(p)) => {
                     let lapse = began.elapsed().as_millis() as u64;
-                    Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": "no star is detected", "code": 279, "lapse_ms": lapse, "position": p})))
+                    Self::finish(&shared, |_| {
+                        auto_focus(&AutoFocus { state: "fail", route: route.clone(), lapse_ms: Some(lapse), error: Some("no star is detected"), code: Some(279), position: Some(p), ..Default::default() })
+                    })
                 }
-                Err(FocusError::NoMinimum) => Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": "no_minimum"}))),
+                Err(FocusError::NoMinimum) => Self::finish(&shared, |lapse| {
+                    auto_focus(&AutoFocus { state: "fail", route: route.clone(), lapse_ms: Some(lapse), error: Some("no_minimum"), ..Default::default() })
+                }),
                 Err(FocusError::Focuser(e)) => {
                     let error = if e == "camera" { "camera" } else { "focuser" };
-                    Self::finish(&shared, "AutoFocus", "fail", routed(json!({"error": error, "detail": e})));
+                    Self::finish(&shared, |lapse| {
+                        auto_focus(&AutoFocus { state: "fail", route: route.clone(), lapse_ms: Some(lapse), error: Some(error), detail: Some(e), ..Default::default() })
+                    });
                 }
             }
         });
-        Ok(vec![first, json!({"Event": "AutoFocus", "state": "start"})])
+        Ok(vec![first, auto_focus(&AutoFocus { state: "start", ..Default::default() })])
     }
 
     /// Stops a dark run or a single exposure; the worker reports its own `cancel`.
