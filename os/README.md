@@ -167,6 +167,11 @@ ssh pi@seestar.local sudo reboot
   a copy of its log) to RAM. `freestar-keep-crashes.timer` runs `keep-crashes.sh` every 30 s: each finished report (one with its manifest) is copied
   to `/home/pi/freestar/crashes/` as the manifest, the dump and `log-tail.txt` (the last 40 log lines, which end on the request it died on), mode
   0600 for root only; the newest 20 stay. The log tail can hold request bodies, so read it on the unit and never commit it.
+- **The journal can be posted to a VictoriaLogs server.** `freestar-logship.service` (`logship.py`) runs only when
+  `/home/pi/freestar/logship.url` exists (one line, `http://host:port`; it is on p5, so installs keep it, and it is never in the repo). It sends
+  the whole journal, labeled `app=freestar` and `unit`, in batches to `/insert/jsonline`, and saves its place in `logship.cursor` after each batch
+  the server accepted, so an outage loses nothing. It is a soft failure by design: it needs no network, nothing is ordered after it, an unreachable server
+  only makes it retry (every 5 s, backing off to a minute), and it runs at low CPU, I/O and memory priority (`Nice=15`, `MemoryMax=64M`). It starts at this boot when there is no cursor. Query it with `{app="freestar", unit="freestar-front.service"}`.
 - **Releases cannot be stacked:** `freestar install` refuses while the
   current release is unconfirmed (it would drop the last confirmed one).
 

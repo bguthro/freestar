@@ -1,0 +1,23 @@
+[Unit]
+Description=Freestar: post the journal to the VictoriaLogs server named in /home/pi/freestar/logship.url
+# Without that file (it holds the server's address and is not in the image) there is nothing to start.
+# A soft failure by design: it needs no network (the scope is often an access point with nobody to reach), nothing is ordered after it,
+# and an unreachable server only makes it retry, ever more slowly. The limits below keep a backlog from competing with the imager.
+ConditionPathExists=/home/pi/freestar/logship.url
+After=home-pi.mount freestar-journal.service
+Requires=home-pi.mount
+
+[Service]
+User=pi
+SupplementaryGroups=systemd-journal
+ExecStart=/usr/lib/freestar/logship.py
+Restart=always
+RestartSec=30
+StartLimitIntervalSec=0
+Nice=15
+IOSchedulingClass=idle
+CPUWeight=10
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target
