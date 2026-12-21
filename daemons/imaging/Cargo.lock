@@ -325,10 +325,18 @@ name = "freestar-camera"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "freestar-events",
  "freestar-telemetry",
  "jpeg-encoder",
  "libc",
  "mp4",
+ "serde_json",
+]
+
+[[package]]
+name = "freestar-events"
+version = "0.1.0"
+dependencies = [
  "serde_json",
 ]
 
