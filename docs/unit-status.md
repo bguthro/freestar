@@ -5,11 +5,13 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-709-g9e039b4**, installed 2026-12-21 (previous 704; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-714-g2a98c4f**, installed 2026-12-21 (previous 709; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
+
+What 714 adds to 709: the journal is kept on p5 (`freestar-journal.service`), so an install no longer loses the old boots' logs (read them with `journalctl --file='/home/pi/freestar/journal/*/*.journal'`); the American-spelling sweep is in this release (it broke the x264 member name `analyse` in the first build, fixed). Seen: the boot before the install was listed.
 
 What 709 adds to 704: the Moon button syncs the mount on a star field when the disc is not found around the computed place, then searches again (once per goto; host-tested on a simulated sky, not seen on the sky; design `docs/superpowers/specs/2026-12-21-moon-pointing-recovery-design.md`). The same release renames the code to American spelling (no behavior change).
 
@@ -36,6 +38,7 @@ after each item's stack, also when canceled, and a stack's `View` event reports 
 
 | Release | Installed | What it changed | Seen |
 |---|---|---|---|
+| 714 | 2026-12-21 | persistent journal on p5; spelling sweep (no behavior change) | booted indoors, confirmed; `findmnt` shows the bind, the previous boot is listed across the install |
 | 709 | 2026-12-21 | Moon pointing recovery (sync on a star field after a failed disc search); center/centered spelling | booted indoors, confirmed, hand-over on, `test_connection` 0, wheel 1; the recovery NOT seen on the sky |
 | 704 | 2026-12-21 | target names with punctuation; FITS cards quoted and kept to 80 columns | booted indoors, hand-over on, `test_connection` 0, wheel 1; a stack with such a name not yet run on the sky |
 | 701 | 2026-12-20 | the Moon button computes the Moon and centers its disc; `save_frame` in a Moon view; the gate's spread 1.3 | the Moon button NOT seen on the sky (mount out of place after the reboot, haze); the 1.3 gate is host-tested |
