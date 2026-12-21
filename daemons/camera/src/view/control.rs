@@ -173,7 +173,7 @@ impl ViewService {
         let asked_ms = params["exposure_ms"].as_u64().filter(|&ms| (1..=10_000).contains(&ms));
         let star = {
             let v = self.view.lock().unwrap();
-            v.is_working() && v.mode() == MODE_STAR
+            v.is_working() && (v.mode() == MODE_STAR || v.mode() == MODE_SOLAR_SYS)
         };
         if !star || self.frame_file.is_none() {
             return Err(207);
@@ -469,23 +469,32 @@ impl Worker {
         }
     }
 
+    /// The exposure change a `save_frame` makes: its asked exposure at the view's gain, then (once its frame is saved) the view's own
+    /// numbers again. `long` remembers that the asked exposure is on the camera.
+    fn frame_change(&self, long: &mut bool, own: (u64, u32)) -> Option<(u64, u32)> {
+        let asked = self.solve_exposure.lock().unwrap().take();
+        let waiting = matches!(*self.frame_ask.state.lock().unwrap(), Some(Ask::Wanted(_)));
+        if let Some(us) = asked {
+            *long = true;
+            Some((us, own.1))
+        } else if *long && !waiting {
+            *long = false;
+            Some(own)
+        } else {
+            None
+        }
+    }
+
     fn star(&self, mut source: Source, hub: &Hub) {
         // whether a `save_frame` has put a longer exposure on the camera, to be taken off again once its frame is saved
         let mut long = false;
         while !self.flag.load(Ordering::SeqCst) {
             // an exposure a `save_frame` asked for, or the view's own again after it; else the app's exposure or gain for a solar_sys view
-            let asked = self.solve_exposure.lock().unwrap().take();
-            let waiting = matches!(*self.frame_ask.state.lock().unwrap(), Some(Ask::Wanted(_)));
-            let change = if let Some(us) = asked {
-                long = true;
-                Some((us, self.star_gain))
-            } else if long && !waiting {
-                long = false;
-                Some((STAR_EXPOSURE_US, self.star_gain))
-            } else {
+            let own = (STAR_EXPOSURE_US, self.star_gain);
+            let change = self.frame_change(&mut long, own).or_else(|| {
                 let mut c = self.controls.lock().unwrap();
                 std::mem::take(&mut c.change).then_some(c.now)
-            };
+            });
             let Ok(raw) = source(change) else { return self.failed() };
             self.hand_over(&raw);
             let turned = rotate_cw(&raw);
@@ -641,10 +650,14 @@ impl Worker {
             // reading it), colour, the rest, and handing the picture to the encoder
             let (mut spent, mut counted, mut mark) = ([0f64; 4], 0, Instant::now());
             while !self.flag.load(Ordering::SeqCst) {
-                let Ok(raw) = source(scene.change.take()) else {
+                // a Moon view can be asked for a frame to find the disc in: a short exposure, then its own again
+                let own = self.controls.lock().unwrap().now;
+                let forced = if self.view.lock().unwrap().mode() == MODE_SOLAR_SYS { self.frame_change(&mut scene.long, own) } else { None };
+                let Ok(raw) = source(forced.or(scene.change.take())) else {
                     self.failed();
                     break;
                 };
+                self.hand_over(&raw);
                 spent[0] += mark.elapsed().as_secs_f64() * 1e3;
                 mark = Instant::now();
                 let now = Instant::now();
@@ -798,11 +811,13 @@ struct Scene {
     change: Option<(u64, u32)>,
     levels: Option<[u16; 3]>,
     sweep: Option<(Autofocus, Instant)>,
+    /// A frame asked for by `save_frame` has its exposure on the camera.
+    long: bool,
 }
 
 impl Default for Scene {
     fn default() -> Scene {
-        Scene { white_balance: (1.8, 1.6), exposure: AutoExposure::new(SCENERY_START.0, SCENERY_START.1), change: None, levels: None, sweep: None }
+        Scene { white_balance: (1.8, 1.6), exposure: AutoExposure::new(SCENERY_START.0, SCENERY_START.1), change: None, levels: None, sweep: None, long: false }
     }
 }
 
@@ -1747,6 +1762,26 @@ mod tests {
         assert_eq!((u32::from(word(0)), u32::from(word(1))), (SENSOR_WIDTH, SENSOR_HEIGHT));
         assert_eq!(b.len(), 4 + (SENSOR_WIDTH * SENSOR_HEIGHT) as usize * 2);
         assert!(u32::from(word(2)) >= before + 2, "frame {} was exposing when asked ({before})", word(2));
+        svc.shutdown();
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn save_frame_works_in_a_moon_view_at_the_views_gain_and_puts_its_exposure_back() {
+        let file = std::env::temp_dir().join(format!("freestar-solarframe-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let changes = Arc::new(Mutex::new(Vec::new()));
+        let svc = service(Arc::new(Hub::default()), recording_open(changes.clone())).with_frame_file(file.clone()).with_star_gain(80);
+        svc.call("iscope_start_view", &json!({"mode": "solar_sys", "target_type": "moon"}), 1);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let r = svc.call("save_frame", &json!({"exposure_ms": 1}), 2);
+        assert_eq!((r["code"].clone(), r["result"]["exposure_ms"].clone()), (json!(0), json!(1)), "{r}");
+        assert!(file.exists());
+        // the Moon is taken at the view's own gain (the lowest), not the star view's 80, and the view's own exposure comes back
+        assert_eq!(changes.lock().unwrap().first(), Some(&(1_000, SOLAR_START.1)));
+        assert!(wait_for(&changes, (SOLAR_START.0, SOLAR_START.1)), "{:?}", changes.lock().unwrap());
+        assert_eq!(changes.lock().unwrap().last(), Some(&(SOLAR_START.0, SOLAR_START.1)), "{:?}", changes.lock().unwrap());
+        svc.call("iscope_stop_view", &json!({}), 3);
         svc.shutdown();
         let _ = std::fs::remove_file(&file);
     }
