@@ -53,7 +53,7 @@ until the client leaves). Before each capture or stream it sets the sensor's bla
 to gain 150) and puts it back at the end. Run it with the stock world stopped, or with the camera hand-over on (stock then runs without the camera).
 
 `freestar-viewd [--listen ADDR:PORT] [--camera SOCKET] [--control SOCKET]` is the live view: stock's 4800 frame protocol on the TCP address (default
-`127.0.0.1:4810`; with the hand-over on, outside port 4800 is redirected to it and loopback 4800 stays stock's) and `iscope_start_view`, `iscope_stop_view` and `get_view_state` on a Unix control socket
+`127.0.0.1:4810`; with the hand-over on, outside port 4800 is redirected to it and loopback 4800 stays stock's) and `iscope_start_view`, `iscope_stop_view` (a `stage` string stops that stage alone, as the spec says, and the view runs none, so it is answered and the view goes on; with no stage, or one that is no string, the whole view stops) and `get_view_state` on a Unix control socket
 (default `/run/freestar/view.sock`: one JSON line `{"id","method","params"}` in, one reply line out, with the events the call caused under
 `events`). It streams 0.5 s star-view frames (stock gain 80, our sensor gain 2), turned to stock's 1080 x 1920 orientation. The framing is in
 `docs/validation/image-socket-4800.md`. Both daemons ship as systemd units (`freestar-camerad.service`, `freestar-viewd.service`).

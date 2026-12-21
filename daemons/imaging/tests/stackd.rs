@@ -56,7 +56,9 @@ fn a_stack_grows_saves_its_sub_frames_and_is_saved_when_stopped() {
     let r = svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "TestField", "exposure_ms": 10}), 2);
     assert_eq!(r["code"], 0, "{r}");
     wait_for(&svc, 3);
-    assert_eq!(svc.call("iscope_start_stack", &json!({"restart": true}), 3)["code"], 203, "already running");
+    // the spec's code for a second start (`iscope_start_stack` 259); 203 is "equipment is moving" there
+    let again = svc.call("iscope_start_stack", &json!({"restart": true}), 3);
+    assert_eq!((again["code"].clone(), again["error"].clone()), (json!(259), json!("stack is already running")), "already running");
     let stop = svc.call("iscope_stop_stack", &json!({}), 4);
     assert_eq!(stop["code"], 0);
     let ev = stop["events"].as_array().unwrap().last().unwrap().clone();

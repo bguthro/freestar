@@ -295,6 +295,8 @@ impl ViewService {
                 Ok(ev) => (json!(0), 0, ev),
                 Err((_, code)) => (Value::Null, code, vec![]),
             },
+            // a named stage stops that stage alone (spec, READ) and the view runs none of its own: only no stage, or one that is no string, stops it all
+            "iscope_stop_view" if params.get("stage").is_some_and(Value::is_string) => (json!(0), 0, vec![]),
             "iscope_stop_view" => (json!(0), 0, self.stop()),
             "start_auto_focuse" => match self.start_focus() {
                 Ok(ev) => (json!(0), 0, ev),
@@ -1478,6 +1480,23 @@ mod tests {
         assert_eq!(svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1)["code"], 207);
         assert_eq!(opened.load(Ordering::SeqCst), 0, "the camera was never taken");
         assert_eq!(svc.call("get_view_state", &json!({}), 2)["result"], json!({}));
+    }
+
+    /// The spec (`iscope_stop_view`, READ): a `stage` string stops that one stage, an unknown or idle name is no error, and only a missing or
+    /// non-string stage stops the whole view. We run no stage of our own, so a named stage changes nothing.
+    #[test]
+    fn a_stop_naming_a_stage_leaves_the_view_running() {
+        let svc = service(Arc::new(Hub::default()), fake_open());
+        svc.call("iscope_start_view", &json!({"mode": "star"}), 1);
+        for (i, stage) in ["AutoExp", "DarkLibrary", "NoSuchStage", ""].into_iter().enumerate() {
+            let r = svc.call("iscope_stop_view", &json!({"stage": stage}), 10 + i as u64);
+            assert_eq!((r["code"].clone(), r["result"].clone(), r["events"].clone()), (json!(0), json!(0), json!([])), "{stage:?}");
+            assert_eq!(svc.call("get_view_state", &json!({}), 20)["result"]["View"]["state"], "working", "{stage:?} must not stop the view");
+        }
+        // a stage that is not a string is no stage: the whole view stops
+        let r = svc.call("iscope_stop_view", &json!({"stage": 5}), 30);
+        assert_eq!(r["events"].as_array().unwrap().len(), 3);
+        assert_eq!(svc.call("get_view_state", &json!({}), 31)["result"]["View"]["state"], "cancel");
     }
 
     #[test]

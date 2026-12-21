@@ -213,7 +213,7 @@ fn a_stop_during_the_dark_stops_the_job_reopens_the_wheel_and_starts_nothing() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let again = begin(&request(), &sock, &[], addr, &hub).expect("handled");
-    assert_eq!(serde_json::from_str::<Value>(&again[0]).unwrap()["code"], 203, "one at a time");
+    assert_eq!(serde_json::from_str::<Value>(&again[0]).unwrap()["code"], 259, "one at a time (the spec code for a second stack start)");
     hub.view_stopped();
     settle(&hub);
     let log: Vec<_> = w.log().into_iter().filter(|l| l != "prepare_stack").collect();

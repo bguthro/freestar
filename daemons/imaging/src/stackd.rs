@@ -416,7 +416,8 @@ impl StackService {
                 r["code"] = json!(code);
                 r["error"] = json!(match code {
                     103 => "method not found",
-                    203 => "stack is already running",
+                    203 => "equipment is moving",
+                    259 => "stack is already running",
                     206 => "no stack to save",
                     _ => "fail to operate",
                 });
@@ -449,7 +450,8 @@ impl StackService {
         {
             let s = self.shared.lock().unwrap();
             if s.working {
-                return Err(203);
+                // the spec: 259 for a second stack start; another job (a dark, a focus) has the camera: 203
+                return Err(if s.job == "stack" { 259 } else { 203 });
             }
         }
         // Stock's `restart` true starts a new stack; without it a stopped stack goes on from where it was.

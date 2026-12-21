@@ -203,7 +203,7 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     let continuous = asked["result"]["continuous"] == true;
     let dark_needed = !has_dark && params["use_dark"] != false;
     if hub.initializing.swap(true, Ordering::SeqCst) {
-        let busy = json!({"code": 203, "error": "stack is already running"});
+        let busy = json!({"code": 259, "error": "stack is already running"});
         return Some(vec![reply_parts(request, &Ok(busy)).0]);
     }
     // stock ends the live view before it starts (silently here, as for any stack)

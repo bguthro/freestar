@@ -82,3 +82,5 @@ scales and compute the ratio as the card says, because the request shape allows 
 - `MoveByAngle`: the imager also matches `cancel`; the card lists four states.
 - `flip_calibration` and `AutoOpenCamera` are absent from the 32-bit guider; the cards could say so.
 - `AppStateChange` is an imager event in the 32-bit world; the card's guider-side emitter is 64-bit only.
+- Seen on the unit, 2026-12-21 (`spec-shapes-2026-12-21.md`): `get_pixel_scale` replies `result: null` (the card's schema says `number`),
+  and `scope_get_beep_volume` replies 207 `fail to operate` on the S50 (the card's error list has no 207).
