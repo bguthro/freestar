@@ -10,13 +10,13 @@ spec on the host. Design: `docs/superpowers/specs/2026-12-21-event-system-design
   `cargo run --bin event-samples` prints them as JSON lines.
 - `registry.json`: one row per event in the vendored catalog, keyed `<area>/<Event>`: `ours` (with `owner`), `stock` (stock sends it, the
   front relays it), `not-applicable`, or `to-build` (each with a `reason`, and a deferred row in `docs/research/deferred.md`).
-- `exceptions.json` (optional): `fields` lists members of ours that the spec does not have (`{"control/Stack": ["dropped_reason"]}`), which
-  the conformance test then allows; `no_constructor` lists an `ours` row that has none.
+- `exceptions.json` (optional): `fields` lists members of ours that the spec does not have (`{"<area>/<Event>": ["<member>"]}`), which
+  the conformance test then allows; `no_constructor` lists an `ours` row that has none. There is no such file today: nothing needs it.
 - `spec/`: a copy of the seestar-spec event cards and schemas (CC0), never edited; `spec/REVISION` says which commit. To take a newer
   revision, copy the same paths again; `tools/tests/test_events_crate.py` then names every event with no registry row.
 
 Tests (`cd tools && uv run pytest tests/test_events_crate.py`): the registry equals the vendored catalog; every sample validates against its
-schema; samples build only `ours` rows; no daemon builds an event with a literal name outside the crate (the `PENDING` list in the test
-names the daemons not yet moved).
+schema; samples build only `ours` rows; no daemon builds an event with a literal name outside the crate (the scan covers a file's
+production code, up to its first `#[cfg(test)] mod`).
 
 To add an event: add the constructor and its sample, make sure its registry row is `ours` with the owner, run the Python tests.

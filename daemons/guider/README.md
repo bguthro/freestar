@@ -124,4 +124,4 @@ unit's file only.
 test runs the real binary and fuzzes all three listeners, failing on any thread panic. The release profile uses
 `panic = "abort"`.
 
-Events: every event line the guider sends is built by a constructor in `daemons/events` (`guiding.rs`), checked on the host against the spec's schemas, and written by `protocol::event_value`. `MoveByAngle value` is rounded to six places (stock prints six fixed decimals; a JSON number carries no trailing zeros).
+Events: every event line the guider sends is built by a constructor in `daemons/events` (`guiding.rs`), checked on the host against the spec's schemas, and written by `protocol::event_value`. Three text differences from before the move: `MoveByAngle value` is a JSON number rounded to six places (stock prints six fixed decimals, a JSON number has no trailing zeros, so a whole value prints as `5`); `CalibrationDataFlipped` carries `Mount` (the spec requires it); a number below 1e-5 or from 1e16 up prints as JSON does (`3e-6`) where the old code wrote a long decimal. `protocol_tests.rs` pins the text of every guider event.

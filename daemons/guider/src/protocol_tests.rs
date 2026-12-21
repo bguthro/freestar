@@ -108,3 +108,54 @@ fn extra_members_sit_between_code_and_id() {
         "{\"jsonrpc\":\"2.0\",\"Timestamp\":\"<T>\",\"method\":\"scope_get_track_state\",\"result\":false,\"code\":0,\"track_error\":\"below horizon\",\"track_code\":270,\"id\":9101}\r\n"
     );
 }
+
+/// The line a guider event makes, without its (clock) Timestamp.
+fn pinned(e: serde_json::Value) -> String {
+    let line = crate::protocol::event_value(&e);
+    let a = line.find(",\"Timestamp\":\"").unwrap();
+    let b = a + line[a + 15..].find('"').unwrap() + 16;
+    format!("{}{}", &line[..a], &line[b..]).trim_end().to_string()
+}
+
+#[test]
+fn guider_event_lines_are_unchanged() {
+    use freestar_events::guiding as g;
+    // the exact text the guider wrote before its events moved to the crate (whole numbers without a fraction, members in this order)
+    let step = g::GuideStep { frame: 14, time: 5.0, mount: "Sim Mount", error: (0.5, -0.25), guide: (0.4, -2.0), ra: Some((120, "West")), dec: Some((80, "North")), is_settle: true, is_dither: false, avg_dist: 0.6 };
+    let quiet = g::GuideStep { ra: None, dec: None, is_settle: false, is_dither: true, ..step_for_quiet() };
+    let cases: Vec<(serde_json::Value, &str)> = vec![
+        (g::star_selected(10.5, 20.0), r#"{"Event":"StarSelected","X":10.5,"Y":20}"#),
+        (g::lock_position_set(1.0, 2.25), r#"{"Event":"LockPositionSet","X":1,"Y":2.25}"#),
+        (g::start_calibration("Sim Mount"), r#"{"Event":"StartCalibration","Mount":"Sim Mount"}"#),
+        (g::calibrating("East"), r#"{"Event":"Calibrating","State":"East"}"#),
+        (g::calibration_failed("Sim Mount", "star did not move"), r#"{"Event":"CalibrationFailed","Mount":"Sim Mount","Reason":"star did not move"}"#),
+        (g::star_lost(13, 4.5), r#"{"Event":"StarLost","Frame":13,"Time":4.5,"StarMass":0,"SNR":0,"AvgDist":0,"Status":"star lost","ErrorCode":1}"#),
+        (g::looping_exposures(12), r#"{"Event":"LoopingExposures","Frame":12}"#),
+        (g::guiding_dithered(1.5, -2.0), r#"{"Event":"GuidingDithered","dx":1.5,"dy":-2}"#),
+        (g::guide_step(&step), r#"{"Event":"GuideStep","Frame":14,"Time":5,"Mount":"Sim Mount","dx":0.5,"dy":-0.25,"RADistanceRaw":0.5,"DECDistanceRaw":-0.25,"RADistanceGuide":0.4,"DECDistanceGuide":-2,"RADuration":120,"RADirection":"West","DECDuration":80,"DECDirection":"North","IsSettle":1,"IsDither":0,"StarMass":1000,"SNR":30,"AvgDist":0.6}"#),
+        (g::guide_step(&quiet), r#"{"Event":"GuideStep","Frame":15,"Time":6,"Mount":"Sim Mount","dx":0,"dy":0,"RADistanceRaw":0,"DECDistanceRaw":0,"RADistanceGuide":0,"DECDistanceGuide":0,"IsSettle":0,"IsDither":1,"StarMass":1000,"SNR":30,"AvgDist":0}"#),
+        (g::settling(1.5, 0.0, 10.0), r#"{"Event":"Settling","Distance":1.5,"Time":0,"SettleTime":10,"StarLocked":true}"#),
+        (g::settle_done(0, None, 20, 1), r#"{"Event":"SettleDone","Status":0,"TotalFrames":20,"DroppedFrames":1}"#),
+        (g::settle_done(1, Some("timeout"), 60, 3), r#"{"Event":"SettleDone","Status":1,"Error":"timeout","TotalFrames":60,"DroppedFrames":3}"#),
+        (g::mount_mode(true), r#"{"Event":"MountMode","equ_mode":true}"#),
+        (g::scope_track(false, true, Some((270, "below horizon"))), r#"{"Event":"ScopeTrack","state":"off","tracking":false,"manual":true,"error":"below horizon","code":270,"route":[]}"#),
+        (g::scope_home("complete", 2531, true, Some(true)), r#"{"Event":"ScopeHome","state":"complete","lapse_ms":2531,"close":true,"equ_mode":true}"#),
+        (g::scope_goto("working", 0, false), r#"{"Event":"ScopeGoto","state":"working","lapse_ms":0,"close":false}"#),
+        (g::move_by_angle("moving", Some(5.9219)), r#"{"Event":"MoveByAngle","state":"moving","value":5.9219}"#),
+    ];
+    for (e, want) in cases {
+        assert_eq!(pinned(e), want);
+    }
+}
+
+fn step_for_quiet<'a>() -> freestar_events::guiding::GuideStep<'a> {
+    freestar_events::guiding::GuideStep { frame: 15, time: 6.0, mount: "Sim Mount", error: (0.0, 0.0), guide: (0.0, 0.0), ra: None, dec: None, is_settle: false, is_dither: true, avg_dist: 0.0 }
+}
+
+#[test]
+fn a_tiny_or_huge_guider_number_prints_the_json_way_not_as_a_long_decimal() {
+    // Known change from the move: the guider used Rust `{}` (3e-6 as 0.000003); the crate builds a JSON number, which prints 3e-6.
+    // Both are valid JSON for the same number; the residue of a near-perfect correction is the case that shows it.
+    use freestar_events::guiding as g;
+    assert_eq!(pinned(g::guiding_dithered(3e-6, 1.5e16)), r#"{"Event":"GuidingDithered","dx":3e-6,"dy":1.5e+16}"#);
+}

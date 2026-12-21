@@ -85,7 +85,10 @@ def test_samples_name_only_ours_rows():
         assert registry()[key]["status"] == "ours", f"{s['fn']} builds {key}, which is not an ours row"
 
 
-LITERAL = re.compile(r'"Event"\s*:\s*"|insert\(\s*"Event"[^;]*json!\(\s*"|\\"Event\\":\\"|\bemit\(\s*"|protocol::event\(\s*"')
+LITERAL = re.compile(r'"Event"\s*:\s*"|insert\(\s*"Event"[^;]*json!\(\s*"|\\"Event\\":\\"|\bemit\(\s*"|protocol::event\(\s*"|\["Event"\]\s*=\s*json!\(\s*"')
+
+# The unit tests of a file start at the first `#[cfg(test)]` that opens a module; a `#[cfg(test)]` on a single item does not end the production code.
+TEST_MODULE = re.compile(r"#\[cfg\(test\)\]\s*(#\[[^\]]*\]\s*)*mod\b")
 
 
 def literal_hits():
@@ -97,7 +100,7 @@ def literal_hits():
         for f in sorted((d / "src").rglob("*.rs")):
             if f.name.endswith("_tests.rs") or f.name == "test_support.rs" or "spec" in f.relative_to(d).parts:
                 continue
-            if LITERAL.search(f.read_text().split("#[cfg(test)]")[0]):
+            if LITERAL.search(TEST_MODULE.split(f.read_text())[0]):
                 hits.setdefault(d.name, []).append(str(f.relative_to(REPO)))
     return hits
 
