@@ -1,0 +1,9 @@
+[Unit]
+Description=Freestar: look for new stock imager crash reports every 30 seconds
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30s
+
+[Install]
+WantedBy=timers.target

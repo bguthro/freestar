@@ -204,7 +204,7 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
       chroot "$1" systemctl disable hostapd.service
       chroot "$1" systemctl enable home-pi.mount boot-Image.mount freestar-handover.service freestar-stock-identity.service \
         freestar-early-modules.service freestar-wifi.service freestar-camera.service \
-        freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer \
+        freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer freestar-keep-crashes.timer \
         freestar-journal.service freestar-wpa-writeback.path freestar-timezone.path freestar-updater.service freestar-fileserver.service freestar-discovery.service \
         freestar-image-filer.service freestar-guider.service freestar-front.service freestar-system.service freestar-solved.service' \
   "$SUITE" "$root"

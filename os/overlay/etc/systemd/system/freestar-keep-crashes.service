@@ -1,0 +1,8 @@
+[Unit]
+Description=Freestar: keep the stock imager's crash reports (they are written to RAM)
+Requires=home-pi.mount
+After=home-pi.mount
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/freestar/keep-crashes.sh

@@ -1301,6 +1301,9 @@ fn photo_video_and_zoom_requests_reach_the_view_daemon_and_other_settings_stay_w
         assert_eq!(get(params.clone()), json!("view:get_control_value"), "{params}");
     }
     assert_ne!(get(json!({"name": "gain"})), json!("view:get_control_value"), "other controls stay with stock");
+    // stock aborts on this one with no camera: it goes to the view daemon, never to the imager
+    c.send(&s.seal(&json!({"id": 10, "method": "get_focuser_caps"}).to_string()).unwrap());
+    assert_eq!(c.recv_sealed(&mut s)["result"], json!("view:get_focuser_caps"));
     let log = up.log.lock().unwrap().clone();
     assert!(!log.iter().any(|l| l == "view:iscope_stop_view"), "none of them stops the picture: {log:?}");
 }

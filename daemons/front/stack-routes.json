@@ -21,6 +21,7 @@
     "start_record_avi": "view",
     "stop_record_avi": "view",
     "set_setting": "view",
-    "get_control_value": "view"
+    "get_control_value": "view",
+    "get_focuser_caps": "view"
   }
 }

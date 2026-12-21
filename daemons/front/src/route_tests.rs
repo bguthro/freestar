@@ -227,7 +227,7 @@ fn stack_routes_file_has_the_methods_the_daemons_answer() {
     ];
     stack.sort();
     assert_eq!(of("stack"), stack);
-    let view = vec!["get_control_value", "iscope_start_view", "iscope_stop_view", "save_image", "set_setting", "start_record_avi", "stop_record_avi"];
+    let view = vec!["get_control_value", "get_focuser_caps", "iscope_start_view", "iscope_stop_view", "save_image", "set_setting", "start_record_avi", "stop_record_avi"];
     assert_eq!(of("view"), view);
     assert_eq!(routes.len(), stack.len() + view.len(), "no other backend names");
 }
