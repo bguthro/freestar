@@ -26,6 +26,7 @@ path = "src/bin/viewd.rs"
 mpp = []
 
 [dependencies]
+freestar-events = { path = "../events" }
 freestar-telemetry = { path = "../telemetry" }
 jpeg-encoder = "0.7.1"
 libc = "0.2"

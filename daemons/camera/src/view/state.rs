@@ -1,5 +1,6 @@
 //! The view's state and its JSON, in the shape stock's `get_view_state` and `View` events have (observed on the unit).
 
+use freestar_events::view as ev;
 use serde_json::{json, Value};
 
 pub const MODE_STAR: &str = "star";
@@ -94,10 +95,21 @@ impl View {
         json!({"state": state, "lapse_ms": lapse_ms, "roi_index": self.roi_index, "port": RTSP_PORT})
     }
 
-    fn event(name: &str, mut body: Value, route: Value) -> Value {
-        body["Event"] = json!(name);
-        body["route"] = route;
-        body
+    /// A scenery or Moon view's `View` event; `running` is the exposure and port of a view that is starting.
+    fn scenery_event(&self, state: &str, lapse_ms: u64, mode: &str, running: Option<(f64, u64)>, failure: Option<(&str, i64)>) -> Value {
+        ev::scenery(&ev::Scenery {
+            state,
+            lapse_ms,
+            mode,
+            manual_exp: self.manual,
+            solar_target: self.solar.then_some(self.target_type.as_str()),
+            running,
+            failure,
+        })
+    }
+
+    fn rtsp_event(&self, state: &str, lapse_ms: u64, failure: Option<(&str, i64)>) -> Value {
+        ev::rtsp(state, lapse_ms, u64::from(self.roi_index), u64::from(RTSP_PORT), failure)
     }
 
     /// Whether the app has the exposure, which a scenery view reports.
@@ -119,10 +131,7 @@ impl View {
         (self.started_ms, self.scenery, self.solar, self.roi_index, self.exp_ms) = (now_ms, true, false, roi_index, exp_ms);
         self.manual = false;
         self.focus = None;
-        let mut view = self.scenery_view("working", 0, MODE_SCENERY);
-        view["exp_ms"] = json!(exp_ms);
-        view["port"] = json!(4700);
-        Some(vec![Self::event("View", view, json!([])), Self::event("RTSP", self.rtsp("working", 0), json!(["View"]))])
+        Some(vec![self.scenery_event("working", 0, MODE_SCENERY, Some((exp_ms, 4700)), None), self.rtsp_event("working", 0, None)])
     }
 
     /// The zoom changed under a working scenery view: stock restarts the stream; its events.
@@ -147,12 +156,9 @@ impl View {
             return vec![];
         }
         let lapse = now_ms.saturating_sub(self.started_ms);
-        let cancel = Self::event("RTSP", self.rtsp("cancel", lapse), json!(["View"]));
+        let cancel = self.rtsp_event("cancel", lapse, None);
         self.roi_index = roi_index;
-        let mut view = self.scenery_view("working", lapse, self.video_mode());
-        view["exp_ms"] = json!(self.exp_ms);
-        view["port"] = json!(4700);
-        vec![cancel, Self::event("View", view, json!([])), Self::event("RTSP", self.rtsp("working", 0), json!(["View"]))]
+        vec![cancel, self.scenery_event("working", lapse, self.video_mode(), Some((self.exp_ms, 4700)), None), self.rtsp_event("working", 0, None)]
     }
 
     /// Starts a star view at `now_ms`; the events stock sends. `None` when one is already working.
@@ -166,10 +172,7 @@ impl View {
         self.solar = true;
         self.target_type = target_type.to_owned();
         // the events were built before the Moon's fields were known: build them again
-        let mut view = self.scenery_view("working", 0, MODE_SOLAR_SYS);
-        view["exp_ms"] = json!(exp_ms);
-        view["port"] = json!(4700);
-        Some(vec![Self::event("View", view, json!([])), events[1].clone()])
+        Some(vec![self.scenery_event("working", 0, MODE_SOLAR_SYS, Some((exp_ms, 4700)), None), events[1].clone()])
     }
 
     /// Starts a star view's state at `now_ms`; the events stock sends. `None` when one is already working.
@@ -181,8 +184,8 @@ impl View {
         (self.started_ms, self.scenery, self.solar) = (now_ms, false, false);
         self.manual = false;
         Some(vec![
-            json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": self.star_mode(), "cam_id": 0, "lp_filter": false, "gain": 0, "route": []}),
-            json!({"Event": "ContinuousExposure", "state": "working", "lapse_ms": 0, "fps": 0.0, "route": ["View"]}),
+            ev::star("working", 0, self.star_mode(), 0),
+            ev::continuous_exposure("working", 0, 0.0),
         ])
     }
 
@@ -207,9 +210,9 @@ impl View {
         let Phase::Working { frames, first_frame_ms } = self.phase.clone() else {
             let lapse = now_ms.saturating_sub(self.started_ms);
             return if self.scenery {
-                vec![Self::event("View", self.scenery_view("cancel", lapse, "none"), json!([]))]
+                vec![self.scenery_event("cancel", lapse, "none", None, None)]
             } else {
-                vec![json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": "none", "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []})]
+                vec![ev::star("cancel", lapse, "none", u64::from(STOCK_GAIN))]
             };
         };
         let lapse = now_ms.saturating_sub(self.started_ms);
@@ -217,15 +220,15 @@ impl View {
         self.phase = Phase::Canceled { lapse_ms: lapse, ce_lapse_ms: lapse, fps };
         if self.scenery {
             return vec![
-                Self::event("RTSP", self.rtsp("cancel", lapse), json!(["View"])),
-                Self::event("View", self.scenery_view("cancel", lapse, self.video_mode()), json!([])),
-                Self::event("View", self.scenery_view("cancel", lapse, "none"), json!([])),
+                self.rtsp_event("cancel", lapse, None),
+                self.scenery_event("cancel", lapse, self.video_mode(), None, None),
+                self.scenery_event("cancel", lapse, "none", None, None),
             ];
         }
         vec![
-            json!({"Event": "ContinuousExposure", "state": "cancel", "lapse_ms": lapse, "fps": fps, "route": ["View"]}),
-            json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": self.star_mode(), "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
-            json!({"Event": "View", "state": "cancel", "lapse_ms": lapse, "mode": "none", "cam_id": 0, "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
+            ev::continuous_exposure("cancel", lapse, fps),
+            ev::star("cancel", lapse, self.star_mode(), u64::from(STOCK_GAIN)),
+            ev::star("cancel", lapse, "none", u64::from(STOCK_GAIN)),
         ]
     }
 
@@ -237,19 +240,12 @@ impl View {
         let lapse = now_ms.saturating_sub(self.started_ms);
         self.phase = Phase::Failed { lapse_ms: lapse };
         if self.scenery {
-            return [("RTSP", self.rtsp("fail", lapse), json!(["View"])), ("View", self.scenery_view("fail", lapse, self.video_mode()), json!([]))]
-                .into_iter()
-                .map(|(name, mut body, route)| {
-                    body["error"] = json!("camera failed");
-                    body["code"] = json!(207);
-                    Self::event(name, body, route)
-                })
-                .collect();
+            let failure = Some(("camera failed", 207));
+            return vec![self.rtsp_event("fail", lapse, failure), self.scenery_event("fail", lapse, self.video_mode(), None, failure)];
         }
         vec![
-            json!({"Event": "ContinuousExposure", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "route": ["View"]}),
-            json!({"Event": "View", "state": "fail", "error": "camera failed", "code": 207, "lapse_ms": lapse, "mode": self.star_mode(), "cam_id": 0,
-                "lp_filter": false, "gain": STOCK_GAIN, "route": []}),
+            ev::continuous_exposure_fail(lapse, "camera failed", 207),
+            ev::star_fail(lapse, self.star_mode(), u64::from(STOCK_GAIN), "camera failed", 207),
         ]
     }
 

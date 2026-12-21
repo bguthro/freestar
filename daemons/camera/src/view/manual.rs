@@ -28,7 +28,7 @@ impl Controls {
     pub fn set(&mut self, params: &Value) -> Result<(Value, Vec<Value>), i64> {
         if let Some(percent) = params.get("ae_bri_percent").and_then(Value::as_f64) {
             self.brightness = percent.clamp(0.0, 100.0);
-            return Ok((json!(0), vec![json!({"Event": "Setting", "wide_cam": false, "ae_bri_percent": self.brightness})]));
+            return Ok((json!(0), vec![freestar_events::view::setting_ae_bri(self.brightness)]));
         }
         if let Some(on) = params.get("manual_exp").and_then(Value::as_bool) {
             self.manual = on;

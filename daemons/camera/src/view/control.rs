@@ -16,6 +16,8 @@ use super::state::{View, MODE_SCENERY, MODE_SOLAR_SYS, MODE_STAR};
 use super::video::VideoHub;
 use crate::error::CaptureError;
 use crate::frame::{rotate_cw, RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
+use freestar_events::stack::{auto_focus, AutoFocus};
+use freestar_events::view as ev;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use std::sync::mpsc::{channel, sync_channel};
@@ -258,7 +260,7 @@ impl ViewService {
             return Err(207);
         }
         self.wanted.lock().unwrap().photo = true;
-        Ok(vec![json!({"Event": "SaveImage", "state": "working", "lapse_ms": 0, "route": []})])
+        Ok(vec![ev::save_image("working", 0, None)])
     }
 
     fn start_record(&self, params: &Value) -> Result<Vec<Value>, i64> {
@@ -275,7 +277,7 @@ impl ViewService {
             return Err(203);
         }
         wanted.record = true;
-        Ok(vec![json!({"Event": "DiskSpace", "used_percent": used_percent}), record_event("working", 0, json!({"saved_frames": 0, "file_saved": false}))])
+        Ok(vec![ev::disk_space(used_percent), ev::avi_record("working", 0, Some(0), false, None)])
     }
 
     /// The events a focus request causes now; the view's thread does the sweep.
@@ -289,7 +291,10 @@ impl ViewService {
         }
         self.focus.compare_exchange(FOCUS_IDLE, FOCUS_WANTED, Ordering::SeqCst, Ordering::SeqCst).map_err(|_| 203i64)?;
         self.view.lock().unwrap().focus_start(self.now_ms(), focus_center(roi));
-        Ok(vec![focus_event("working", json!({"lapse_ms": 0, "center_xy": focus_center(roi), "route": ["View"]})), focus_event("start", json!({}))])
+        Ok(vec![
+            auto_focus(&AutoFocus { state: "working", route: Some(&["View"]), lapse_ms: Some(0), center_xy: Some(focus_center(roi)), ..Default::default() }),
+            auto_focus(&AutoFocus { state: "start", ..Default::default() }),
+        ])
     }
 
     fn now_ms(&self) -> u64 {
@@ -433,7 +438,7 @@ impl ViewService {
         let mut events = self.stop();
         if events.len() > 1 {
             if let Some(stack) = self.look.as_ref().and_then(|f| f()) {
-                events.insert(events.len() - 1, json!({"Event": "Setting", "wide_cam": false, "stack": stack}));
+                events.insert(events.len() - 1, ev::setting_stack(&stack));
             }
         }
         events
@@ -549,27 +554,29 @@ impl Worker {
     fn moved(&self, from: i64, to: i64) {
         let mut pending = self.pending.lock().unwrap();
         for (state, at, lapse) in [("working", from, 0), ("complete", to, (to - from).unsigned_abs() * 3 / 2)] {
-            pending.push(json!({"Event": "FocuserMove", "state": state, "lapse_ms": lapse, "position": at, "route": ["View", "AutoFocus"]}));
+            pending.push(ev::focuser_move(state, lapse, at));
         }
     }
 
-    fn report(&self, state: &str, body: Value) {
-        self.pending.lock().unwrap().push(focus_event(state, body));
-    }
 
     /// Ends a running sweep and reports how; an end other than complete puts the focuser back.
     fn end_focus(&self, running: &mut Option<(Autofocus, Instant)>, state: &'static str, error: Option<&str>) {
         let (Some(focuser), Some((af, began))) = (&self.focuser, running.take()) else { return };
-        let mut body = json!({"lapse_ms": began.elapsed().as_millis() as u64, "center_xy": focus_center(self.view.lock().unwrap().roi()), "route": ["View"]});
-        if let Some(error) = error {
-            body["error"] = json!(error);
-            body["code"] = json!(207);
-        }
+        let lapse_ms = began.elapsed().as_millis() as u64;
+        let center_xy = focus_center(self.view.lock().unwrap().roi());
         if state != "complete" {
             let _ = focuser.move_to(af.origin());
         }
         self.view.lock().unwrap().focus_end(self.now_ms(), state);
-        self.report(state, body);
+        self.pending.lock().unwrap().push(auto_focus(&AutoFocus {
+            state,
+            route: Some(&["View"]),
+            lapse_ms: Some(lapse_ms),
+            center_xy: Some(center_xy),
+            error,
+            code: error.map(|_| 207),
+            ..Default::default()
+        }));
         self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
     }
 
@@ -583,7 +590,7 @@ impl Worker {
                     Some(at) => *running = Some((Autofocus::new(at), Instant::now())),
                     None => {
                         self.view.lock().unwrap().focus_end(self.now_ms(), "fail");
-                        self.report("fail", json!({"error": "focuser", "code": 207, "route": ["View"]}));
+                        self.pending.lock().unwrap().push(auto_focus(&AutoFocus { state: "fail", route: Some(&["View"]), error: Some("focuser"), code: Some(207), ..Default::default() }));
                         self.focus.store(FOCUS_IDLE, Ordering::SeqCst);
                     }
                 }
@@ -597,7 +604,7 @@ impl Worker {
                 let now = began.elapsed().as_millis() as u64;
                 let turn = af.step(sharpness(&picture.i420[..(picture.width * picture.height) as usize], picture.width as usize, picture.height as usize), now);
                 if turn.point.is_some() {
-                    self.pending.lock().unwrap().push(focus_event("working", json!({"result": curve_of(af.points())})));
+                    self.pending.lock().unwrap().push(auto_focus(&AutoFocus { state: "working", result: Some(curve_of(af.points())), ..Default::default() }));
                 }
                 if let Some(to) = turn.go {
                     let from = focuser.position();
@@ -625,7 +632,7 @@ impl Worker {
             let mut events = self.view.lock().unwrap().zoom(self.now_ms(), roi);
             if !events.is_empty() {
                 // as stock, between the new view and its stream
-                events.insert(events.len() - 1, json!({"Event": "Setting", "wide_cam": false, "rtsp_roi_index": roi}));
+                events.insert(events.len() - 1, ev::setting_rtsp_roi(u64::from(roi)));
             }
             encoder = match (self.encoders)(stream_size(roi, self.hd).0, stream_size(roi, self.hd).1) {
                 Ok(e) => e,
@@ -778,10 +785,7 @@ impl Worker {
                 let mut full = Picture::default();
                 develop_window(&raw, levels, white_balance, window(roi), window(roi), &mut full);
                 let name = photo::save(&album, &full, &photo::stamp());
-                let mut event = json!({"Event": "SaveImage", "state": if name.is_some() { "complete" } else { "fail" }, "lapse_ms": began.elapsed().as_millis() as u64, "route": []});
-                if let Some(name) = name {
-                    event["fullname"] = json!(name);
-                }
+                let event = ev::save_image(if name.is_some() { "complete" } else { "fail" }, began.elapsed().as_millis() as u64, name.as_deref());
                 self.pending.lock().unwrap().push(event);
             });
         }
@@ -793,7 +797,7 @@ impl Worker {
                 }
                 None => {
                     self.wanted.lock().unwrap().record = false;
-                    self.pending.lock().unwrap().push(record_event("fail", 0, json!({"file_saved": false})));
+                    self.pending.lock().unwrap().push(ev::avi_record("fail", 0, None, false, None));
                 }
             }
         } else if !record_wanted {
@@ -810,8 +814,8 @@ impl Worker {
                 let _ = std::fs::remove_file(album.join(format!("{stem}_thn.jpg")));
             }
         }
-        let body = json!({"saved_frames": summary.frames, "file_saved": summary.saved, "duration_sec": summary.duration_sec, "name": name});
-        self.pending.lock().unwrap().push(record_event("cancel", began.elapsed().as_millis() as u64, body));
+        let event = ev::avi_record("cancel", began.elapsed().as_millis() as u64, Some(summary.frames), summary.saved, Some((summary.duration_sec, &name)));
+        self.pending.lock().unwrap().push(event);
     }
 }
 
@@ -858,18 +862,6 @@ fn window(roi: u32) -> (u32, u32) {
     }
 }
 
-/// Stock's `AviRecord` event.
-fn record_event(state: &str, lapse_ms: u64, mut body: Value) -> Value {
-    body["Event"] = json!("AviRecord");
-    body["state"] = json!(state);
-    body["lapse_ms"] = json!(lapse_ms);
-    body["timelapse"] = json!({"enable": false, "delay_sec": 1.0, "src_dura_min": -1});
-    body["note"] = json!("mp4 record");
-    body["raw"] = json!(false);
-    body["route"] = json!(["View"]);
-    body
-}
-
 /// Stock's 2x and 4x: the sizes it streams and the center crops they are.
 const ZOOMED: [(u32, u32); 2] = [(536, 960), (264, 480)];
 /// Reads `rtsp_roi_index`; `None` when it cannot be told.
@@ -886,12 +878,6 @@ const FOCUS_STOPPING: u8 = 3;
 fn focus_center(roi: u32) -> [u32; 2] {
     let (w, h) = if roi == 0 { (1080, 1920) } else { ZOOMED[roi as usize - 1] };
     [w / 2, h / 2]
-}
-
-fn focus_event(state: &str, mut body: Value) -> Value {
-    body["Event"] = json!("AutoFocus");
-    body["state"] = json!(state);
-    body
 }
 
 /// The measured points as stock's focus graph has them.
