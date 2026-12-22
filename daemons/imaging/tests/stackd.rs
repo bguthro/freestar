@@ -1502,8 +1502,9 @@ fn a_poll_whose_client_has_gone_does_not_take_the_events() {
 }
 
 
-/// Frames stacked and preview renders made (their spans) by a stack of `exposure_ms` frames; the test source hands frames over at once.
-fn previews_per_stack(name: &str, exposure_ms: u64) -> (u64, usize) {
+/// The preview renders a stack of `exposure_ms` frames made, and how many of them outlived their frame's span (stacking did not wait).
+/// Counted by when spans end, not by how many there are: how fast a render is depends on the machine.
+fn previews_per_stack(name: &str, exposure_ms: u64) -> (usize, usize) {
     let dir = album(name);
     let file = dir.join("preview.rgb");
     std::fs::create_dir_all(&dir).unwrap();
@@ -1514,24 +1515,26 @@ fn previews_per_stack(name: &str, exposure_ms: u64) -> (u64, usize) {
     wait_for(&svc, 6);
     assert!(file.exists(), "the first picture is there with the first frames");
     svc.call("iscope_stop_stack", &json!({}), 2);
-    let stacked = svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_u64().unwrap();
-    svc.call("clear_stack", &json!({}), 4);
+    svc.call("clear_stack", &json!({}), 3);
     std::thread::sleep(Duration::from_secs(2)); // any render still running ends
     tracer.flush();
-    let renders = exported(&bodies).iter().filter(|s| s["name"] == "preview").count();
+    let spans = exported(&bodies);
+    let ends = |s: &serde_json::Value| s["endTimeUnixNano"].as_str().unwrap().parse::<u64>().unwrap();
+    let previews: Vec<_> = spans.iter().filter(|s| s["name"] == "preview").collect();
+    let outlived = previews.iter().filter(|p| spans.iter().any(|f| f["spanId"] == p["parentSpanId"] && ends(p) > ends(f))).count();
     svc.shutdown();
     std::fs::remove_dir_all(&dir).unwrap();
-    (stacked, renders)
+    (previews.len(), outlived)
 }
 
 #[test]
 fn stacking_does_not_wait_for_a_preview_that_takes_longer_than_the_exposure() {
-    let (stacked, renders) = previews_per_stack("preview-behind", 1);
-    assert!((renders as u64) < stacked, "{renders} renders for {stacked} frames");
+    let (renders, outlived) = previews_per_stack("preview-behind", 1);
+    assert!(outlived > 0, "{outlived} of {renders} renders ran past their frame");
 }
 
 #[test]
 fn each_frame_gets_its_picture_when_the_exposure_leaves_time_for_it() {
-    let (stacked, renders) = previews_per_stack("preview-inline", 600_000);
-    assert!(renders as u64 >= stacked, "{renders} renders for {stacked} frames");
+    let (renders, outlived) = previews_per_stack("preview-inline", 600_000);
+    assert!(renders >= 6 && outlived == 0, "{outlived} of {renders} renders ran past their frame");
 }
