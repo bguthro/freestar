@@ -926,7 +926,7 @@ Tags: host. Status: partly done. Was row 142 of the old table.
 
 Tags: host. Status: open.
 
-**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed except: R24 (each frame is binned and star-extracted three times: quality gate, solve, `frame_stars`; the snapshot clone is done; time it on the unit before changing). Also open: the end of a continuous capture is not saved (stock behavior unseen), `write_master` records 0.0 C when the temperature is unknown, no interleaving tests for R07 and R09, the climb-step `:Q#` gate has no test.
+**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed except: R24 (each frame is binned and star-extracted three times: quality gate, solve, `frame_stars`; the snapshot clone is done). MEASURED on the host 2026-12-22 (synthetic 1080x1920 frame, 120 stars): binning 4 to 5 ms and extraction 2 to 5 ms per pass, so about 15 to 20 ms a frame for three passes; the armv7 unit is not timed. The three passes use different settings (the focus measure needs the binned plane for the half-flux diameter, the solver re-extracts without its opening step when it finds too few stars, `frame_stars` takes its own count), so sharing them means changing the solver's API, for a saving that is small against a frame of 0.5 s or more. Left unless a timing on the unit shows it matters. Also open: the end of a continuous capture is not saved (stock behavior unseen), `write_master` records 0.0 C when the temperature is unknown, no interleaving tests for R07 and R09, the climb-step `:Q#` gate has no test.
 
 **Deferred.** 2026-12-22
 
