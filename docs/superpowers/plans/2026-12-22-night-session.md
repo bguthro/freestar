@@ -7,7 +7,7 @@ The Moon is about 98% lit, in Gemini, and up most of the night. So: Moon work, b
 
 ## Approved for tonight
 - Slews to any sky target (never toward or near the Sun), park, reboot and shutdown; release installs as needed, each from a clean tree.
-- Deleting test folders I create. Disk is the limit: 623 MB free is about 25 minutes of 10 s sub-frames, so I copy what matters to the host, then delete.
+- Deleting test folders I create. Disk is not a limit: the album partition has 42 GB free (the 623 MB first quoted was the root overlay).
 - One 60 s strace window on the stock imager (D36, D59), and switching the hand-over off and on.
 
 ## Before dark
