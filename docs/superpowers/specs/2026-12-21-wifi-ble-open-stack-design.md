@@ -451,7 +451,16 @@ Wi-Fi units:
 - **off, offline:** `ssnet-off` on p8 wins over both. The stock world's
   imager exports p8 over USB-C as on stock, so the owner can create it from
   any computer, as on a stock boot. If `/boot/Image` is not mounted the gate
-  cannot read the flag, so it enables nothing;
+  cannot read the flag, so it enables nothing. **Warning (raised on the
+  USB network design's review):** in drive mode the host may keep p8
+  mounted read-write while the imager exports it (the world's
+  `/boot/Image` bind is a slave, so the imager's unmount on plug-in does
+  not reach the host). If so, a flag written from a computer may not be
+  seen and may be damaged by the host's next write. Until that design's
+  stage 0 settles this (`2026-12-22-usb-network-design.md`, 4.1), set
+  `ssnet-off` over SSH on Freestar and treat a computer-written one as
+  unreliable. On a stock boot the imager's unmount is the host's own, so
+  the route stands there;
 - it writes `/run/freestar/ssnet/<component>` for each enabled component.
   Without them the host runs exactly today's Wi-Fi units. The `ttyS0`
   withholding of section 5 is tied to `bt`, so "off" leaves BSA alone on
