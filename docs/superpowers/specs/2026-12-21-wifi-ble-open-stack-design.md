@@ -1,15 +1,16 @@
 ---
-title: "CLEAN: Open replacement for the S50's stock Wi-Fi and Bluetooth handling (stage 6 design proposal, rev 4)"
+title: "CLEAN: Open replacement for the S50's stock Wi-Fi and Bluetooth handling (stage 6 design proposal, rev 5)"
 date: 2026-12-21
 status: DESIGN ONLY. Nothing in this document has been run on a unit.
 ---
 
-# CLEAN: Open replacement for the S50's stock Wi-Fi and Bluetooth handling (stage 6 design proposal, rev 4)
+# CLEAN: Open replacement for the S50's stock Wi-Fi and Bluetooth handling (stage 6 design proposal, rev 5)
 
 _Proposed for Freestar stage 6 (radio). Contributed from a second S50 (stock
 fw 4.27, rooted, not running Freestar). Rev 2 answers the review on PR 6 and
 takes the owner's answers to the rev 1 questions (section 10). Rev 3 answers
-the second review on PR 6; rev 4 answers the third._
+the second review on PR 6; rev 4 answers the third. Rev 5 takes the three
+follow-ups left when PR 6 merged._
 
 > **CLEAN** — clean-room compliant, handoff-ready. Provenance: (1) the
 > Freestar note `docs/research/stock-host-contract.md` (commit 937d7ca),
@@ -29,6 +30,14 @@ explicit OK first, including stopping processes. No firmware is changed, no
 ZWO file is edited, no log is cleared.
 
 ---
+
+## What changed in rev 5
+
+| Follow-up on the PR 6 merge | Where it is answered |
+|---|---|
+| Stage 3 cannot pass with only `bt`: `ssble` hands credentials to `ssnetd`, and the supervised switch needs `policy`, which can drop Wi-Fi | 8: stage 3 turns on `observe policy bt` and comes under the cable-path rules |
+| `8.8.8.8` stays an upstream: `asiair_dns.conf` sets `server=8.8.8.8`, and an added `--conf-dir` file adds upstreams rather than replacing it | 7: claim dropped; the name blocks are answered locally whatever the upstream |
+| `ssnet-try` must carry a component list; an empty file turns nothing on | 4.5: flag table says so, with an example |
 
 ## What changed in rev 4
 
@@ -420,7 +429,7 @@ hotspot, 4.1) continuously for the last 10 minutes. `ssnet try
 | Flag on p8 (set from any computer through the USB drive, or over SSH) | Effect at the next boot |
 |---|---|
 | `ssnet-off` | gate stops: stock Wi-Fi and Bluetooth handling, BSA left alone |
-| `ssnet-try` | this boot only, with the components it lists: consumed by the gate; the next boot is stock again unless confirmed |
+| `ssnet-try` | this boot only, with the components it lists, one name per line (for example a file holding the single line `observe`): consumed by the gate; the next boot is stock again unless confirmed. An empty file turns nothing on (safe, but tests nothing) |
 | `ssnet-provision` | one Improv window (4.3, needs `bt`); consumed by the gate |
 
 So until the owner confirms, **a power cycle alone returns stock
@@ -541,11 +550,14 @@ observations; never ZWO binaries, scripts, decompiles or APKs.
   phone hotspot:
   - `dnsmasq` name blocks for vendor names, `.cn` and the listed
     companies, for the scope's own lookups (a `dhcpcd` hook, a no-op
-    unless `blocks` is on, points `resolv.conf` at local dnsmasq, upstream
-    = the DHCP server) and for hotspot clients;
+    unless `blocks` is on, points `resolv.conf` at local dnsmasq) and for
+    hotspot clients;
   - hotspot clients already resolve through scope dnsmasq; what changes is
-    that the name blocks apply to them and the upstream is no longer
-    `8.8.8.8`;
+    that the name blocks apply to them. dnsmasq answers a blocked name
+    itself, so the blocks hold whatever the upstream is. The upstream stays
+    as configured: `8.8.8.8` remains one (`server=8.8.8.8` in
+    `asiair_dns.conf`; a `--conf-dir` file adds servers, it does not replace
+    that line), and this design does not change it;
   - **address blocks in the `raw` table**, applied and removed by
     `ssnet-blocks.service` in its own chain: `iptables -t raw -A PREROUTING
     -d <range> -j DROP` (forwarded hotspot traffic) and `-t raw -A OUTPUT -d
@@ -572,7 +584,7 @@ can drop Wi-Fi.
 | **U. Freestar USB path** (Freestar only) | build and prove `freestar-usbnet.service` (4.6) | owner at scope, Wi-Fi left as is | SSH over `usb0` after a reboot with the flag; drive mode back without it | remove flag, reboot |
 | **1. Shadow controller** (`observe`) | `ssnetd` observe-only + watchdog in report-only mode for a day, including app use and one router power-off, so the external-change detection (4.1) is checked against real ZWO changes and link loss | remote, owner uses the app once | status and watchdog verdicts match reality; every app change flagged as external; link loss never flagged | stop + disable |
 | **2. BlueZ bring-up (BT only)** (`bt`) | stop `air_ble` and `bsa_server` (with the owner's OK, like every on-scope step), `rfkill unblock`, `hciattach` at candidate bauds, `bluetoothctl show`, advertise a test name, connect from the workstation's dongle; then `ssble-guard` + `ssnet check` across a reboot | remote, BT only | controller up; check passes after reboot | kill `hciattach`/`bluetoothd`; `ssnet-off` on the drive + reboot |
-| **3. Improv window** (`bt`) | open a window by each local action; from a phone browser provision a spare test network (phone hotspot) without switching; then a supervised switch; confirm the window closes and BT is blocked after | owner near scope | joins test network and returns; window closed after 10 min | `ssnet net forget`; cable path |
+| **3. Improv window** (`observe policy bt`; `ssble` hands credentials to `ssnetd`, and the switch needs `policy`, so this stage can drop Wi-Fi and the cable-path rules above apply) | open a window by each local action; from a phone browser provision a spare test network (phone hotspot) without switching; then a supervised switch; confirm the window closes and BT is blocked after | owner near scope, cable connected | joins test network and returns; window closed after 10 min | `ssnet net forget`; cable path; power cycle (try boot) |
 | **4. Compat takeover (try boot)** (`observe policy ap blocks bt`) | `ssnet try observe policy ap blocks bt`, reboot; exercise the ZWO app: join Wi-Fi, hotspot connect, 2.4/5 GHz change, hotspot settings change; check `ssnetd` stood back after each external change | owner with phone, cable connected | app screens work; hotspot config follows the app; `ssnet check` passes | power cycle (try boot is one-boot); later `ssnet-off` on the drive + reboot; `ssnet-undo` |
 | **5. Failure drills** | kill `ssnetd`; kill `hostapd` (watchdog must restart it); wrong passphrase; DHCP failure (link-local only); router off; suspend + RTC wake | owner at scope | reachable via station or hotspot within 3 min every time | as stage 4 |
 | **6. Confirm** | `ssnet confirm`; a week of normal use | owner | no regressions | `ssnet-off` + reboot, or `ssnet-undo` |
