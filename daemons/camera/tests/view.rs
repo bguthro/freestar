@@ -59,11 +59,11 @@ fn a_client_gets_done_then_frames_in_stocks_framing_until_it_stops_the_stream() 
     assert_eq!((u16::from_be_bytes([h[16], h[17]]), u16::from_be_bytes([h[18], h[19]])), (1080, 1920));
     assert_eq!(d.len(), 1080 * 1920 * 2);
     assert_eq!((h[10], h[11]), (d[0], d[d.len() - 1]), "first and last payload bytes are in the header");
-    // header words 24 to 29 are `03e8 0001` and a count of the images sent on this stream, as stock's are
-    let count = |h: &[u8]| u16::from_be_bytes([h[28], h[29]]);
-    assert_eq!(count(&h), 0, "the first image of a stream");
+    // header words 24 to 29 of a live frame are `03e8 0001 ffff`, as every one of stock's was on the unit (2026-12-22)
+    let words = |h: &[u8]| h[24..30].to_vec();
+    assert_eq!(words(&h), [0x03, 0xe8, 0, 1, 0xff, 0xff]);
     let (h2, _) = reply(&mut c);
-    assert_eq!((h2[14], count(&h2)), (2, 1), "the next image counts one more");
+    assert_eq!((h2[14], words(&h2)), (2, words(&h)), "no frame is numbered");
     c.write_all(b"{\"id\":22,\"method\":\"stop_streaming\"}\r\n").unwrap();
     // Frames already on the way may precede the answer.
     loop {

@@ -44,9 +44,10 @@ like the saved FITS pixels (12-bit data shifted left by 4). Frames came 0.4 to 0
 
 ## Not known
 
-The words at bytes 24 to 29 of an image header (`03e8`, `0001`, `ffff` or a small count) were sent by Freestar as `03e8`, `0001`, `ffff`
-without knowing what they carry. The open client ignores them; the stock app has not been run against Freestar (and must not be, on a
-stock-firmware upgrade risk). To settle before the switch-over, by an owner-approved app run on a Freestar boot.
+The words at bytes 24 to 29 of an image header (`03e8`, `0001`, `ffff` or a small count): meaning not known. Freestar numbered its live
+frames until 2026-12-22. On that day stock's live star frames on the unit all carried `03e8 0001 ffff`, the same pixels and size as ours,
+and Freestar now sends the same: the owner's app had shown a live view with the color mosaic visible as alternating rows ("Enhancing"), and
+the counter was the one difference found. Whether that was the cause is not yet seen.
 `get_stacked_img` with a stack present (a zip with `raw_data`, from the ALP reader) is stage 4d.
 
 ## Freestar's side, on the unit (2026-12-12, stage 4c)

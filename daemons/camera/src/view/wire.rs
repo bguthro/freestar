@@ -3,7 +3,7 @@
 //! Every message from the server is an 80-byte header and a payload. Header, big-endian: `03c3` (magic), `0002`, `0050`
 //! (header length), size (u32), the payload's first byte and its last byte, `s6` (1 on a frame, else 0), code (0 ok reply,
 //! 1 error reply, 2 image), the request id's low byte, width, height, then zeros to byte 24 and three more words
-//! (`03e8`, `0001` and a count of the images on the stream, which stock replaces with `ffff` on some images for no reason seen; we count every image and use `ffff` on stacked pictures). Requests are
+//! (`03e8`, `0001`, `ffff`, as stock's live frames carry; a small count was seen on some stock images, meaning unknown). Requests are
 //! JSON lines ending in CR LF.
 
 use serde_json::Value;
@@ -19,8 +19,7 @@ pub enum Code {
     Image = 2,
 }
 
-/// `count` is the last header word of an image: stock's count of the images on a stream, `ffff` where there is none.
-fn header(size: usize, first: u8, last: u8, code: Code, id: u8, (width, height): (u16, u16), count: u16) -> [u8; HEADER_LEN] {
+fn header(size: usize, first: u8, last: u8, code: Code, id: u8, (width, height): (u16, u16)) -> [u8; HEADER_LEN] {
     let mut h = [0u8; HEADER_LEN];
     h[0..2].copy_from_slice(&MAGIC.to_be_bytes());
     h[2..4].copy_from_slice(&2u16.to_be_bytes());
@@ -36,7 +35,7 @@ fn header(size: usize, first: u8, last: u8, code: Code, id: u8, (width, height):
     if code == Code::Image {
         h[24..26].copy_from_slice(&0x03e8u16.to_be_bytes());
         h[26..28].copy_from_slice(&1u16.to_be_bytes());
-        h[28..30].copy_from_slice(&count.to_be_bytes());
+        h[28..30].copy_from_slice(&0xffffu16.to_be_bytes());
     }
     h
 }
@@ -44,19 +43,19 @@ fn header(size: usize, first: u8, last: u8, code: Code, id: u8, (width, height):
 /// A text reply (header and text) to the request with id `id`.
 pub fn reply(code: Code, id: u8, text: &str) -> Vec<u8> {
     let b = text.as_bytes();
-    let mut out = header(b.len(), b.first().copied().unwrap_or(0), b.last().copied().unwrap_or(0), code, id, (0, 0), 0).to_vec();
+    let mut out = header(b.len(), b.first().copied().unwrap_or(0), b.last().copied().unwrap_or(0), code, id, (0, 0)).to_vec();
     out.extend_from_slice(b);
     out
 }
 
 /// An image message: the header for a `width` by `height` frame of 16-bit little-endian words, then the words.
-/// `id` is the id of the `begin_streaming` request that started the stream; `count` numbers the images of that stream.
-pub fn image(id: u8, width: u16, height: u16, words: &[u16], count: u16) -> Vec<u8> {
+/// `id` is the id of the `begin_streaming` request that started the stream.
+pub fn image(id: u8, width: u16, height: u16, words: &[u16]) -> Vec<u8> {
     let size = words.len() * 2;
     let first = words.first().map(|w| w.to_le_bytes()[0]).unwrap_or(0);
     let last = words.last().map(|w| w.to_le_bytes()[1]).unwrap_or(0);
     let mut out = Vec::with_capacity(HEADER_LEN + size);
-    out.extend_from_slice(&header(size, first, last, Code::Image, id, (width, height), count));
+    out.extend_from_slice(&header(size, first, last, Code::Image, id, (width, height)));
     for w in words {
         out.extend_from_slice(&w.to_le_bytes());
     }
@@ -92,7 +91,7 @@ pub fn stacked(id: u8, width: u16, height: u16, raw: &[u8]) -> (Vec<u8>, Vec<u8>
     tail.extend_from_slice(&(directory as u32).to_le_bytes());
     tail.extend_from_slice(&[0, 0]);
     let total = directory + tail.len();
-    let mut head = header(total, b'P', tail[tail.len() - 1], Code::Image, id, (width, height), 0xffff).to_vec();
+    let mut head = header(total, b'P', tail[tail.len() - 1], Code::Image, id, (width, height)).to_vec();
     head.extend_from_slice(&local);
     (head, tail)
 }
@@ -148,10 +147,10 @@ mod tests {
     #[test]
     fn an_image_header_matches_stocks_layout() {
         let words = vec![0x0210u16; 1080 * 1920];
-        let m = image(21, 1080, 1920, &words, 0x0114);
+        let m = image(21, 1080, 1920, &words);
         assert_eq!(m.len(), 80 + 4_147_200);
         assert_eq!(hex(&m[..20]), "03c3000200500 03f4800 1002 0001 02 15 0438 0780".replace(' ', ""));
-        assert_eq!(hex(&m[20..30]), "00000000 03e8 0001 0114".replace(' ', ""));
+        assert_eq!(hex(&m[20..30]), "00000000 03e8 0001 ffff".replace(' ', ""));
         assert_eq!(&m[80..84], &[0x10, 0x02, 0x10, 0x02]);
     }
 
