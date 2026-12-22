@@ -174,6 +174,8 @@ pub fn sweep(
             break Err(FocusError::Focuser(e));
         }
         match grab().map_err(FocusError::Focuser) {
+            // a stop cuts the camera connection, so a grab that fails after one is the stop, not a failing camera
+            Err(_) if stopped() => break Err(FocusError::Stopped),
             Err(e) => break Err(e),
             // far from focus a sparse field's few stars spread out and fade: that position is skipped, and the fit uses the rest
             Ok(f) => match measure(&f) {
@@ -333,6 +335,21 @@ mod tests {
         let two = || Ok(if (at2.get() - 1000).abs() > 50 { blank() } else { field(2.0, 7) });
         assert_eq!(sweep(&mut g, two, 700, 1300, 100, || false, |_| {}), Err(FocusError::NoStars(700)));
         assert_eq!(g.at.get(), 1500);
+    }
+
+    #[test]
+    fn a_stop_that_cuts_the_camera_mid_exposure_is_a_stop_not_a_camera_failure() {
+        // review R20: the stop cuts the camera connection, so the grab in flight fails; the sweep reported that failure, and the app showed
+        // `AutoFocus fail` instead of a cancel
+        let mut f = Fake::new(1500);
+        let cut = std::cell::Cell::new(false);
+        let grab = || {
+            cut.set(true);
+            Err("camera")
+        };
+        assert_eq!(sweep(&mut f, grab, 700, 1300, 100, || cut.get(), |_| {}), Err(FocusError::Stopped));
+        assert_eq!(f.at.get(), 1500);
+        assert_eq!(sweep(&mut f, || Err("camera"), 700, 1300, 100, || false, |_| {}), Err(FocusError::Focuser("camera")), "a real failure stays one");
     }
 
     #[test]

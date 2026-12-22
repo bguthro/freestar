@@ -67,6 +67,8 @@ struct Shared {
     dark_name: Option<String>,
     /// The filter the stack began under, for its file name.
     filter: &'static str,
+    /// The exposure the stack in `live` was taken at: frames of another exposure cannot join it.
+    exposure_ms: u64,
 }
 
 /// Bytes free on the partition holding a directory, or `None` when unknown.
@@ -362,6 +364,7 @@ impl StackService {
             failed: false,
             dark_name: None,
             filter: "",
+            exposure_ms: 0,
         };
         StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
@@ -387,7 +390,7 @@ impl StackService {
             "prepare_stack" => {
                 let exposure_ms = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(DEFAULT_EXPOSURE_MS);
                 let continuous = self.capture_mode.as_ref().and_then(|f| f()).is_some_and(|n| n > 0);
-                let dark = darks::pick(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), STOCK_GAIN).is_some();
+                let dark = darks::pick_readable(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), STOCK_GAIN).is_some();
                 Ok((json!({"continuous": continuous, "dark": dark}), vec![]))
             }
             "get_job_state" => Ok((json!({"working": self.shared.lock().unwrap().working}), vec![])),
@@ -469,16 +472,26 @@ impl StackService {
         let mut source = (self.open)(exposure_ms * 1000, STOCK_GAIN).map_err(|_| 207i64)?;
         let gain = STOCK_GAIN; // headers carry stock gain, as stock files do
         let filter = self.filter();
+        // a stop-and-resume at another exposure cannot go on with the old stack (every frame would be refused as a size mismatch, review R21):
+        // what it has is saved, and a new one begins
+        let other_exposure = {
+            let s = self.shared.lock().unwrap();
+            !restart && s.target == target && s.live.stacked() > 0 && s.exposure_ms != exposure_ms
+        };
+        if other_exposure {
+            let _ = self.save();
+        }
         {
             let mut s = self.shared.lock().unwrap();
-            if restart || s.target != target {
+            s.exposure_ms = exposure_ms;
+            if restart || other_exposure || s.target != target {
                 self.drop_preview();
                 s.live.clear();
                 s.first_stamp.clear();
             }
-            if restart || s.live.stacked() == 0 {
+            if restart || other_exposure || s.live.stacked() == 0 {
                 let dark = if params.get("use_dark").and_then(Value::as_bool).unwrap_or(true) {
-                    darks::pick(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), gain).and_then(|e| darks::read(&e.path).map(|m| (e, m)))
+                    darks::pick_readable(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), gain)
                 } else {
                     None
                 };
@@ -493,7 +506,7 @@ impl StackService {
             s.started = Some(Instant::now());
         }
         let sub_dir = self.album.join("MyWorks").join(format!("{target}_sub"));
-        let (shared, solve) = (self.shared.clone(), self.solve.clone());
+        let (shared, solve, album) = (self.shared.clone(), self.solve.clone(), self.album.clone());
         let (metrics, temperature, tracer, free_space) = (self.metrics.clone(), self.temperature.clone(), self.tracer.clone(), self.free_space.clone());
         let mut soc_read: Option<Instant> = None;
         let stop = Arc::new(AtomicBool::new(false));
@@ -504,7 +517,7 @@ impl StackService {
         let dbe = self.dbe.as_ref().is_some_and(|f| f());
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
-            let mut done_frames = 0u32;
+            let (mut done_frames, mut died_with_frames) = (0u32, false);
             while !flag.load(Ordering::SeqCst) {
                 // the app's countdown to the frame; a normal stack announces later ones as the previous frame arrives, below
                 if cont.is_some() || done_frames == 0 {
@@ -525,6 +538,7 @@ impl StackService {
                         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
                         let ev = ev::stack_fail_camera(lapse, u64::from(s.live.stacked()), u64::from(s.live.dropped()), s.live.stacked() > 0);
                         s.events.push(ev);
+                        died_with_frames = s.live.stacked() > 0;
                     }
                     break;
                 };
@@ -665,6 +679,10 @@ impl StackService {
                     }
                 }
             }
+            // nothing else would save this stack: the stop that comes later finds it no longer working (review R02)
+            if died_with_frames {
+                let _ = save_stack(&shared, &album);
+            }
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
         if cont.is_some() {
@@ -726,22 +744,7 @@ impl StackService {
 
     /// Writes the stack so far as `MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`; the name, relative to the album.
     fn save(&self) -> Result<String, i64> {
-        let (snapshot, target, first, filter, pose) = {
-            let s = self.shared.lock().unwrap();
-            (s.live.snapshot(0.0, true), s.target.clone(), s.first_stamp.clone(), s.filter, s.live.reference())
-        };
-        let (image, meta, _) = snapshot.ok_or(206i64)?;
-        let dir = self.album.join("MyWorks").join(&target);
-        std::fs::create_dir_all(&dir).map_err(|_| 208i64)?;
-        let name = format!("Stacked_{}_{target}_{:.1}s_{filter}_{first}.fit", meta.stack_count, meta.exposure_s);
-        let fits = to_bytes_with(&image, &Meta { ..meta }, &Sky { pose, object: Some(target.clone()), filter: Some(filter).filter(|f| !f.is_empty()).map(str::to_string) });
-        match write_new(&dir.join(&name), &fits) {
-            Ok(()) => write_pictures(&dir.join(&name), &fits),
-            // The same stack saved twice with no new frame in between: the earlier file stands.
-            Err(StackError::Exists) => {}
-            Err(_) => return Err(208),
-        }
-        Ok(format!("MyWorks/{target}/{name}"))
+        save_stack(&self.shared, &self.album)
     }
 
     fn compose_mosaic(&self, params: &Value) -> Result<(), i64> {
@@ -1145,3 +1148,24 @@ impl StackService {
         json!({"path": darks::DIR, "list_type": "folder", "list": [{"group_name": "", "files": folders}]})
     }
 }
+
+/// Writes the stack so far as `MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit` (the name relative to the album).
+fn save_stack(shared: &Mutex<Shared>, album: &Path) -> Result<String, i64> {
+    let (snapshot, target, first, filter, pose) = {
+        let s = shared.lock().unwrap();
+        (s.live.snapshot(0.0, true), s.target.clone(), s.first_stamp.clone(), s.filter, s.live.reference())
+    };
+    let (image, meta, _) = snapshot.ok_or(206i64)?;
+    let dir = album.join("MyWorks").join(&target);
+    std::fs::create_dir_all(&dir).map_err(|_| 208i64)?;
+    let name = format!("Stacked_{}_{target}_{:.1}s_{filter}_{first}.fit", meta.stack_count, meta.exposure_s);
+    let fits = to_bytes_with(&image, &Meta { ..meta }, &Sky { pose, object: Some(target.clone()), filter: Some(filter).filter(|f| !f.is_empty()).map(str::to_string) });
+    match write_new(&dir.join(&name), &fits) {
+        Ok(()) => write_pictures(&dir.join(&name), &fits),
+        // The same stack saved twice with no new frame in between: the earlier file stands.
+        Err(StackError::Exists) => {}
+        Err(_) => return Err(208),
+    }
+    Ok(format!("MyWorks/{target}/{name}"))
+}
+

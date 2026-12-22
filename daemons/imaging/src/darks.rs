@@ -69,18 +69,27 @@ fn gain_of(path: &Path) -> Option<u32> {
 /// The master dark for `exposure_s` and `gain` nearest `temp_c` (any, when the temperature is unknown: the newest by name). A master whose
 /// header gain is readable and different is never picked, however close its temperature; one whose gain cannot be read stays eligible.
 pub fn pick(album: &Path, exposure_s: f64, temp_c: Option<f64>, gain: u32) -> Option<Entry> {
+    ordered(album, exposure_s, temp_c, gain).into_iter().next()
+}
+
+/// The first master `pick` would take that can also be read, with its pixels: a half-written master is skipped for the next nearest, and
+/// is never the answer to "is there a dark" (review R12).
+pub fn pick_readable(album: &Path, exposure_s: f64, temp_c: Option<f64>, gain: u32) -> Option<(Entry, Mosaic)> {
+    ordered(album, exposure_s, temp_c, gain).into_iter().find_map(|e| read(&e.path).map(|m| (e, m)))
+}
+
+/// The masters for `exposure_s` and `gain`, nearest `temp_c` first (newest name first when the temperature is unknown).
+fn ordered(album: &Path, exposure_s: f64, temp_c: Option<f64>, gain: u32) -> Vec<Entry> {
     let mut same: Vec<Entry> = list(album)
         .into_iter()
         .filter(|e| (e.exposure_s - exposure_s).abs() < 0.0005)
         .filter(|e| gain_of(&e.path).is_none_or(|g| g == gain))
         .collect();
     match temp_c {
-        Some(t) => same.into_iter().min_by(|a, b| (a.temp_c - t).abs().total_cmp(&(b.temp_c - t).abs())),
-        None => {
-            same.sort_by(|a, b| a.path.file_name().cmp(&b.path.file_name()));
-            same.pop()
-        }
+        Some(t) => same.sort_by(|a, b| (a.temp_c - t).abs().total_cmp(&(b.temp_c - t).abs())),
+        None => same.sort_by(|a, b| b.path.file_name().cmp(&a.path.file_name())),
     }
+    same
 }
 
 /// The FITS bytes of a master dark mosaic, stock orientation: `FILTER` `dark`, the count, exposure, gain and sensor temperature.
@@ -203,6 +212,23 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("MasterDark_5_10.0s_7.0C_20261212-000001.fit"), b"not a fits file").unwrap();
         assert_eq!(pick(&a, 10.0, Some(7.0), 80).unwrap().temp_c, 7.0);
+        std::fs::remove_dir_all(&a).unwrap();
+    }
+
+    #[test]
+    fn a_master_that_cannot_be_read_is_skipped_for_the_next_nearest_and_never_counts_as_a_dark() {
+        // review R12: a half-written master (power lost during the write) was picked, "has a dark" was answered, and every stack at that
+        // exposure then ran without one while the front never retook it
+        let a = album("broken");
+        let m = Mosaic { width: 4, height: 2, data: vec![1, 2, 3, 4, 5, 6, 7, 8] };
+        write_master(&a, &m, 5, 10.0, 80, 20.0, "20261212-000002").unwrap();
+        let dir = a.join(DIR).join("10s");
+        std::fs::write(dir.join("MasterDark_5_10.0s_17.0C_20261212-000001.fit"), b"half a master").unwrap();
+        assert_eq!(pick(&a, 10.0, Some(17.0), 80).unwrap().temp_c, 17.0, "the plain pick still names the nearest file");
+        let (e, got) = pick_readable(&a, 10.0, Some(17.0), 80).unwrap();
+        assert_eq!((e.temp_c, got.data), (20.0, m.data.clone()), "the readable master, not the nearer broken one");
+        std::fs::remove_file(&e.path).unwrap();
+        assert!(pick_readable(&a, 10.0, Some(17.0), 80).is_none(), "only a broken master left: no dark");
         std::fs::remove_dir_all(&a).unwrap();
     }
 

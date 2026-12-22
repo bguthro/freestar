@@ -129,9 +129,13 @@ fn card_str(key: &str, v: &str, comment: &str) -> String {
     format!("{head} / {}", &comment[..comment.len().min(room)])
 }
 
-/// Writes `bytes` to a new file; an existing path is `exists` and stays untouched.
+/// Writes `bytes` to a new file; an existing path is `exists` and stays untouched. A write that fails leaves no file behind: a partial
+/// file under the final name would read as "already saved" on the retry (review R11).
 pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), StackError> {
-    use std::io::Write;
+    write_new_with(path, bytes, <std::fs::File as std::io::Write>::write_all)
+}
+
+fn write_new_with(path: &Path, bytes: &[u8], write: impl FnOnce(&mut std::fs::File, &[u8]) -> std::io::Result<()>) -> Result<(), StackError> {
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             StackError::Exists
@@ -139,7 +143,11 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), StackError> {
             StackError::WriteFailed
         }
     })?;
-    f.write_all(bytes).map_err(|_| StackError::WriteFailed)
+    write(&mut f, bytes).map_err(|_| {
+        drop(f);
+        let _ = std::fs::remove_file(path);
+        StackError::WriteFailed
+    })
 }
 
 #[cfg(test)]
@@ -288,5 +296,22 @@ mod tests {
         assert_eq!(write_new(&p, b"second"), Err(StackError::Exists));
         assert_eq!(std::fs::read(&p).unwrap(), b"first");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_no_file_so_the_retry_is_a_whole_one() {
+        // review R11: the half-written file stayed under its final name, and the retry read it as already saved
+        let dir = std::env::temp_dir().join(format!("fs-wn-{}-{}", std::process::id(), line!()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.fit");
+        let half = |f: &mut std::fs::File, b: &[u8]| -> std::io::Result<()> {
+            std::io::Write::write_all(f, &b[..b.len() / 2])?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        };
+        assert_eq!(write_new_with(&p, b"0123456789", half), Err(StackError::WriteFailed));
+        assert!(!p.exists(), "a partial file was left under the final name");
+        write_new(&p, b"0123456789").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"0123456789");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

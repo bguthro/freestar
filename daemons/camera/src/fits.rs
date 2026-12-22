@@ -81,13 +81,33 @@ fn card_float(key: &str, v: f64, comment: &str) -> String {
     format!("{key:<8}= {text:>20} / {comment}")
 }
 
+/// Twin of `card_str` in `imaging/src/fits.rs`: a card is 80 printable ASCII characters, so other characters become `_`, an apostrophe is
+/// doubled, and the value, then the comment, is cut to fit (a longer or accented target name used to push `END` off its boundary).
 fn card_str(key: &str, v: &str, comment: &str) -> String {
-    format!("{key:<8}= {:<20} / {comment}", format!("'{v:<8}'"))
+    let mut quoted = String::new();
+    for c in v.chars() {
+        let c = if (' '..='~').contains(&c) { c } else { '_' };
+        let piece = if c == '\'' { "''".to_string() } else { c.to_string() };
+        if quoted.len() + piece.len() > 68 {
+            break;
+        }
+        quoted.push_str(&piece);
+    }
+    let head = format!("{key:<8}= {:<20}", format!("'{quoted:<8}'"));
+    let room = 80usize.saturating_sub(head.len() + 3);
+    if room == 0 {
+        return head;
+    }
+    format!("{head} / {}", &comment[..comment.len().min(room)])
 }
 
-/// Writes `bytes` to a new file; an existing path is `exists` and stays untouched.
+/// Writes `bytes` to a new file; an existing path is `exists` and stays untouched. A write that fails leaves no file behind: a partial
+/// file under the final name would read as "already saved" on the retry (review R11).
 pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CaptureError> {
-    use std::io::Write;
+    write_new_with(path, bytes, <std::fs::File as std::io::Write>::write_all)
+}
+
+fn write_new_with(path: &Path, bytes: &[u8], write: impl FnOnce(&mut std::fs::File, &[u8]) -> std::io::Result<()>) -> Result<(), CaptureError> {
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(path).map_err(|e| {
         if e.kind() == std::io::ErrorKind::AlreadyExists {
             CaptureError::Exists
@@ -95,7 +115,11 @@ pub fn write_new(path: &Path, bytes: &[u8]) -> Result<(), CaptureError> {
             CaptureError::WriteFailed
         }
     })?;
-    f.write_all(bytes).map_err(|_| CaptureError::WriteFailed)
+    write(&mut f, bytes).map_err(|_| {
+        drop(f);
+        let _ = std::fs::remove_file(path);
+        CaptureError::WriteFailed
+    })
 }
 
 #[cfg(test)]
@@ -156,6 +180,24 @@ mod tests {
     }
 
     #[test]
+    fn any_target_name_leaves_every_card_80_printable_characters_and_the_end_card_in_place() {
+        // review R03: the card was not cut, ASCII-only or quote-doubled, so a long or accented name moved END off its 80-byte boundary
+        // and the whole sub-frame could not be read back
+        for name in ["Barnard's Galaxy", "\u{160}korpion", "Heart (IC 1805)", &"N".repeat(64), &"\u{e9}".repeat(30)] {
+            let m = Meta { object: Some(name.to_string()), ..meta() };
+            let bytes = to_bytes(&sensor_frame(|_, _| 1), &m).unwrap();
+            let end = bytes.chunks(80).take(36).position(|c| c.starts_with(b"END")).unwrap_or_else(|| panic!("no END card for {name:?}"));
+            assert!(bytes[..80 * (end + 1)].iter().all(|b| (0x20..=0x7e).contains(b)), "a non-ASCII byte in the header for {name:?}");
+            assert_eq!(bytes.len() % 2880, 0);
+            let h = header(&bytes);
+            assert!(h.iter().all(|c| c.len() <= 80));
+            assert!(card(&h, "OBJECT").is_some(), "{name:?}");
+        }
+        let h = header(&to_bytes(&sensor_frame(|_, _| 1), &Meta { object: Some("Barnard's Galaxy".into()), ..meta() }).unwrap());
+        assert_eq!(card(&h, "OBJECT"), Some("'Barnard''s Galaxy'"));
+    }
+
+    #[test]
     fn length_is_whole_blocks_and_data_is_signed_big_endian_offset() {
         let bytes = to_bytes(&sensor_frame(|_, _| 480), &meta()).unwrap();
         assert_eq!(bytes.len() % 2880, 0);
@@ -205,5 +247,22 @@ mod tests {
         assert_eq!(write_new(&p, b"second"), Err(CaptureError::Exists));
         assert_eq!(std::fs::read(&p).unwrap(), b"first");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_write_that_fails_leaves_no_file_so_the_retry_is_a_whole_one() {
+        // review R11: the half-written file stayed under its final name, and the retry read it as already saved
+        let dir = std::env::temp_dir().join(format!("fs-wn-{}-{}", std::process::id(), line!()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("a.fit");
+        let half = |f: &mut std::fs::File, b: &[u8]| -> std::io::Result<()> {
+            std::io::Write::write_all(f, &b[..b.len() / 2])?;
+            Err(std::io::ErrorKind::StorageFull.into())
+        };
+        assert_eq!(write_new_with(&p, b"0123456789", half), Err(CaptureError::WriteFailed));
+        assert!(!p.exists(), "a partial file was left under the final name");
+        write_new(&p, b"0123456789").unwrap();
+        assert_eq!(std::fs::read(&p).unwrap(), b"0123456789");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

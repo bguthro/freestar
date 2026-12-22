@@ -233,4 +233,10 @@ Filled in as findings are verified and fixed (see the commits; a finding is "fix
 | R08 | fixed: a starting rate holds `motion` until it counts as running; goto, park, horizon and angle moves re-check the rates under `motion` (`a_goto_and_an_axis_rate_that_start_together_do_not_both_run`, red then green) |
 | R09 | fixed by construction: `scope_sync` holds `motion` across its register writes. No failing test: the mount serializes writes, so the gap between a goto's commands cannot be held |
 | R10 | fixed: an abort clears the movement flag; a watcher that sees a stop since it started sends no `:Q#` and does not clear the flag (`an_abort_clears_the_movement_...`, red then green). The climb-step `:Q#` gate is untested (the mutation survived) |
+| R02 | fixed for a camera that dies: the worker saves what it stacked (`a_camera_that_dies_mid_stack_saves_what_it_stacked_without_being_asked`, red then green). Not done for the end of a continuous capture: what stock saves there is not seen (`continuous-capture-on-stock.md`), so it stays open |
+| R03 | fixed: the camera `card_str` is the imaging one (cut, ASCII, doubled quote) (`any_target_name_leaves_every_card_80_printable_characters_...`, red then green) |
+| R11 | fixed in imaging and camera: a failed write removes its file (`a_write_that_fails_leaves_no_file_...`; the fix and test were written together, then a mutation that drops the removal failed the test in both crates) |
+| R12 | fixed: `darks::pick_readable` skips a master that cannot be read and `prepare_stack` uses it (`a_master_that_cannot_be_read_is_skipped_...`). Not fixed: `write_master` still records 0.0 C when the temperature is unknown |
+| R20 | fixed: a grab that fails after a stop is a stop (`a_stop_that_cuts_the_camera_mid_exposure_...`, red then green) |
+| R21 | fixed: resuming at another exposure saves the old stack and starts a new one (`resuming_a_stopped_stack_at_another_exposure_...`, red then green) |
 

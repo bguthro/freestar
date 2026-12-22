@@ -254,6 +254,58 @@ fn a_camera_that_dies_mid_stack_fails_the_stack_and_keeps_what_it_has() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn a_camera_that_dies_mid_stack_saves_what_it_stacked_without_being_asked() {
+    // review R02: nothing saved a stack that ended by itself, and the stop that came later found it not working and did nothing; the
+    // next start with restart cleared it, so a night's frames were lost
+    let dir = album("die-save");
+    let open: Opener = Box::new(|_, _| {
+        let mut left = 2;
+        let source: Source = Box::new(move || {
+            if left == 0 {
+                return Err(freestar_camera::error::CaptureError::NoNode);
+            }
+            left -= 1;
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
+        });
+        Ok(source)
+    });
+    let svc = StackService::new(dir.clone(), open, solved());
+    svc.call("iscope_start_stack", &json!({"target_name": "DieSave", "exposure_ms": 10}), 1);
+    wait_event(&svc, "Stack", "fail");
+    let folder = dir.join("MyWorks").join("DieSave");
+    let t = Instant::now();
+    let saved = || std::fs::read_dir(&folder).map(|d| d.flatten().any(|f| f.file_name().to_string_lossy().starts_with("Stacked_"))).unwrap_or(false);
+    while !saved() {
+        assert!(t.elapsed() < Duration::from_secs(60), "the stack the dead camera left was never saved");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn resuming_a_stopped_stack_at_another_exposure_starts_a_new_one_after_saving_the_old() {
+    // review R21: the old stack was kept, every frame of the new exposure was refused as a size mismatch without being counted, and the
+    // stack ran on with its frame count frozen
+    let dir = album("resume-exp");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    svc.call("iscope_start_stack", &json!({"target_name": "Resume", "exposure_ms": 10}), 1);
+    wait_for(&svc, 2);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let before = svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_u64().unwrap();
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "Resume", "exposure_ms": 20, "restart": false}), 4)["code"], 0);
+    let t = Instant::now();
+    while svc.call("get_stack_state", &json!({}), 5)["result"]["stacked_frame"].as_u64() == Some(before) {
+        assert!(t.elapsed() < Duration::from_secs(20), "the frame count stayed at {before}: the frames of the new exposure are refused");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    svc.shutdown();
+    let saved: Vec<String> = names(&dir.join("MyWorks").join("Resume")).into_iter().filter(|n| n.starts_with("Stacked_")).collect();
+    assert!(!saved.is_empty(), "the old stack was not saved");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 fn line(text: &str, prefix: &str) -> f64 {
     text.lines().find(|l| l.starts_with(prefix)).unwrap_or_else(|| panic!("no {prefix} in {text}")).rsplit(' ').next().unwrap().parse().unwrap()
 }
