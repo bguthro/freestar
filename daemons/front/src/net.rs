@@ -83,7 +83,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("events", &format!("no thread for camera events: {e}"));
         }
     }
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new) };
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel };
     for conn in listener.incoming() {
         let client = match conn {
             Ok(c) => c,
@@ -166,6 +166,7 @@ struct Ctx {
     camera_timeout: Duration,
     /// The debug session recording, when its flag existed at start.
     recorder: Option<Arc<crate::recorder::Recorder>>,
+    dither_speed_per_pixel: f64,
 }
 
 /// What a client's threads share: the session and the client's writer, under one lock so sealed lines are written in
@@ -185,6 +186,7 @@ struct Shared {
     camera_timeout: Duration,
     hub: Arc<Hub>,
     recorder: Option<Arc<crate::recorder::Recorder>>,
+    dither_speed_per_pixel: f64,
     client_no: u64,
 }
 
@@ -324,7 +326,7 @@ impl Shared {
             // a continuous capture has a sequence of its own (wheel, dark or focus) before the frames
             let initialized = match (job.0, job.1.as_slice(), self.upstream.peer_addr()) {
                 (false, [(stack, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_stack") => {
-                    crate::initialize::begin(request, stack, &job.2, stock, &self.hub)
+                    crate::initialize::begin(request, stack, &job.2, stock, &self.hub, Some(crate::dither::Dither { mount: GUIDER, speed_per_pixel: self.dither_speed_per_pixel }))
                 }
                 (false, [(view, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_view") => {
                     self.dispatch.handover().and_then(|c| match crate::mosaic::plan_request(request) {
@@ -446,6 +448,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         camera_timeout: ctx.camera_timeout,
         hub: ctx.hub.clone(),
         recorder: ctx.recorder.clone(),
+        dither_speed_per_pixel: ctx.dither_speed_per_pixel,
         client_no: CLIENTS.fetch_add(1, Ordering::Relaxed) as u64,
     });
 

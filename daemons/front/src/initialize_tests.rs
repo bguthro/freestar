@@ -153,7 +153,7 @@ fn seen(lines: &Lines) -> Vec<String> {
 fn run(w: &World, name: &str) -> (Arc<Hub>, Arc<Lines>, Vec<String>) {
     let (sock, addr) = w.start(name);
     let (hub, lines) = hub();
-    let reply = begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    let reply = begin(&request(), &sock, &[], addr, &hub, None).expect("handled");
     let first: Value = serde_json::from_str(&reply[0]).unwrap();
     assert_eq!((first["code"].clone(), first["id"].clone(), first["method"].clone()), (json!(0), json!(7), json!("iscope_start_stack")));
     settle(&hub);
@@ -165,7 +165,7 @@ fn a_daemon_that_cannot_say_is_left_to_the_ordinary_path() {
     let w = World { continuous: false, ..World::new() };
     let (sock, addr) = w.start("single");
     let (hub, _lines) = hub();
-    assert!(begin(&request(), &sock, &[], addr, &hub).is_none());
+    assert!(begin(&request(), &sock, &[], addr, &hub, None).is_none());
     assert_eq!(w.log(), vec!["prepare_stack"]);
 }
 
@@ -206,13 +206,13 @@ fn a_stop_during_the_dark_stops_the_job_reopens_the_wheel_and_starts_nothing() {
     let w = World { job_hangs: true, ..World::new() };
     let (sock, addr) = w.start("cancel");
     let (hub, _lines) = hub();
-    begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    begin(&request(), &sock, &[], addr, &hub, None).expect("handled");
     let t = Instant::now();
     while !w.log().iter().any(|l| l.starts_with("start_create_dark")) {
         assert!(t.elapsed() < Duration::from_secs(10));
         std::thread::sleep(Duration::from_millis(5));
     }
-    let again = begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    let again = begin(&request(), &sock, &[], addr, &hub, None).expect("handled");
     assert_eq!(serde_json::from_str::<Value>(&again[0]).unwrap()["code"], 259, "one at a time (the spec code for a second stack start)");
     hub.view_stopped();
     settle(&hub);
@@ -247,7 +247,7 @@ fn the_darks_complete_waits_for_the_wheel_to_reopen() {
     let at = Arc::new(At(w.clone(), Mutex::new(Vec::new())));
     let weak: std::sync::Weak<At> = Arc::downgrade(&at);
     hub.add(weak);
-    begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    begin(&request(), &sock, &[], addr, &hub, None).expect("handled");
     settle(&hub);
     assert!(at.1.lock().unwrap().iter().any(|l| l == "wheel 1"), "{:?}", at.1.lock().unwrap());
 }
@@ -298,7 +298,7 @@ fn the_dark_is_announced_before_the_wheel_closes_as_stock_does() {
     let first = Arc::new(First(w.clone(), Mutex::new(None)));
     let weak: std::sync::Weak<First> = Arc::downgrade(&first);
     hub.add(weak);
-    begin(&request(), &sock, &[], addr, &hub).expect("handled");
+    begin(&request(), &sock, &[], addr, &hub, None).expect("handled");
     settle(&hub);
     let (line, log) = first.1.lock().unwrap().clone().expect("an event about the dark");
     let e: Value = serde_json::from_str(&line).unwrap();
@@ -355,7 +355,7 @@ fn resuming_a_stack_runs_no_opening_steps() {
     let (sock, addr) = w.start("resume");
     let (hub, _lines) = hub();
     let resume = json!({"id": 7, "method": "iscope_start_stack", "params": {"restart": false}});
-    assert!(begin(&resume, &sock, &[], addr, &hub).is_none());
+    assert!(begin(&resume, &sock, &[], addr, &hub, None).is_none());
     assert_eq!(w.log(), vec!["prepare_stack"]);
 }
 
@@ -499,7 +499,7 @@ fn started_with(w: &World, name: &str, view: Option<Value>, ask: Value) -> Vec<V
     if let Some(v) = view {
         hub.remember_target(&v);
     }
-    begin(&ask, &sock, &[], addr, &hub).expect("handled");
+    begin(&ask, &sock, &[], addr, &hub, None).expect("handled");
     settle(&hub);
     let started = w.started.lock().unwrap().clone();
     started

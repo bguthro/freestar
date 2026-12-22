@@ -67,6 +67,18 @@ impl Mount {
         self.call("scope_sync", json!({"ra": ra_hours, "dec": dec})).map(|_| ())
     }
 
+    /// A short timed step of the mount, the way the imager dithers: `speed` is the guider's x and y of `scope_fine_move`.
+    pub(crate) fn fine_move(&self, speed: [f64; 2]) -> Result<(), i64> {
+        self.call("scope_fine_move", json!({"speed": speed, "dur_sec": 1})).map(|_| ())
+    }
+
+    /// Where the mount says it points: right ascension in hours and declination in degrees.
+    pub(crate) fn position(&self) -> Option<(f64, f64)> {
+        let v = self.call("scope_get_ra_dec", json!({})).ok()?;
+        let v = if let Value::String(s) = &v { serde_json::from_str(s).ok()? } else { v };
+        Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?))
+    }
+
     /// Parks the arm and waits for it to stop; a park the guider refuses is left to the app to see.
     pub(crate) fn park(&self) {
         if self.call("scope_park", json!({})).is_ok() {

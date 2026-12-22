@@ -105,3 +105,12 @@ fn the_recording_flag_and_directory_default_and_can_be_set() {
     assert_eq!((c.record_flag, c.record_dir), (PathBuf::from("/x/f"), PathBuf::from("/x/d")));
     assert_eq!(with(r#"{"record_flag":"f","record_dir":"d"}"#), d);
 }
+
+#[test]
+fn the_dither_calibration_is_a_number_of_zero_or_more_and_defaults_to_none() {
+    assert_eq!(with("{}").dither_speed_per_pixel, 0.0);
+    assert_eq!(with(r#"{"dither_speed_per_pixel":0.25}"#).dither_speed_per_pixel, 0.25);
+    for bad in [r#"{"dither_speed_per_pixel":-1}"#, r#"{"dither_speed_per_pixel":"x"}"#] {
+        assert_eq!(with(bad).dither_speed_per_pixel, 0.0, "{bad}");
+    }
+}

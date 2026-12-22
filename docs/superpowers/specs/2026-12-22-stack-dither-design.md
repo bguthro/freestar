@@ -1,6 +1,6 @@
 # Stack dither (design, awaiting approval)
 
-Date: 2026-12-22. Status: proposal. Nothing is built.
+Date: 2026-12-22. Status: approved 2026-12-22 (approach 1). Built on the host: `daemons/front/src/dither.rs`; the calibration is `dither_speed_per_pixel` in `front.json` (0 = off) and no `scope_sync` is sent until stock's is known.
 
 ## Why
 

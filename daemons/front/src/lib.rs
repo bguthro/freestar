@@ -4,6 +4,7 @@
 pub mod backend;
 pub mod config;
 mod dispatch;
+mod dither;
 mod events;
 mod goto;
 mod initialize;

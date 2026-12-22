@@ -30,6 +30,8 @@ pub struct Config {
     /// Debug only: while this file exists when the front starts, the decrypted session is recorded (bodies included) under `record_dir`.
     pub record_flag: PathBuf,
     pub record_dir: PathBuf,
+    /// How a dither step in pixels becomes the speed of `scope_fine_move` (see `dither.rs`). 0, the default, never moves the mount.
+    pub dither_speed_per_pixel: f64,
 }
 
 impl Default for Config {
@@ -48,6 +50,7 @@ impl Default for Config {
             handover_flag: PathBuf::from(HANDOVER_FLAG),
             record_flag: PathBuf::from(RECORD_FLAG),
             record_dir: PathBuf::from(RECORD_DIR),
+            dither_speed_per_pixel: 0.0,
         }
     }
 }
@@ -132,6 +135,11 @@ pub fn read(path: &Path) -> Config {
             Some(_) => crate::warn_once(&format!("config-{key}"), &format!("front.json \"{key}\" must be an absolute path; using the default")),
             None => {}
         }
+    }
+    match v.get("dither_speed_per_pixel").map(|d| d.as_f64().filter(|d| d.is_finite() && *d >= 0.0)) {
+        Some(Some(d)) => c.dither_speed_per_pixel = d,
+        Some(None) => crate::warn_once("config-dither", "front.json \"dither_speed_per_pixel\" must be a number, 0 or more; the stack is not dithered"),
+        None => {}
     }
     c
 }

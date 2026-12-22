@@ -250,7 +250,7 @@ fn stack_item(item: &Item, view: &Path, stack: &Path, stock: SocketAddr, hub: &A
     stock_call(stock, "set_setting", json!({"stack_lenhance": item.lp}));
     let request = json!({"id": 0, "method": "iscope_start_stack", "params": {"restart": true, "exposure_ms": item.exposure_ms, "target_name": item.name}});
     let prelude = [(view.to_path_buf(), json!({"id": 0, "method": "iscope_stop_view"}))];
-    let started = initialize::begin(&request, stack, &prelude, stock, hub)
+    let started = initialize::begin(&request, stack, &prelude, stock, hub, None)
         .and_then(|lines| serde_json::from_str::<Value>(lines.first()?).ok())
         .is_some_and(|reply| reply["code"] == 0);
     if !started {

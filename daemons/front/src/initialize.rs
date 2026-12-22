@@ -81,9 +81,19 @@ struct Sequence {
     params: Value,
     /// A plan's stop count when the sequence began: a plan told to stop since then cancels it too.
     plan_cancels: Option<u64>,
+    /// The app's dither during a stack, if the front can do it (`dither.rs`).
+    dither: Option<crate::dither::Dither>,
 }
 
 impl Sequence {
+    /// The stack has started: the dither, if the app has it on, watches it.
+    fn dither(&self) {
+        if let Some(d) = self.dither {
+            let (hub, stops) = (self.hub.clone(), self.stops);
+            d.watch(self.stack.clone(), self.stock, move || hub.stops() != stops);
+        }
+    }
+
     /// A client stopped the view or the stack since the capture was asked for.
     fn canceled(&self) -> bool {
         self.hub.stops() != self.stops || self.plan_cancels.is_some_and(|c| self.hub.plan_cancels.load(Ordering::SeqCst) != c)
@@ -143,6 +153,8 @@ impl Sequence {
         if !continuous && !dark_needed {
             if !self.stack("iscope_start_stack", self.params.clone()) {
                 self.fail("the stack did not start");
+            } else {
+                self.dither();
             }
             return;
         }
@@ -176,6 +188,8 @@ impl Sequence {
         }
         if !self.stack("iscope_start_stack", self.params.clone()) {
             self.fail("the stack did not start after the initialize steps");
+        } else {
+            self.dither();
         }
     }
 }
@@ -183,13 +197,13 @@ impl Sequence {
 /// One star auto-focus, run and waited for, as a plan's `plan_target_af` asks before an item's stack. The same job and events as the opening
 /// steps of a stack; a failed or stopped focus leaves the stack to go on. A plan that is told to stop ends the job.
 pub(crate) fn auto_focus(stack: &Path, stock: SocketAddr, hub: &Arc<Hub>) {
-    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params: Value::Null, plan_cancels: Some(hub.plan_cancels.load(Ordering::SeqCst)) };
+    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params: Value::Null, plan_cancels: Some(hub.plan_cancels.load(Ordering::SeqCst)), dither: None };
     sequence.job("start_auto_focuse", json!({"route": ["View", "Initialise"]}), "stop_auto_focuse");
 }
 
 /// For a stack start: answer at once, as stock does, and run the steps and the stack on a thread of their own.
 /// `None` leaves the request to the ordinary path (the stack daemon cannot say).
-pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)], stock: SocketAddr, hub: &Arc<Hub>) -> Option<Vec<String>> {
+pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)], stock: SocketAddr, hub: &Arc<Hub>, dither: Option<crate::dither::Dither>) -> Option<Vec<String>> {
     let mut params = request.get("params").cloned().unwrap_or(Value::Null);
     if params["target_name"].as_str().is_none_or(str::is_empty) {
         if let (Some(name), Some(p)) = (hub.target_name(), params.as_object_mut()) {
@@ -213,7 +227,7 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     for (socket, q) in prelude {
         let _ = call(socket, q["method"].as_str().unwrap_or(""), &q["params"], CALL_TIMEOUT);
     }
-    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params, plan_cancels: None };
+    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params, plan_cancels: None, dither };
     let work = move || {
         sequence.run(dark_needed, continuous);
         sequence.hub.initializing.store(false, Ordering::SeqCst);
