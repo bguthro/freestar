@@ -199,17 +199,17 @@ fn main() -> ExitCode {
     // a second solver for a goto whose mount does not know where it points: astrometry.net over the whole sky, no tile
     let wide: Option<Solve> = astrometry.clone().and_then(|a| {
         let (mut solver, tiles) = (Solver::new(&tiles).ok()?, opts_tiles.clone());
-        Some(Box::new(move |frame: &_, hint| {
+        Some(Box::new(move |frame: &_, det: &_, hint| {
             let opts = RunOptions { tiles_dir: tiles.clone(), hint, astrometry: Some(a.clone()), blind: true, ..RunOptions::default() };
-            match solver.solve_frame(frame, &opts) {
+            match solver.solve_detected(frame, det, &opts) {
                 SolveReport::Solved(s) => Ok(Pose::from(&s)),
                 SolveReport::Failed(f) => Err(f.reason),
             }
         }) as Solve)
     });
-    let solve: Solve = Box::new(move |frame, hint| {
+    let solve: Solve = Box::new(move |frame, det, hint| {
         let opts = RunOptions { tiles_dir: opts_tiles.clone(), hint, astrometry: astrometry.clone(), ..RunOptions::default() };
-        match solver.solve_frame(frame, &opts) {
+        match solver.solve_detected(frame, det, &opts) {
             SolveReport::Solved(s) => Ok(Pose::from(&s)),
             SolveReport::Failed(f) => Err(f.reason),
         }
@@ -262,7 +262,7 @@ fn main() -> ExitCode {
     // the picture the app is shown, which the view daemon serves on 4800
     .with_preview(PathBuf::from("/run/freestar/stacked.rgb"))
     .with_dbe(|| dbe_enabled("127.0.0.1:4700", Duration::from_secs(2)))
-    .with_quality(|f| freestar_solver::extract::frame_quality(f, 100))
+    .with_quality(|d| d.quality())
     .with_save_flags(|| save_flags("127.0.0.1:4700", Duration::from_secs(2)))
     .with_lp_filter(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)))
     .with_camera_cancel(move || {

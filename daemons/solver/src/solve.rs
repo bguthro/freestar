@@ -12,9 +12,8 @@ use tetra3::{SolveOptions, SolveStatus, Solver as Db};
 
 use crate::annotate::{catalog, near, place, Object, Placed};
 use crate::astrometry::{self, Astrometry};
-use crate::extract::{extract_binned, extract_stars_at_least};
+use crate::extract::Detections;
 use crate::fits::{read_frame, Frame};
-use crate::luma::bin_bayer;
 use crate::tiles::{angular_sep_deg, field_width_deg, load_index, Tile, TileError, TileIndex};
 
 /// The tile directory on the unit.
@@ -188,6 +187,17 @@ impl Solver {
     /// Order: hint (`--hint`, else the header's `RA`/`DEC`), tile, stars, then the tile load and the solve, so a
     /// frame with no hint, no tile or few stars never pays for a load.
     pub fn solve_frame(&mut self, frame: &Frame, opts: &RunOptions) -> SolveReport {
+        self.solve_with(frame, None, opts)
+    }
+
+    /// As [`Solver::solve_frame`], with the frame's stars already found (`det` made for at least `opts.max_stars`): the frame is not binned and
+    /// searched again. The report is the same.
+    pub fn solve_detected(&mut self, frame: &Frame, det: &Detections, opts: &RunOptions) -> SolveReport {
+        debug_assert!(det.max() >= opts.max_stars, "the detections were made for fewer stars than the solve wants");
+        self.solve_with(frame, Some(det), opts)
+    }
+
+    fn solve_with(&mut self, frame: &Frame, det: Option<&Detections>, opts: &RunOptions) -> SolveReport {
         let mut times = Times::default();
         let header_hint = match (frame.header.ra_deg, frame.header.dec_deg) {
             (Some(ra), Some(dec)) => Some((ra, dec)),
@@ -201,13 +211,13 @@ impl Solver {
         let radius = field_radius_deg(width_deg, frame.width, frame.height);
         if opts.blind {
             return match &opts.astrometry {
-                Some(a) => by_astrometry(&a.blind(), frame, opts.max_stars, hint, width_deg),
+                Some(a) => by_astrometry(&a.blind(), frame, det, opts.max_stars, hint, width_deg),
                 None => failed("no_tile", 0, None, times),
             };
         }
         let Some(tile) = self.pick_tile(ra, dec, radius) else {
             return match &opts.astrometry {
-                Some(a) => by_astrometry(a, frame, opts.max_stars, hint, width_deg),
+                Some(a) => by_astrometry(a, frame, det, opts.max_stars, hint, width_deg),
                 None => failed("no_tile", 0, None, times),
             };
         };
@@ -217,8 +227,15 @@ impl Solver {
         }
 
         let t0 = Instant::now();
-        let plane = bin_bayer(frame);
-        let centroids = extract_binned(&plane, opts.max_stars);
+        let owned;
+        let det = match det {
+            Some(d) => d,
+            None => {
+                owned = Detections::new(frame, opts.max_stars);
+                &owned
+            }
+        };
+        let centroids = det.binned(opts.max_stars);
         times.extract = ms(t0);
         let stars = centroids.len();
         if stars < MIN_STARS {
@@ -242,7 +259,7 @@ impl Solver {
             points[[i, 0]] = y;
             points[[i, 1]] = x;
         }
-        let (h, w) = plane.dim();
+        let (h, w) = det.plane().dim();
         // With --annotate, the catalog objects within the tile's radius of the hint, for tetra3 to project.
         let targets = if opts.annotate { near(catalog(), ra, dec, tile.radius_deg) } else { Vec::new() };
         let options = SolveOptions {
@@ -321,13 +338,21 @@ fn ms(t0: Instant) -> f64 {
 }
 
 /// A frame with no tile, solved by stock's astrometry.net on the stars our extractor finds.
-fn by_astrometry(a: &Astrometry, frame: &Frame, max_stars: usize, hint: (f64, f64), width_deg: f64) -> SolveReport {
+fn by_astrometry(a: &Astrometry, frame: &Frame, det: Option<&Detections>, max_stars: usize, hint: (f64, f64), width_deg: f64) -> SolveReport {
     let mut times = Times::default();
     if frame.width < MIN_FRAME_PX || frame.height < MIN_FRAME_PX {
         return failed("bad_fits", 0, None, times);
     }
     let t0 = Instant::now();
-    let stars = extract_stars_at_least(&bin_bayer(frame), max_stars, MIN_STARS);
+    let owned;
+    let det = match det {
+        Some(d) => d,
+        None => {
+            owned = Detections::new(frame, max_stars);
+            &owned
+        }
+    };
+    let stars = det.stars_at_least(max_stars, MIN_STARS);
     times.extract = ms(t0);
     if stars.len() < MIN_STARS {
         return failed("too_few_stars", stars.len(), None, times);
@@ -647,10 +672,8 @@ mod tests {
         assert_eq!(v["file"], "bad.fit");
     }
 
-    #[test]
-    fn missing_tile_file_is_tile_load_failed() {
-        // Enough stars to reach the load: noise plus a grid of 20 Gaussian stars.
-        let dir = tiles_dir("loadfail", 270.0, -24.0);
+    /// Noise plus a grid of 20 Gaussian stars, with a hint inside the tile: enough stars to reach the tile load.
+    fn spots_frame(dir: &std::path::Path) -> std::path::PathBuf {
         let mut seed = 0x5eed_u64;
         let mut data: Vec<i16> = (0..1080 * 1920)
             .map(|_| {
@@ -680,12 +703,36 @@ mod tests {
         let refs: Vec<&str> = cards.iter().map(String::as_str).collect();
         let path = dir.join("spots.fit");
         std::fs::write(&path, fits_bytes(&refs, &data)).unwrap();
+        path
+    }
+
+    #[test]
+    fn missing_tile_file_is_tile_load_failed() {
+        let dir = tiles_dir("loadfail", 270.0, -24.0);
+        let path = spots_frame(&dir);
         let mut solver = Solver::new(&dir).unwrap();
         let report = solver.solve_file(&path, &opts(&dir));
         assert_eq!(report.reason(), Some("tile_load_failed"));
         let SolveReport::Failed(f) = report else { unreachable!() };
         assert!(f.stars >= MIN_STARS, "{}", f.stars);
         assert_eq!(f.t_solve_ms, 0.0);
+    }
+
+    #[test]
+    fn a_solve_with_the_stars_already_found_reports_what_a_solve_that_finds_them_does() {
+        let dir = tiles_dir("detected", 270.0, -24.0);
+        let (spots, blank) = (spots_frame(&dir), frame_file(&dir, "blank.fit", &[card("RA", "270.5"), card("DEC", "-24.0")]));
+        for path in [spots, blank] {
+            let frame = crate::fits::read_frame(&path).unwrap();
+            let o = opts(&dir);
+            let mut solver = Solver::new(&dir).unwrap();
+            let (SolveReport::Failed(a), SolveReport::Failed(b)) =
+                (solver.solve_frame(&frame, &o), solver.solve_detected(&frame, &Detections::new(&frame, o.max_stars), &o))
+            else {
+                panic!("a frame with no tile file solved")
+            };
+            assert_eq!((a.reason, a.stars, a.tile), (b.reason, b.stars, b.tile), "{}", path.display());
+        }
     }
 
     #[test]

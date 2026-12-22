@@ -31,7 +31,7 @@ fn camera() -> Opener {
 }
 
 fn solved() -> Solve {
-    Box::new(|_, _| Ok(Pose { ra_deg: 1.0, dec_deg: 2.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 }))
+    Box::new(|_, _, _| Ok(Pose { ra_deg: 1.0, dec_deg: 2.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 }))
 }
 
 fn wait_for(svc: &StackService, stacked: u64) {
@@ -132,7 +132,7 @@ fn a_catalog_name_with_a_space_is_a_target() {
 #[test]
 fn bad_targets_exposures_and_an_unsolved_frame_are_handled() {
     let dir = album("bad");
-    let unsolved: Solve = Box::new(|_, _| Err("no_match"));
+    let unsolved: Solve = Box::new(|_, _, _| Err("no_match"));
     let svc = StackService::new(dir.clone(), camera(), unsolved);
     for p in [json!({"target_name": "../x"}), json!({"target_name": ""}), json!({"target_name": " a"}), json!({"target_name": "a "}), json!({"target_name": "a/b"}), json!({"exposure_ms": 0}), json!({"exposure_ms": 700000})] {
         assert_eq!(svc.call("iscope_start_stack", &p, 1)["code"], 207, "{p}");
@@ -311,7 +311,7 @@ fn a_slow_solve_does_not_keep_the_state_from_being_read() {
     // review R05: the worker held the state lock through the plate solve, so `get_stack_state` waited out a 20 s fallback solve, the front's
     // 8 s call timed out, and it took that for "not stacking"
     let dir = album("slow-solve");
-    let slow: Solve = Box::new(|_, _| {
+    let slow: Solve = Box::new(|_, _, _| {
         std::thread::sleep(Duration::from_millis(1500));
         Ok(Pose { ra_deg: 1.0, dec_deg: 2.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 })
     });
@@ -354,7 +354,7 @@ fn a_stack_records_frames_and_timings() {
 fn a_dropped_frame_is_counted_with_a_fixed_reason() {
     let dir = album("m-drop");
     let reg = Registry::new();
-    let unsolved: Solve = Box::new(|_, _| Err("no_match"));
+    let unsolved: Solve = Box::new(|_, _, _| Err("no_match"));
     let svc = StackService::new(dir.clone(), camera(), unsolved).with_metrics(reg.clone());
     svc.call("iscope_start_stack", &json!({"target_name": "Drops", "exposure_ms": 10}), 1);
     let t = Instant::now();
@@ -365,7 +365,7 @@ fn a_dropped_frame_is_counted_with_a_fixed_reason() {
     svc.shutdown();
     let text = reg.render();
     assert!(line(&text, "freestar_stack_frames_total{result=\"dropped\",reason=\"no_match\"}") >= 2.0, "{text}");
-    let odd: Solve = Box::new(|_, _| Err("a reason nobody has seen"));
+    let odd: Solve = Box::new(|_, _, _| Err("a reason nobody has seen"));
     let reg2 = Registry::new();
     let svc = StackService::new(album("m-odd"), camera(), odd).with_metrics(reg2.clone());
     svc.call("iscope_start_stack", &json!({"target_name": "Odd", "exposure_ms": 10}), 1);
@@ -544,7 +544,7 @@ fn the_apps_coordinates_of_date_reach_the_solver_as_j2000() {
     // Stock's coordinates are of date; the solver is J2000. In this decade the shift in RA at the Pleiades is 0.3 to 0.7 degrees.
     let seen = std::sync::Arc::new(Mutex::new(Vec::<Option<(f64, f64)>>::new()));
     let log = seen.clone();
-    let solve: Solve = Box::new(move |_, hint| {
+    let solve: Solve = Box::new(move |_, _, hint| {
         log.lock().unwrap().push(hint);
         Ok(Pose { ra_deg: 1.0, dec_deg: 2.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 })
     });
@@ -852,7 +852,7 @@ fn a_stop_does_not_wait_for_the_exposure_in_flight_and_the_late_frame_is_dropped
 fn hint_seen(svc_hint: Option<(f64, f64)>, params: serde_json::Value, name: &str) -> Option<(f64, f64)> {
     let seen = std::sync::Arc::new(Mutex::new(Vec::<Option<(f64, f64)>>::new()));
     let log = seen.clone();
-    let solve: Solve = Box::new(move |_, hint| {
+    let solve: Solve = Box::new(move |_, _, hint| {
         log.lock().unwrap().push(hint);
         Ok(Pose { ra_deg: 1.0, dec_deg: 2.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 })
     });
@@ -930,7 +930,7 @@ fn a_continuous_capture_gives_the_camera_back_before_its_last_event_is_seen() {
 fn a_continuous_capture_of_n_frames_sends_stocks_events_and_stops_after_n() {
     // Stock, indoors, 5 frames (docs/validation/continuous-capture-on-stock.md): per frame working n and frame_complete. Initialise
     // (and the dark and focus before it) is the front's job, which is the only one that can move the wheel.
-    let unsolved: Solve = Box::new(|_, _| Err("no_match"));
+    let unsolved: Solve = Box::new(|_, _, _| Err("no_match"));
     let (seq, all, svc) = run_continuous(unsolved, 3, "cont-fail");
     // (the Exposure events have their own test)
     let seq: Vec<_> = seq.into_iter().filter(|(e, _, _)| e != "Exposure").collect();
@@ -1110,7 +1110,7 @@ fn auto_focus_events_carry_the_route_the_front_asks_for() {
 fn a_normal_stack_sends_the_events_stocks_record_button_shows() {
     // Recorded on stock 2026-12-15: working (with route) and start; per frame the Exposure events and frame_complete; on stop
     // Exposure fail 514 and cancel, then Stack cancel.
-    let svc = StackService::new(album("normal-events"), camera(), Box::new(|_, _| Err("no_match")));
+    let svc = StackService::new(album("normal-events"), camera(), Box::new(|_, _, _| Err("no_match")));
     let r = svc.call("iscope_start_stack", &json!({"restart": true, "exposure_ms": 10}), 1);
     let mut all: Vec<serde_json::Value> = r["events"].as_array().unwrap().clone();
     assert_eq!((all[0]["state"].clone(), all[0]["route"].clone(), all[0]["frame_errcode"].clone()), (json!("working"), json!(["View"]), json!(-1)), "{all:?}");
@@ -1140,7 +1140,7 @@ fn a_normal_stack_sends_the_events_stocks_record_button_shows() {
 
 #[test]
 fn the_stack_state_says_whether_a_stack_is_running() {
-    let svc = StackService::new(album("stacking-flag"), camera(), Box::new(|_, _| Err("no_match")));
+    let svc = StackService::new(album("stacking-flag"), camera(), Box::new(|_, _, _| Err("no_match")));
     let stacking = |svc: &StackService| svc.call("get_stack_state", &json!({}), 9)["result"]["stacking"].clone();
     assert_eq!(stacking(&svc), json!(false));
     svc.call("iscope_start_stack", &json!({"exposure_ms": 10}), 1);
@@ -1212,7 +1212,7 @@ fn a_saved_frame_is_solved_from_the_hint_and_answered_in_the_coordinates_of_date
     let file = dir.join("solve.raw");
     let hinted = std::sync::Arc::new(Mutex::new(None));
     let seen = hinted.clone();
-    let solve: Solve = Box::new(move |_, hint| {
+    let solve: Solve = Box::new(move |_, _, hint| {
         *seen.lock().unwrap() = hint;
         Ok(Pose { ra_deg: 56.75, dec_deg: 24.12, roll_deg: 0.0, scale_arcsec_per_px: 2.4 })
     });
@@ -1242,11 +1242,11 @@ fn a_wide_solve_uses_the_wide_solver_and_answers_251_without_one() {
     let file = dir.join("solve.raw");
     let ran = std::sync::Arc::new(Mutex::new(Vec::<&'static str>::new()));
     let (a, b) = (ran.clone(), ran.clone());
-    let plain: Solve = Box::new(move |_, _| {
+    let plain: Solve = Box::new(move |_, _, _| {
         a.lock().unwrap().push("plain");
         Err("no_match")
     });
-    let wide: Solve = Box::new(move |_, _| {
+    let wide: Solve = Box::new(move |_, _, _| {
         b.lock().unwrap().push("wide");
         Ok(Pose { ra_deg: 300.0, dec_deg: -10.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 })
     });
@@ -1254,7 +1254,7 @@ fn a_wide_solve_uses_the_wide_solver_and_answers_251_without_one() {
         [SENSOR_WIDTH as u16, SENSOR_HEIGHT as u16].into_iter().chain(std::iter::repeat_n(500u16, (SENSOR_WIDTH * SENSOR_HEIGHT) as usize)).flat_map(u16::to_le_bytes).collect()
     };
     let ask = json!({"ra": 3.8, "dec": 24.2, "exposure_ms": 500, "wide": true});
-    let without = StackService::new(dir.clone(), camera(), Box::new(|_, _| Err("no_match"))).with_solve_file(file.clone());
+    let without = StackService::new(dir.clone(), camera(), Box::new(|_, _, _| Err("no_match"))).with_solve_file(file.clone());
     std::fs::write(&file, raw()).unwrap();
     assert_eq!(without.call("solve_frame", &ask, 1)["code"], 251, "no wide solver");
     let svc = StackService::new(dir.clone(), camera(), plain).with_solve_file(file.clone()).with_wide_solve(wide);
@@ -1271,7 +1271,7 @@ fn an_unsolved_or_missing_frame_answers_251() {
     let dir = album("unsolvedframe");
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("solve.raw");
-    let unsolved: Solve = Box::new(|_, _| Err("no_match"));
+    let unsolved: Solve = Box::new(|_, _, _| Err("no_match"));
     let svc = StackService::new(dir.clone(), camera(), unsolved).with_solve_file(file.clone());
     let ask = json!({"ra": 3.8, "dec": 24.2, "exposure_ms": 500});
     assert_eq!(svc.call("solve_frame", &ask, 1)["code"], 251, "no frame");
@@ -1286,7 +1286,7 @@ fn an_unsolved_or_missing_frame_answers_251() {
 #[test]
 fn with_the_light_pollution_filter_on_the_frames_and_the_stack_are_named_lp() {
     let dir = album("lpnames");
-    let solve: Solve = Box::new(|_, _| Ok(Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 }));
+    let solve: Solve = Box::new(|_, _, _| Ok(Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 }));
     let svc = StackService::new(dir.clone(), camera(), solve).with_lp_filter(|| true);
     assert_eq!(svc.call("start_single_expose", &json!({"exposure_ms": 1}), 1)["code"], 0);
     wait_event(&svc, "Exposure", "complete");
@@ -1307,7 +1307,7 @@ fn with_the_light_pollution_filter_on_the_frames_and_the_stack_are_named_lp() {
 fn a_stop_does_not_wait_for_the_exposure_in_flight() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let dir = album("stopfast");
-    let solve: Solve = Box::new(|_, _| Ok(Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 }));
+    let solve: Solve = Box::new(|_, _, _| Ok(Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 2.4 }));
     let canceled = std::sync::Arc::new(AtomicBool::new(false));
     // a camera whose exposure takes until the connection to it is cut
     let seen = canceled.clone();
@@ -1341,7 +1341,7 @@ fn run_with_poor_frames(name: &str, flags: Option<SaveFlags>) -> (usize, u64, u6
     let n = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let good = Quality { stars: 40, width: 2.0, elongation: 1.1 };
     let dir = album(name);
-    let mut svc = StackService::new(dir.clone(), camera(), solved()).with_quality(move |_| {
+    let mut svc = StackService::new(dir.clone(), camera(), solved()).with_quality(move |_: &_| {
         if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 5 { good } else { Quality { stars: 5, ..good } }
     });
     if flags.is_some() {
@@ -1396,7 +1396,7 @@ fn find_disc_reads_the_saved_frame_and_says_where_the_bright_disc_is() {
     let dir = album("finddisc");
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("solve.raw");
-    let svc = StackService::new(dir.clone(), camera(), Box::new(|_, _| Err("no_match"))).with_solve_file(file.clone());
+    let svc = StackService::new(dir.clone(), camera(), Box::new(|_, _, _| Err("no_match"))).with_solve_file(file.clone());
     let (w, h) = (300usize, 500usize);
     let write = |disc: Option<(f64, f64)>| {
         let px = (0..w * h).map(|i| match disc {

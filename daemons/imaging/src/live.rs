@@ -8,7 +8,7 @@ use crate::fits::Meta;
 use crate::gate::Gate;
 use crate::register::{self, Pose};
 use crate::stack::{balance_background, Counts, Stacker};
-use freestar_solver::extract::Quality;
+use freestar_solver::extract::{Detections, Quality};
 use freestar_solver::fits::Frame;
 
 /// What became of a frame offered to the stack.
@@ -88,6 +88,12 @@ impl LiveStack {
     /// from the first, or a dark of another size, is an error and changes nothing else; a frame that is not GRBG or does not
     /// solve is dropped (and counted).
     pub fn add(&mut self, frame: Frame, solve: impl FnOnce(&Frame) -> Result<Pose, &'static str>) -> Result<Outcome, StackError> {
+        let det = Detections::new(&frame, STARS);
+        self.add_detected(frame, &det, solve)
+    }
+
+    /// As `add`, with the frame's stars already found (`det` for at least `STARS`): the registration uses them and the frame is not searched again.
+    pub fn add_detected(&mut self, frame: Frame, det: &Detections, solve: impl FnOnce(&Frame) -> Result<Pose, &'static str>) -> Result<Outcome, StackError> {
         let shape = (frame.width, frame.height, frame.header.gain, frame.header.exptime_s);
         match self.shape {
             None => self.shape = Some(shape),
@@ -111,7 +117,7 @@ impl LiveStack {
             }
         };
         let (w, h) = (frame.width, frame.height);
-        let stars = frame_stars(&frame);
+        let stars: Vec<(f64, f64)> = det.stars(STARS).iter().map(|s| (s.x, s.y)).collect();
         let mut mosaic = Mosaic { width: w, height: h, data: frame.pixels };
         if let Some(d) = &self.dark {
             calibrate::subtract(&mut mosaic, d)?;
@@ -168,20 +174,8 @@ impl LiveStack {
     }
 }
 
-/// The frame's stars as `(x, y)` in its pixels, brightest first (what `register::refine` matches).
-fn frame_stars(frame: &Frame) -> Vec<(f64, f64)> {
-    // the extractor panics on a frame this small (a test's, never a camera's)
-    if frame.width < 2 * MIN_BINNED || frame.height < 2 * MIN_BINNED {
-        return Vec::new();
-    }
-    let plane = freestar_solver::luma::bin_bayer(frame);
-    freestar_solver::extract::extract_stars(&plane, STARS).iter().map(|s| (s.x, s.y)).collect()
-}
-
-/// Stars used to refine a frame's place: the brightest few are the cleanest and plenty to find a shift.
-const STARS: usize = 60;
-/// Smallest binned side the star extractor accepts.
-const MIN_BINNED: usize = 64;
+/// How many of a frame's brightest stars the registration matches, and how many the stack's one extraction looks for at least.
+pub const STARS: usize = 60;
 
 struct StackerCopy(Stacker);
 
@@ -239,6 +233,52 @@ mod tests {
         assert!((img.planes[1][5] - 100.0).abs() < 1.0);
         assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
         assert_eq!((s.stacked(), s.snapshot(0.0, false).unwrap().1.stack_count), (4, 4));
+    }
+
+    /// A frame big enough for the star extractor, with a scatter of stars shifted by `shift` pixels.
+    fn starry(shift: usize) -> Frame {
+        let (w, h) = (640usize, 480usize);
+        let mut f = Frame { width: w, height: h, pixels: vec![100; w * h], header: Header { bayer: Some("GRBG".into()), gain: Some(80), exptime_s: Some(10.0), ..Header::default() } };
+        let mut seed = 7u32;
+        let mut next = || {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            (seed >> 8) as usize
+        };
+        for p in f.pixels.iter_mut() {
+            *p += (next() % 7) as u16;
+        }
+        for k in 0..40 {
+            let (cx, cy) = (30 + next() % 560 + shift, 30 + next() % 420);
+            for dy in 0..6usize {
+                for dx in 0..6usize {
+                    f.pixels[(cy + dy) * w + cx + dx] += 2000 + 40 * k as u16;
+                }
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn a_stack_gives_the_same_picture_when_the_stars_are_found_once_outside_it() {
+        // review R24: the stack's registration took its own extraction; now the one made for the frame is handed in
+        let run = |detected: bool| {
+            let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+            for shift in [0, 3, 0] {
+                let f = starry(shift);
+                let outcome = if detected {
+                    let det = Detections::new(&f, 100);
+                    s.add_detected(f, &det, |_| Ok(pose()))
+                } else {
+                    s.add(f, |_| Ok(pose()))
+                };
+                assert_eq!(outcome, Ok(Outcome::Stacked));
+            }
+            (s.reference_stars.clone(), s.snapshot(0.0, false).unwrap().0.planes)
+        };
+        let (own, found_once) = (run(false), run(true));
+        assert!(own.0.len() > 8, "the fixture must have stars to register with: {}", own.0.len());
+        assert_eq!(own.0, found_once.0, "the reference stars");
+        assert!(own.1 == found_once.1, "the stacked picture");
     }
 
     #[test]

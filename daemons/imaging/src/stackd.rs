@@ -16,7 +16,11 @@ use crate::register::Pose;
 use freestar_camera::error::CaptureError;
 use freestar_camera::fits::{to_bytes as sub_bytes, Meta as SubMeta};
 use freestar_camera::frame::{rotate_cw, RawFrame};
-use freestar_solver::extract::Quality;
+use freestar_solver::extract::{Detections, Quality};
+
+/// How many stars the one extraction of a stacked frame looks for: the quality gate takes all of them, the solver and the registration the brightest
+/// `live::STARS`. (The stars are cut by brightness after they are all found, so the first 60 of 100 are the 60 of a search for 60.)
+const STACK_STARS: usize = 100;
 use freestar_solver::fits::{Frame, Header};
 use freestar_events::stack as ev;
 use freestar_events::stack::{auto_focus, AutoFocus};
@@ -31,7 +35,8 @@ pub type Source = Box<dyn FnMut() -> Result<RawFrame, CaptureError> + Send>;
 /// Opens the camera stream at (exposure in microseconds, stock gain).
 pub type Opener = Box<dyn Fn(u64, u32) -> Result<Source, CaptureError> + Send + Sync>;
 /// Gives a frame's pose from its pixels and the pointing hint, or the reason it did not solve.
-pub type Solve = Box<dyn FnMut(&Frame, Option<(f64, f64)>) -> Result<Pose, &'static str> + Send>;
+/// Solves a frame given its stars (found once for everything that wants them) and the hint.
+pub type Solve = Box<dyn FnMut(&Frame, &Detections, Option<(f64, f64)>) -> Result<Pose, &'static str> + Send>;
 
 const DEFAULT_EXPOSURE_MS: u64 = 10_000;
 const STOCK_GAIN: u32 = 80;
@@ -89,7 +94,7 @@ const FOCUS_EXPOSURE_MS: u64 = 500;
 /// The frame count of a continuous capture, if the app has asked for one.
 type CaptureMode = Arc<dyn Fn() -> Option<u32> + Send + Sync>;
 /// How good a frame is (see `freestar_solver::extract::frame_quality`); a frame judged poor is left out of the stack.
-type Measure = Arc<dyn Fn(&Frame) -> Quality + Send + Sync>;
+type Measure = Arc<dyn Fn(&Detections) -> Quality + Send + Sync>;
 
 /// The app's two stack flags: `all` is stock's `save_discrete_frame` (every frame is saved, failed ones too), `ok` is
 /// `save_discrete_ok_frame` (the frames that stacked are saved).
@@ -232,7 +237,7 @@ impl StackService {
         let hint = Some(crate::epoch::to_j2000(ra * 15.0, dec, now));
         let frame = solver_frame(&raw, exposure_s, STOCK_GAIN, hint);
         let solver = if params.get("wide").and_then(Value::as_bool) == Some(true) { self.wide.as_ref().ok_or(251i64)? } else { &self.solve };
-        let pose = (solver.lock().unwrap())(&frame, hint).map_err(|_| 251i64)?;
+        let pose = (solver.lock().unwrap())(&frame, &Detections::new(&frame, STACK_STARS), hint).map_err(|_| 251i64)?;
         let (ra, dec) = crate::epoch::of_date(pose.ra_deg, pose.dec_deg, now);
         Ok(json!({"ra": ra / 15.0, "dec": dec}))
     }
@@ -288,7 +293,7 @@ impl StackService {
         filter_name(self.lp_filter.as_ref().is_some_and(|f| f()))
     }
 
-    pub fn with_quality(mut self, f: impl Fn(&Frame) -> Quality + Send + Sync + 'static) -> StackService {
+    pub fn with_quality(mut self, f: impl Fn(&Detections) -> Quality + Send + Sync + 'static) -> StackService {
         self.measure = Some(Arc::new(f));
         self
     }
@@ -590,7 +595,9 @@ impl StackService {
                 let frame = solver_frame(&raw, exposure_s, gain, hint);
                 let mut solve_time = Duration::ZERO;
                 let stack_span = frame_span.as_ref().map(|f| f.child("stack"));
-                let quality = measure.as_ref().map(|m| m(&frame));
+                // the frame is binned and searched once: the quality gate, the solve and the registration all take their stars from this
+                let det = Detections::new(&frame, STACK_STARS);
+                let quality = measure.as_ref().map(|m| m(&det));
                 let processing = Instant::now();
                 let (outcome, add_time) = {
                     let mut solve = solve.lock().unwrap();
@@ -609,7 +616,7 @@ impl StackService {
                         None => {
                             let t = Instant::now();
                             let span = stack_span.as_ref().map(|s| s.child("solve"));
-                            let r = solve(&frame, hint);
+                            let r = solve(&frame, &det, hint);
                             drop(span);
                             solve_time = t.elapsed();
                             Some(r)
@@ -617,7 +624,7 @@ impl StackService {
                     };
                     let outcome = match (screened, solved) {
                         (Some(poor), _) => Ok(poor),
-                        (None, solved) => shared.lock().unwrap().live.add(frame, |_| solved.expect("solved unless screened out")),
+                        (None, solved) => shared.lock().unwrap().live.add_detected(frame, &det, |_| solved.expect("solved unless screened out")),
                     };
                     (outcome, began.elapsed())
                 };

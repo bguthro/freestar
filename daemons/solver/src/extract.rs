@@ -76,6 +76,89 @@ pub fn frame_quality(frame: &crate::fits::Frame, max_stars: usize) -> Quality {
     plane_quality(&crate::luma::bin_bayer(frame), max_stars)
 }
 
+/// What a frame's one extraction gives, for everything that wants its stars (the quality gate, the solver, the registration): the frame is
+/// binned and searched once, for up to `max` stars with the opening step, and each user takes what it needs from them. The extractor sorts by
+/// flux and then cuts to `max_returned`, so the brightest `n` of these are what an extraction for `n` stars gives (`detections_match_...` tests it).
+pub struct Detections {
+    plane: Array2<f32>,
+    found: Vec<Found>,
+    max: usize,
+}
+
+/// The extractor's numbers for one star that the users of [`Detections`] read.
+#[derive(Clone, Copy)]
+struct Found {
+    x: f64,
+    y: f64,
+    sum: f64,
+    m2_xx: f64,
+    m2_yy: f64,
+    axis_ratio: f64,
+}
+
+/// Smallest binned side the star extractor accepts.
+const MIN_BINNED: usize = 64;
+
+impl Detections {
+    /// Bins `frame` and extracts up to `max` stars. A frame with a binned side under 64 pixels has none (the extractor panics on one; only a test's frame is that small).
+    pub fn new(frame: &crate::fits::Frame, max: usize) -> Detections {
+        Detections::from_plane(crate::luma::bin_bayer(frame), max)
+    }
+
+    /// As [`Detections::new`], from a binned plane.
+    pub fn from_plane(plane: Array2<f32>, max: usize) -> Detections {
+        let (h, w) = plane.dim();
+        let found = if h < MIN_BINNED || w < MIN_BINNED {
+            Vec::new()
+        } else {
+            centroids(&plane, max, true).iter().map(|c| Found { x: c.x, y: c.y, sum: c.sum, m2_xx: c.m2_xx, m2_yy: c.m2_yy, axis_ratio: c.axis_ratio }).collect()
+        };
+        Detections { plane, found, max }
+    }
+
+    /// How many stars it was asked to find at most.
+    pub fn max(&self) -> usize {
+        self.max
+    }
+
+    /// The binned luminance plane.
+    pub fn plane(&self) -> &Array2<f32> {
+        &self.plane
+    }
+
+    /// The quality of the frame over every star found (what `frame_quality(frame, max)` gives).
+    pub fn quality(&self) -> Quality {
+        let mut width: Vec<f64> = self.found.iter().map(|c| (c.m2_xx + c.m2_yy).sqrt()).collect();
+        let mut elongation: Vec<f64> = self.found.iter().map(|c| c.axis_ratio).collect();
+        Quality { stars: self.found.len(), width: median(&mut width), elongation: median(&mut elongation) }
+    }
+
+    /// The brightest `n` as `(y, x)` on the binned plane (what `extract_binned(plane, n)` gives). `n` over `max` gives all there are.
+    pub fn binned(&self, n: usize) -> Vec<(f64, f64)> {
+        self.found.iter().take(n).map(|c| (c.y, c.x)).collect()
+    }
+
+    /// The brightest `n` in original pixels (what `extract_stars(plane, n)` gives).
+    pub fn stars(&self, n: usize) -> Vec<Star> {
+        self.found.iter().take(n).map(|c| Star { x: to_original(c.x), y: to_original(c.y), flux: c.sum }).collect()
+    }
+
+    /// As `extract_stars_at_least(plane, n, min)`: when the first `n` are fewer than `min`, the frame is searched again without the opening step
+    /// (the one pass more is made only then).
+    pub fn stars_at_least(&self, n: usize, min: usize) -> Vec<Star> {
+        let first = self.stars(n);
+        if first.len() >= min {
+            return first;
+        }
+        let (h, w) = self.plane.dim();
+        if h < MIN_BINNED || w < MIN_BINNED {
+            return first;
+        }
+        let second = stars(&self.plane, n, false);
+        if second.len() > first.len() { second } else { first }
+    }
+}
+
 /// An edge-convention binned coordinate to an original pixel coordinate (centers at integers): binned center
 /// `x_bin = x_edge - 0.5`, then `x_orig = 2 * x_bin + 0.5`, since binned pixel `i` covers original pixels `2i` and
 /// `2i + 1`.
@@ -170,6 +253,58 @@ mod tests {
             }
         }
         plane
+    }
+
+    /// A plane of noise with `count` stars of varied brightness and size at random places, from `seed`.
+    fn random_field(seed: u64, count: usize) -> Array2<f32> {
+        let mut rng = Rng(seed);
+        let mut plane = Array2::<f32>::zeros((540, 960));
+        for v in plane.iter_mut() {
+            *v = (100.0 + 5.0 * rng.normal()) as f32;
+        }
+        for _ in 0..count {
+            let (sx, sy) = (10.0 + 940.0 * rng.uniform(), 10.0 + 520.0 * rng.uniform());
+            let (peak, sigma) = (30.0 + 3000.0 * rng.uniform().powi(2), 0.8 + 1.8 * rng.uniform());
+            for y in (sy as usize - 6)..(sy as usize + 7) {
+                for x in (sx as usize - 6)..(sx as usize + 7) {
+                    let r2 = (x as f64 - sx).powi(2) + (y as f64 - sy).powi(2);
+                    plane[[y, x]] += (peak * (-r2 / (2.0 * sigma * sigma)).exp()) as f32;
+                }
+            }
+        }
+        plane
+    }
+
+    #[test]
+    fn detections_match_what_each_separate_extraction_gives_for_sparse_and_crowded_fields() {
+        // one extraction for 100 stars stands in for the quality gate's (100), the solver's and the registration's (60), and a count of 40
+        for (seed, count) in [(1u64, 0usize), (2, 3), (3, 12), (4, 40), (5, 70), (6, 150), (7, 400), (8, 90)] {
+            let plane = random_field(seed, count);
+            let det = Detections::from_plane(plane.clone(), 100);
+            assert_eq!(det.quality(), plane_quality(&plane, 100), "quality, seed {seed}");
+            for n in [1, 8, 40, 60, 100] {
+                assert_eq!(det.binned(n), extract_binned(&plane, n), "binned {n}, seed {seed}");
+                assert_eq!(det.stars(n), extract_stars(&plane, n), "stars {n}, seed {seed}");
+            }
+            for (n, min) in [(60, 8), (60, 100), (100, 30)] {
+                assert_eq!(det.stars_at_least(n, min), extract_stars_at_least(&plane, n, min), "at least {n}/{min}, seed {seed}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_hazy_frame_that_needs_the_second_pass_gives_the_same_stars() {
+        let plane = small_faint_stars();
+        let det = Detections::from_plane(plane.clone(), 100);
+        assert_eq!(det.stars_at_least(60, 8), extract_stars_at_least(&plane, 60, 8));
+        assert!(det.stars_at_least(60, 8).len() > det.stars(60).len(), "the fixture must need the second pass");
+    }
+
+    #[test]
+    fn a_frame_too_small_for_the_extractor_has_no_stars_instead_of_a_panic() {
+        let det = Detections::from_plane(Array2::<f32>::zeros((30, 40)), 100);
+        assert_eq!((det.stars(60).len(), det.binned(60).len(), det.quality().stars), (0, 0, 0));
+        assert!(det.stars_at_least(60, 8).is_empty());
     }
 
     #[test]

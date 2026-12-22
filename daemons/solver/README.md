@@ -20,6 +20,7 @@ Status: `freestar-solve` runs on the unit (`docs/validation/solver-on-unit.md`);
   `RA`/`DEC` to choose the tile.
 - `--annotate`: name the OpenNGC objects in the field (below).
 - `--max-stars N`: the most extracted stars passed to the solver (default 60).
+  As a library, `extract::Detections` holds one extraction of a frame (quality, the brightest `n` stars) for several users, and `Solver::solve_detected` solves with it; `solve_frame` makes its own.
 - `-h`, `--help`: print the usage line. `--` ends the options, so a frame whose name starts with `-` can follow it.
 
 Several frames in one call load each tile once; `t_load_ms` carries the load, `t_solve_ms` the solve alone.

@@ -922,15 +922,14 @@ Tags: host. Status: partly done. Was row 142 of the old table.
 
 **Picked up in.** measuring the refinement on a no-tile field's frames, which the next night can save
 
-## D78 · Rust review findings not yet fixed (R24 star extraction and minors)
+## D78 · Rust review leftovers (minors, tests, unit timing)
 
 Tags: host. Status: open.
 
-**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed except: R24 (each frame is binned and star-extracted three times: quality gate, solve, `frame_stars`; the snapshot clone is done). MEASURED on the host 2026-12-22 (synthetic 1080x1920 frame, 120 stars): binning 4 to 5 ms and extraction 2 to 5 ms per pass, so about 15 to 20 ms a frame for three passes; the armv7 unit is not timed. The three passes use different settings (the focus measure needs the binned plane for the half-flux diameter, the solver re-extracts without its opening step when it finds too few stars, `frame_stars` takes its own count), so sharing them means changing the solver's API, for a saving that is small against a frame of 0.5 s or more. Left unless a timing on the unit shows it matters. Also open: the end of a continuous capture is not saved (stock behavior unseen), `write_master` records 0.0 C when the temperature is unknown, no interleaving tests for R07 and R09, the climb-step `:Q#` gate has no test.
+**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed (R24 last: one extraction per stacked frame, see the report). Open: the end of a continuous capture is not saved (stock behavior unseen), `write_master` records 0.0 C when the temperature is unknown, no interleaving tests for R07 and R09, the climb-step `:Q#` gate has no test, R23 has no test, a plan whose stack failed ends the item as failed and does not restart the stack, and the time of a stacked frame on the unit after the R24 change is not measured (host: three extraction passes 17 to 24 ms, now 5 to 7 ms).
 
 **Deferred.** 2026-12-22
 
-**Why.** each needs a fake-daemon test of its own; the fixed ones were the ones that lose frames or leave the mount moving.
+**Why.** each needs a fake-daemon or on-unit test of its own; the fixed findings were the ones that lose frames or leave the mount moving.
 
-**Picked up in.** the next host session; R24 is speed only and unmeasured. A plan whose stack failed ends the item as failed; restarting the stack once is not built.
-
+**Picked up in.** the next host session; the unit timing with the next stack.
