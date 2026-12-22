@@ -1,7 +1,7 @@
 //! The live stack service: starts a stack from the camera's frames, grows it, saves the sub-frames and the stack in the album.
 //!
 //! Methods (`call`): `iscope_start_stack {restart, target_name, exposure_ms, ra_dec (of date, as stock gives it; the solver gets it as J2000), register}`, `iscope_stop_stack`,
-//! `get_stack_info`, `get_stack_state` (the `Stack` object of the view state), `save_stack`, `clear_stack`, and `poll_events`
+//! `get_stack_info`, `get_stack_state` (the `Stack` object of the view state), `save_stack`, `compose_mosaic`, `clear_stack`, and `poll_events`
 //! (the events since the last poll). The front maps stock's names onto these at the switch-over.
 
 use crate::calibrate::{master, Mosaic};
@@ -402,6 +402,8 @@ impl StackService {
             }
             "get_stack_state" => Ok((self.stack_json(&self.shared.lock().unwrap()), vec![])),
             "save_stack" => self.save().map(|name| (json!({"file": name}), vec![])),
+            // the front asks when a mosaic plan ends; the picture takes seconds, so it is made on a thread and the control loop stays free
+            "compose_mosaic" => self.compose_mosaic(params).map(|()| (json!(0), vec![])),
             "clear_stack" => {
                 self.stop();
                 // after the stop, which waits for a frame in progress, so nothing writes the picture back
@@ -740,6 +742,22 @@ impl StackService {
             Err(_) => return Err(208),
         }
         Ok(format!("MyWorks/{target}/{name}"))
+    }
+
+    fn compose_mosaic(&self, params: &Value) -> Result<(), i64> {
+        let name = params["name"].as_str().filter(|n| !n.is_empty()).ok_or(207i64)?.to_owned();
+        let album = self.album.clone();
+        std::thread::Builder::new()
+            .name("stackd-mosaic".into())
+            .spawn(move || {
+                let _guard = freestar_image_filer::imaging::convert_lock();
+                match crate::mosaic::compose_album(&album, &name) {
+                    Ok(saved) => eprintln!("freestar-stackd: mosaic composed: {saved}"),
+                    Err(e) => eprintln!("freestar-stackd: mosaic not composed: {e}"),
+                }
+            })
+            .map(|_| ())
+            .map_err(|_| 207i64)
     }
 
     pub fn shutdown(&self) {

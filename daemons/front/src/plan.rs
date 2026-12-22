@@ -304,22 +304,20 @@ pub(crate) fn guider_site() -> Option<(f64, f64)> {
     Some((v["site"]["lat"].as_f64()?, v["site"]["lon"].as_f64()?))
 }
 
-const MOSAIC_TOOL: &str = "/usr/lib/freestar/freestar-mosaic";
-const ALBUM: &str = "/boot/Image";
-
-/// Joins the tiles of a mosaic run with the command (its own process: the picture needs memory the front should not hold). A failure is logged, the tiles stay.
-fn compose_tiles(name: &str) {
-    match std::process::Command::new(MOSAIC_TOOL).args([ALBUM, name]).output() {
-        Ok(o) if o.status.success() => eprintln!("freestar-front: mosaic composed: {}", String::from_utf8_lossy(&o.stdout).trim()),
-        Ok(o) => eprintln!("freestar-front: mosaic not composed: {}", String::from_utf8_lossy(&o.stderr).trim()),
-        Err(e) => eprintln!("freestar-front: mosaic not composed: {e}"),
+/// Asks the stack daemon, which owns the album, to join the tiles of a mosaic run; it answers at once and makes the picture on a thread of its own.
+/// A failure is logged, the tiles stay.
+fn compose_via(stack: &Path, name: &str) {
+    match call(stack, "compose_mosaic", &json!({"name": name}), CALL_TIMEOUT) {
+        Ok(r) if r["code"] == 0 => eprintln!("freestar-front: mosaic compose asked of the stack daemon"),
+        Ok(r) => eprintln!("freestar-front: mosaic not composed: code {}", r["code"]),
+        Err(e) => eprintln!("freestar-front: mosaic not composed: {e:?}"),
     }
 }
 
 /// The runner's reach on the unit.
 pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAddr, hub: &Arc<Hub>) -> Env {
     let (v, s, h) = (view.to_path_buf(), stack.to_path_buf(), hub.clone());
-    let (v2, s2, h2) = (v.clone(), s.clone(), hub.clone());
+    let (v2, s2, h2, s3) = (v.clone(), s.clone(), hub.clone(), s.clone());
     Env {
         view: view.to_path_buf(),
         stack: stack.to_path_buf(),
@@ -342,7 +340,7 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
         end_stack: Arc::new(move || {
             initialize::wheel(stock, 1);
         }),
-        compose: Arc::new(compose_tiles),
+        compose: Arc::new(move |name: &str| compose_via(&s3, name)),
         pause: Duration::from_millis(500),
     }
 }

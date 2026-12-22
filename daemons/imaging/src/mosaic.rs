@@ -258,6 +258,10 @@ fn near_the_middle(poses: &[Pose]) -> Vec<bool> {
 pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, String> {
     use crate::fits::{to_bytes_with, write_new, Sky};
     use std::io::Read;
+    // the name comes from a request: it must stay one folder name in the album
+    if name.is_empty() || name == ".." || name.contains(['/', '\\', '\0']) {
+        return Err("bad mosaic name".into());
+    }
     let works = album.join("MyWorks");
     let prefix = format!("{name}_tile_");
     let mut dirs: Vec<_> = std::fs::read_dir(&works).map_err(|e| format!("no album: {e}"))?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).collect();
@@ -527,6 +531,18 @@ mod tests {
         let (h, _) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
         assert_eq!(h.meta.stack_count, 8, "the two near tiles' frames only");
         assert!(h.width < 1000 && h.height < 1000, "{} x {}", h.width, h.height);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_name_that_leaves_the_album_is_refused() {
+        let dir = std::env::temp_dir().join(format!("freestar-mosaic-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("MyWorks")).unwrap();
+        for bad in ["../x", "a/b", "", "..", "x\0y"] {
+            assert!(compose_album(&dir, bad).is_err(), "{bad:?}");
+        }
+        assert!(std::fs::read_dir(dir.join("MyWorks")).unwrap().next().is_none(), "nothing was made");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

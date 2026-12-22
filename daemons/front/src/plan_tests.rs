@@ -676,3 +676,11 @@ fn only_a_lone_stack_start_is_absorbed_while_a_mosaic_runs() {
     stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
     p.ended();
 }
+
+#[test]
+fn on_the_unit_the_compose_is_asked_of_the_stack_daemon() {
+    // the front runs as an unprivileged user and cannot write the album: the stack daemon, which owns it, makes the picture
+    let r = rig(World::solving(&[Some(0.0)]), "composeask");
+    compose_via(&r.stack, "Sky");
+    assert_eq!(r.world.count("compose_mosaic"), 1);
+}

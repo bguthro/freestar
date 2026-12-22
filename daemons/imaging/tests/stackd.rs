@@ -1365,3 +1365,28 @@ fn a_name_with_punctuation_is_a_target_and_one_that_climbs_out_of_the_album_is_n
         assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": name, "exposure_ms": 10}), 1)["code"], 207, "{name:?}");
     }
 }
+
+#[test]
+fn a_mosaic_is_composed_in_the_background_and_answered_at_once() {
+    use freestar_imaging::debayer::Rgb;
+    use freestar_imaging::fits::{to_bytes_with, Meta, Sky};
+    let dir = album("compose");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    for (i, ra) in [114.59, 114.61].iter().enumerate() {
+        let pose = Pose { ra_deg: *ra, dec_deg: 17.2, roll_deg: 0.0, scale_arcsec_per_px: 2.39 };
+        let rgb = Rgb { width: 40, height: 60, planes: [vec![900.0; 2400], vec![900.0; 2400], vec![900.0; 2400]] };
+        let bytes = to_bytes_with(&rgb, &Meta { exposure_s: 10.0, gain: 80, stack_count: 3 }, &Sky { pose: Some(pose), object: None, filter: Some("IRCUT".into()) });
+        let d = dir.join("MyWorks").join(format!("Sky_tile_{i}"));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join(format!("Stacked_3_Sky_tile_{i}_10.0s_IRCUT_20261222-000000.fit")), bytes).unwrap();
+    }
+    assert_eq!(svc.call("compose_mosaic", &json!({}), 1)["code"], 207, "a mosaic with no name");
+    assert_eq!(svc.call("compose_mosaic", &json!({"name": "Sky"}), 2)["code"], 0);
+    let t = Instant::now();
+    let made = || std::fs::read_dir(dir.join("MyWorks/Sky_mosaic")).map(|d| d.flatten().any(|f| f.file_name().to_string_lossy().ends_with(".fit"))).unwrap_or(false);
+    while !made() {
+        assert!(t.elapsed() < Duration::from_secs(20), "the mosaic was never made");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

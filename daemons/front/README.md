@@ -145,8 +145,8 @@ To roll back only `freestar-system` (the front then sends every method to stock,
 - **Mosaic** (`src/mosaic.rs`; design `docs/superpowers/specs/2026-12-21-mosaic-design.md`): an `iscope_start_view` for a star with `mosaic {scale, angle}` enabled
   (`|scale| > 1.01` or `|angle| > 0.1`, as the firmware enables it; the scale is kept to the app's 1.0 to 2.0) is a plan of its centers: a lattice over a canvas of the frame times `scale`, turned by `angle`
   (pitch 0.5 degree, so every footprint is covered whatever the field rotation), visited in a serpentine, 4 frames of 10 s stacked at each in `MyWorks/<name>_tile_<n>`.
-  The app's own `iscope_start_stack` that follows is answered done and sent nowhere (the plan stacks). When the plan ends or is stopped (and has let go of the camera and the claim on the app's stack start) the front runs
-  `freestar-mosaic` to join the tiles into `MyWorks/<name>_mosaic/Stacked_...fit`. Not done: stock's `mosaic_round`/`progress` fields on `Stack` events, the `Setting` estimate, the app's exposure setting (10 s is used).
+  The app's own `iscope_start_stack` that follows is answered done and sent nowhere (the plan stacks). When the plan ends or is stopped (and has let go of the camera and the claim on the app's stack start) the front asks the
+  stack daemon (`compose_mosaic`, which owns the album; the front runs as `pi`) to join the tiles into `MyWorks/<name>_mosaic/Stacked_...fit`. Not done: stock's `mosaic_round`/`progress` fields on `Stack` events, the `Setting` estimate, the app's exposure setting (10 s is used).
 - **Opening steps of a stack** (`src/initialize.rs`): the wheel, dark and focus steps stock runs before a capture, and stock's first
   `ContinuousExposure` and `View` events.
 - **Moon goto**: a `solar_sys` view start slews with stock's events and no solve; the picture is `freestar-viewd`'s. The app's Moon button sends no
