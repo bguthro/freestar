@@ -74,9 +74,19 @@ impl Mount {
 
     /// Where the mount says it points: right ascension in hours and declination in degrees.
     pub(crate) fn position(&self) -> Option<(f64, f64)> {
-        let v = self.call("scope_get_ra_dec", json!({})).ok()?;
-        let v = if let Value::String(s) = &v { serde_json::from_str(s).ok()? } else { v };
+        let v = self.list("scope_get_ra_dec")?;
         Some((v.get(0)?.as_f64()?, v.get(1)?.as_f64()?))
+    }
+
+    /// The altitude in degrees (`scope_get_horiz_coord` answers altitude then azimuth; only the altitude is taken).
+    pub(crate) fn altitude(&self) -> Option<f64> {
+        self.list("scope_get_horiz_coord")?.get(0)?.as_f64()
+    }
+
+    /// A getter's answer as a list: the guider sends some as a JSON array and some as text of one.
+    fn list(&self, method: &str) -> Option<Value> {
+        let v = self.call(method, json!({})).ok()?;
+        if let Value::String(s) = &v { serde_json::from_str(s).ok() } else { Some(v) }
     }
 
     /// Parks the arm and waits for it to stop; a park the guider refuses is left to the app to see.

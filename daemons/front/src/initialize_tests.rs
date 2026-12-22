@@ -5,7 +5,7 @@ use crate::events::Listener;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::net::UnixListener;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU64, AtomicUsize};
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -22,6 +22,9 @@ struct World {
     lp: bool,
     answers_prepare: bool,
     stacking: bool,
+    /// The app has stack dither on (stock's `stack_dither`); the stack daemon counts a frame at each look.
+    dither: bool,
+    frames: Arc<AtomicU64>,
     /// The view daemon reports a working scenery view.
     scenery: bool,
     /// Events waiting in the daemon's queue, handed out by the first `poll_events`.
@@ -62,7 +65,7 @@ impl World {
                     "prepare_stack" if !w.continuous && !w.answers_prepare => json!({"code": 103, "error": "method not found"}),
                     "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
                     "poll_events" => json!({"code": 0, "result": std::mem::take(&mut *w.queued.lock().unwrap())}),
-                    "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
+                    "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking, "stacked_frame": w.frames.fetch_add(1, Ordering::SeqCst)}}),
                     "get_view_state" if w.scenery => json!({"code": 0, "result": {"View": {"state": "working", "mode": "scenery"}}}),
                     "get_job_state" => json!({"code": 0, "result": {"working": w.job_hangs && !w.log.lock().unwrap().iter().any(|l| l == "stop_create_dark")}}),
                     "start_create_dark" if !w.dark_fails => {
@@ -105,7 +108,7 @@ impl World {
                             json!(0)
                         } else if q["method"] == "get_setting" {
                             // stock reports the filter from where the wheel is: with the wheel closed it says the filter is off
-                            json!({"stack_lenhance": w.lp && position.load(Ordering::SeqCst) == 2})
+                            json!({"stack_lenhance": w.lp && position.load(Ordering::SeqCst) == 2, "stack_dither": {"pix": 50, "interval": 1, "enable": w.dither}})
                         } else {
                             json!(position.load(Ordering::SeqCst))
                         };
@@ -539,4 +542,82 @@ fn the_fronts_events_keep_the_member_order_they_had_before_the_events_crate() {
         stack::auto_focus(&moon).to_string(),
         r#"{"Event":"AutoFocus","state":"fail","lapse_ms":0,"center_xy":[540,960],"route":["View"],"code":207,"error":"fail to operate"}"#
     );
+}
+
+/// A fake guider that keeps the `scope_fine_move` params it was sent.
+fn guider() -> (std::net::SocketAddr, Arc<Mutex<Vec<Value>>>) {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let moves = Arc::new(Mutex::new(Vec::new()));
+    let m = moves.clone();
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let mut line = String::new();
+            BufReader::new(&c).read_line(&mut line).unwrap();
+            let q: Value = serde_json::from_str(&line).unwrap();
+            let result = match q["method"].as_str().unwrap() {
+                "scope_fine_move" => {
+                    m.lock().unwrap().push(q["params"].clone());
+                    json!(0)
+                }
+                "scope_is_moving" => json!("none"),
+                "scope_get_horiz_coord" => json!([40.0, 120.0]),
+                _ => json!("[1.0,20.0,3.0]"),
+            };
+            let mut w = &c;
+            let _ = writeln!(w, "{}", json!({"id": q["id"], "code": 0, "result": result}));
+        }
+    });
+    (addr, moves)
+}
+
+fn moves_after(moves: &Arc<Mutex<Vec<Value>>>, n: usize) -> usize {
+    let end = Instant::now() + Duration::from_secs(8);
+    while moves.lock().unwrap().len() < n && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    moves.lock().unwrap().len()
+}
+
+#[test]
+fn a_stack_the_app_dithers_has_its_mount_stepped_once_it_starts_and_a_stop_of_the_view_ends_it() {
+    let w = World { stacking: true, dither: true, ..World::new() };
+    let (sock, addr) = w.start("dither-wired");
+    let (guider, moves) = guider();
+    let (hub, _lines) = hub();
+    let dither = crate::dither::Dither { mount: crate::mount::Mount(guider, Duration::from_secs(5)), speed_per_pixel: 0.1 };
+    begin(&request(), &sock, &[], addr, &hub, Some(dither)).expect("handled");
+    settle(&hub);
+    assert!(moves_after(&moves, 1) >= 1, "the stack started and the mount was never stepped");
+    hub.view_stopped();
+    std::thread::sleep(Duration::from_millis(2500));
+    let settled = moves.lock().unwrap().len();
+    std::thread::sleep(Duration::from_millis(2500));
+    assert_eq!(moves.lock().unwrap().len(), settled, "the watch went on after the stop");
+}
+
+#[test]
+fn a_stack_without_dither_on_does_not_move_the_mount() {
+    let w = World { stacking: true, dither: false, ..World::new() };
+    let (sock, addr) = w.start("dither-off");
+    let (guider, moves) = guider();
+    let (hub, _lines) = hub();
+    let dither = crate::dither::Dither { mount: crate::mount::Mount(guider, Duration::from_secs(5)), speed_per_pixel: 0.1 };
+    begin(&request(), &sock, &[], addr, &hub, Some(dither)).expect("handled");
+    settle(&hub);
+    std::thread::sleep(Duration::from_millis(2500));
+    assert!(moves.lock().unwrap().is_empty());
+}
+
+#[test]
+fn only_the_latest_dither_watch_goes_on_and_a_stop_of_the_view_ends_it() {
+    let hub = Arc::new(Hub::default());
+    let stops = hub.stops();
+    let first = hub.dither_canceled(stops);
+    assert!(!first());
+    let second = hub.dither_canceled(stops);
+    assert!(first(), "a new stack's watch replaces the one before it");
+    assert!(!second());
+    hub.view_stopped();
+    assert!(second());
 }

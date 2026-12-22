@@ -49,10 +49,16 @@ pub(crate) fn point(n: u64, pix: f64) -> (f64, f64) {
     (radius * angle.cos(), radius * angle.sin())
 }
 
-/// The step from point `n - 1` to point `n`: steps from point to point, not from the target, keep the stack on the target.
-pub(crate) fn delta(n: u64, pix: f64) -> (f64, f64) {
-    let (a, b) = (point(n - 1, pix), point(n, pix));
-    (b.0 - a.0, b.1 - a.1)
+/// The most speed units the guider moves one axis in one `scope_fine_move` (it clamps a move to 16, after scaling x by 1/cos(altitude)),
+/// less a margin for its rounding.
+const MAX_UNITS: f64 = 15.0;
+
+/// The most pixels a step can go along each axis at this altitude (degrees) before the guider would cut it short: x is scaled by
+/// 1/cos(altitude) there, with the factor held at 10 from 85 degrees up.
+pub(crate) fn reach(per_pixel: f64, altitude: f64) -> (f64, f64) {
+    let c = altitude.abs().min(85.0).to_radians().cos();
+    let factor = if c > 0.1 { 1.0 / c } else { 10.0 };
+    (MAX_UNITS / (factor * per_pixel), MAX_UNITS / per_pixel)
 }
 
 /// A step in pixels as the `speed` pair of `scope_fine_move`; None while there is no calibration.
@@ -60,10 +66,12 @@ pub(crate) fn speed(step: (f64, f64), per_pixel: f64) -> Option<[f64; 2]> {
     (per_pixel.is_finite() && per_pixel > 0.0).then_some([step.0 * per_pixel, step.1 * per_pixel])
 }
 
-/// Watches the stack and steps: `stacked` is the good-frame count, or None while no stack runs; `step` moves the mount by pixels and
-/// waits for it to stop, false if it could not. Ends when the stack has, or when `canceled`.
-pub(crate) fn run(settings: Settings, stacked: &dyn Fn() -> Option<u64>, step: &dyn Fn(f64, f64) -> bool, canceled: &dyn Fn() -> bool, poll: Duration) {
-    let (mut last, mut steps, mut gone) = (None::<u64>, 0u64, 0u32);
+/// Watches the stack and steps: `stacked` is the good-frame count, or None while no stack runs; `step` moves the mount by pixels, waits
+/// for it to stop and says how far it went (it may go less than asked), or None if it could not. Each step is asked from where the mount
+/// is to the next point of the pattern, so a step that was cut short is made up by the next one and the stack never walks off the target.
+/// Ends when the stack has, or when `canceled`.
+pub(crate) fn run(settings: Settings, stacked: &dyn Fn() -> Option<u64>, step: &dyn Fn(f64, f64) -> Option<(f64, f64)>, canceled: &dyn Fn() -> bool, poll: Duration) {
+    let (mut last, mut steps, mut gone, mut at) = (None::<u64>, 0u64, 0u32, (0.0, 0.0));
     loop {
         if canceled() {
             return;
@@ -80,12 +88,17 @@ pub(crate) fn run(settings: Settings, stacked: &dyn Fn() -> Option<u64>, step: &
                 // counted from the first look, and from the start again when the stack has started over
                 let base = last.filter(|l| n >= *l).unwrap_or(n);
                 last = Some(base);
-                if n >= base + settings.interval {
+                if n >= base.saturating_add(settings.interval) {
                     last = Some(n);
+                    // a stop that came while the count was read is not stepped after
+                    if canceled() {
+                        return;
+                    }
                     steps += 1;
-                    let (dx, dy) = delta(steps, settings.pix);
-                    if !step(dx, dy) {
-                        crate::warn_once("dither-step", "a dither step did not go through; the stack goes on without it");
+                    let goal = point(steps, settings.pix);
+                    match step(goal.0 - at.0, goal.1 - at.1) {
+                        Some((dx, dy)) => at = (at.0 + dx, at.1 + dy),
+                        None => crate::warn_once("dither-step", "a dither step did not go through; the stack goes on without it"),
                     }
                 }
             }
@@ -96,7 +109,8 @@ pub(crate) fn run(settings: Settings, stacked: &dyn Fn() -> Option<u64>, step: &
 
 impl Dither {
     /// Starts the watch on a thread of its own, if the app has dither on and the mount is calibrated. `stack` is the stack daemon's
-    /// socket, `stock` the imager the setting is read from, and `canceled` ends the watch when a client stops the capture.
+    /// socket, `stock` the imager the setting is read from, and `canceled` ends the watch when a client stops the view or a newer watch
+    /// replaces it (a stack that ends any other way ends it after a few looks at a stack that is not there).
     pub(crate) fn watch(self, stack: std::path::PathBuf, stock: std::net::SocketAddr, canceled: impl Fn() -> bool + Send + 'static) {
         if speed((1.0, 1.0), self.speed_per_pixel).is_none() {
             return;
@@ -108,17 +122,18 @@ impl Dither {
                 (r["result"]["stacking"] == true).then(|| r["result"]["stacked_frame"].as_u64()).flatten()
             };
             let step = |dx: f64, dy: f64| {
-                let Some(v) = speed((dx, dy), self.speed_per_pixel) else { return false };
+                // the guider clamps a move, so a step is cut to what it will take at this altitude, and the rest is left to the next step
+                let (rx, ry) = reach(self.speed_per_pixel, self.mount.altitude()?);
+                let (dx, dy) = (dx.clamp(-rx, rx), dy.clamp(-ry, ry));
+                let v = speed((dx, dy), self.speed_per_pixel)?;
                 let before = self.mount.position();
-                if self.mount.fine_move(v).is_err() {
-                    return false;
-                }
+                self.mount.fine_move(v).ok()?;
                 self.mount.wait_idle(STEP_LIMIT, &canceled);
                 // what the mount says it moved by, for the calibration: the difference only, in arcseconds
                 if let (Some(a), Some(b)) = (before, self.mount.position()) {
                     eprintln!("freestar-front: dither step of {dx:.1}, {dy:.1} px at speed {:.2}, {:.2}: the mount reports {:.1}, {:.1} arcsec of RA (not scaled by the declination) and Dec", v[0], v[1], (b.0 - a.0) * 54_000.0, (b.1 - a.1) * 3_600.0);
                 }
-                true
+                Some((dx, dy))
             };
             run(s, &stacked, &step, &canceled, POLL);
         };

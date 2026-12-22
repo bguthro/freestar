@@ -26,26 +26,20 @@ fn the_pattern_stays_within_the_distance_and_does_not_repeat_soon() {
             assert!((a.0 - b.0).hypot(a.1 - b.1) > 1.0, "{a:?} {b:?}");
         }
     }
-    // a move is the step from one point to the next, so the mount comes back to where it began after all of them: it never walks off
-    let (mut x, mut y) = (0.0, 0.0);
-    for n in 1..24 {
-        let (dx, dy) = delta(n, 50.0);
-        x += dx;
-        y += dy;
-    }
-    assert!((x - pts[23].0).abs() < 1e-9 && (y - pts[23].1).abs() < 1e-9);
 }
 
 struct Rig {
     stacked: RefCell<Vec<Option<u64>>>,
     moves: RefCell<Vec<(f64, f64)>>,
     move_works: bool,
+    /// The most pixels per axis one step can go (the guider clamps a move).
+    reach: f64,
     cancel_after: Cell<usize>,
     polls: Cell<usize>,
 }
 
 fn rig(stacked: Vec<Option<u64>>) -> Rig {
-    Rig { stacked: RefCell::new(stacked), moves: RefCell::new(Vec::new()), move_works: true, cancel_after: Cell::new(usize::MAX), polls: Cell::new(0) }
+    Rig { stacked: RefCell::new(stacked), moves: RefCell::new(Vec::new()), move_works: true, reach: f64::INFINITY, cancel_after: Cell::new(usize::MAX), polls: Cell::new(0) }
 }
 
 fn go(r: &Rig, s: Settings) {
@@ -55,8 +49,9 @@ fn go(r: &Rig, s: Settings) {
         if v.is_empty() { None } else { v.remove(0) }
     };
     let step = |dx: f64, dy: f64| {
-        r.moves.borrow_mut().push((dx, dy));
-        r.move_works
+        let done = (dx.clamp(-r.reach, r.reach), dy.clamp(-r.reach, r.reach));
+        r.moves.borrow_mut().push(done);
+        r.move_works.then_some(done)
     };
     let canceled = || r.polls.get() > r.cancel_after.get();
     run(s, &stacked, &step, &canceled, Duration::ZERO);
@@ -68,8 +63,9 @@ fn it_moves_after_every_interval_of_good_frames_and_not_between() {
     go(&r, Settings { pix: 50.0, interval: 3 });
     let moves = r.moves.borrow();
     assert_eq!(moves.len(), 2, "at frame 3 and at frame 6: {moves:?}");
-    assert_eq!(moves[0], delta(1, 50.0));
-    assert_eq!(moves[1], delta(2, 50.0));
+    let (a, b) = (point(1, 50.0), point(2, 50.0));
+    assert_eq!(moves[0], a);
+    assert_eq!(moves[1], (b.0 - a.0, b.1 - a.1), "from point to point");
 }
 
 #[test]
@@ -81,7 +77,7 @@ fn it_ends_when_the_stack_has_ended_and_when_told_to_stop() {
     let r = rig((0..100).map(Some).collect());
     r.cancel_after.set(10);
     go(&r, Settings { pix: 50.0, interval: 3 });
-    assert!(r.moves.borrow().len() <= 3, "stopped after ten looks");
+    assert!((1..=3).contains(&r.moves.borrow().len()), "stopped after ten looks");
 }
 
 #[test]
@@ -93,6 +89,55 @@ fn a_stack_that_starts_over_counts_from_its_new_start_and_a_move_that_fails_is_n
     r.move_works = false;
     go(&r, Settings { pix: 50.0, interval: 3 });
     assert_eq!(r.moves.borrow().len(), 1, "the next try waits for the next interval");
+}
+
+#[test]
+fn a_step_the_mount_cannot_take_whole_is_made_up_in_the_next_ones_so_the_stack_does_not_walk_off() {
+    let r = rig((0..400).map(Some).collect());
+    let r = Rig { reach: 4.0, ..r };
+    go(&r, Settings { pix: 50.0, interval: 1 });
+    let (mut x, mut y) = (0.0, 0.0);
+    for (dx, dy) in r.moves.borrow().iter() {
+        x += dx;
+        y += dy;
+        assert!(x.abs() <= 50.0 + 1e-9 && y.abs() <= 50.0 + 1e-9, "walked off to {x}, {y}");
+    }
+    assert!(r.moves.borrow().len() > 300, "a step that is cut short is not a step that is dropped");
+}
+
+#[test]
+fn a_step_that_comes_due_as_the_stop_arrives_is_not_taken() {
+    let r = rig([0, 3].map(Some).to_vec());
+    r.cancel_after.set(1);
+    go(&r, Settings { pix: 50.0, interval: 3 });
+    assert!(r.moves.borrow().is_empty(), "the stop came while the count was being read");
+}
+
+#[test]
+fn a_stack_that_answers_again_after_a_few_missed_looks_is_still_the_same_run() {
+    let r = rig([Some(1), None, None, None, None, Some(1), None, None, None, None, Some(4)].to_vec());
+    go(&r, Settings { pix: 50.0, interval: 3 });
+    assert_eq!(r.moves.borrow().len(), 1, "four missed looks twice over are not five in a row");
+}
+
+#[test]
+fn an_interval_as_large_as_a_count_can_go_never_comes_due_and_does_not_overflow() {
+    let r = rig([5, 6, 7].map(Some).to_vec());
+    go(&r, Settings { pix: 50.0, interval: u64::MAX });
+    assert!(r.moves.borrow().is_empty());
+}
+
+#[test]
+fn a_step_can_go_as_far_as_the_guiders_clamp_allows_at_the_altitude() {
+    // the guider scales x by 1/cos(altitude) (factor 10 from 85 degrees up) and then clamps both axes to 16 speed units
+    let (x, y) = reach(0.1, 0.0);
+    assert!((x - 150.0).abs() < 1e-9 && (y - 150.0).abs() < 1e-9, "{x} {y}");
+    let (x, y) = reach(0.1, 60.0);
+    assert!((x - 75.0).abs() < 1e-6 && (y - 150.0).abs() < 1e-9, "{x} {y}");
+    let (x, _) = reach(0.1, -60.0);
+    assert!((x - 75.0).abs() < 1e-6, "below the horizon the same: {x}");
+    let (x, _) = reach(0.1, 89.0);
+    assert!((x - 15.0).abs() < 1e-9, "the factor stops at 10: {x}");
 }
 
 #[test]
@@ -134,6 +179,11 @@ mod watch {
     }
 
     fn fakes(name: &str, setting: Value) -> Fakes {
+        fakes_at(name, setting, json!([40.0, 120.0]))
+    }
+
+    /// The guider's `scope_get_horiz_coord` answers `horiz`: altitude then azimuth, or whatever a broken one says.
+    fn fakes_at(name: &str, setting: Value, horiz: Value) -> Fakes {
         let stock = tcp(move |_| setting.clone());
         let moves = Arc::new(Mutex::new(Vec::new()));
         let m = moves.clone();
@@ -143,6 +193,7 @@ mod watch {
                 json!(0)
             }
             "scope_is_moving" => json!("none"),
+            "scope_get_horiz_coord" => horiz.clone(),
             _ => json!("[1.0,20.0,3.0]"),
         });
         let sock = std::env::temp_dir().join(format!("fs-dither-{name}-{}.sock", std::process::id()));
@@ -177,8 +228,35 @@ mod watch {
         stop.store(true, Ordering::SeqCst);
         let moves = f.moves.lock().unwrap();
         assert!(moves.len() >= 2, "{moves:?}");
-        let (dx, dy) = delta(1, 50.0);
+        let (dx, dy) = point(1, 50.0);
         assert_eq!(moves[0], json!({"speed": [dx * 0.1, dy * 0.1], "dur_sec": 1}));
+    }
+
+    #[test]
+    fn near_the_zenith_a_step_is_cut_to_what_the_guider_will_not_clamp_and_the_rest_comes_later() {
+        let f = fakes_at("high", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": true}}), json!([80.0, 10.0]));
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = stop.clone();
+        Dither { mount: f.guider, speed_per_pixel: 0.15 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
+        wait_for(&f.moves, 3);
+        stop.store(true, Ordering::SeqCst);
+        let moves = f.moves.lock().unwrap();
+        assert!(moves.len() >= 3, "{moves:?}");
+        for m in moves.iter() {
+            // x is scaled by 1/cos(80 degrees) = 5.76 in the guider, then clamped to 16
+            assert!(m["speed"][0].as_f64().unwrap().abs() * 5.76 <= 16.0 + 1e-6 && m["speed"][1].as_f64().unwrap().abs() <= 16.0, "{m}");
+        }
+    }
+
+    #[test]
+    fn a_mount_whose_altitude_cannot_be_read_is_not_stepped() {
+        let f = fakes_at("noalt", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": true}}), json!("not a list"));
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = stop.clone();
+        Dither { mount: f.guider, speed_per_pixel: 0.15 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
+        std::thread::sleep(Duration::from_millis(2500));
+        stop.store(true, Ordering::SeqCst);
+        assert!(f.moves.lock().unwrap().is_empty());
     }
 
     #[test]

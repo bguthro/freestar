@@ -89,8 +89,7 @@ impl Sequence {
     /// The stack has started: the dither, if the app has it on, watches it.
     fn dither(&self) {
         if let Some(d) = self.dither {
-            let (hub, stops) = (self.hub.clone(), self.stops);
-            d.watch(self.stack.clone(), self.stock, move || hub.stops() != stops);
+            d.watch(self.stack.clone(), self.stock, self.hub.dither_canceled(self.stops));
         }
     }
 

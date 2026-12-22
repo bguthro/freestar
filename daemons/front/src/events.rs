@@ -22,6 +22,8 @@ pub(crate) struct Hub {
     restarting: AtomicBool,
     /// How many times a client has stopped the live view (a restart that began before the latest stop must not leave it running).
     stops: AtomicU64,
+    /// How many dither watches have started: only the latest goes on.
+    dither_runs: AtomicU64,
     /// The stop count the restart under way goes by: a later stop cancels it.
     restart_since: AtomicU64,
     /// What the restart under way starts: the latest view a client asked for.
@@ -61,6 +63,12 @@ impl Hub {
         let mut g = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         g.retain(|w| w.strong_count() > 0 && !dead.iter().any(|d| d.ptr_eq(w)));
         g.len()
+    }
+
+    /// A dither watch for a stack that has started: it ends when a client stops the view (since `stops`) or a later stack starts a watch.
+    pub(crate) fn dither_canceled(self: &Arc<Self>, stops: u64) -> impl Fn() -> bool + Send + 'static {
+        let (hub, mine) = (self.clone(), self.dither_runs.fetch_add(1, Ordering::SeqCst) + 1);
+        move || hub.stops() != stops || hub.dither_runs.load(Ordering::SeqCst) != mine
     }
 
     /// A request to stop the live view went to the view daemon (the app's, or the front's own before a stack).
