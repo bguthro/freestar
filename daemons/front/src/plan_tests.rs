@@ -92,6 +92,8 @@ struct PRig {
     wheel_opened: Arc<Mutex<u32>>,
     /// The mosaic names the runner asked to be composed.
     composed: Arc<Mutex<Vec<String>>>,
+    /// While true the compose does not finish.
+    compose_hold: Arc<std::sync::atomic::AtomicBool>,
     /// What the runner did to an item, in order: `focus NAME`, `stack NAME`.
     order: Arc<Mutex<Vec<String>>>,
 }
@@ -105,6 +107,7 @@ fn prig(world: World, name: &str, start: u64) -> PRig {
         stack_starts: Arc::new(Mutex::new(true)),
         wheel_opened: Arc::default(),
         composed: Arc::default(),
+        compose_hold: Arc::default(),
         order: Arc::default(),
     }
 }
@@ -113,7 +116,7 @@ impl PRig {
     fn env(&self) -> Env {
         let (clock, site, stacked, ok, opened) = (self.clock.clone(), self.site.clone(), self.stacked.clone(), self.stack_starts.clone(), self.wheel_opened.clone());
         let (order_stack, order_focus) = (self.order.clone(), self.order.clone());
-        let composed = self.composed.clone();
+        let (composed, hold) = (self.composed.clone(), self.compose_hold.clone());
         Env {
             view: self.r.view.clone(),
             stack: self.r.stack.clone(),
@@ -127,7 +130,12 @@ impl PRig {
             }),
             focus: Arc::new(move |i: &Item| order_focus.lock().unwrap().push(format!("focus {}", i.name))),
             end_stack: Arc::new(move || *opened.lock().unwrap() += 1),
-            compose: Arc::new(move |name: &str| composed.lock().unwrap().push(name.to_owned())),
+            compose: Arc::new(move |name: &str| {
+                while hold.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                composed.lock().unwrap().push(name.to_owned());
+            }),
             pause: Duration::from_millis(10),
         }
     }
@@ -581,10 +589,11 @@ fn a_mosaic_plan_stacks_each_center_then_composes_once() {
     let request = mosaic_request(1.5, 3);
     begin_mosaic(&p, &request);
     p.ended();
+    p.until("the compose", |p| !p.composed.lock().unwrap().is_empty());
     let names: Vec<String> = (0..3).map(|i| format!("Sky_tile_{i}")).collect();
     assert_eq!(p.stacked.lock().unwrap().iter().map(|s| s.0.clone()).collect::<Vec<_>>(), names);
     assert_eq!(*p.composed.lock().unwrap(), vec!["Sky".to_owned()], "composed once, when the plan ended");
-    assert!(!p.r.hub.mosaic_running.load(Ordering::SeqCst));
+    assert_eq!(p.r.hub.mosaic_running.load(Ordering::SeqCst), 0);
 }
 
 #[test]
@@ -599,12 +608,12 @@ fn the_app_stack_start_is_absorbed_while_a_mosaic_runs_and_refused_for_a_plan() 
     p.ended();
     // a mosaic: the app's start is the one the plan already makes, so it is answered done and nothing is sent on
     begin_mosaic(&p, &mosaic_request(2.0, 3));
-    assert!(p.r.hub.mosaic_running.load(Ordering::SeqCst), "set before the app is answered, so its stack start cannot slip in");
+    assert!((p.r.hub.mosaic_running.load(Ordering::SeqCst) != 0), "set before the app is answered, so its stack start cannot slip in");
     let absorbed = crate::goto::busy(&p.r.hub, &ask, &prelude).unwrap();
     assert!(absorbed[0].contains("\"code\":0"), "{absorbed:?}");
     stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
     p.ended();
-    assert!(!p.r.hub.mosaic_running.load(Ordering::SeqCst));
+    assert_eq!(p.r.hub.mosaic_running.load(Ordering::SeqCst), 0);
     assert!(crate::goto::busy(&p.r.hub, &ask, &[]).is_none());
 }
 
@@ -615,5 +624,55 @@ fn a_stopped_mosaic_still_composes_what_was_stacked() {
     p.until("the first center", |p| !p.stacked.lock().unwrap().is_empty());
     stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
     p.ended();
+    p.until("the compose", |p| !p.composed.lock().unwrap().is_empty());
     assert_eq!(*p.composed.lock().unwrap(), vec!["Sky".to_owned()]);
+}
+
+#[test]
+fn a_mosaic_that_replaces_a_mosaic_keeps_the_claim_on_the_apps_stack_start() {
+    let p = prig(World::solving(&[Some(0.0)]), "mosaicreplace", EIGHT_PM);
+    begin_mosaic(&p, &mosaic_request(1.5, 3));
+    p.until("the first mosaic stacking", |p| !p.stacked.lock().unwrap().is_empty());
+    begin_mosaic(&p, &mosaic_request(2.0, 3));
+    // the second begins once the first has let go, and the first's end must not clear what the second claimed
+    p.until("the second mosaic stacking", |p| p.stacked.lock().unwrap().len() >= 2);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(p.r.hub.plan_running.load(Ordering::SeqCst));
+    assert!(p.r.hub.mosaic_running.load(Ordering::SeqCst) != 0, "the claim of the running mosaic");
+    stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
+    p.until("the composes", |p| p.composed.lock().unwrap().len() == 2);
+    assert_eq!(p.r.hub.mosaic_running.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn a_plan_that_replaces_a_mosaic_does_not_wait_for_its_compose() {
+    let p = prig(World::solving(&[Some(0.0)]), "composewait", EIGHT_PM);
+    p.compose_hold.store(true, Ordering::SeqCst);
+    begin_mosaic(&p, &mosaic_request(1.5, 3));
+    p.until("the mosaic stacking", |p| !p.stacked.lock().unwrap().is_empty());
+    stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
+    // the mosaic is composing now (held); a new plan takes the mount and camera at once
+    p.start(vec![tonight("B", false)], false);
+    p.until("the new plan stacking", |p| p.stacked.lock().unwrap().iter().any(|s| s.0 == "B"));
+    assert_eq!(p.r.hub.mosaic_running.load(Ordering::SeqCst), 0, "the app's stack start is not swallowed while a compose runs");
+    stop(&json!({"id": 5, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
+    p.compose_hold.store(false, Ordering::SeqCst);
+    p.until("the compose", |p| p.composed.lock().unwrap().len() == 1);
+}
+
+#[test]
+fn only_a_lone_stack_start_is_absorbed_while_a_mosaic_runs() {
+    let p = prig(World::solving(&[Some(0.0)]), "mosaicbatch", EIGHT_PM - 600);
+    begin_mosaic(&p, &mosaic_request(2.0, 3));
+    let batch = vec![
+        (p.r.stack.clone(), json!({"id": 3, "method": "iscope_start_stack", "params": {}})),
+        (p.r.view.clone(), json!({"id": 4, "method": "scope_goto", "params": {}})),
+    ];
+    let prelude = vec![(p.r.view.clone(), json!({"id": 0, "method": "iscope_stop_view"}))];
+    let r = crate::goto::busy(&p.r.hub, &batch, &prelude).unwrap();
+    assert!(r.iter().all(|l| l.contains("203")), "a batch with anything else is the busy answer for every item: {r:?}");
+    stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
 }

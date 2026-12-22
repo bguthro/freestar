@@ -10,6 +10,8 @@ const FRAME_H_DEG: f64 = 1.275;
 const DISK_RADIUS: f64 = FRAME_W_DEG / 2.0;
 /// The center spacing that covers a canvas whatever the rotation: a square cell of this side sits inside the disk.
 const PITCH: f64 = 0.5;
+/// The largest canvas the app offers, in frames.
+const MAX_SCALE: f64 = 2.0;
 /// The frames stacked at each center (stock's `per_position`).
 pub(crate) const FRAMES_PER_CENTER: u64 = 4;
 /// shortcut: the stack exposure is the app's default (10 s), not read from its settings; read it when the app's value is known to be reachable.
@@ -29,9 +31,10 @@ pub(crate) struct Mosaic {
 /// missing `angle` after it is the firmware's 102, here no mosaic).
 pub(crate) fn parse(params: &Value) -> Option<Mosaic> {
     let m = params.get("mosaic")?;
-    let scale = m.get("scale")?.as_f64()?;
-    let angle = m.get("angle")?.as_f64()?;
-    (scale.abs() > 1.01 || angle.abs() > 0.1).then_some(Mosaic { scale: scale.abs().max(1.0), angle })
+    let scale = m.get("scale")?.as_f64().filter(|s| s.is_finite())?;
+    let angle = m.get("angle")?.as_f64().filter(|a| a.is_finite())?;
+    // the app offers 1.0 to 2.0: more would plan thousands of centers, and the compositor's canvas would not fit in memory
+    (scale.abs() > 1.01 || angle.abs() > 0.1).then_some(Mosaic { scale: scale.abs().clamp(1.0, MAX_SCALE), angle })
 }
 
 /// Sky position (RA hours, Dec degrees) `east` and `north` degrees from a center, on the tangent plane.

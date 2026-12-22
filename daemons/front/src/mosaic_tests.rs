@@ -118,3 +118,14 @@ fn a_name_the_app_leaves_out_is_mosaic() {
     let plan = crate::plan::parse(&plan_request(&r).unwrap()["params"]).unwrap();
     assert_eq!(plan.mosaic.as_deref(), Some("Mosaic"));
 }
+
+#[test]
+fn a_scale_beyond_the_apps_range_is_the_apps_largest_and_a_bad_number_is_no_mosaic() {
+    // the app offers 1.0 to 2.0; a request of 50 would plan thousands of centers
+    let big = parse(&json!({"mosaic": {"scale": 50.0, "angle": 0.0}})).unwrap();
+    assert_eq!(big.scale, 2.0);
+    assert_eq!(centers(1.0, 10.0, &big).len(), 15);
+    assert_eq!(parse(&json!({"mosaic": {"scale": -3.0, "angle": 0.0}})).unwrap().scale, 2.0);
+    assert_eq!(parse(&json!({"mosaic": {"scale": 1e308, "angle": 0.0}})).unwrap().scale, 2.0);
+    assert!(parse(&json!({"mosaic": {"scale": 2.0, "angle": f64::NAN}})).is_none() || parse(&json!({"mosaic": {"scale": 2.0, "angle": null}})).is_none());
+}

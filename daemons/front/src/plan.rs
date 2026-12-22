@@ -162,14 +162,6 @@ impl Runner {
     }
 
     fn run(&self) {
-        self.run_items();
-        // composed on a stop as well: what was stacked is kept, as a stopped stack is
-        if let Some(name) = &self.plan.mosaic {
-            (self.env.compose)(name);
-        }
-    }
-
-    fn run_items(&self) {
         self.plan_event("working");
         for item in self.plan.items.iter().filter(|i| !i.skip) {
             if self.canceled() {
@@ -375,6 +367,28 @@ pub(crate) fn interrupted(hub: &Hub, line: &str) {
     }
 }
 
+/// A mosaic plan's claim on the app's stack start (`Hub::mosaic_running` holds the plan's cancel count): cleared when the plan lets go or its thread
+/// ends or never starts, but only if it is still this plan's own, so the end of a plan that was replaced does not clear the one that replaced it.
+struct Claim {
+    hub: Arc<Hub>,
+    cancels: u64,
+    held: bool,
+}
+
+impl Claim {
+    fn release(&self) {
+        if self.held {
+            let _ = self.hub.mosaic_running.compare_exchange(self.cancels, 0, Ordering::SeqCst, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 /// `set_view_plan`: answered at once, as stock does, and run on a thread of its own; a plan already running is ended first.
 /// `None` for any other request.
 pub(crate) fn begin(request: &Value, env: Env, hub: &Arc<Hub>) -> Option<Vec<String>> {
@@ -386,24 +400,20 @@ pub(crate) fn begin(request: &Value, env: Env, hub: &Arc<Hub>) -> Option<Vec<Str
         Ok(p) => p,
         Err(code) => return reply(json!({"code": code, "error": "fail to operate"})),
     };
-    // a mosaic claims the app's own stack start before the app is answered, so that start cannot slip in ahead of the plan
-    let mosaic = plan.mosaic.is_some();
-    if mosaic {
-        hub.mosaic_running.store(true, Ordering::SeqCst);
-    }
     // a plan already running is told to end, and this one begins when it has: the app is answered now, not when the old one lets go
     let cancels = hub.plan_cancels.fetch_add(1, Ordering::SeqCst) + 1;
+    // a mosaic claims the app's own stack start before the app is answered, so that start cannot slip in ahead of the plan; the claim is
+    // this plan's own cancel count, so the end of the plan it replaced does not clear it
+    let compose = plan.mosaic.clone().map(|name| (name, env.compose.clone()));
+    let claimed = compose.is_some();
+    if claimed {
+        hub.mosaic_running.store(cancels, Ordering::SeqCst);
+    }
     let hub = hub.clone();
+    let work_hub = hub.clone();
     let work = move || {
-        struct Claim(Arc<Hub>, bool);
-        impl Drop for Claim {
-            fn drop(&mut self) {
-                if self.1 {
-                    self.0.mosaic_running.store(false, Ordering::SeqCst);
-                }
-            }
-        }
-        let _claim = Claim(hub.clone(), mosaic);
+        let hub = work_hub;
+        let claim = Claim { hub: hub.clone(), cancels, held: compose.is_some() };
         let end = Instant::now() + REPLACE_LIMIT;
         while hub.plan_running.swap(true, Ordering::SeqCst) {
             // a stop, or a newer plan, took over while this one waited: it never starts
@@ -418,9 +428,16 @@ pub(crate) fn begin(request: &Value, env: Env, hub: &Arc<Hub>) -> Option<Vec<Str
         }
         let runner = Runner { env, plan, hub: hub.clone(), cancels, began: Instant::now() };
         runner.run();
+        // the plan lets go of the camera, the mount and the app's stack start before the picture is made, which takes minutes on the unit and
+        // must not hold up a plan that replaces this one; the picture is made on a stop as well: what was stacked is kept
+        claim.release();
         hub.plan_running.store(false, Ordering::SeqCst);
+        if let Some((name, compose)) = &compose {
+            compose(name);
+        }
     };
     if std::thread::Builder::new().name("front-plan".into()).spawn(work).is_err() {
+        Claim { hub, cancels, held: claimed }.release();
         return reply(json!({"code": 207, "error": "fail to operate"}));
     }
     reply(json!({"code": 0, "result": 0}))
