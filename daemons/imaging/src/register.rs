@@ -82,41 +82,80 @@ pub fn between(reference: &Pose, other: &Pose, width: usize, height: usize) -> T
     Transform { m: [a, b, x0 - a * cx - b * cy, d, e, y0 - d * cx - e * cy] }
 }
 
-/// How far (pixels) a frame star may lie from where the pose puts a reference star and still be its match.
-const MATCH_RADIUS: f64 = 4.0;
+/// How far (pixels) a frame star may lie from where the pose puts a reference star and still be looked at as its match. A pose turned a
+/// degree wrong puts the stars at the edge of the frame 17 pixels off (measured on the fallback's poses, which are good to about that).
+const SEARCH_RADIUS: f64 = 25.0;
+/// How far (pixels) a match may lie from the others' common shift and still agree with them.
+const AGREE: f64 = 2.0;
+/// The turns tried (degrees each way, and the step): a step of 0.1 degree is under a pixel at the edge of the frame.
+const MAX_TURN_DEG: f64 = 2.0;
+const TURN_STEP_DEG: f64 = 0.1;
 /// Matches needed before the stars are believed over the pose.
 const MIN_MATCHES: usize = 5;
 
-/// `t` moved by the stars' own residual: each reference star is looked for in the frame near where `t` puts it, and the median offset of the
-/// matches is added to `t`. The solver's pose is good to a fraction of an arcsecond in the sky but a stack of frames smears by a pixel or two
-/// from it, and the stars see exactly what the pixels do. `None` (keep `t`) when fewer than `MIN_MATCHES` stars match. Stars are `(x, y)` in each frame's own pixels.
-pub fn refine(t: &Transform, reference: &[(f64, f64)], frame: &[(f64, f64)]) -> Option<Transform> {
-    let mut residuals: Vec<(f64, f64)> = Vec::new();
-    for &(x, y) in reference {
-        let (px, py) = t.apply(x, y);
-        let mut near = frame.iter().map(|&(fx, fy)| (fx - px, fy - py, (fx - px).hypot(fy - py))).filter(|r| r.2 <= MATCH_RADIUS);
-        let Some(best) = near.next().map(|first| near.fold(first, |a, b| if b.2 < a.2 { b } else { a })) else { continue };
-        residuals.push((best.0, best.1));
+/// The nearest frame star to each point within `SEARCH_RADIUS`: the point's index and the star.
+fn nearest(points: &[(f64, f64)], frame: &[(f64, f64)]) -> Vec<(usize, (f64, f64))> {
+    let mut out = Vec::new();
+    for (i, &(px, py)) in points.iter().enumerate() {
+        let best = frame.iter().map(|&f| (f, (f.0 - px).hypot(f.1 - py))).filter(|b| b.1 <= SEARCH_RADIUS).min_by(|a, b| a.1.total_cmp(&b.1));
+        if let Some((star, _)) = best {
+            out.push((i, star));
+        }
     }
+    out
+}
+
+/// `t` corrected by the stars' own residual, a turn and a shift: each reference star is looked for in the frame near where `t` puts it,
+/// for each turn within `MAX_TURN_DEG` (about the middle of the stars) the shift most matches agree on is taken, and the turn and shift
+/// that carry the agreeing pairs best onto each other are fitted to them. The solver's pose is good to a fraction of an arcsecond in the sky
+/// when it comes from a tile, but the fallback's roll is only good to about a degree, and a stack of frames smears by a pixel or two even
+/// from a tile pose; the stars see exactly what the pixels do. `None` (keep `t`) when fewer than `MIN_MATCHES` stars agree. Stars are
+/// `(x, y)` in each frame's own pixels.
+pub fn refine(t: &Transform, reference: &[(f64, f64)], frame: &[(f64, f64)]) -> Option<Transform> {
+    let mapped: Vec<(f64, f64)> = reference.iter().map(|&(x, y)| t.apply(x, y)).collect();
+    if mapped.len() < MIN_MATCHES {
+        return None;
+    }
+    let n = mapped.len() as f64;
+    let pivot = (mapped.iter().map(|p| p.0).sum::<f64>() / n, mapped.iter().map(|p| p.1).sum::<f64>() / n);
     let median = |v: &mut Vec<f64>| {
         v.sort_by(|a, b| a.total_cmp(b));
         v[v.len() / 2]
     };
-    if residuals.len() < MIN_MATCHES {
+    // the turn with the most agreeing matches; the smallest turn is tried first and a later one must beat it, so a pose that is right is left alone
+    let mut best: Vec<((f64, f64), (f64, f64))> = Vec::new();
+    let steps = (MAX_TURN_DEG / TURN_STEP_DEG).round() as i32;
+    for k in (0..=steps).flat_map(|k| if k == 0 { vec![0] } else { vec![k, -k] }) {
+        let (sin, cos) = (f64::from(k) * TURN_STEP_DEG).to_radians().sin_cos();
+        let turned: Vec<(f64, f64)> = mapped.iter().map(|&(x, y)| (pivot.0 + cos * (x - pivot.0) - sin * (y - pivot.1), pivot.1 + sin * (x - pivot.0) + cos * (y - pivot.1))).collect();
+        let found = nearest(&turned, frame);
+        if found.len() < MIN_MATCHES {
+            continue;
+        }
+        let off = |f: &(usize, (f64, f64))| (f.1.0 - turned[f.0].0, f.1.1 - turned[f.0].1);
+        let (mx, my) = (median(&mut found.iter().map(|f| off(f).0).collect()), median(&mut found.iter().map(|f| off(f).1).collect()));
+        let agree: Vec<((f64, f64), (f64, f64))> = found.iter().filter(|f| (off(f).0 - mx).hypot(off(f).1 - my) <= AGREE).map(|f| (mapped[f.0], f.1)).collect();
+        if agree.len() >= MIN_MATCHES && agree.len() > best.len() {
+            best = agree;
+        }
+    }
+    if best.len() < MIN_MATCHES {
         return None;
     }
-    let (mx, my) = (median(&mut residuals.iter().map(|r| r.0).collect()), median(&mut residuals.iter().map(|r| r.1).collect()));
-    // the matches that agree with the median are the stars; the rest are other things (hot pixels, a neighbor)
-    let agree: Vec<&(f64, f64)> = residuals.iter().filter(|r| (r.0 - mx).hypot(r.1 - my) <= 1.0).collect();
-    if agree.len() < MIN_MATCHES {
-        return None;
+    // one turn and one shift (no scale) from the pose's points onto their stars, by least squares about the pairs' middles
+    let k = best.len() as f64;
+    let (ax, ay) = (best.iter().map(|p| p.0.0).sum::<f64>() / k, best.iter().map(|p| p.0.1).sum::<f64>() / k);
+    let (bx, by) = (best.iter().map(|p| p.1.0).sum::<f64>() / k, best.iter().map(|p| p.1.1).sum::<f64>() / k);
+    let (mut dot, mut cross) = (0.0, 0.0);
+    for (a, b) in &best {
+        let (u, v, p, q) = (a.0 - ax, a.1 - ay, b.0 - bx, b.1 - by);
+        dot += u * p + v * q;
+        cross += u * q - v * p;
     }
-    let n = agree.len() as f64;
-    let (dx, dy) = (agree.iter().map(|r| r.0).sum::<f64>() / n, agree.iter().map(|r| r.1).sum::<f64>() / n);
-    let mut m = t.m;
-    m[2] += dx;
-    m[5] += dy;
-    Some(Transform { m })
+    let (sin, cos) = cross.atan2(dot).sin_cos();
+    let (tx, ty) = (bx - (cos * ax - sin * ay), by - (sin * ax + cos * ay));
+    let m = t.m;
+    Some(Transform { m: [cos * m[0] - sin * m[3], cos * m[1] - sin * m[4], cos * m[2] - sin * m[5] + tx, sin * m[0] + cos * m[3], sin * m[1] + cos * m[4], sin * m[2] + cos * m[5] + ty] })
 }
 
 /// `img` resampled onto the reference grid with `t` (reference pixel to `img` pixel), bilinear; pixels that fall outside
@@ -248,8 +287,49 @@ mod tests {
         let reference = grid_stars();
         let few: Vec<(f64, f64)> = reference.iter().take(3).map(|&(x, y)| (x + 0.5, y)).collect();
         assert!(refine(&t, &reference, &few).is_none(), "three matches are not enough");
-        let far: Vec<(f64, f64)> = reference.iter().map(|&(x, y)| (x + 9.0, y)).collect();
-        assert!(refine(&t, &reference, &far).is_none(), "nothing within the match radius");
+        let far: Vec<(f64, f64)> = reference.iter().map(|&(x, y)| (x + 600.0, y)).collect();
+        assert!(refine(&t, &reference, &far).is_none(), "nothing within the search radius");
         assert!(refine(&t, &[], &reference).is_none());
+    }
+
+    /// Forty stars over a 1080 x 1920 frame, in no pattern.
+    fn wide_stars() -> Vec<(f64, f64)> {
+        let mut seed = 99u32;
+        let mut next = move |range: f64| {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            f64::from(seed >> 8) / f64::from(1u32 << 24) * range
+        };
+        (0..40).map(|_| (next(1080.0), next(1920.0))).collect()
+    }
+
+    /// Where a turn of `deg` degrees about `(px, py)` followed by a shift puts a point.
+    fn turned(p: (f64, f64), deg: f64, pivot: (f64, f64), shift: (f64, f64)) -> (f64, f64) {
+        let (s, c) = deg.to_radians().sin_cos();
+        let (dx, dy) = (p.0 - pivot.0, p.1 - pivot.1);
+        (pivot.0 + c * dx - s * dy + shift.0, pivot.1 + s * dx + c * dy + shift.1)
+    }
+
+    #[test]
+    fn refine_finds_a_turn_the_pose_got_wrong_as_well_as_a_shift() {
+        // measured on real frames: a fallback pose turned by half a degree to a degree, which is 10 to 17 pixels at the edge of the frame
+        let t = Transform { m: [1.0, 0.0, 3.0, 0.0, 1.0, -2.0] };
+        let reference = wide_stars();
+        for deg in [0.8, -1.2, 0.3, 0.0] {
+            let mut frame: Vec<(f64, f64)> = reference.iter().map(|&(x, y)| turned(t.apply(x, y), deg, (540.0, 960.0), (2.0, -1.5))).collect();
+            frame.extend([(5.0, 5.0), (700.0, 1500.0), (300.0, 800.0)]);
+            let r = refine(&t, &reference, &frame).unwrap_or_else(|| panic!("no refinement for a turn of {deg}"));
+            for &(x, y) in &reference {
+                let (want, got) = (turned(t.apply(x, y), deg, (540.0, 960.0), (2.0, -1.5)), r.apply(x, y));
+                assert!((want.0 - got.0).abs() < 0.4 && (want.1 - got.1).abs() < 0.4, "turn {deg}: star at {x:.0},{y:.0} off by {:.2},{:.2}", want.0 - got.0, want.1 - got.1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_turn_beyond_what_the_search_covers_is_left_to_the_pose() {
+        let t = Transform { m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0] };
+        let reference = wide_stars();
+        let frame: Vec<(f64, f64)> = reference.iter().map(|&(x, y)| turned((x, y), 6.0, (540.0, 960.0), (0.0, 0.0))).collect();
+        assert!(refine(&t, &reference, &frame).is_none());
     }
 }
