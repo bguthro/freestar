@@ -454,6 +454,8 @@ Tags: night. Status: partly done. Was row 57 of the old table.
 
 **Item.** Stack dither: stock honors the app's `stack_dither` `{pix, interval, enable}` by `scope_fine_move` then `scope_sync` every `interval` good frames; under the hand-over `freestar-stackd` runs the stack and nothing reads the setting, so our stacks (M81, the mosaics) are undithered. Design approved 2026-12-22 (`docs/superpowers/specs/2026-12-22-stack-dither-design.md`). Host part DONE 2026-12-22 (front `dither.rs`, tested against fakes): reads the setting, counts good frames, steps with `scope_fine_move`, logs the mount's reported shift per step; it moves nothing until `dither_speed_per_pixel` is set in `front.json`. Measured indoors 2026-12-22 (design note): the mount follows a step (no sync needed to keep its coordinates), 16 arcseconds per speed unit, so `dither_speed_per_pixel` is about 0.15 (computed from the optics, not yet checked on the sky; the default stays 0 until a night proves it). A read-only review the same day found and the host part fixed: steps cut by the guider's clamp at a high altitude were lost for good (a step is now asked from where the mount is, and cut to the altitude's reach), a count that overflowed, a step taken after a stop that came during the count read, two watches at once after a quick restart, and no test of the wiring. Still night work: check that value and the axis signs on solved frames, what stock syncs to after a step (none is sent here), stock's wait after a step, and whether trailed frames from a step are all dropped by the quality gate
 
+Seen 2026-12-22 while fixing autofocus: a camera stream left open hands out up to four queued frames first, so after a dither step the next frames stacked may be ones taken during it; check this with the gate's drops.
+
 **Deferred.** 2026-12-22
 
 **Why.** the stack's own gap list lumped it with others; found when the owner asked whether we dither
@@ -682,6 +684,8 @@ Tags: night, owner. Status: partly done. Was row 77 of the old table.
 
 **Item.** PARTLY DONE 2026-12-17 (release 568): ours now sends `AutoFocus` `working` with `result` (`x_scale`, `y_scale`, `points`, `status_flag` 1) after every sample, host-tested; each move waits by the clock (0.8 s plus 1.5 ms a step), so a sweep takes about 12 s, nearer stock's 17 to 24 s. Seen 2026-12-18 on stars: a sweep in the Double Cluster took 19 s, 9 samples from 1403 to 1723, best 1591 (stock's 17 to 24 s). Not seen: the app drawing the graph. Was: Auto-focus curve: stock sends `AutoFocus` `working` events with a `result` (`x_scale`, `y_scale`, `points`, `status_flag`) after each sample of the sweep; ours sends none. Also our sweep takes about 3 s where stock took 24 s indoors
 
+Night 2026-12-22 (`validation/night-2026-12-22.md`): a sweep on the Double Cluster completed in 31 s with a clean curve after release 837 (the sweep had measured frames queued before each move). Left: the app drawing the graph, and stock's result on the same field.
+
 **Deferred.** 2026-12-15
 
 **Why.** Not seen to matter indoors (flat curve); the owner saw the "Autofocusing" label. The sweep's quality against stock needs stars
@@ -717,6 +721,8 @@ Tags: night, owner. Status: partly done. Was row 79 of the old table.
 Tags: night. Status: partly done. Was row 80 of the old table.
 
 **Item.** PARTLY DONE 2026-12-17 (release 568, `validation/focuser-on-unit.md`): every position is reached from above (an upward move goes 80 steps past and comes back), and the focuser is moved through stock's `move_focuser` while stock answers, not through a second driver on `/dev/eaf-misc`; seen on the unit indoors (down to 1403, back through 1643 to 1563, `fail` 279 with no stars). Sweep on stars seen 2026-12-18 (dense field, 19 s, `complete` at 1591); a sparse field failed 279 (see the row on that). Was: Carry the scenery autofocus lessons to the star focus in stackd: it samples while moving up and then comes down to the best position (stock and scenery always arrive from above, taking up 80 steps of play); it drives `/dev/eaf-misc` itself though stock is running under the hand-over; its `AutoFocus` events lack the graph shape stock sends
+
+Night 2026-12-22: the sweep's result (1579) agrees with single frames taken from the same side; up and down arrivals differ by the gear play.
 
 **Deferred.** 2026-12-16
 
@@ -933,3 +939,15 @@ Tags: host. Status: open.
 **Why.** (1) needs a fact, (3) the unit.
 
 **Picked up in.** the next stack on the unit (3); a look at stock after a continuous capture (1).
+
+## D79 · Gradient removal darkens the sky around a dense cluster
+
+Tags: host. Status: open.
+
+**Item.** With gradient removal on, a cluster core sits in a dark ring: the background model is pulled up by the stars and subtracted. Seen on the Double Cluster stack of 2026-12-22 and reproduced on the host by restacking its 30 sub-frames with and without `--no-gradient`; strong with soft stars, faint but visible in focus (`validation/night-2026-12-22.md`).
+
+**Deferred.** 2026-12-22
+
+**Why.** found during the night session; the fix needs a host test with a synthetic cluster
+
+**Picked up in.** `daemons/imaging/src/background.rs`: keep star-heavy cells out of the fit

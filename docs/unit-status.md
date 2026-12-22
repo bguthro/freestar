@@ -5,7 +5,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-833-g0a6030c**, installed 2026-12-22 (previous 829, 827, 821, 806, 802, 798, 795, 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-837-gb7f4397**, installed 2026-12-22: the autofocus sweep drops the frames queued before a move (on stars it completed at 1579 where 833 failed `no_minimum`). (previous 833, 829, 827, 821, 806, 802, 798, 795, 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 The scope was parked and shut down at the end of the 2026-12-22 night session (heater off again). The Schedar tile and mosaic folders and `M31` and `M31_sub` (test output) were deleted from `/boot/Image/MyWorks` on 2026-12-22 with the owner's approval. `M81` and `M81_sub` (161 trailed frames of a no-tile sky; five of them are kept on the host) were deleted the same day, also with the owner's approval; the D77 sky check will need new frames.
