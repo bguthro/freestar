@@ -53,3 +53,11 @@ shows `scope_fine_move` is too coarse or too slow.
 - How the front tells `stackd` to ignore the frames taken while the mount moves (the frame quality gate already drops trailed frames
   ("too few stars"); a short "settling" mark would avoid counting them as failures).
 - Where the front learns the good-frame count: the stack's view state it already maps.
+
+## Measured indoors, 2026-12-22 (daytime, scope parked, tracking off, 8 small `scope_fine_move` steps through the guider)
+
+- The mount's own coordinates **follow** a timed move (Dec and altitude changed and came back when the move was reversed), so a step needs no `scope_sync` to keep them right.
+- One speed unit with `dur_sec` 1 moves **16 arcseconds** on the altitude axis (3 units: 46 to 48). On the azimuth axis the guider scales by 1/cos(altitude), capped at 10 (the parked arm is at the cap) and then clamps the scaled speed to 16: the azimuth steps seen were 160 arcseconds for 1 unit and 256 for 3 (clamped), which is 16 arcseconds per scaled unit again. So the model is: sky displacement = 16 arcseconds per speed unit on both axes, up to 16 units (256 arcseconds) a step, away from the zenith.
+- A step takes about 1.6 s to finish. The mount's RA reading is in whole seconds of time (15 arcseconds), too coarse to calibrate on at the parked pose; Dec and the horizontal coordinates were used.
+- Pixel scale from the optics (250 mm, 2.9 micron pixels): about 2.39 arcseconds per pixel at full resolution, so `dither_speed_per_pixel` is about **0.15** (50 px is 7.5 units, 120 arcseconds). That is a computed value: whether the app's `pix` means full-resolution pixels, and the azimuth scaling at a working altitude, are not yet checked.
+- Not measured: the azimuth step at a working altitude (the arm was not raised), the axis signs on the sky (x is azimuth, y is altitude by the numbers above, east or up not checked), and anything with a real stack.
