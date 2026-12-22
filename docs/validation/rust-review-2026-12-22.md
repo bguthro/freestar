@@ -255,5 +255,6 @@ Filled in as findings are verified and fixed (see the commits; a finding is "fix
 | R04 | fixed in stackd: a `poll_events` whose client has already hung up is skipped, and events a failed reply write could not deliver go back to the front of the queue (`a_poll_whose_client_has_gone_does_not_take_the_events`, red then green). The put-back has no test of its own (a first write to a closed socket usually succeeds). The save still runs on the control thread, and viewd's control socket was not looked at |
 | R23 | fixed: `close` takes the queue lock before it notifies, so the wakeup cannot fall between the worker's check and its wait. NO test: the window is a few instructions and cannot be forced; the existing suites pass |
 | R25 | fixed: `lingering_close` ends after 2 s (`a_peer_that_drips_bytes_cannot_hold_the_connection_open_...`, red then green); the upload directory is walked at the start and every 1 MiB written, with other uploads' commits added from a counter (the existing `put_cap_sees_files_committed_while_an_upload_is_in_flight` caught my first version, which missed them). A refusal is checked against a fresh walk. No test counts the walks |
-| R24, R16 (`stock()` deadline) | NOT done: D78 |
+| R16 (`stock()` deadline) | fixed: viewd's call to the stock imager moved to `freestar_camera::stock::call`, which has one 5 s deadline for the whole call (`a_stock_that_streams_events_and_never_answers_...`, mutation-checked). The Linux-only `viewd` binary was not compiled here; it is a one-line call to it |
+| R24 | NOT done: D78 |
 

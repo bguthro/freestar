@@ -9,6 +9,7 @@ pub mod frame;
 pub mod metrics;
 pub mod sensor;
 pub mod shm;
+pub mod stock;
 pub mod view;
 pub mod service;
 #[cfg(target_os = "linux")]
