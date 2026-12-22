@@ -491,3 +491,16 @@ fn nothing_the_imager_sends_is_sent_back_to_it() {
         }
     }
 }
+
+#[test]
+fn a_blank_line_is_ignored_before_and_after_verification_as_stock_ignores_it() {
+    // stock, read on loopback 4700 on 2026-12-21: a blank line gets no reply and the connection stays
+    let mut plain = fixed();
+    for line in ["", "\r\n", "   ", " \t "] {
+        assert_eq!(plain.from_client(line), vec![], "{line:?}");
+    }
+    let (mut s, _c) = armed();
+    assert_eq!(s.from_client(""), vec![]);
+    assert!(is_close(&plain.from_client("not json")), "a line that is not JSON still closes");
+}
+

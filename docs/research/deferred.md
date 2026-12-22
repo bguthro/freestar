@@ -22,7 +22,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | id | tags | item | status | since |
 |---|---|---|---|---|
-| D01 | indoors | Target names with punctuation ("Barnard's Galaxy"): host-tested, not seen on the unit | partly done | 2026-12-20 |
+| D01 | indoors | Target names with punctuation ("Barnard's Galaxy"): accepted on the unit; folder and FITS card unseen | partly done | 2026-12-20 |
 | D02 | day, night, owner | Moon button: the app sends no target, so the front computes the Moon's place (built; sky check open) | open | 2026-12-20 |
 | D03 | night | Guider sets the mount's azimuth at a sync (built, seen once; more nights) | partly done | 2026-12-21 |
 | D04 | night, owner | Moon button and the compass: out-of-level scope, calibration lost after reboots | open | 2026-12-21 |
@@ -45,7 +45,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D21 | indoors | Power methods (pi_reboot, pi_shutdown) stay with stock | open | 2026-12-10 |
 | D22 | blocked | pi_get_time after 2038 fails on the 32-bit time_t | open | 2026-12-10 |
 | D23 | host | A client that reaches freestar-system while it seeds stays on stock | open | 2026-12-10 |
-| D24 | host | Stage 1 review minors (triaged; none matter) | open | 2026-12-10 |
+| D24 | host | Stage 1 review minors (triaged; the blank line is done, none else matter) | open | 2026-12-10 |
 | D25 | indoors | Bluetooth (air_ble) bypasses the front | open | 2026-12-10 |
 | D26 | host | Stock Bluetooth firmware update path under a Freestar boot | open | 2026-12-10 |
 | D27 | host | Blind (no-hint) plate-solve fallback (tetra3 ruled out) | open | 2026-12-11 |
@@ -97,7 +97,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D73 | owner | Busy and conflict answers that differ from stock's | partly done | 2026-12-21 |
 | D74 | night, host | Mosaic v1 differs from stock's (events, estimated hours, live canvas, EQ) | open | 2026-12-21 |
 | D75 | host | Mosaic review minors (corner coverage, seams, older folders) | open | 2026-12-21 |
-| D76 | host | Mosaic: tile backgrounds beyond a constant; the heater setting | partly done | 2026-12-22 |
+| D76 | host | Mosaic: tile backgrounds beyond a constant (the heater stays off per boot, decided) | partly done | 2026-12-22 |
 | D77 | host | Stacks of a sky with no tile trail (roll fixed, turn refinement done; sky check open) | partly done | 2026-12-22 |
 
 ## Done

@@ -6,13 +6,13 @@ The evidence and history behind each open row of [`deferred.md`](deferred.md), u
 
 Tags: indoors. Status: partly done. Was row 20 of the old table.
 
-**Item.** A target name with a full stop, an apostrophe, brackets or non-ASCII letters (the app can send "Barnard's Galaxy" or "Heart (IC 1805)"): DONE 2026-12-20 (host-tested, `a_name_with_punctuation_is_a_target_and_one_that_climbs_out_of_the_album_is_not`): `freestar-stackd` keeps any name except an empty or padded one, a leading `.`, a control character, or `/`, `\`, `:`; the FITS `OBJECT` card doubles an apostrophe, replaces non-ASCII characters with `_` and is cut to 80 columns (a name over about 37 characters used to overflow the card and break the header; seen on no unit)
+**Item.** A target name with a full stop, an apostrophe, brackets or non-ASCII letters (the app can send "Barnard's Galaxy" or "Heart (IC 1805)"): DONE 2026-12-20 (host-tested, `a_name_with_punctuation_is_a_target_and_one_that_climbs_out_of_the_album_is_not`; SEEN ON THE UNIT 2026-12-22, release 802, indoors, `iscope_start_stack` to stackd: `Barnard's Galaxy`, `Heart (IC 1805)`, `Nébuleuse d'Orion` and a 60-letter name all started and stopped with 0, and `.hidden`, `../escape`, `a/b`, `a:b`, ` padded` and an empty name were refused with 207, nothing escaped the album; no frame was saved indoors, so the album folder and the FITS `OBJECT` card of such a name are still unseen): `freestar-stackd` keeps any name except an empty or padded one, a leading `.`, a control character, or `/`, `\`, `:`; the FITS `OBJECT` card doubles an apostrophe, replaces non-ASCII characters with `_` and is cut to 80 columns (a name over about 37 characters used to overflow the card and break the header; seen on no unit)
 
 **Deferred.** 2026-12-20
 
 **Why.** stock's own rule was never recorded
 
-**Picked up in.** not yet seen on the unit (the release after 701)
+**Picked up in.** a night stack of a target with punctuation in its name: look at the album folder and the `OBJECT` card
 
 ## D02 · Moon button: the app sends no target, so the front computes the Moon's place (built; sky check open)
 
@@ -284,7 +284,7 @@ Tags: host. Status: open. Was row 42 of the old table.
 
 Tags: host. Status: open. Was row 43 of the old table.
 
-**Item.** Stage 1 review minors, triaged 2026-12-17 against the current code. Still open, none seen to matter: inflight updates share the dispatch lock with stock writes, and chained 30 s stock writes on a wedged stock (only a wedged stock shows either); settling by id only, and `lose()` releasing held requests at once (conservative, never wrong in the app runs); the daemon does not re-seed when stock restarts (write-through values are also written to stock's own files, so they survive its restart; it matters only if stock's state changed behind our back); whitespace-only lines close a client before the handshake (fail closed; stock's behavior for a blank line is now recorded (2026-12-21, loopback 4700): it ignores blank lines, no reply and the connection stays; whether the app ever sends one is not known, so the front still closes such a client before the handshake); the sealed path relays the original text, not a re-serialized one; parity fakes model unsigned ids only; weak wiring regexes and state-file tests
+**Item.** Stage 1 review minors, triaged 2026-12-17 against the current code. Still open, none seen to matter: inflight updates share the dispatch lock with stock writes, and chained 30 s stock writes on a wedged stock (only a wedged stock shows either); settling by id only, and `lose()` releasing held requests at once (conservative, never wrong in the app runs); the daemon does not re-seed when stock restarts (write-through values are also written to stock's own files, so they survive its restart; it matters only if stock's state changed behind our back); whitespace-only lines close a client before the handshake (fail closed; stock's behavior for a blank line is now recorded (2026-12-21, loopback 4700): it ignores blank lines, no reply and the connection stays; whether the app ever sends one is not known, so the front still closed such a client before the handshake; DONE 2026-12-22: the front now ignores a blank line, before and after verification, as stock does, `a_blank_line_is_ignored_before_and_after_verification_as_stock_ignores_it`); the sealed path relays the original text, not a re-serialized one; parity fakes model unsigned ids only; weak wiring regexes and state-file tests
 
 **Deferred.** 2026-12-10 (stage 1 reviews)
 
@@ -902,7 +902,7 @@ Tags: host. Status: open. Was row 140 of the old table.
 
 Tags: host. Status: partly done. Was row 141 of the old table.
 
-**Item.** 2026-12-22 mosaic: match the tiles' backgrounds beyond a constant per tile (DONE 2026-12-22 for the constant: each tile's median is shifted to the first tile's, host-tested, not yet seen on a picture; a gradient across a tile, from haze or the horizon, still shows as a step); stars are smeared in a stack by the solver-pose-only registration (see the stack quality row above); the heater setting is off after every reboot and a cold night probably needs it on (the unit forgets it; decide whether the front sets it at boot or the owner does)
+**Item.** 2026-12-22 mosaic: match the tiles' backgrounds beyond a constant per tile (DONE 2026-12-22 for the constant: each tile's median is shifted to the first tile's, host-tested, not yet seen on a picture; a gradient across a tile, from haze or the horizon, still shows as a step); stars are smeared in a stack by the solver-pose-only registration (see the stack quality row above); the heater setting is off after every reboot (DECIDED by the owner 2026-12-22: it stays that way, so the battery is not drained unless the user asks for the heater; nothing to build)
 
 **Deferred.** 2026-12-22
 

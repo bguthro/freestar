@@ -260,6 +260,10 @@ impl ClientSession {
     /// One line from the client.
     pub fn from_client(&mut self, line: &str) -> Vec<Out> {
         let line = line.trim_end_matches(['\r', '\n']);
+        // stock ignores a blank line: no reply, and the connection stays
+        if line.trim().is_empty() {
+            return vec![];
+        }
         if line.starts_with("rpc1:") {
             let State::Armed(session) = &mut self.state else {
                 return vec![Out::Close("record before verification")];
