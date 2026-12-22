@@ -20,7 +20,7 @@ hours, no guider restarts). Note that the S50 imager's own dither is `scope_fine
 `dither` or `loop` to the guider, so those are exercised only on the host. The guiding workflow (`src/guiding.rs`,
 `src/methods_guiding.rs`) drives a **simulated guide star**, because the stock guider has no real frame input; its control laws
 are approximations from behavior. **Not built or not observed:** real guide pulses to the mount (the serial form is unobserved),
-`:SZ#`, and the stock `-H` go-home.
+the stock `-H` go-home, and the compass heading as a first guess for `:SZ#` (`scope_sync` sets the azimuth from a solved place instead, below).
 
 ## What it answers on 4400
 
@@ -29,8 +29,8 @@ are approximations from behavior. **Not built or not observed:** real guide puls
 `scope_get_equ_coord` (which also sends the `ScopeTrack` event, as stock does), `scope_get_state`, `scope_get_horiz_coord`,
 `scope_is_moving`, `scope_get_mode`, `scope_get_track_state`, `scope_get_pierside`, `scope_get_track_mode`,
 `scope_get_slew_rate`, and the setters observed in capture B: `scope_abort_slew`, `scope_move`, `scope_set_track_state`,
-`scope_park` (with its `ScopeHome` events), `scope_goto` (with `ScopeGoto`/`ScopeTrack` events; no `:SZ#`, which was not observed),
-`scope_set_eq_mode`, `scope_set_location`, `scope_get_location`, `scope_get_time`, `scope_set_time`, `scope_sync`,
+`scope_park` (with its `ScopeHome` events), `scope_goto` (with `ScopeGoto`/`ScopeTrack` events; no `:SZ#` before it, see `scope_sync`),
+`scope_set_eq_mode`, `scope_set_location`, `scope_get_location`, `scope_get_time`, `scope_set_time`, `scope_sync` (also sets the mount's azimuth, see below),
 `scope_set_track_mode`, `scope_set_slew_rate`, and the beep and guide-rate answers (207 and 210). Added after the first run on the unit: `scope_speed_move` as the app's joystick (`percent`, `level`,
 `angle`, `dur_sec`; percent 0 stops), `scope_move_to_horizon` (the app's "open arm", with `ScopeMoveToHorizon` events; it reads the altitude first and
 moves nothing if the arm is already open), `pi_set_time`, `set_user_location` and `get_user_location` (the app sends them at every connect),
@@ -125,3 +125,13 @@ test runs the real binary and fuzzes all three listeners, failing on any thread 
 `panic = "abort"`.
 
 Events: every event line the guider sends is built by a constructor in `daemons/events` (`guiding.rs`), checked on the host against the spec's schemas, and written by `protocol::event_value`. Three text differences from before the move: `MoveByAngle value` is a JSON number rounded to six places (stock prints six fixed decimals, a JSON number has no trailing zeros, so a whole value prints as `5`); `CalibrationDataFlipped` carries `Mount` (the spec requires it); a number below 1e-5 or from 1e16 up prints as JSON does (`3e-6`) where the old code wrote a long decimal. `protocol_tests.rs` pins the text of every guider event.
+
+## `scope_sync` and the mount's azimuth
+
+After a boot the mount's azimuth zero is arbitrary and `:CM#` never fixes it: on 2026-12-21 it was about half a turn off the sky, the mount tracked
+the wrong way and every goto missed (`docs/validation/night-2026-12-21.md`). So before its `:Sr`, `:Sd`, `:CM#`, `scope_sync` works out the true azimuth of
+the synced place (`freestar_sun::horizontal`, the guider's site and clock) and, if the mount's `:GZ#` differs by 2 degrees or more, sends
+`:SZ%03d#` with it (whole degrees, north through east; the mount answers `1`). It does nothing in EQ mode, without a site, or within 10 degrees of
+the zenith (altitude 80 or more), where an azimuth is ill-conditioned. A refused or failed `:SZ` is logged once and the sync goes on. The journal
+line (`azimuth set at a sync, the mount was N degrees off`) holds the size of the correction only. The front needs nothing: its whole-sky recovery
+already calls `scope_sync`. Host-tested on a fake mount; see `docs/validation/night-2026-12-21.md` for the by-hand proof and what is left to prove on the unit.

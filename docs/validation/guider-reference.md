@@ -107,7 +107,7 @@ OBSERVED 2026-12-08, stock boot, owner at the scope, daytime. Target: alt 60 deg
 | `scope_park` `{"equ_mode":false}` | `:hC#`, `:GDd#`, `:GU#` about every 500 ms, then `:GDd#` twice, `:Q#` | `ScopeHome` `working` (`close:false`) then `complete` (`lapse_ms` 25998, `close:true`, `equ_mode:false`) |
 
 Notes:
-- The goto in alt-az mode wrote **no** `:SZ#` (the spec expects it with a compass angle; none was available here) and the mount
+- The goto in alt-az mode wrote **no** `:SZ#` (the spec expects it with a compass angle; none was available here; since 2026-12-21 `scope_sync` sends one itself, from a solved place: `daemons/guider/README.md`) and the mount
   tracked by itself after `:MS#`: no `:Te#`/`:GAT#` was written on arrival, only the `ScopeTrack` on event.
 - Status strings during the goto: `nhZW018909992#` ... `nhZW018009992#`; at the end `NhZ018101221#` (capital `N`: tracking), the
   `Z` is alt-az mode where `G` was equatorial, `W` / `E` seen while moving. After park: `nNHZ010404990#`.
