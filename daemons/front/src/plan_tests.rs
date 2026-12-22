@@ -684,3 +684,21 @@ fn on_the_unit_the_compose_is_asked_of_the_stack_daemon() {
     compose_via(&r.stack, "Sky");
     assert_eq!(r.world.count("compose_mosaic"), 1);
 }
+
+#[test]
+fn a_stack_that_fails_ends_its_item_at_once_not_at_the_end_of_the_window() {
+    // review R17: the camera dies five minutes into a three-hour item, and the plan idled to dawn and called the item complete
+    let world = World::solving(&[Some(0.0)]);
+    let failed = world.stack_failed.clone();
+    let p = prig(world, "stack-fails", EIGHT_PM);
+    p.start(vec![tonight("A", false)], false);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    failed.store(true, Ordering::SeqCst);
+    p.ended(); // the window is an hour of clock that does not move: only the state can end it
+    assert_eq!(p.r.world.count("iscope_stop_stack"), 1);
+    assert_eq!(*p.wheel_opened.lock().unwrap(), 1);
+    let events = p.events();
+    assert_eq!(events[2].1, "fail", "{events:?}");
+    assert!(!events.iter().any(|e| e.1 == "complete" && e.0 == "Target"), "{events:?}");
+}
+

@@ -631,3 +631,15 @@ fn a_dark_run_gets_the_time_its_frames_need_not_a_flat_five_minutes() {
     assert_eq!(job_limit("start_auto_focuse", 600_000), Duration::from_secs(300), "other jobs keep it");
 }
 
+#[test]
+fn a_stop_that_comes_before_the_direct_start_keeps_the_stack_from_starting() {
+    // review R06: the stack that goes straight on (a master is there) never looked at a stop that came while it asked the wheel where it was
+    let w = World { dark: true, continuous: false, answers_prepare: true, ..World::new() };
+    let (stack, stock) = w.start("stop-direct");
+    let hub = Arc::new(Hub::default());
+    let sequence = Sequence { stack, stock, hub: hub.clone(), stops: hub.stops(), params: json!({"restart": true}), plan_cancels: None, dither: None };
+    hub.view_stopped();
+    sequence.run(false, false);
+    assert!(w.started.lock().unwrap().is_empty(), "the stack started after the stop: {:?}", w.started.lock().unwrap());
+}
+

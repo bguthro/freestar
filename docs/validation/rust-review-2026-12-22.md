@@ -248,5 +248,9 @@ Filled in as findings are verified and fixed (see the commits; a finding is "fix
 | R18 | fixed: a goto and an axis rate are refused (207) while the clock is unset (`a_goto_and_a_rate_are_refused_while_the_clock_is_not_set_...`, red then green) |
 | R19 | fixed: `save_site` starts from `{}` only when the file is missing; one that cannot be read as an object is left alone and the call answers 207 (`a_config_file_that_cannot_be_read_...`, mutation-checked) |
 | R26 | fixed in the guider: the last 4 of 16 connection slots are for loopback (`a_few_connection_slots_are_kept_for_the_machine_itself`). The fileserver half of R25 is open |
-| R04, R05 (front part), R06 (parts 2, 3), R15, R17, R23, R24, R25, R16 (`stock()` deadline) | NOT done: deferred as D78 (see `docs/research/deferred.md`) |
+| R05 (front part) | fixed: a timed-out `get_stack_state` counts as stacking in the goto claim and `start_view` (`maybe_stacking`; `a_stack_daemon_that_does_not_answer_in_time_...`, mutation-checked). A daemon that is not there is idle |
+| R06 (parts 2, 3) | part 2 fixed: the direct start looks for a stop first (`a_stop_that_comes_before_the_direct_start_...`, red then green). Part 3 done (the stop count is taken at the top of `begin`) with no test of its own |
+| R15 | fixed: a view asked for during a restart is started after it (`a_view_asked_for_while_one_starts_is_started_after_it`, mutation-checked) |
+| R17 | fixed: the plan looks at the stack's state every ten pauses (5 s) and fails the item when it is `fail` (`a_stack_that_fails_ends_its_item_at_once_...`, red then green). It does not restart the stack |
+| R04, R23, R24, R25, R16 (`stock()` deadline) | NOT done: D78 |
 

@@ -161,6 +161,9 @@ impl Sequence {
         self.event(view_ev::star("working", 0, "star", 80, open_at == 2));
         // the record button's stack with a master goes straight on, as stock does once it has initialized
         if !continuous && !dark_needed {
+            if self.canceled() {
+                return;
+            }
             if !self.stack("iscope_start_stack", self.params.clone()) {
                 self.fail("the stack did not start");
             } else {
@@ -214,6 +217,7 @@ pub(crate) fn auto_focus(stack: &Path, stock: SocketAddr, hub: &Arc<Hub>) {
 /// For a stack start: answer at once, as stock does, and run the steps and the stack on a thread of their own.
 /// `None` leaves the request to the ordinary path (the stack daemon cannot say).
 pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)], stock: SocketAddr, hub: &Arc<Hub>, dither: Option<crate::dither::Dither>) -> Option<Vec<String>> {
+    let stops = hub.stops(); // before any call below, so a stop that comes during them is seen (review R06)
     let mut params = request.get("params").cloned().unwrap_or(Value::Null);
     if params["target_name"].as_str().is_none_or(str::is_empty) {
         if let (Some(name), Some(p)) = (hub.target_name(), params.as_object_mut()) {
@@ -237,7 +241,7 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     for (socket, q) in prelude {
         let _ = call(socket, q["method"].as_str().unwrap_or(""), &q["params"], CALL_TIMEOUT);
     }
-    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops: hub.stops(), params, plan_cancels: None, dither };
+    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops, params, plan_cancels: None, dither };
     let work = move || {
         sequence.run(dark_needed, continuous);
         sequence.hub.initializing.store(false, Ordering::SeqCst);
@@ -291,8 +295,7 @@ pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, stock: Sock
         hub.want(params.clone());
         return answer();
     }
-    let stacking = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true);
-    if !stacking {
+    if !crate::goto::maybe_stacking(stack) {
         prepare();
         return None;
     }

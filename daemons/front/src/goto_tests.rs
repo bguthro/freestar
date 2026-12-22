@@ -28,6 +28,8 @@ pub(crate) struct World {
     /// The slew does not end by itself.
     pub(crate) hangs: Arc<AtomicBool>,
     pub(crate) stacking: bool,
+    /// The stack daemon reports its stack as failed (the camera died).
+    pub(crate) stack_failed: Arc<AtomicBool>,
     /// How many aborts the guider refuses before it takes one.
     pub(crate) abort_refusals: Arc<AtomicUsize>,
     /// How long the front waits for a slew to end (0: the default).
@@ -81,7 +83,7 @@ impl World {
                     w.frame_asks.lock().unwrap().push(q["params"].clone());
                 }
                 let r = match m.as_str() {
-                    "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking}}),
+                    "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking, "state": if w.stack_failed.load(Ordering::SeqCst) { "fail" } else { "working" }}}),
                     "save_frame" => json!({"code": 0, "result": {"exposure_ms": 500}}),
                     "solve_frame" if q["params"]["wide"] == true => match w.wide {
                         Some(off) => json!({"code": 0, "result": {"ra": q["params"]["ra"], "dec": q["params"]["dec"].as_f64().unwrap() + off}}),
@@ -728,3 +730,15 @@ fn a_stop_during_a_moon_slew_releases_the_claim() {
     assert!(!r.hub.goto_running.load(Ordering::SeqCst) && !r.hub.initializing.load(Ordering::SeqCst));
     assert_eq!(r.end()["state"], "cancel");
 }
+
+#[test]
+fn a_stack_daemon_that_does_not_answer_in_time_is_taken_to_be_stacking_not_idle() {
+    // review R05: a timed-out state read counted as "not stacking", so a goto took the camera from a stack that was running
+    let r = rig(World { slow_state: crate::backend::CALL_TIMEOUT + Duration::from_secs(1), ..World::solving(&[Some(0.0)]) }, "slow-claim");
+    let (ra, dec) = far();
+    assert_eq!(claim((ra, dec), &r.stack, &r.hub), Err(203));
+    assert!(!r.hub.goto_running.load(Ordering::SeqCst), "the claim was taken");
+    // and a stack daemon that is not there at all is idle
+    assert!(!maybe_stacking(&std::env::temp_dir().join("fs-nobody-home.sock")));
+}
+

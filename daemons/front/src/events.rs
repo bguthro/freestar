@@ -28,6 +28,8 @@ pub(crate) struct Hub {
     restart_since: AtomicU64,
     /// What the restart under way starts: the latest view a client asked for.
     wanted: std::sync::Mutex<Value>,
+    /// How many times a view has been asked for while one comes back: a start that began before the latest is not what the client wants.
+    wishes: AtomicU64,
     /// The target name of the latest `iscope_start_view` a client sent: a stack that comes without a name takes it, as stock's does from its view.
     target_name: std::sync::Mutex<Option<String>>,
     /// A continuous capture's initialize sequence is under way (one at a time).
@@ -104,6 +106,7 @@ impl Hub {
     /// A client asks for this view while one is coming back: that is what comes back.
     pub(crate) fn want(&self, params: Value) {
         *self.wanted.lock().unwrap_or_else(|e| e.into_inner()) = params;
+        self.wishes.fetch_add(1, Ordering::SeqCst);
         self.want_view();
     }
 
@@ -192,11 +195,17 @@ pub(crate) fn restart_view(view: PathBuf, hub: Arc<Hub>, params: Value) {
             if canceled() {
                 break;
             }
+            let wish = h.wishes.load(Ordering::SeqCst);
             let reply = call(&view, "iscope_start_view", &h.wanted(), RESTART_TIMEOUT);
             code = reply.as_ref().ok().and_then(|r| r.get("code")?.as_i64()).unwrap_or(-1);
             if code == 0 {
                 if canceled() {
                     let _ = call(&view, "iscope_stop_view", &json!({}), CALL_TIMEOUT);
+                } else if h.wishes.load(Ordering::SeqCst) != wish {
+                    // a client asked for another view while this one started (the start took seconds, and was answered 0 for the new one):
+                    // this one is stopped and the latest is started (review R15)
+                    let _ = call(&view, "iscope_stop_view", &json!({}), CALL_TIMEOUT);
+                    continue;
                 } else {
                     for line in reply.iter().filter_map(|r| r.get("events")?.as_array()).flatten().filter_map(event_line) {
                         h.broadcast(&line);
@@ -263,6 +272,40 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use std::time::Instant;
+
+    #[test]
+    fn a_view_asked_for_while_one_starts_is_started_after_it() {
+        // review R15: the client was answered 0 for the scenery view, the star view came up, and nothing looked at the wish again
+        let sock = std::env::temp_dir().join(format!("fs-restart-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let listener = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let log: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let l = log.clone();
+        std::thread::spawn(move || {
+            for c in listener.incoming().flatten() {
+                let mut line = String::new();
+                std::io::BufRead::read_line(&mut std::io::BufReader::new(&c), &mut line).unwrap();
+                let q: Value = serde_json::from_str(&line).unwrap();
+                let m = q["method"].as_str().unwrap();
+                l.lock().unwrap().push(format!("{m} {}", q["params"]["mode"].as_str().unwrap_or("")));
+                if m == "iscope_start_view" && l.lock().unwrap().len() == 1 {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
+                std::io::Write::write_all(&mut &c, b"{\"code\":0,\"result\":0,\"events\":[]}\n").unwrap();
+            }
+        });
+        let hub = Arc::new(Hub::default());
+        restart_view(sock.clone(), hub.clone(), star_view());
+        std::thread::sleep(Duration::from_millis(150));
+        hub.want(json!({"mode": "scenery"})); // what `start_view` does while the restart runs
+        let t = Instant::now();
+        while hub.restarting() {
+            assert!(t.elapsed() < Duration::from_secs(10), "the restart never ended");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(*log.lock().unwrap(), ["iscope_start_view star", "iscope_stop_view ", "iscope_start_view scenery"]);
+        let _ = std::fs::remove_file(&sock);
+    }
 
     struct Blocker(Arc<AtomicBool>);
     impl Listener for Blocker {

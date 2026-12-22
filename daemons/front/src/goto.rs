@@ -492,13 +492,21 @@ pub(crate) fn answer(request: &Value, reply: Value) -> Option<Vec<String>> {
     Some(vec![reply_parts(request, &Ok(reply)).0])
 }
 
+/// Whether the stack daemon may be stacking: it says so, or it did not answer in time (a busy daemon is not an idle one, review R05).
+/// A daemon that is not there, or answers badly, is not stacking.
+pub(crate) fn maybe_stacking(stack: &Path) -> bool {
+    match call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT) {
+        Ok(s) => s["result"]["stacking"] == true,
+        Err(e) => matches!(e, crate::backend::BackendError::Timeout),
+    }
+}
+
 /// The refusals before a goto starts, and the claim on the camera and the mount that a running one holds. `Err` is the reply's code.
 fn claim(target: (f64, f64), stack: &Path, hub: &Hub) -> Result<(), i64> {
     if near_sun(target.0, target.1, unix_now()) {
         return Err(207);
     }
-    let stacking = call(stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["stacking"] == true);
-    if stacking || hub.initializing.swap(true, Ordering::SeqCst) {
+    if maybe_stacking(stack) || hub.initializing.swap(true, Ordering::SeqCst) {
         return Err(203);
     }
     hub.goto_running.store(true, Ordering::SeqCst);
