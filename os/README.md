@@ -168,6 +168,8 @@ ssh pi@seestar.local sudo reboot
   Every install gives the root a new machine id, and journald keeps one directory for each, so a plain `journalctl` shows only the boots since the
   last install; to read all of them use `sudo journalctl --file='/home/pi/freestar/journal/*/*.journal' --list-boots` (and `-b -1`, `-u`, `--since` with it).
   Added 2026-12-21, seen on the unit the same day (release 714 listed the boot before it); lost logs were found when a stock crash could not be read.
+  Each boot also prunes `/home/pi/freestar/journal` to this boot's machine id and the two newest others (`KEEP_OLD`): journald caps each id's directory
+  alone, so a day of installs left 14 of them, 201 MB, p5 at 86%, and the stock imager answered `Initialise` `disk is full` (208) to a stack start.
 - **The stock imager's crash reports survive a reboot.** Its crash handler writes `/tmp/zwo/log/crash_<process>_<time>/` (a minidump, a manifest and
   a copy of its log) to RAM. `freestar-keep-crashes.timer` runs `keep-crashes.sh` every 30 s: each finished report (one with its manifest) is copied
   to `/home/pi/freestar/crashes/` as the manifest, the dump and `log-tail.txt` (the last 40 log lines, which end on the request it died on), mode

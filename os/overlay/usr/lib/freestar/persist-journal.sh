@@ -30,5 +30,18 @@ for dir in "$LIVE"/*/; do
         fi
     done
 done
+# An install gives the root a new machine id, journald keeps one directory per id and caps each on its own, so the old ones pile up (14 of
+# them, 201 MB, filled p5 in a day of installs, and the stock imager then refused to start a stack: found 2026-12-21). Keep this boot's and
+# the newest KEEP_OLD others, so the boots before an install can still be read. Without a machine id nothing is removed.
+ID=$(cat "${MACHINE_ID_FILE:-/etc/machine-id}" 2>/dev/null || true)
+if [ -n "$ID" ]; then
+    n=0
+    for d in $(ls -1t "$KEPT"); do
+        [ -d "$KEPT/$d" ] || continue
+        [ "$d" = "$ID" ] && continue
+        n=$((n + 1))
+        [ "$n" -le "${KEEP_OLD:-2}" ] || rm -rf "${KEPT:?}/$d"
+    done
+fi
 mount --bind "$KEPT" "$LIVE"
 journalctl --rotate
