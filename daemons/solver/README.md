@@ -75,7 +75,7 @@ roots, or a link leading out) or `no_such_frame`. The roots default to `/boot/Im
 ## Frames with no tile for their sky, and the whole sky
 
 A frame whose sky has no tile is solved with stock's astrometry.net (`solve-field`, read in place from the stock root; `src/astrometry.rs`) on
-the stars Freestar extracted itself; it matched the tile solve to a median of 1.0 arcsec on 11 of 11 saved frames. `freestar-solve --blind` and
+the stars Freestar extracted itself; it matched the tile solve to a median of 1.0 arcsec on 11 of 11 saved frames. Its roll is `180 - up` (what `solve-field` prints as `up is r degrees E of N`), the convention of the registration, measured 2026-12-22 on three real frames of one field; it is good to about one degree (the star pattern turned 0.5 to 1.2 degrees differently from it), which the stack's registration does not refine yet. `freestar-solve --blind` and
 the `wide` flag of `solve_frame` search the whole sky instead of near the hint; the front's goto uses it when the mount does not know where it
 points (proved on the sky 2026-12-18: a mount synced 6 hours wrong was recovered in 49 s). A frame with too few stars is extracted again without
 the opening step. A failure names its reason (`too_few_stars`, `too_few_matches`, `improbable`, `mirrored`, ...), which the daemons use as metric

@@ -69,7 +69,7 @@ fn a_frame_with_no_tile_is_solved_by_astrometry_when_it_is_on() {
     let a = astrometry(&d);
     let mut s = Solver::new(&d).unwrap();
     let SolveReport::Solved(got) = s.solve_frame(&frame(), &opts(&d, (200.0, -30.0), Some(a.clone()))) else { panic!("not solved") };
-    assert_eq!((got.ra_deg, got.dec_deg, got.roll_deg), (200.5, -30.25, 3.0));
+    assert_eq!((got.ra_deg, got.dec_deg, got.roll_deg), (200.5, -30.25, 177.0), "up is 3 degrees E of N");
     assert_eq!(got.tile, "astrometry.net");
     assert!(got.stars >= 8);
     assert!(a.root.join("usr/bin/ran").exists());

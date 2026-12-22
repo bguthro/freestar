@@ -69,12 +69,14 @@ fn numbers(text: &str) -> Vec<f64> {
     text.split(',').filter_map(|v| v.trim().parse().ok()).collect()
 }
 
-/// The field center and rotation in what `solve-field` printed, from `Field center: (RA,Dec) = (x, y) deg.` and
-/// `Field rotation angle: up is r degrees E of N`.
+/// The field center and roll in what `solve-field` printed, from `Field center: (RA,Dec) = (x, y) deg.` and
+/// `Field rotation angle: up is r degrees E of N`; the roll is `180 - r`, the convention of `freestar-imaging`'s registration.
 fn read_output(text: &str) -> Option<(f64, f64, f64)> {
     let center = text.lines().find(|l| l.contains("(RA,Dec) = ("))?;
     let v = numbers(center.split("= (").nth(1)?.split(')').next()?);
-    let roll = text.lines().find_map(|l| l.split("up is ").nth(1)?.split_whitespace().next()?.parse().ok()).unwrap_or(0.0);
+    let up = text.lines().find_map(|l| l.split("up is ").nth(1)?.split_whitespace().next()?.parse::<f64>().ok());
+    // the roll the registration uses is a half turn less what solve-field calls up, kept within half a turn (measured on real frames of one field, 2026-12-22)
+    let roll = up.map_or(0.0, |u| (360.0 - u).rem_euclid(360.0) - 180.0);
     match v[..] {
         [ra, dec] => Some((ra, dec, roll)),
         _ => None,
@@ -149,10 +151,20 @@ mod tests {
     }
 
     #[test]
+    fn solve_fields_rotation_is_turned_into_the_roll_the_registration_uses_and_stays_within_half_a_turn() {
+        // measured on real frames of one field (2026-12-22): the star pattern turns between two frames as the roll does, and the roll is 180 - up
+        for (up, roll) in [(0.0, 180.0), (90.0, 90.0), (180.0, 0.0), (-90.0, -90.0), (-170.0, -10.0), (170.0, 10.0), (3.0742, 176.9258)] {
+            let a = root("up", &format!("echo 'Field center: (RA,Dec) = (1, 2) deg.'\necho 'Field rotation angle: up is {up} degrees E of N'"));
+            let got = solve(&a, &stars(), (1080, 1920), (1.0, 2.0), 2.4).unwrap().2;
+            assert!((got - roll).abs() < 1e-9 || (got.abs() - 180.0).abs() < 1e-9 && (roll.abs() - 180.0).abs() < 1e-9, "up {up}: {got} not {roll}");
+        }
+    }
+
+    #[test]
     fn a_field_center_and_rotation_are_read_from_solve_fields_output() {
         let a = root("good", GOOD);
         let got = solve(&a, &stars(), (1080, 1920), (10.0, 41.0), 2.4).unwrap();
-        assert_eq!(got, (10.5, 41.25, 12.5));
+        assert_eq!(got, (10.5, 41.25, 167.5), "up is 12.5 degrees E of N is a stack roll of 180 - 12.5");
         let seen = std::fs::read(a.root.join("usr/bin/seen.xyls")).unwrap();
         let text = String::from_utf8_lossy(&seen);
         assert!(text.contains("XTENSION= 'BINTABLE'") && text.contains("NAXIS2  =                   30"), "{}", &text[..text.len().min(600)]);
