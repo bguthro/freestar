@@ -5,13 +5,15 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-798-gf727938**, installed 2026-12-22 (previous 795, 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-802-g7c4cd68**, installed 2026-12-22 (previous 798, 795, 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 The scope was parked and shut down at the end of the 2026-12-22 night session (heater off again). Test output left in `/boot/Image/MyWorks` to delete by hand, with sudo: `Schedar_tile_0` to `Schedar_tile_7` (each with `_sub`), `Schedar_mosaic`, `M81` and `M81_sub` (the 161-frame stack, trailed), `M31` and `M31_sub` (the first soak).
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
+
+What 802 adds to 798: stacks of a sky with no solver tile (the astrometry.net fallback) should no longer trail. The fallback's roll is now `180 - up`, the registration's convention, and the star refinement fits a turn (up to 2 degrees) as well as a shift. Seen on the host with three real M81 frames: stars within 2 pixels went from 0 to 2 by pose to 38 to 49 of 60 after the refinement. Seen after the install: hand-over on, all five daemons active, stock answers, wheel 1, focuser 1563; `spec_shapes` control 25/0, guider the two known differences. Not seen: a stack on the sky; the next night should stack a no-tile field (M81 again) and compare.
 
 What 798 adds to 795: the dither fixes above (each step is asked from where the mount is and cut to what the guider takes at its altitude; one watch at a time; no step after a stop), and the front logs a refused client once a minute instead of once per refusal. Nothing else the app sees. Seen after the install: hand-over on, camerad, stackd, viewd, front and guider active, stock `test_connection` answers, wheel at 1, focuser at 1563, arm parked and idle; `spec_shapes.py control` 25 checked, 0 problems; `guider` 43 checked, the two known differences. The dither is still unrun on the sky: the night check is in `docs/research/deferred.md`.
 
@@ -72,6 +74,7 @@ after each item's stack, also when canceled, and a stack's `View` event reports 
 | 747 | 2026-12-21 | The guider and the updater build their events through the events crate; every daemon now does | parked indoors, installed, confirmed; both shape checks as before; park events and the updater greeting seen |
 | 751 | 2026-12-21 | Review fixes: front member order restored, one scenery shape in the camera, guider text pinned | parked indoors, installed, confirmed; shape checks as before; star and scenery views seen |
 | 769 | 2026-12-21 | `scope_sync` sets the mount's azimuth (`:SZ`) from a solved place | parked outdoors, installed, confirmed; shape checks as before (guider: the two known differences); a star goto's first sync corrected the azimuth, round stars with tracking on, the Moon button complete in 25 s |
+| 802 | 2026-12-22 | Fallback roll convention fixed; star refinement fits a turn | parked indoors, installed, confirmed; shape checks as before; the refinement measured on three real frames on the host, a stack not yet seen |
 | 798 | 2026-12-22 | Dither steps cut to the guider's clamp and made up, one watch at a time; refusal log once a minute | parked indoors, installed, confirmed; shape checks as before (control 25/0, guider the two known differences); dither unrun on the sky |
 | 795 | 2026-12-22 | Stack dither in the front (off until `dither_speed_per_pixel` is set) | parked, installed; stock answering, wheel 1, focuser 1563; dither not run on the sky |
 | 790 | 2026-12-22 | Mosaic tiles leveled to the first tile; a frame is also moved by its stars' offset | parked, installed; a 161-frame stack ran (see the night note: trailed, because the sky had no solver tile) |
