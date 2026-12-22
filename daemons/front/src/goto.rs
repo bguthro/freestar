@@ -91,6 +91,10 @@ pub(crate) fn interrupted(hub: &Hub, mount: Mount, line: &str) {
 /// A request that would take the camera from a running goto: refused before anything stops the view. `None` lets it go on.
 pub(crate) fn busy(hub: &Hub, items: &[(PathBuf, Value)], prelude: &[(PathBuf, Value)]) -> Option<Vec<String>> {
     let plan = hub.plan_running.load(Ordering::SeqCst);
+    // the app starts a stack after it starts a mosaic's view: the plan stacks each center, so that start is answered done and sent nowhere
+    if hub.mosaic_running.load(Ordering::SeqCst) && items.iter().any(|(_, r)| r["method"] == "iscope_start_stack") {
+        return Some(items.iter().filter_map(|(_, r)| answer(r, json!({"code": 0, "result": 0}))).flatten().collect());
+    }
     // a goto of the app's own would take the mount from a plan that is waiting for its window
     let goes = plan && items.iter().any(|(_, r)| target(r).is_some());
     if !goes && (prelude.is_empty() || !(hub.goto_running.load(Ordering::SeqCst) || plan)) {

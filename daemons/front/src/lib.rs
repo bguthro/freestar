@@ -8,6 +8,7 @@ mod events;
 mod goto;
 mod initialize;
 mod moon;
+mod mosaic;
 mod mount;
 mod plan;
 pub mod net;

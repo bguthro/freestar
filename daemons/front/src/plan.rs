@@ -33,6 +33,8 @@ pub(crate) struct Plan {
     pub(crate) go_home: bool,
     /// `plan_target_af`: focus on each target before its stack.
     pub(crate) target_af: bool,
+    /// A mosaic run (the base name of its tile folders): the picture is composed when the plan ends.
+    pub(crate) mosaic: Option<String>,
 }
 
 /// A plan the front can run, or 207.
@@ -59,7 +61,7 @@ pub(crate) fn parse(params: &Value) -> Result<Plan, i64> {
             })
         })
         .collect::<Result<_, i64>>()?;
-    Ok(Plan { items, go_home: params["viewplan_gohome"] == true, target_af: params["plan_target_af"] == true })
+    Ok(Plan { items, go_home: params["viewplan_gohome"] == true, target_af: params["plan_target_af"] == true, mosaic: params["freestar_mosaic"].as_str().map(str::to_owned) })
 }
 
 /// Where an item's clock window is, in seconds.
@@ -108,6 +110,8 @@ pub(crate) struct Env {
     pub(crate) end_stack: Arc<dyn Fn() + Send + Sync>,
     /// The plan asked for an auto-focus on each target (`plan_target_af`): run once the arm is on the target and it is dark, before the stack.
     pub(crate) focus: Arc<dyn Fn(&Item) + Send + Sync>,
+    /// A mosaic plan has ended: join its tiles (the base name) into one picture.
+    pub(crate) compose: Arc<dyn Fn(&str) + Send + Sync>,
     pub(crate) pause: Duration,
 }
 
@@ -158,6 +162,14 @@ impl Runner {
     }
 
     fn run(&self) {
+        self.run_items();
+        // composed on a stop as well: what was stacked is kept, as a stopped stack is
+        if let Some(name) = &self.plan.mosaic {
+            (self.env.compose)(name);
+        }
+    }
+
+    fn run_items(&self) {
         self.plan_event("working");
         for item in self.plan.items.iter().filter(|i| !i.skip) {
             if self.canceled() {
@@ -300,6 +312,18 @@ pub(crate) fn guider_site() -> Option<(f64, f64)> {
     Some((v["site"]["lat"].as_f64()?, v["site"]["lon"].as_f64()?))
 }
 
+const MOSAIC_TOOL: &str = "/usr/lib/freestar/freestar-mosaic";
+const ALBUM: &str = "/boot/Image";
+
+/// Joins the tiles of a mosaic run with the command (its own process: the picture needs memory the front should not hold). A failure is logged, the tiles stay.
+fn compose_tiles(name: &str) {
+    match std::process::Command::new(MOSAIC_TOOL).args([ALBUM, name]).output() {
+        Ok(o) if o.status.success() => eprintln!("freestar-front: mosaic composed: {}", String::from_utf8_lossy(&o.stdout).trim()),
+        Ok(o) => eprintln!("freestar-front: mosaic not composed: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => eprintln!("freestar-front: mosaic not composed: {e}"),
+    }
+}
+
 /// The runner's reach on the unit.
 pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAddr, hub: &Arc<Hub>) -> Env {
     let (v, s, h) = (view.to_path_buf(), stack.to_path_buf(), hub.clone());
@@ -326,6 +350,7 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
         end_stack: Arc::new(move || {
             initialize::wheel(stock, 1);
         }),
+        compose: Arc::new(compose_tiles),
         pause: Duration::from_millis(500),
     }
 }
@@ -361,10 +386,24 @@ pub(crate) fn begin(request: &Value, env: Env, hub: &Arc<Hub>) -> Option<Vec<Str
         Ok(p) => p,
         Err(code) => return reply(json!({"code": code, "error": "fail to operate"})),
     };
+    // a mosaic claims the app's own stack start before the app is answered, so that start cannot slip in ahead of the plan
+    let mosaic = plan.mosaic.is_some();
+    if mosaic {
+        hub.mosaic_running.store(true, Ordering::SeqCst);
+    }
     // a plan already running is told to end, and this one begins when it has: the app is answered now, not when the old one lets go
     let cancels = hub.plan_cancels.fetch_add(1, Ordering::SeqCst) + 1;
     let hub = hub.clone();
     let work = move || {
+        struct Claim(Arc<Hub>, bool);
+        impl Drop for Claim {
+            fn drop(&mut self) {
+                if self.1 {
+                    self.0.mosaic_running.store(false, Ordering::SeqCst);
+                }
+            }
+        }
+        let _claim = Claim(hub.clone(), mosaic);
         let end = Instant::now() + REPLACE_LIMIT;
         while hub.plan_running.swap(true, Ordering::SeqCst) {
             // a stop, or a newer plan, took over while this one waited: it never starts

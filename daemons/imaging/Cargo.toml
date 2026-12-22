@@ -18,6 +18,10 @@ name = "freestar-stackd"
 path = "src/bin/stackd.rs"
 
 [[bin]]
+name = "freestar-mosaic"
+path = "src/bin/mosaic.rs"
+
+[[bin]]
 name = "freestar-focus"
 path = "src/bin/focus.rs"
 

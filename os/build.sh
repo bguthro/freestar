@@ -173,6 +173,9 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
       # Moves the focuser by hand, with the stock imager stopped: a command, nothing enabled.
       install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-focus \
         "$1"/usr/lib/freestar/freestar-focus
+      # Joins the tiles of a mosaic run into one picture, from the front once the plan ends; also a command.
+      install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-mosaic \
+        "$1"/usr/lib/freestar/freestar-mosaic
       # Rockchip MPP, built encoder-only in the build container (os/mpp); without it the camera daemon encodes with x264.
       if [ -f /opt/mpp-armhf/lib/librockchip_mpp.so.0 ]; then
         install -D -m 0644 /opt/mpp-armhf/lib/librockchip_mpp.so.0 "$1"/usr/lib/freestar/librockchip_mpp.so.0

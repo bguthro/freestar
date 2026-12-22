@@ -327,7 +327,11 @@ impl Shared {
                     crate::initialize::begin(request, stack, &job.2, stock, &self.hub)
                 }
                 (false, [(view, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_view") => {
-                    self.dispatch.handover().and_then(|c| crate::goto::begin(request, view, &c.stack, GUIDER, &self.hub).or_else(|| crate::initialize::start_view(request, &c.stack, view, stock, &self.hub)))
+                    self.dispatch.handover().and_then(|c| match crate::mosaic::plan_request(request) {
+                        // a mosaic is a plan of its centers
+                        Some(plan) => crate::plan::begin(&plan, crate::plan::live_env(&c.view, &c.stack, GUIDER, stock, &self.hub), &self.hub),
+                        None => crate::goto::begin(request, view, &c.stack, GUIDER, &self.hub).or_else(|| crate::initialize::start_view(request, &c.stack, view, stock, &self.hub)),
+                    })
                 }
                 (false, [(_, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("set_view_plan") => {
                     self.dispatch.handover().and_then(|c| crate::plan::begin(request, crate::plan::live_env(&c.view, &c.stack, GUIDER, stock, &self.hub), &self.hub))

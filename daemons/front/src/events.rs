@@ -37,6 +37,8 @@ pub(crate) struct Hub {
     /// A view plan runs; how many times one has been told to stop or been replaced.
     pub(crate) plan_running: AtomicBool,
     pub(crate) plan_cancels: AtomicU64,
+    /// The plan that runs is a mosaic: the app's own stack start is the one the plan makes.
+    pub(crate) mosaic_running: AtomicBool,
     /// Held from asking a daemon for its events to sending the last of them.
     relaying: Mutex<()>,
     /// `Some` while a dark's `complete` event is being kept back (stock sends it once the wheel is open again).

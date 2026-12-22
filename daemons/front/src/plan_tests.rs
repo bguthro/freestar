@@ -90,6 +90,8 @@ struct PRig {
     stacked: Arc<Mutex<Vec<(String, bool, u64)>>>,
     stack_starts: Arc<Mutex<bool>>,
     wheel_opened: Arc<Mutex<u32>>,
+    /// The mosaic names the runner asked to be composed.
+    composed: Arc<Mutex<Vec<String>>>,
     /// What the runner did to an item, in order: `focus NAME`, `stack NAME`.
     order: Arc<Mutex<Vec<String>>>,
 }
@@ -102,6 +104,7 @@ fn prig(world: World, name: &str, start: u64) -> PRig {
         stacked: Arc::default(),
         stack_starts: Arc::new(Mutex::new(true)),
         wheel_opened: Arc::default(),
+        composed: Arc::default(),
         order: Arc::default(),
     }
 }
@@ -110,6 +113,7 @@ impl PRig {
     fn env(&self) -> Env {
         let (clock, site, stacked, ok, opened) = (self.clock.clone(), self.site.clone(), self.stacked.clone(), self.stack_starts.clone(), self.wheel_opened.clone());
         let (order_stack, order_focus) = (self.order.clone(), self.order.clone());
+        let composed = self.composed.clone();
         Env {
             view: self.r.view.clone(),
             stack: self.r.stack.clone(),
@@ -123,6 +127,7 @@ impl PRig {
             }),
             focus: Arc::new(move |i: &Item| order_focus.lock().unwrap().push(format!("focus {}", i.name))),
             end_stack: Arc::new(move || *opened.lock().unwrap() += 1),
+            compose: Arc::new(move |name: &str| composed.lock().unwrap().push(name.to_owned())),
             pause: Duration::from_millis(10),
         }
     }
@@ -548,4 +553,67 @@ fn an_item_with_a_stacking_time_ends_when_it_is_reached_though_its_window_is_ope
     p.set_clock(EIGHT_PM + 3600);
     p.ended();
     assert_eq!(p.events()[..4], [ev("ViewPlan", "working", 0), ev("Target", "working", 0), ev("Target", "complete", 0), ev("Target", "working", 0)]);
+}
+
+/// The plan of a mosaic of `scale`, cut to its first `keep` centers and a second of stacking each, so a test does not run for minutes.
+fn mosaic_request(scale: f64, keep: usize) -> Value {
+    let (ra, dec) = far();
+    let mut r = crate::mosaic::plan_request(&json!({"id": 9, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [ra, dec], "target_name": "Sky", "mosaic": {"scale": scale, "angle": 0.0}}})).unwrap();
+    let list = r["params"]["list"].as_array_mut().unwrap();
+    list.truncate(keep);
+    for i in list {
+        i["stack_total_sec"] = json!(1);
+    }
+    r
+}
+
+fn begin_mosaic(p: &PRig, request: &Value) {
+    assert_eq!(serde_json::from_str::<Value>(&begin(request, p.env(), &p.r.hub).unwrap()[0]).unwrap()["code"], 0);
+    let t = Instant::now();
+    while !p.r.hub.plan_running.load(Ordering::SeqCst) && t.elapsed() < Duration::from_secs(2) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn a_mosaic_plan_stacks_each_center_then_composes_once() {
+    let p = prig(World::solving(&[Some(0.0)]), "mosaic", EIGHT_PM);
+    let request = mosaic_request(1.5, 3);
+    begin_mosaic(&p, &request);
+    p.ended();
+    let names: Vec<String> = (0..3).map(|i| format!("Sky_tile_{i}")).collect();
+    assert_eq!(p.stacked.lock().unwrap().iter().map(|s| s.0.clone()).collect::<Vec<_>>(), names);
+    assert_eq!(*p.composed.lock().unwrap(), vec!["Sky".to_owned()], "composed once, when the plan ended");
+    assert!(!p.r.hub.mosaic_running.load(Ordering::SeqCst));
+}
+
+#[test]
+fn the_app_stack_start_is_absorbed_while_a_mosaic_runs_and_refused_for_a_plan() {
+    let p = prig(World::solving(&[Some(0.0)]), "mosaicbusy", EIGHT_PM - 600);
+    let ask = vec![(p.r.stack.clone(), json!({"id": 3, "method": "iscope_start_stack", "params": {"restart": true}}))];
+    let prelude = vec![(p.r.view.clone(), json!({"id": 0, "method": "iscope_stop_view"}))];
+    // a plan of the app's own: the camera is busy
+    p.start(vec![tonight("A", false)], false);
+    assert!(crate::goto::busy(&p.r.hub, &ask, &prelude).unwrap()[0].contains("203"));
+    stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
+    // a mosaic: the app's start is the one the plan already makes, so it is answered done and nothing is sent on
+    begin_mosaic(&p, &mosaic_request(2.0, 3));
+    assert!(p.r.hub.mosaic_running.load(Ordering::SeqCst), "set before the app is answered, so its stack start cannot slip in");
+    let absorbed = crate::goto::busy(&p.r.hub, &ask, &prelude).unwrap();
+    assert!(absorbed[0].contains("\"code\":0"), "{absorbed:?}");
+    stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
+    assert!(!p.r.hub.mosaic_running.load(Ordering::SeqCst));
+    assert!(crate::goto::busy(&p.r.hub, &ask, &[]).is_none());
+}
+
+#[test]
+fn a_stopped_mosaic_still_composes_what_was_stacked() {
+    let p = prig(World::solving(&[Some(0.0)]), "mosaicstop", EIGHT_PM);
+    begin_mosaic(&p, &mosaic_request(1.5, 3));
+    p.until("the first center", |p| !p.stacked.lock().unwrap().is_empty());
+    stop(&json!({"id": 4, "method": "clear_view_plan"}), &p.r.hub);
+    p.ended();
+    assert_eq!(*p.composed.lock().unwrap(), vec!["Sky".to_owned()]);
 }

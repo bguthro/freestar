@@ -196,6 +196,54 @@ fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 
     }
 }
 
+/// Composes the newest stack of each `MyWorks/<name>_tile_<n>` folder under `album` and saves it as
+/// `MyWorks/<name>_mosaic/Stacked_<frames>_<name>_mosaic_<exposure>s_<filter>_<stamp>.fit` (with the pictures beside it). Returns that name, relative to `album`.
+pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, String> {
+    use crate::fits::{to_bytes_with, write_new, Sky};
+    let works = album.join("MyWorks");
+    let prefix = format!("{name}_tile_");
+    let mut tiles = Vec::new();
+    let mut filter = String::new();
+    let mut stamp = String::new();
+    let mut dirs: Vec<_> = std::fs::read_dir(&works).map_err(|e| format!("no album: {e}"))?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).collect();
+    dirs.sort_by_key(|e| e.file_name());
+    for d in dirs {
+        let newest = std::fs::read_dir(d.path())
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .filter(|f| {
+                let n = f.file_name().to_string_lossy().into_owned();
+                n.starts_with("Stacked_") && n.ends_with(".fit")
+            })
+            .max_by_key(|f| f.metadata().and_then(|m| m.modified()).ok());
+        let Some(file) = newest else { continue };
+        let bytes = std::fs::read(file.path()).map_err(|e| e.to_string())?;
+        // a file that is not a plate-solved stack is skipped (the compose says how many it used)
+        let Some((h, rgb)) = read_stack(&bytes) else { continue };
+        if filter.is_empty() {
+            // the filter and the first stamp are the last two fields of the name: Stacked_<n>_<target>_<exposure>s_<filter>_<stamp>.fit
+            let stem = file.file_name().to_string_lossy().trim_end_matches(".fit").to_owned();
+            let mut f = stem.rsplit('_');
+            stamp = f.next().unwrap_or("").to_owned();
+            filter = f.next().unwrap_or("").to_owned();
+        }
+        tiles.push(Tile { rgb, pose: h.pose, meta: h.meta });
+    }
+    if tiles.is_empty() {
+        return Err(format!("no stacked tiles for {name}"));
+    }
+    let (canvas, pose) = compose(&tiles, MAX_CANVAS_PIXELS).ok_or("nothing to compose")?;
+    let frames: u32 = tiles.iter().map(|t| t.meta.stack_count).sum();
+    let meta = Meta { exposure_s: tiles[0].meta.exposure_s, gain: tiles[0].meta.gain, stack_count: frames };
+    let fits = to_bytes_with(&canvas, &meta, &Sky { pose: Some(pose), object: Some(format!("{name}_mosaic")), filter: Some(filter.clone()).filter(|f| !f.is_empty()) });
+    let dir = works.join(format!("{name}_mosaic"));
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = format!("Stacked_{frames}_{name}_mosaic_{:.1}s_{filter}_{stamp}.fit", meta.exposure_s);
+    write_new(&dir.join(&file), &fits).map_err(|e| format!("could not write the mosaic: {e:?}"))?;
+    crate::stackd::write_pictures(&dir.join(&file), &fits);
+    Ok(format!("MyWorks/{name}_mosaic/{file}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,5 +375,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_album_of_tiles_becomes_one_saved_mosaic() {
+        let dir = std::env::temp_dir().join(format!("freestar-mosaic-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let works = dir.join("MyWorks");
+        for (i, t) in tiles().iter().enumerate() {
+            let d = works.join(format!("Sky_tile_{i}"));
+            std::fs::create_dir_all(&d).unwrap();
+            let bytes = to_bytes_with(&t.rgb, &t.meta, &Sky { pose: Some(t.pose), object: None, filter: Some("IRCUT".into()) });
+            std::fs::write(d.join(format!("Stacked_4_Sky_tile_{i}_10.0s_IRCUT_20261221-230000.fit")), &bytes).unwrap();
+        }
+        // another target's tiles and a tile folder with no stack in it are left out
+        std::fs::create_dir_all(works.join("Other_tile_0")).unwrap();
+        std::fs::create_dir_all(works.join("Sky_tile_9")).unwrap();
+        let saved = compose_album(&dir, "Sky").unwrap();
+        assert!(saved.starts_with("MyWorks/Sky_mosaic/Stacked_8_Sky_mosaic_10.0s_IRCUT_") && saved.ends_with(".fit"), "{saved}");
+        let (h, _) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
+        assert!(h.width > 240 && h.height > 400);
+        assert_eq!(h.meta.stack_count, 8, "the frames of every tile");
+        assert!(compose_album(&dir, "Nothing").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

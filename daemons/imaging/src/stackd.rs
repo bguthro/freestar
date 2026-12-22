@@ -753,7 +753,7 @@ const FILER_CONFIG: &str = "/home/pi/freestar/image-filer.json";
 
 /// The `.jpg` and `_thn.jpg` stock writes beside a stack file, with the image filer's stretch. A failure costs the pictures, not the stack
 /// (the filer can still make them from the FITS).
-fn write_pictures(fits_path: &Path, fits: &[u8]) {
+pub(crate) fn write_pictures(fits_path: &Path, fits: &[u8]) {
     use freestar_image_filer::{config, imaging};
     let Some(stem) = fits_path.to_str().and_then(|p| p.strip_suffix(".fit")) else { return };
     let _guard = imaging::convert_lock();
