@@ -754,15 +754,20 @@ const FILER_CONFIG: &str = "/home/pi/freestar/image-filer.json";
 /// The `.jpg` and `_thn.jpg` stock writes beside a stack file, with the image filer's stretch. A failure costs the pictures, not the stack
 /// (the filer can still make them from the FITS).
 pub(crate) fn write_pictures(fits_path: &Path, fits: &[u8]) {
+    let _guard = freestar_image_filer::imaging::convert_lock();
+    let Ok(image) = freestar_image_filer::fits::read(fits) else { return };
+    write_pictures_of(fits_path, &image);
+}
+
+/// The same pictures from an image already in hand (the caller holds `convert_lock` if other conversions may run).
+pub(crate) fn write_pictures_of(fits_path: &Path, image: &freestar_image_filer::imaging::Image) {
     use freestar_image_filer::{config, imaging};
     let Some(stem) = fits_path.to_str().and_then(|p| p.strip_suffix(".fit")) else { return };
-    let _guard = imaging::convert_lock();
-    let Ok(image) = freestar_image_filer::fits::read(fits) else { return };
     let thumbnails = config::read(Path::new(FILER_CONFIG)).thumbnails == config::ThumbPolicy::Write;
     let full = Some((format!("{stem}.jpg"), None, imaging::QUALITY_FULL));
     let small = thumbnails.then(|| (format!("{stem}_thn.jpg"), Some(imaging::THUMB_LONG_EDGE), imaging::QUALITY_THUMB));
     for (name, long_edge, quality) in full.into_iter().chain(small) {
-        if imaging::to_jpeg(&image, long_edge, quality).map_err(|_| ()).and_then(|j| std::fs::write(name, j).map_err(|_| ())).is_err() {
+        if imaging::to_jpeg(image, long_edge, quality).map_err(|_| ()).and_then(|j| std::fs::write(name, j).map_err(|_| ())).is_err() {
             eprintln!("freestar-stackd: could not write the picture beside a stack file");
         }
     }

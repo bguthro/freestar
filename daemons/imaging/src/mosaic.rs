@@ -196,6 +196,16 @@ fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 
     }
 }
 
+/// The canvas as the picture stretch takes it: a pixel no tile reached (0 in every plane) is missing, so the sky's median sets the stretch, not the empty margin's.
+fn picture(canvas: &Rgb) -> freestar_image_filer::imaging::Image {
+    let n = canvas.width * canvas.height;
+    let mut data = Vec::with_capacity(3 * n);
+    for plane in &canvas.planes {
+        data.extend((0..n).map(|i| if canvas.planes.iter().all(|p| p[i] == 0.0) { f32::NAN } else { plane[i] }));
+    }
+    freestar_image_filer::imaging::Image { width: canvas.width as u32, height: canvas.height as u32, planes: 3, data }
+}
+
 /// Composes the newest stack of each `MyWorks/<name>_tile_<n>` folder under `album` and saves it as
 /// `MyWorks/<name>_mosaic/Stacked_<frames>_<name>_mosaic_<exposure>s_<filter>_<stamp>.fit` (with the pictures beside it). Returns that name, relative to `album`.
 pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, String> {
@@ -240,7 +250,7 @@ pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, Stri
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = format!("Stacked_{frames}_{name}_mosaic_{:.1}s_{filter}_{stamp}.fit", meta.exposure_s);
     write_new(&dir.join(&file), &fits).map_err(|e| format!("could not write the mosaic: {e:?}"))?;
-    crate::stackd::write_pictures(&dir.join(&file), &fits);
+    crate::stackd::write_pictures_of(&dir.join(&file), &picture(&canvas));
     Ok(format!("MyWorks/{name}_mosaic/{file}"))
 }
 
@@ -398,5 +408,18 @@ mod tests {
         assert_eq!(h.meta.stack_count, 8, "the frames of every tile");
         assert!(compose_album(&dir, "Nothing").is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_picture_of_a_canvas_is_stretched_by_the_sky_not_the_empty_margin() {
+        let (canvas, _) = compose(&tiles(), MAX_CANVAS_PIXELS).unwrap();
+        let n = canvas.width * canvas.height;
+        assert!(canvas.planes[0].iter().filter(|v| **v == 0.0).count() > n / 5, "a large empty margin");
+        let shown = freestar_image_filer::imaging::stretch(&picture(&canvas)).unwrap();
+        let mut sky: Vec<u8> = (0..n).filter(|&i| canvas.planes[0][i] != 0.0).map(|i| shown[i]).collect();
+        sky.sort_unstable();
+        // the stretch puts the sky median at a tenth of full scale; counting the margin as sky would turn the picture white or black
+        assert!((15..=45).contains(&sky[sky.len() / 2]), "median {}", sky[sky.len() / 2]);
+        assert!((0..n).filter(|&i| canvas.planes[0][i] == 0.0).all(|i| shown[i] == 0), "the margin stays black");
     }
 }
