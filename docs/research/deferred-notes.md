@@ -977,3 +977,15 @@ Tags: night. Status: open.
 **Why.** stage 4 closed on the plan's proofs; no clear night since the fixes
 
 **Picked up in.** `daemons/front/src/mosaic.rs` and `daemons/imaging/src/mosaic.rs`; spec `docs/superpowers/specs/2026-12-21-mosaic-design.md`.
+
+## D100 · Remote power on and off over the USB cable
+
+Tags: indoors, owner. Status: open.
+
+**Item.** Waking the scope by a cable plug or unplug, or by a router switching its USB port power. It needs Wi-Fi to come back after resume (it does not on a fw 4.27 unit today) and the cable link to survive the wake. The USB host side (an adapter on the scope) is D99.
+
+**Deferred.** 2026-12-22
+
+**Why.** out of scope for USB cable networking, which keeps the scope a USB device; whether a router can switch its port power is device-specific
+
+**Picked up in.** after `docs/superpowers/specs/2026-12-22-usb-network-design.md` passes its stage 2 (section 5 there).

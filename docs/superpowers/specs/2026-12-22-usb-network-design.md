@@ -1,0 +1,246 @@
+---
+title: "CLEAN: USB cable networking under Freestar (design proposal)"
+date: 2026-12-22
+status: DESIGN ONLY. Nothing in this document has been run under a Freestar boot.
+---
+
+# CLEAN: USB cable networking under Freestar (design proposal)
+
+_Proposed for Freestar as a general feature. The Freestar repo owner asked for
+this on PR 6 ("yes, USB cable networking is wanted as a general Freestar
+feature. It is a parity item with newer stock firmware"). It is also the
+"stage U" safety line that the Wi-Fi/BLE design
+(`2026-12-21-wifi-ble-open-stack-design.md`, 4.6) needs before any stage
+that can drop Wi-Fi under a Freestar boot. Contributed from a second S50
+(stock fw 4.27, rooted, not running Freestar), where the cable mode is in
+daily use._
+
+> **CLEAN** — clean-room compliant, handoff-ready. Provenance: (1) the
+> Freestar note `docs/research/stock-host-contract.md` (the
+> `/etc/usb_gadgets.sh` row, the `g_mass_storage file=p8` note and open
+> question 11), Freestar's kernel config, overlay and `stock-world.sh`;
+> (2) live observations on a second owner's unit (stock fw 4.27, rooted, not
+> running Freestar): gadget swaps done by hand and by small scripts of our
+> own, to a Windows laptop (RNDIS) and an OpenWrt router (`cdc_ether`),
+> 2026-12-13 to 2026-12-21; (3) public Linux USB gadget, dhcpcd and systemd
+> documentation. No disassembly, decompile, APK analysis or ZWO binary
+> internals. Facts marked *[contract]* come from the Freestar note and are
+> re-checked by observation in stage 0, as in the Wi-Fi/BLE design.
+
+**Design only.** Every on-unit step in section 9 needs the owner's explicit
+OK first.
+
+---
+
+## 1. Summary
+
+The S50's USB-C port is a USB 2.0 device port on one controller (UDC
+`ffd00000.dwc3`). Stock uses it for one thing at a time: the images
+partition (p8) as a USB drive (`g_mass_storage file=<p8>`), or, when a flag
+file `en_eth` exists, a USB network link (`g_ether`, `usb0` at
+169.254.100.100) *[contract]*. Freestar today has only the drive: the
+stock world's imager loads the mass-storage gadget on the p8 node the world
+is given (`stock-world.sh copy_dev`), and nothing in `os/` brings up `usb0`.
+
+Proposal: a host unit, **`freestar-usbnet.service`**, owns the choice. In
+**network mode** it withholds p8 from the stock world (as `ttyS3` is
+withheld), removes the mass-storage gadget, loads `g_ether` (RNDIS + CDC
+ECM, both built as modules in Freestar's kernel) with fixed MAC addresses,
+and gives `usb0` the stock address through a static `dhcpcd` stanza with no
+gateway, so the default route stays on Wi-Fi. In **drive mode** (the
+default) nothing changes from today. Wi-Fi runs in parallel in both modes.
+
+## 2. What was observed (fw 4.27 unit, not under Freestar)
+
+| Fact | How seen |
+|---|---|
+| A runtime swap works with no reboot: remove `g_mass_storage` and `usb_f_mass_storage`, load `g_ether`; Windows picks RNDIS by itself, Linux and OpenWrt use `cdc_ether` | live, 2026-12-13 and 2026-12-15 |
+| Order matters: if mass storage is loaded again while `g_ether` holds the UDC, it stays loaded and unbound, waiting; remove mass storage **before** freeing the UDC, or it binds the moment `g_ether` goes | live, read-only inspection, 2026-12-21 |
+| Every service that binds `0.0.0.0` answers over `usb0`; ping 1 to 3 ms; scp about 12 MB/s (Wi-Fi about 1.8 MB/s on that unit) | live |
+| Unplugging the cable drops only `usb0`; Wi-Fi and running jobs carry on | live |
+| A DHCP client running on all interfaces adds a second link-local address to `usb0`, and if the far side offers DHCP with a gateway, the default route can move to `usb0` | live; fixed there with `denyinterfaces usb0` |
+| On cable plug-in in drive mode, the stock imager unmounts p8 and reloads the mass-storage gadget so the computer gets the drive | live, 2026-12-13/15 |
+| A computer port is seen by the charger as SDP: input limited to 500 mA in either mode; a wall charger is not affected | charger registers, live |
+| Gadget function modules present: ECM, ECM subset, RNDIS, mass storage, FunctionFS; no NCM, ACM or serial | live module list; Freestar's config matches (`USB_ETH=m`, `USB_ETH_RNDIS=y`, `USB_CONFIGFS_NCM` not set) |
+
+## 3. Goals and non-goals
+
+Goals
+1. One command or one flag file puts the unit in network mode; removing it
+   returns drive mode. Same behaviour after every boot.
+2. Parity with stock: the same address (169.254.100.100/16) and the same
+   meaning of the stock flag file, so guides and tools work on both boots.
+3. **p8 is never exported over USB while the host writes it through
+   another path in network mode,** and the gadget order of section 2 is
+   always kept.
+4. The cable never takes the default route or DNS: internet stays on Wi-Fi.
+5. Safe failure: if `g_ether` cannot load, the unit is in drive mode, as
+   today.
+
+Non-goals
+- No composite gadget (network plus drive together): exporting p8 to a
+  computer while the host has it mounted is the corruption case.
+- No NCM, serial console or new kernel options.
+- No internet sharing or routing over the cable.
+- No USB host mode (separate question).
+- Charging over a computer port is out of scope (section 2: 500 mA cap).
+
+## 4. Design
+
+### 4.1 Mode flag
+
+| Flag | Meaning |
+|---|---|
+| `/home/pi/en_eth` or `/boot/Image/en_eth` | network mode at boot, **the same files stock honours** *[contract]*, so the unit behaves the same on a stock and a Freestar boot (owner question 1) |
+| `usbnet` in `/home/pi/freestar/try-open` | network mode for one boot only (Freestar's existing one-boot pattern, consumed by `early-modules.sh`) |
+| `/run/freestar/usbnet` | written by the unit when network mode is actually up; everything else (the world's `/dev`, status) follows this file, not the flags |
+
+`/boot/Image/en_eth` can be created from any computer while in drive mode.
+It cannot be removed that way once in network mode, because the drive is
+then not exported: removal is over SSH (cable or Wi-Fi). Hence the one-boot
+`try-open` route for the first use.
+
+### 4.2 `freestar-usbnet.service`
+
+Oneshot, `RemainAfterExit=yes`. `After=freestar-early-modules.service
+home-pi.mount boot-Image.mount`, `Before=freestar-stock-world.service`, so
+the world is always built after the decision.
+
+Start, only if a flag of 4.1 is present:
+1. remove `g_mass_storage` and `usb_f_mass_storage` if loaded (at this
+   point in boot they should not be; checked anyway);
+2. load `g_ether` with `dev_addr` and `host_addr` derived from the unit's
+   serial number (locally administered, stable, so a computer keeps one
+   adapter and its settings across plugs);
+3. wait up to 5 s for `usb0`;
+4. on success write `/run/freestar/usbnet`; on any failure remove
+   `g_ether` again and exit 0 with a journal line: drive mode, as today.
+
+Stop: the reverse (4.4).
+
+### 4.3 Keeping the drive off while in network mode
+
+While `/run/freestar/usbnet` exists, `stock-world.sh excluded()` also
+withholds the p8 node from the world (`copy_dev` already special-cases p8;
+the check goes there). The imager then cannot load the mass-storage gadget
+on p8, so it can neither take the UDC back nor wait on it. The world's own
+`/boot/Image` bind mount is unchanged, so imaging and the album work as
+before. `tools/tests` gains a wiring test for both cases (flag present: no
+p8 node; absent: p8 node present, today's behaviour).
+
+Stage 0 checks how the stock imager reacts when the node is missing (log
+lines only, or retries) and whether its unmount on plug-in reaches the host
+mount (Freestar's bind is one-way by design, so it should not).
+
+### 4.4 Live switching
+
+`freestar usbnet on|off|status` for use without a reboot:
+- **on:** the computer must eject the drive first (the command says so and
+  waits for confirmation in interactive use); write the flag for this boot
+  (`/run/freestar/usbnet.want`), run the unit's start steps, then
+  `stock-world.sh refresh-dev` removes p8 from the world's `/dev`.
+- **off:** remove `g_ether`, `usb_f_rndis`, `usb_f_ecm`, `usb_f_ecm_subset`,
+  `u_ether`; remove `/run/freestar/usbnet`; give the p8 node back to the
+  world. Whether the imager then reloads the drive by itself, or needs a
+  cable re-plug, is checked in stage 2; a reboot always gives drive mode
+  when no flag remains.
+
+Owner question 3 asks whether live switching is wanted at all, or boot-only
+is enough; by default it is built after boot-time mode has passed stage 2.
+
+### 4.5 Address and routes
+
+Freestar's `/etc/dhcpcd.conf` gains a stanza beside `uap0`'s:
+
+```
+interface usb0
+	static ip_address=169.254.100.100/16
+	nogateway
+	noipv4ll
+	noipv6
+	nodhcp
+```
+
+No gateway and no DNS from the cable, so the default route and resolver stay
+on Wi-Fi. The computer uses link-local autoconfiguration or a static
+address in 169.254.0.0/16 (owner question 2: offer DHCP on `usb0` instead).
+
+### 4.6 What is unchanged
+
+Drive mode is today's behaviour in every detail. `sshd`, the front, Samba
+and the file server already listen on all interfaces, so they answer on
+`usb0` with no change; nothing new listens.
+
+## 5. What it covers, and what it does not
+
+- **Cable to a router's USB port: covered.** A router that has the RNDIS or
+  CDC ECM host driver (OpenWrt: `kmod-usb-net-rndis`,
+  `kmod-usb-net-cdc-ether`) sees the scope as a network adapter; give that
+  interface a static address in 169.254.0.0/16 on the router. Seen on the
+  fw 4.27 unit with an OpenWrt travel router: 1 to 3 ms, and the router's
+  own wired or wireless network then reaches the scope through it (routing
+  or NAT on the router is the router's business, not this design's). Power
+  through such a port is a computer-style port: 500 mA (section 2).
+- **A USB Ethernet adapter plugged into the scope: not covered.** The scope
+  would have to be the USB host. Freestar's kernel builds the controller
+  dual-role (`USB_DWC3_DUAL_ROLE=y`) and the usual adapter drivers, but host
+  mode, and powering the adapter (VBUS out) or charging through a
+  pass-through adapter at the same time, are untested. Deferred
+  (`docs/research/deferred.md`).
+- **Remote power on/off: not covered.** On the fw 4.27 unit a cable plug-in
+  or unplug can wake the scope from suspend, but Wi-Fi does not come back
+  after resume today, whether a router can switch its USB port's power is
+  device-specific, and whether the cable link survives a wake is untested.
+  Deferred with the item above.
+
+## 6. Relation to the Wi-Fi/BLE design
+
+This is stage U there: no stage that can drop Wi-Fi runs under a Freestar
+boot until stage 2 below has passed. It does not depend on that design.
+
+## 7. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Unit stuck in network mode with Wi-Fi also broken | first use is a one-boot `try-open`; the persistent flag is a deliberate owner choice; Wi-Fi runs in parallel; Freestar's release rollback and USB recovery are unchanged |
+| Drive exported while the host writes p8 | no composite gadget; p8 withheld from the world in network mode; mass storage removed before the UDC is freed |
+| Default route or DNS moves to the cable | static stanza, `nogateway`, `nodhcp` |
+| Computer sees a new adapter each plug | fixed MAC addresses from the serial number |
+| The imager misbehaves without the p8 node | stage 0 observes it; if it does, fall back to leaving the node and relying on the unbound-wait behaviour of section 2 |
+
+## 8. Tests
+
+- Host (`tools/tests`, written first): the unit file's ordering and
+  conditions; the `dhcpcd.conf` stanza; `excluded()` with and without
+  `/run/freestar/usbnet`; the start script with a fake `modprobe` (failure
+  leaves drive mode, order of removals).
+- Unit: section 9.
+
+## 9. Staged on-unit tests (each needs the owner's OK)
+
+| Stage | What | Pass | Rollback |
+|---|---|---|---|
+| **0. Read-only, Freestar boot** | who loads mass storage and when; module list; UDC state; how the imager logs plug-in | written notes | none |
+| **1. One boot, network mode** | `usbnet` in `try-open`, reboot; SSH over `usb0` from a Linux and a Windows computer; Wi-Fi and default route unchanged; imager running; album writes land on p8 | all of these | next boot is drive mode by itself |
+| **2. Back to drive, and live switch** | reboot with no flag: drive appears, exFAT clean; then `freestar usbnet on` / `off` live (if wanted) | drive back; no unbound gadget left | reboot |
+| **3. Stock flag** | `/boot/Image/en_eth` from a computer; boot Freestar, then stock: both in network mode | same address on both | remove the flag over SSH |
+
+Record results in `docs/validation/usb-network-on-unit.md`, and update
+`docs/STATUS.md`, `os/README.md` and `docs/unit-status.md` as the
+conventions require.
+
+## 10. Questions for the owner
+
+The contributor's defaults are written into the design above; each can be
+changed at review.
+
+1. Honour stock's `en_eth` flag files (parity, same behaviour on both
+   boots), or use a Freestar-only name such as `/home/pi/freestar/usbnet`?
+   Default: honour `en_eth`.
+2. DHCP for the computer on `usb0` (one lease, no gateway, no DNS), or
+   link-local and static only, as stock? Default: as stock.
+3. Live switching (`freestar usbnet on|off`), or boot-time only? Default:
+   boot-time first (4.2), live switching (4.4) built only if wanted.
+4. **Open:** which newer stock firmware behaviour is "parity" meant to
+   match (a setting in the app, a different address, NCM)? This design
+   matches fw 4.27's flag-file behaviour.

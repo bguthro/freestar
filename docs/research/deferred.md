@@ -95,6 +95,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
 | D99 | host, indoors | A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`) | open | 2026-12-28 |
+| D100 | indoors, owner | Remote power on and off over the USB cable | open | 2026-12-22 |
 | D100 | day, night, owner | App checks under the hand-over: photo, recording and zoom on the newer video path, the focus box, the stack sliders | open | 2026-12-29 |
 | D101 | night | A joined mosaic picture from the sky | open | 2026-12-29 |
 
