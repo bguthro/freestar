@@ -56,6 +56,8 @@ struct Shared {
     /// finished upload's rename both happen under this lock, so a size is never counted twice
     /// or missed.
     inflight: Mutex<u64>,
+    /// Bytes uploads have committed since the server started (changed under the `inflight` lock): what a walk made earlier has not counted.
+    landed: AtomicU64,
     seq: AtomicU64,
 }
 
@@ -86,6 +88,7 @@ pub fn serve(cfg: Config) -> io::Result<Handle> {
         slots: (Mutex::new(0), Condvar::new()),
         rate: Mutex::new(RateState::default()),
         inflight: Mutex::new(0),
+        landed: AtomicU64::new(0),
         seq: AtomicU64::new(0),
     });
     let st = stop.clone();
@@ -232,7 +235,9 @@ fn lingering_close(s: &mut TcpStream) {
     let _ = s.set_read_timeout(Some(Duration::from_millis(100)));
     let mut sink = [0u8; 8192];
     let mut total = 0usize;
-    while total < (1 << 20) {
+    // a peer that sends a byte every 90 ms never times out a read: the whole drain is limited too (review R25)
+    let end = Instant::now() + Duration::from_secs(2);
+    while total < (1 << 20) && Instant::now() < end {
         match s.read(&mut sink) {
             Ok(0) | Err(_) => break,
             Ok(n) => total += n,
@@ -462,9 +467,14 @@ struct Temp<'a> {
     path: PathBuf,
     file: File,
     wrote: u64,
+    /// The upload directory as last measured, what this upload had written then, and `landed` then.
+    measured: Option<(u64, u64, u64)>,
     over: bool,
     done: bool,
 }
+
+/// How much one upload writes between measurements of the upload directory.
+const MEASURE_EVERY: u64 = 1 << 20;
 
 fn dir_total(d: &Path) -> u64 {
     let mut total = 0;
@@ -487,7 +497,7 @@ impl<'a> Temp<'a> {
         std::fs::create_dir_all(&up)?;
         let path = up.join(format!("{TEMP_PREFIX}{}-{}", std::process::id(), sh.seq.fetch_add(1, Ordering::SeqCst)));
         let file = File::options().write(true).create_new(true).open(&path)?;
-        Ok(Temp { sh, path, file, wrote: 0, over: false, done: false })
+        Ok(Temp { sh, path, file, wrote: 0, measured: None, over: false, done: false })
     }
 
     /// Move the finished upload to `target`; the size accounting changes in the same step.
@@ -501,6 +511,7 @@ impl<'a> Temp<'a> {
         }
         std::fs::rename(&self.path, target)?;
         *g -= self.wrote;
+        self.sh.landed.fetch_add(self.wrote, Ordering::SeqCst);
         self.done = true;
         Ok(())
     }
@@ -512,9 +523,22 @@ impl Write for Temp<'_> {
             let mut g = self.sh.inflight.lock().unwrap();
             // The directory is measured now, under the lock commits also hold: a file another
             // upload committed since this one began is counted (temporaries never are; `inflight` has them).
-            if dir_total(&self.sh.cfg.upload_dir()) + *g + data.len() as u64 > self.sh.cfg.max_upload_dir {
-                self.over = true;
-                return Err(io::Error::other("the upload directory is full"));
+            // the walk is made when the upload starts and every MEASURE_EVERY bytes after, not on every write (a 64 MiB upload in 8 KiB writes
+            // was 8,000 walks); what other uploads commit in between is added from `landed`. A refusal is checked against a fresh walk,
+            // since files may have been deleted (shortcut: a deletion is seen only then).
+            let landed = self.sh.landed.load(Ordering::SeqCst);
+            let (base, at, landed_at) = match self.measured {
+                Some(m) if self.wrote - m.1 < MEASURE_EVERY => m,
+                _ => (dir_total(&self.sh.cfg.upload_dir()), self.wrote, landed),
+            };
+            self.measured = Some((base, at, landed_at));
+            if base + (landed - landed_at) + *g + data.len() as u64 > self.sh.cfg.max_upload_dir {
+                let fresh = dir_total(&self.sh.cfg.upload_dir());
+                self.measured = Some((fresh, self.wrote, landed));
+                if fresh + *g + data.len() as u64 > self.sh.cfg.max_upload_dir {
+                    self.over = true;
+                    return Err(io::Error::other("the upload directory is full"));
+                }
             }
             *g += data.len() as u64;
         }
@@ -612,5 +636,34 @@ fn post(s: &mut TcpStream, sh: &Shared, head: &Head, buf: &mut Vec<u8>) -> io::R
                 MultipartError::Io => Ok(false),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+
+    #[test]
+    fn a_peer_that_drips_bytes_cannot_hold_the_connection_open_past_the_linger_limit() {
+        // review R25: each read had its own 100 ms limit and only the 1 MiB total ended the loop, so one byte every 90 ms held a slot for a day
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let peer = std::thread::spawn(move || {
+            let mut c = TcpStream::connect(addr).unwrap();
+            let t = Instant::now();
+            while t.elapsed() < Duration::from_secs(6) {
+                if c.write_all(b"x").is_err() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let (mut s, _) = listener.accept().unwrap();
+        let t = Instant::now();
+        lingering_close(&mut s);
+        assert!(t.elapsed() < Duration::from_secs(3), "the linger ran {:?}", t.elapsed());
+        drop(s);
+        let _ = peer.join();
     }
 }
