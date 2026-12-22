@@ -1501,3 +1501,37 @@ fn a_poll_whose_client_has_gone_does_not_take_the_events() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+
+/// Frames stacked and preview renders made (their spans) by a stack of `exposure_ms` frames; the test source hands frames over at once.
+fn previews_per_stack(name: &str, exposure_ms: u64) -> (u64, usize) {
+    let dir = album(name);
+    let file = dir.join("preview.rgb");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (addr, bodies) = collector();
+    let tracer = freestar_telemetry::Tracer::from_endpoint(Some(&format!("http://{addr}")), "freestar-stackd", "test").unwrap();
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_preview(file.clone()).with_tracer(tracer.clone());
+    svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "A", "exposure_ms": exposure_ms}), 1);
+    wait_for(&svc, 6);
+    assert!(file.exists(), "the first picture is there with the first frames");
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let stacked = svc.call("get_stack_state", &json!({}), 3)["result"]["stacked_frame"].as_u64().unwrap();
+    svc.call("clear_stack", &json!({}), 4);
+    std::thread::sleep(Duration::from_secs(2)); // any render still running ends
+    tracer.flush();
+    let renders = exported(&bodies).iter().filter(|s| s["name"] == "preview").count();
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+    (stacked, renders)
+}
+
+#[test]
+fn stacking_does_not_wait_for_a_preview_that_takes_longer_than_the_exposure() {
+    let (stacked, renders) = previews_per_stack("preview-behind", 1);
+    assert!((renders as u64) < stacked, "{renders} renders for {stacked} frames");
+}
+
+#[test]
+fn each_frame_gets_its_picture_when_the_exposure_leaves_time_for_it() {
+    let (stacked, renders) = previews_per_stack("preview-inline", 600_000);
+    assert!(renders as u64 >= stacked, "{renders} renders for {stacked} frames");
+}

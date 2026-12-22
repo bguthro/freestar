@@ -26,7 +26,7 @@ use freestar_events::stack as ev;
 use freestar_events::stack::{auto_focus, AutoFocus};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -135,6 +135,8 @@ pub struct StackService {
     solve_file: Option<PathBuf>,
     /// Where the picture the app is shown is kept, for the view daemon to send.
     preview: Option<PathBuf>,
+    /// Bumped when the preview is removed, so a render that started before never brings it back.
+    preview_made_for: Arc<Mutex<u64>>,
     /// The app's background-gradient removal (stock's `stack.dbe_enable`), for that picture only.
     dbe: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// The app's light-pollution filter (stock's `stack_lenhance`), for the frames' names.
@@ -310,6 +312,8 @@ impl StackService {
 
     fn drop_preview(&self) {
         if let Some(path) = &self.preview {
+            let mut made_for = self.preview_made_for.lock().unwrap();
+            *made_for += 1;
             let _ = std::fs::remove_file(path);
         }
     }
@@ -371,7 +375,7 @@ impl StackService {
             filter: "",
             exposure_ms: 0,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -525,11 +529,26 @@ impl StackService {
         let flag = stop.clone();
         let busy = self.busy.clone();
         let camera_cancel = self.camera_cancel.clone();
-        let preview = self.preview.clone();
+        let (preview, preview_made_for) = (self.preview.clone(), self.preview_made_for.clone());
         let dbe = self.dbe.as_ref().is_some_and(|f| f());
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
             let (mut done_frames, mut died_with_frames) = (0u32, false);
+            // the picture for the app: how long the last one took to make, the one being made behind the stack, and whether a frame went without
+            let render_took = Arc::new(AtomicU64::new(0));
+            let mut rendering: Option<std::thread::JoinHandle<()>> = None;
+            let mut stale = false;
+            let render = |made_for: u64, span: Option<freestar_telemetry::Span>| {
+                let job = shared.lock().unwrap().live.later();
+                let (path, current, took) = (preview.clone(), preview_made_for.clone(), render_took.clone());
+                move || {
+                    let (_span, began) = (span, Instant::now());
+                    if let Some((path, (image, _, _))) = path.zip(job.and_then(|job| job(0.0, dbe))) {
+                        let _ = write_preview(&path, &image, &current, made_for);
+                    }
+                    took.store(began.elapsed().as_micros() as u64, Ordering::SeqCst);
+                }
+            };
             while !flag.load(Ordering::SeqCst) {
                 // the app's countdown to the frame; a normal stack announces later ones as the previous frame arrives, below
                 if cont.is_some() || done_frames == 0 {
@@ -568,6 +587,7 @@ impl StackService {
                         cancel();
                     }
                 }
+                let waited_until = Instant::now();
                 metrics.capture(waited.elapsed());
                 drop(capture_span);
                 {
@@ -643,12 +663,22 @@ impl StackService {
                         }
                     }
                 }
-                // written before the events, which are what make the app ask for it
-                if let (Some(path), Ok(Outcome::Stacked)) = (&preview, &outcome) {
-                    let _span = frame_span.as_ref().map(|f| f.child("preview"));
-                    let job = shared.lock().unwrap().live.later();
-                    if let Some((image, _, _)) = job.and_then(|job| job(0.0, dbe)) {
-                        let _ = write_preview(path, &image);
+                // Written before the events, which are what make the app ask for it; unless making it takes longer than the exposure leaves
+                // (6.4 s of an 8.6 s frame on the unit), when it is made behind the stack and the app gets the one before.
+                if preview.is_some() && matches!(outcome, Ok(Outcome::Stacked)) {
+                    if rendering.as_ref().is_some_and(|r| !r.is_finished()) {
+                        stale = true;
+                    } else {
+                        stale = false;
+                        let made_for = *preview_made_for.lock().unwrap();
+                        let draw = render(made_for, frame_span.as_ref().map(|f| f.child("preview")));
+                        let last = Duration::from_micros(render_took.load(Ordering::SeqCst));
+                        let last_of_a_capture = cont.is_some_and(|n| done_frames + 1 >= n);
+                        if !last.is_zero() && !last_of_a_capture && waited_until.elapsed() + last > Duration::from_secs_f64(exposure_s) {
+                            rendering = Some(std::thread::spawn(draw));
+                        } else {
+                            draw();
+                        }
                     }
                 }
                 let mut s = shared.lock().unwrap();
@@ -704,6 +734,14 @@ impl StackService {
             // nothing else would save this stack: the stop that comes later finds it no longer working (review R02)
             if died_with_frames {
                 let _ = save_stack(&shared, &album);
+            }
+            if let Some(r) = rendering.take() {
+                let _ = r.join();
+            }
+            // the last frames' picture, unless the stack was stopped or replaced
+            if stale && !flag.load(Ordering::SeqCst) {
+                let made_for = *preview_made_for.lock().unwrap();
+                render(made_for, None)();
             }
         });
         *self.worker.lock().unwrap() = Some((stop, handle));
@@ -818,7 +856,7 @@ pub(crate) fn write_pictures_of(fits_path: &Path, image: &freestar_image_filer::
 
 /// The picture for the view daemon: width and height as LE u16, then each pixel's R, G, B as LE u16, scaled as the FITS is (a
 /// missing pixel is 0). Written beside and renamed, so a reader never sees half of it.
-fn write_preview(path: &Path, image: &Rgb) -> std::io::Result<()> {
+fn write_preview(path: &Path, image: &Rgb, current: &Mutex<u64>, made_for: u64) -> std::io::Result<()> {
     let mut out = Vec::with_capacity(4 + image.width * image.height * 6);
     out.extend_from_slice(&(image.width as u16).to_le_bytes());
     out.extend_from_slice(&(image.height as u16).to_le_bytes());
@@ -828,9 +866,17 @@ fn write_preview(path: &Path, image: &Rgb) -> std::io::Result<()> {
             out.extend_from_slice(&(plane[i].round() as u16).to_le_bytes());
         }
     }
-    let part = path.with_extension("part");
+    // two renders can overlap (a stack resumed while the one before is still drawn), so each writes a file of its own
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let part = path.with_extension(format!("part{}", SEQUENCE.fetch_add(1, Ordering::Relaxed)));
     std::fs::write(&part, out)?;
-    std::fs::rename(part, path)
+    // under the lock, so the picture is not removed between the check and the rename
+    let current = current.lock().unwrap();
+    if *current == made_for {
+        std::fs::rename(part, path)
+    } else {
+        std::fs::remove_file(part)
+    }
 }
 
 /// What stock sends as an exposure starts.
@@ -1201,5 +1247,25 @@ fn save_stack(shared: &Mutex<Shared>, album: &Path) -> Result<String, i64> {
         Err(_) => return Err(208),
     }
     Ok(format!("MyWorks/{target}/{name}"))
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::*;
+
+    #[test]
+    fn a_picture_made_for_a_stack_since_removed_is_not_published() {
+        let dir = std::env::temp_dir().join(format!("freestar-preview-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stacked.rgb");
+        let image = Rgb { width: 1, height: 1, planes: [vec![1.0], vec![2.0], vec![3.0]] };
+        let current = Mutex::new(1);
+        write_preview(&path, &image, &current, 0).unwrap();
+        assert!(!path.exists(), "made before the removal");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing left beside it");
+        write_preview(&path, &image, &current, 1).unwrap();
+        assert!(path.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
