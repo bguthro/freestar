@@ -1,10 +1,10 @@
 ---
-title: "CLEAN: USB cable networking under Freestar (design proposal)"
+title: "CLEAN: USB cable networking under Freestar (design proposal, rev 2)"
 date: 2026-12-22
 status: DESIGN ONLY. Nothing in this document has been run under a Freestar boot.
 ---
 
-# CLEAN: USB cable networking under Freestar (design proposal)
+# CLEAN: USB cable networking under Freestar (design proposal, rev 2)
 
 _Proposed for Freestar as a general feature. The Freestar repo owner asked for
 this on PR 6 ("yes, USB cable networking is wanted as a general Freestar
@@ -26,6 +26,19 @@ daily use._
 > documentation. No disassembly, decompile, APK analysis or ZWO binary
 > internals. Facts marked *[contract]* come from the Freestar note and are
 > re-checked by observation in stage 0, as in the Wi-Fi/BLE design.
+
+## What changed in rev 2 (review on PR 8)
+
+| Review point | Where it is answered |
+|---|---|
+| The world may lose `/boot/Image` when the cable is plugged in (the imager unmounts p8 on plug-in, and with the node withheld it cannot remount) | 4.3: a bind guard restores the world's `/boot/Image` bind while network mode is on; stage 0 and stage 1 check a plug and unplug and album writes afterwards |
+| `refresh-dev` cannot remove p8 (it only copies, `cp -an`) | 4.4: live "on" removes the world's p8 node explicitly (`stock-world.sh drop-images-dev`) |
+| The "leave the node" fallback breaks goal 3 | 7: dropped; a misbehaving imager sends the design back for review instead |
+| The check belongs in `copy_dev`'s p8 branch, not `excluded()` | 4.3, 8 |
+| Persistent network mode hides the drive, so a computer cannot set `ssnet-off` | 4.1, 6 |
+| Drive mode may leave p8 mounted read-write on the host while a computer has it too (the world's bind is a slave, so the imager's unmount does not reach the host) | 4.1 warning, stage 0 check; affects every flag written from a computer |
+| Owner's answers: defaults 1 to 3 accepted | 10 |
+| (new fact) the test router has no switchable USB power | 5 |
 
 **Design only.** Every on-unit step in section 9 needs the owner's explicit
 OK first.
@@ -100,6 +113,17 @@ It cannot be removed that way once in network mode, because the drive is
 then not exported: removal is over SSH (cable or Wi-Fi). Hence the one-boot
 `try-open` route for the first use.
 
+**Warning, older than this design: flags written from a computer.** In
+drive mode the imager exports p8 while the host may still have it mounted
+read-write (the world's `/boot/Image` bind is a slave, so the imager's
+unmount on plug-in reaches only the world, not the host). If so, a file
+the computer writes (`en_eth`, or the Wi-Fi/BLE design's `ssnet-off`) may
+not be seen by the host, and the host's next write may damage it. Stage 0
+checks whether the host keeps p8 mounted while it is exported. Until that
+is settled, set these flags over SSH, and treat a flag written from a
+computer as unreliable under Freestar. A fix (the host unmounting p8 while
+it is exported) is a separate change.
+
 ### 4.2 `freestar-usbnet.service`
 
 Oneshot, `RemainAfterExit=yes`. `After=freestar-early-modules.service
@@ -120,28 +144,44 @@ Stop: the reverse (4.4).
 
 ### 4.3 Keeping the drive off while in network mode
 
-While `/run/freestar/usbnet` exists, `stock-world.sh excluded()` also
-withholds the p8 node from the world (`copy_dev` already special-cases p8;
-the check goes there). The imager then cannot load the mass-storage gadget
-on p8, so it can neither take the UDC back nor wait on it. The world's own
-`/boot/Image` bind mount is unchanged, so imaging and the album work as
-before. `tools/tests` gains a wiring test for both cases (flag present: no
-p8 node; absent: p8 node present, today's behaviour).
+While `/run/freestar/usbnet` exists, `stock-world.sh copy_dev` skips the
+p8 node in its p8 branch (the place that adds it today; `excluded()`
+already rejects `mmcblk*` and is bypassed there). The imager then cannot
+load the mass-storage gadget on p8, so it can neither take the UDC back nor
+wait on it. A missing node was already seen under Freestar: before p8 was
+given to the world, the imager's `insmod g_mass_storage` failed with `-2`
+and nothing else broke (`docs/validation/userspace.md`, boot #3).
 
-Stage 0 checks how the stock imager reacts when the node is missing (log
-lines only, or retries) and whether its unmount on plug-in reaches the host
-mount (Freestar's bind is one-way by design, so it should not).
+**The world's `/boot/Image` across a plug-in.** On stock the imager unmounts
+p8 when a cable is plugged in, and on the fw 4.27 unit it does so even with
+the network gadget loaded. Under Freestar that unmount removes only the
+world's bind, and with the node withheld the imager cannot mount p8 again,
+so its writes would land in the world's RAM overlay and be lost at stop.
+So, while `/run/freestar/usbnet` exists, `freestar-usbnet` runs a **bind
+guard**: once a second it checks that the world's `/boot/Image` is a mount
+point, and if not, binds the host's `/boot/Image` there again (the same
+`bind` + `--make-slave` as `stock-world.sh`) and logs it. Writes the imager
+makes inside that second can be lost; under the camera hand-over, frames
+are written by Freestar's daemons through the host's own mount and are not
+affected. Stage 0 records what the imager does on a plug and unplug; stage
+1 checks album writes after both.
+
+`tools/tests` gains wiring tests for `copy_dev` (flag present: no p8 node;
+absent: p8 node present, today's behaviour) and for the guard (a missing
+bind is restored, a present one is left alone).
 
 ### 4.4 Live switching
 
 `freestar usbnet on|off|status` for use without a reboot:
 - **on:** the computer must eject the drive first (the command says so and
   waits for confirmation in interactive use); write the flag for this boot
-  (`/run/freestar/usbnet.want`), run the unit's start steps, then
-  `stock-world.sh refresh-dev` removes p8 from the world's `/dev`.
+  (`/run/freestar/usbnet.want`), remove the world's p8 node explicitly
+  (a new `stock-world.sh drop-images-dev`; `refresh-dev` only copies, with
+  `cp -an`, and never deletes), then run the unit's start steps and the
+  bind guard.
 - **off:** remove `g_ether`, `usb_f_rndis`, `usb_f_ecm`, `usb_f_ecm_subset`,
-  `u_ether`; remove `/run/freestar/usbnet`; give the p8 node back to the
-  world. Whether the imager then reloads the drive by itself, or needs a
+  `u_ether`; stop the bind guard; remove `/run/freestar/usbnet`; give the
+  p8 node back to the world (`refresh-dev`). Whether the imager then reloads the drive by itself, or needs a
   cable re-plug, is checked in stage 2; a reboot always gives drive mode
   when no flag remains.
 
@@ -191,12 +231,22 @@ and the file server already listen on all interfaces, so they answer on
   or unplug can wake the scope from suspend, but Wi-Fi does not come back
   after resume today, whether a router can switch its USB port's power is
   device-specific, and whether the cable link survives a wake is untested.
-  Deferred with the item above.
+  The OpenWrt travel router used in the cable tests has no switchable USB
+  power (no USB regulator or GPIO in its public device tree, nothing in
+  `/sys/class/gpio`, `/sys/class/leds` or `board.json`; its one unlabelled
+  output pin is an SPI chip select). A switched mains plug on the charger
+  is the route that works there. Deferred with the item above.
 
 ## 6. Relation to the Wi-Fi/BLE design
 
 This is stage U there: no stage that can drop Wi-Fi runs under a Freestar
 boot until stage 2 below has passed. It does not depend on that design.
+
+While network mode is persistent the drive is hidden, so that design's
+`ssnet-off` cannot be created from a computer; recovery is SSH over the
+cable (`freestar net unconfirm`, or writing `ssnet-off` on p8 from the
+scope itself). The warning in 4.1 also applies to `ssnet-off` in drive
+mode.
 
 ## 7. Risks
 
@@ -206,13 +256,15 @@ boot until stage 2 below has passed. It does not depend on that design.
 | Drive exported while the host writes p8 | no composite gadget; p8 withheld from the world in network mode; mass storage removed before the UDC is freed |
 | Default route or DNS moves to the cable | static stanza, `nogateway`, `nodhcp` |
 | Computer sees a new adapter each plug | fixed MAC addresses from the serial number |
-| The imager misbehaves without the p8 node | stage 0 observes it; if it does, fall back to leaving the node and relying on the unbound-wait behaviour of section 2 |
+| The imager misbehaves without the p8 node | stage 0 observes it; a missing node is already known to fail only the gadget load (4.3). If worse is seen, network mode stays off and the design comes back for review; leaving the node is not a fallback, because mass storage would then wait unbound and bind the moment `g_ether` goes |
+| The world loses `/boot/Image` on a plug-in | bind guard (4.3); checked in stages 0 and 1 |
+| A flag written from a computer is missed or damaged | 4.1 warning; flags over SSH until stage 0 settles it |
 
 ## 8. Tests
 
 - Host (`tools/tests`, written first): the unit file's ordering and
-  conditions; the `dhcpcd.conf` stanza; `excluded()` with and without
-  `/run/freestar/usbnet`; the start script with a fake `modprobe` (failure
+  conditions; the `dhcpcd.conf` stanza; `copy_dev` with and without
+  `/run/freestar/usbnet`; the bind guard; the start script with a fake `modprobe` (failure
   leaves drive mode, order of removals).
 - Unit: section 9.
 
@@ -220,10 +272,10 @@ boot until stage 2 below has passed. It does not depend on that design.
 
 | Stage | What | Pass | Rollback |
 |---|---|---|---|
-| **0. Read-only, Freestar boot** | who loads mass storage and when; module list; UDC state; how the imager logs plug-in | written notes | none |
-| **1. One boot, network mode** | `usbnet` in `try-open`, reboot; SSH over `usb0` from a Linux and a Windows computer; Wi-Fi and default route unchanged; imager running; album writes land on p8 | all of these | next boot is drive mode by itself |
+| **0. Read-only, Freestar boot** | who loads mass storage and when; module list; UDC state; what the imager does on a cable plug and unplug (unmounts, gadget reloads, its log); **whether the host keeps p8 mounted while it is exported** (4.1 warning) | written notes | none |
+| **1. One boot, network mode** | `usbnet` in `try-open`, reboot; SSH over `usb0` from a Linux and a Windows computer; Wi-Fi and default route unchanged; imager running; unplug and re-plug the cable, then check the bind guard restored the world's `/boot/Image` and album writes land on p8 | all of these | next boot is drive mode by itself |
 | **2. Back to drive, and live switch** | reboot with no flag: drive appears, exFAT clean; then `freestar usbnet on` / `off` live (if wanted) | drive back; no unbound gadget left | reboot |
-| **3. Stock flag** | `/boot/Image/en_eth` from a computer; boot Freestar, then stock: both in network mode | same address on both | remove the flag over SSH |
+| **3. Stock flag** | `/boot/Image/en_eth` from a computer (only after stage 0 shows that is safe, 4.1; else over SSH); boot Freestar, then stock: both in network mode | same address on both | remove the flag over SSH |
 
 Record results in `docs/validation/usb-network-on-unit.md`, and update
 `docs/STATUS.md`, `os/README.md` and `docs/unit-status.md` as the
@@ -231,8 +283,8 @@ conventions require.
 
 ## 10. Questions for the owner
 
-The contributor's defaults are written into the design above; each can be
-changed at review.
+The owner accepted the defaults for questions 1 to 3 on PR 8; question 4
+is open.
 
 1. Honour stock's `en_eth` flag files (parity, same behaviour on both
    boots), or use a Freestar-only name such as `/home/pi/freestar/usbnet`?
