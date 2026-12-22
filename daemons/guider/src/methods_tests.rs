@@ -323,6 +323,23 @@ fn move_to_horizon_climbs_at_rate_9_stops_at_zero_altitude_and_reports_the_event
 }
 
 #[test]
+fn an_abort_during_the_climb_keeps_the_watcher_from_sending_its_own_stop_when_the_altitude_reaches_zero() {
+    // review R10: the watcher goes on after an abort, and its `:Q#` at altitude 0 would stop whatever movement came after the abort
+    let (m, log) = scripted(&[
+        (":GDd#", &["-90.0000#", "-9.1406#", "-2.6641#", "-2.6641#", "0.5863#", "1.7707#"]),
+        (":GU#", &["nhZ018401093#"]),
+    ]);
+    let (hub, _c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(40));
+    assert_eq!(g.call(&req("scope_move_to_horizon"), &hub).unwrap().result, "0");
+    g.call(&req("scope_abort_slew"), &hub).unwrap();
+    std::thread::sleep(Duration::from_millis(400)); // long enough for the altitude to read 0.5863
+    let l = log.lock().unwrap();
+    assert!(l.iter().filter(|c| *c == ":GDd#").count() >= 5, "the watcher must have read past zero: {l:?}");
+    assert_eq!(l.iter().filter(|c| *c == ":Q#").count(), 1, "only the abort's own stop: {l:?}");
+}
+
+#[test]
 fn move_to_horizon_with_the_arm_already_open_moves_nothing_and_still_completes() {
     let (m, log) = scripted(&[(":GDd#", &["10.3953#"]), (":GU#", &["nNZ018400090#"])]);
     let (hub, c) = hub_with_listener();

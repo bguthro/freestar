@@ -924,12 +924,12 @@ Tags: host. Status: partly done. Was row 142 of the old table.
 
 ## D78 · Rust review leftovers (minors, tests, unit timing)
 
-Tags: host. Status: open.
+Tags: host, owner. Status: open.
 
-**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed (R24 last: one extraction per stacked frame, see the report). Open: the end of a continuous capture is not saved (stock behavior unseen), `write_master` records 0.0 C when the temperature is unknown, no interleaving tests for R07 and R09, the climb-step `:Q#` gate has no test, R23 has no test, a plan whose stack failed ends the item as failed and does not restart the stack, and the time of a stacked frame on the unit after the R24 change is not measured (host: three extraction passes 17 to 24 ms, now 5 to 7 ms).
+**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed. What is left: (1) a continuous capture that ends by itself is not saved as a stack (stock's behavior in that mode was never seen; the sub-frames are saved); look at what stock writes after a continuous capture, then match it. (2) `write_master` labels a master 0.0 C when the sensor temperature cannot be read; stock's file name needs a number and refusing the dark would stop darks when the IMU is unreadable, so the owner decides between the two (or a third). (3) The time of a stacked frame on the unit after the one-extraction change (R24) is not measured (host: three extraction passes 17 to 24 ms, now 5 to 7 ms). (4) The interleavings of R07 and R09 cannot be tested beyond the property tests that exist.
 
 **Deferred.** 2026-12-22
 
-**Why.** each needs a fake-daemon or on-unit test of its own; the fixed findings were the ones that lose frames or leave the mount moving.
+**Why.** (1) and (2) need a fact or a decision, (3) the unit.
 
-**Picked up in.** the next host session; the unit timing with the next stack.
+**Picked up in.** the next stack on the unit (3); the owner (2); a look at stock after a continuous capture (1).

@@ -163,7 +163,7 @@ impl Runner {
 
     fn run(&self) {
         self.plan_event("working");
-        for item in self.plan.items.iter().filter(|i| !i.skip) {
+        'items: for item in self.plan.items.iter().filter(|i| !i.skip) {
             if self.canceled() {
                 return self.cancel(None, false);
             }
@@ -222,25 +222,36 @@ impl Runner {
             }
             // the window may run into dawn: what was stacked is kept, and the item ends there
             let stacking_since = Instant::now();
-            let mut looks = 0u32;
-            let mut ended = false;
-            while matches!(window(item, (self.env.clock)().0), Window::Open(_)) && self.dark() && item.stack_cap.is_none_or(|cap| stacking_since.elapsed() < cap) {
-                if self.canceled() {
-                    return self.cancel(Some(began), true);
+            let mut restarted = false;
+            loop {
+                let mut looks = 0u32;
+                let mut ended = false;
+                while matches!(window(item, (self.env.clock)().0), Window::Open(_)) && self.dark() && item.stack_cap.is_none_or(|cap| stacking_since.elapsed() < cap) {
+                    if self.canceled() {
+                        return self.cancel(Some(began), true);
+                    }
+                    std::thread::sleep(self.env.pause);
+                    // every ten pauses: has the stack failed (the camera died)? An answer that does not come is not a failure (review R17)
+                    looks += 1;
+                    if looks.is_multiple_of(10) && call(&self.env.stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["state"] == "fail") {
+                        ended = true;
+                        break;
+                    }
                 }
-                std::thread::sleep(self.env.pause);
-                // every ten pauses: has the stack failed (the camera died)? An answer that does not come is not a failure (review R17)
-                looks += 1;
-                if looks.is_multiple_of(10) && call(&self.env.stack, "get_stack_state", &json!({}), CALL_TIMEOUT).is_ok_and(|s| s["result"]["state"] == "fail") {
-                    ended = true;
+                let _ = call(&self.env.stack, "iscope_stop_stack", &json!({}), CALL_TIMEOUT);
+                (self.env.end_stack)();
+                if !ended {
                     break;
                 }
-            }
-            let _ = call(&self.env.stack, "iscope_stop_stack", &json!({}), CALL_TIMEOUT);
-            (self.env.end_stack)();
-            if ended {
-                fail(207, "fail to operate");
-                continue;
+                // the camera died: the stack that was running is saved (review R02) and the item starts again once; a second failure ends it
+                if restarted || !(self.env.start_stack)(item) {
+                    if self.canceled() {
+                        return self.cancel(Some(began), true);
+                    }
+                    fail(207, "fail to operate");
+                    continue 'items;
+                }
+                restarted = true;
             }
             self.send(target("complete", began.elapsed().as_millis() as u64, None));
         }

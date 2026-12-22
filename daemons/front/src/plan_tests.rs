@@ -695,10 +695,29 @@ fn a_stack_that_fails_ends_its_item_at_once_not_at_the_end_of_the_window() {
     p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
     failed.store(true, Ordering::SeqCst);
     p.ended(); // the window is an hour of clock that does not move: only the state can end it
-    assert_eq!(p.r.world.count("iscope_stop_stack"), 1);
-    assert_eq!(*p.wheel_opened.lock().unwrap(), 1);
+    assert_eq!(p.stacked.lock().unwrap().len(), 2, "the item is started again once, and the second failure ends it");
+    assert_eq!(p.r.world.count("iscope_stop_stack"), 2);
+    assert_eq!(*p.wheel_opened.lock().unwrap(), 2);
     let events = p.events();
     assert_eq!(events[2].1, "fail", "{events:?}");
     assert!(!events.iter().any(|e| e.1 == "complete" && e.0 == "Target"), "{events:?}");
+}
+
+#[test]
+fn a_stack_that_fails_once_is_started_again_and_the_item_goes_on() {
+    let world = World::solving(&[Some(0.0)]);
+    let failed = world.stack_failed.clone();
+    let p = prig(world, "stack-restarts", EIGHT_PM);
+    p.start(vec![tonight("A", false)], false);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    failed.store(true, Ordering::SeqCst);
+    p.until("the second stack", |p| p.stacked.lock().unwrap().len() == 2);
+    failed.store(false, Ordering::SeqCst); // the camera is back
+    std::thread::sleep(Duration::from_millis(400)); // several looks at the state
+    assert_eq!(p.stacked.lock().unwrap().len(), 2, "no third start while it stacks");
+    p.r.hub.plan_cancels.fetch_add(1, Ordering::SeqCst);
+    p.ended();
+    let events = p.events();
+    assert!(!events.iter().any(|e| e.1 == "fail"), "{events:?}");
 }
 

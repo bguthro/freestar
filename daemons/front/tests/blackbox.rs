@@ -1516,3 +1516,32 @@ fn without_the_hand_over_get_setting_is_stocks_alone() {
     let r = c.call(&mut s, 4, "get_setting");
     assert!(r["result"].get("isp_range_exp_us").is_none() && r["result"].get("isp_range_gain").is_none(), "{r}");
 }
+
+#[test]
+fn many_clients_that_come_and_go_leave_both_slots_free() {
+    // review R23: a client's camera worker could miss the close and never end, holding its slot for good. The window is a few instructions, so this
+    // runs the open and close many times; it can fail, never prove.
+    let up = FakeUpstream::start();
+    let addr = front(up.addr);
+    for _ in 0..300 {
+        let mut c = Client::connect(addr);
+        c.send(r#"{"id":1,"method":"get_verify_str"}"#);
+        drop(c); // no wait for the answer: the close races the worker
+    }
+    let t0 = Instant::now();
+    let (mut a, mut b);
+    loop {
+        // both slots must come back, the closes being noticed in their own time
+        a = Client::connect(addr);
+        b = Client::connect(addr);
+        a.send(r#"{"id":1,"method":"get_verify_str"}"#);
+        b.send(r#"{"id":1,"method":"get_verify_str"}"#);
+        let (ra, rb): (Value, Value) = (serde_json::from_str(&a.recv()).unwrap(), serde_json::from_str(&b.recv()).unwrap());
+        if ra.get("Event").is_none() && rb.get("Event").is_none() {
+            break;
+        }
+        assert!(t0.elapsed() < WAIT, "a slot was never released");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+

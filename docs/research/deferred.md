@@ -99,7 +99,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D75 | host | Mosaic review minors (corner coverage, seams, older folders) | open | 2026-12-21 |
 | D76 | host | Mosaic: tile backgrounds beyond a constant (the heater stays off per boot, decided) | partly done | 2026-12-22 |
 | D77 | host | Stacks of a sky with no tile trail (roll fixed, turn refinement done; sky check open) | partly done | 2026-12-22 |
-| D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
+| D78 | host, owner | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 
 ## Done
 
