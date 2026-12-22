@@ -1462,3 +1462,36 @@ fn a_mosaic_is_composed_in_the_background_and_answered_at_once() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_poll_whose_client_has_gone_does_not_take_the_events() {
+    // review R04: a pump poll that timed out at 8 s left its request in the backlog, and stackd, free again, served it first and emptied
+    // the queue into a closed socket: the stack's cancel event reached no one
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::{UnixListener, UnixStream};
+    let dir = album("abandoned-poll");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Polled", "exposure_ms": 10}), 1);
+    wait_for(&svc, 2);
+    svc.call("iscope_stop_stack", &json!({}), 2);
+    let sock = std::env::temp_dir().join(format!("fs-abandoned-poll-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&sock);
+    let listener = UnixListener::bind(&sock).unwrap();
+    let mut gone = UnixStream::connect(&sock).unwrap();
+    writeln!(gone, r#"{{"id":1,"method":"poll_events","params":{{}}}}"#).unwrap();
+    drop(gone);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| freestar_imaging::stackd::serve_control(&listener, &svc, &stop));
+        let mut c = UnixStream::connect(&sock).unwrap();
+        writeln!(c, r#"{{"id":2,"method":"poll_events","params":{{}}}}"#).unwrap();
+        let mut line = String::new();
+        BufReader::new(&c).read_line(&mut line).unwrap();
+        stop.store(true, std::sync::atomic::Ordering::SeqCst); // before the assert, so a failure does not leave the server running
+        let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+        assert!(reply["result"].as_array().unwrap().len() >= 3, "the events were taken by the poll that nobody read: {reply}");
+    });
+    let _ = std::fs::remove_file(&sock);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+

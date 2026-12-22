@@ -376,6 +376,13 @@ impl StackService {
                "dark": s.dark_name, "stacking": s.working && s.job == "stack"})
     }
 
+    /// Events a poll took that could not be delivered go back before any that came since.
+    fn unpoll(&self, mut events: Vec<Value>) {
+        let mut s = self.shared.lock().unwrap();
+        events.append(&mut s.events);
+        s.events = events;
+    }
+
     pub fn call(&self, method: &str, params: &Value, id: u64) -> Value {
         let result: Result<(Value, Vec<Value>), i64> = match method {
             "iscope_start_stack" => self.start(params).map(|e| (json!(0), e)),
@@ -856,14 +863,26 @@ pub fn serve_control(listener: &std::os::unix::net::UnixListener, svc: &StackSer
                 let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
                 let mut line = String::new();
                 let ok = s.try_clone().ok().map(|c| BufReader::new(c.take(4096)).read_line(&mut line).is_ok()).unwrap_or(false);
+                // a client that sent its request and left (the front's poll gave up at 8 s while a save held this thread) is not answered: a poll
+                // would empty the queue into a closed socket (review R04). Only a poll is skipped; a stop that was sent is still carried out.
+                let gone = {
+                    let _ = s.set_nonblocking(true);
+                    let gone = matches!((&s).read(&mut [0u8; 1]), Ok(0));
+                    let _ = s.set_nonblocking(false);
+                    gone
+                };
                 let reply = match serde_json::from_str::<Value>(line.trim()) {
+                    Ok(v) if ok && gone && v.get("method").and_then(Value::as_str) == Some("poll_events") => continue,
                     Ok(v) if ok => {
                         let method = v.get("method").and_then(Value::as_str).unwrap_or("");
                         svc.call(method, v.get("params").unwrap_or(&Value::Null), v.get("id").and_then(Value::as_u64).unwrap_or(0))
                     }
                     _ => json!({"jsonrpc": "2.0", "error": "bad request", "code": 100}),
                 };
-                let _ = writeln!(s, "{reply}");
+                if writeln!(s, "{reply}").is_err() && reply["method"] == "poll_events" {
+                    // nobody read them: back to the front of the queue
+                    svc.unpoll(reply["result"].as_array().cloned().unwrap_or_default());
+                }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(std::time::Duration::from_millis(50)),
             Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),

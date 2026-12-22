@@ -252,5 +252,6 @@ Filled in as findings are verified and fixed (see the commits; a finding is "fix
 | R06 (parts 2, 3) | part 2 fixed: the direct start looks for a stop first (`a_stop_that_comes_before_the_direct_start_...`, red then green). Part 3 done (the stop count is taken at the top of `begin`) with no test of its own |
 | R15 | fixed: a view asked for during a restart is started after it (`a_view_asked_for_while_one_starts_is_started_after_it`, mutation-checked) |
 | R17 | fixed: the plan looks at the stack's state every ten pauses (5 s) and fails the item when it is `fail` (`a_stack_that_fails_ends_its_item_at_once_...`, red then green). It does not restart the stack |
-| R04, R23, R24, R25, R16 (`stock()` deadline) | NOT done: D78 |
+| R04 | fixed in stackd: a `poll_events` whose client has already hung up is skipped, and events a failed reply write could not deliver go back to the front of the queue (`a_poll_whose_client_has_gone_does_not_take_the_events`, red then green). The put-back has no test of its own (a first write to a closed socket usually succeeds). The save still runs on the control thread, and viewd's control socket was not looked at |
+| R23, R24, R25, R16 (`stock()` deadline) | NOT done: D78 |
 
