@@ -868,3 +868,76 @@ fn abort_slew_replies_zero_even_when_the_write_fails() {
     let g = Guider::new(Arc::new(Mount::new(None)), "Seestar S50");
     assert_eq!(call(&g, "scope_abort_slew", json!([])).unwrap_err().0, 315);
 }
+
+// the azimuth step of scope_sync (design 2026-12-21-guider-azimuth-from-sync): a made-up site on the equator, 40 degrees west, at a time when
+// the local sidereal time is about 0 h, so RA 21 h at Dec 0 is due west at 45 degrees and RA 0 h at Dec 5 is 85 degrees up
+const SYNC_NOW: f64 = 1_774_017_960.0;
+
+fn site_guider(m: Arc<Mount>) -> Guider {
+    Guider::new(m, "x").with_site(Some((0.0, -40.0))).with_time(SYNC_NOW)
+}
+
+#[test]
+fn the_azimuth_is_sent_only_when_the_mount_is_two_degrees_or_more_off_and_the_difference_wraps() {
+    assert_eq!(azimuth_to_send(270.0, 100.0), Some(270));
+    assert_eq!(azimuth_to_send(1.0, 359.5), None);
+    assert_eq!(azimuth_to_send(1.0, 357.0), Some(1));
+    assert_eq!(azimuth_to_send(359.6, 100.0), Some(0));
+    assert_eq!(azimuth_to_send(359.6, 0.0), None);
+    assert_eq!(azimuth_to_send(270.0, 271.9), None);
+}
+
+#[test]
+fn sync_sets_the_azimuth_first_when_the_mount_is_far_off() {
+    let (m, log) = scripted(&[
+        (":GU#", &["NhZ018101221#"]),
+        (":GZ#", &["100*00:00#"]),
+        (":SZ270#", &["1"]),
+        (":Sr21:00:00#", &["1"]),
+        (":Sd+00*00'00#", &["1"]),
+        (":CM#", &["N/A#"]),
+    ]);
+    assert_eq!(call(&site_guider(m), "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":GZ#", ":SZ270#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
+}
+
+#[test]
+fn sync_leaves_the_azimuth_alone_when_it_is_within_two_degrees() {
+    let (m, log) = scripted(&[
+        (":GU#", &["NhZ018101221#"]),
+        (":GZ#", &["270*30:00#"]),
+        (":Sr21:00:00#", &["1"]),
+        (":Sd+00*00'00#", &["1"]),
+        (":CM#", &["N/A#"]),
+    ]);
+    assert_eq!(call(&site_guider(m), "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":GZ#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
+}
+
+#[test]
+fn sync_near_the_zenith_reads_nothing_and_sends_no_azimuth() {
+    let (m, log) = scripted(&[(":Sr00:00:00#", &["1"]), (":Sd+05*00'00#", &["1"]), (":CM#", &["N/A#"])]);
+    assert_eq!(call(&site_guider(m), "scope_sync", json!([0.0, 5.0])).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":Sr00:00:00#", ":Sd+05*00'00#", ":CM#"]);
+}
+
+#[test]
+fn sync_in_eq_mode_sends_no_azimuth() {
+    let (m, log) = scripted(&[(":GU#", &["NhGW018101221#"]), (":Sr21:00:00#", &["1"]), (":Sd+00*00'00#", &["1"]), (":CM#", &["N/A#"])]);
+    assert_eq!(call(&site_guider(m), "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
+}
+
+#[test]
+fn a_refused_azimuth_does_not_stop_the_sync() {
+    let (m, log) = scripted(&[
+        (":GU#", &["NhZ018101221#"]),
+        (":GZ#", &["100*00:00#"]),
+        (":SZ270#", &["0"]),
+        (":Sr21:00:00#", &["1"]),
+        (":Sd+00*00'00#", &["1"]),
+        (":CM#", &["N/A#"]),
+    ]);
+    assert_eq!(call(&site_guider(m), "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
+    assert_eq!(log.lock().unwrap().last().unwrap(), ":CM#");
+}

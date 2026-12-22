@@ -151,6 +151,18 @@ fn joystick_commands(percent: f64, angle_deg: f64, level: i64, dur: i64) -> Opti
     Some(out)
 }
 
+/// A pose this high (altitude, degrees) is too near the zenith to trust an azimuth worked out from it.
+const ZENITH_GUARD_ALT: f64 = 80.0;
+
+/// Below this many degrees of azimuth error a sync is left to `:CM#`; at or above it the mount's azimuth zero is set first.
+const AZIMUTH_TOLERANCE: f64 = 2.0;
+
+/// The whole-degree azimuth to send with `:SZ` so the mount's azimuth follows the sky, or `None` when it is already within tolerance.
+fn azimuth_to_send(true_az: f64, mount_az: f64) -> Option<u16> {
+    let delta = (true_az - mount_az + 180.0).rem_euclid(360.0) - 180.0;
+    (delta.abs() >= AZIMUTH_TOLERANCE).then(|| true_az.round().rem_euclid(360.0) as u16 % 360)
+}
+
 /// `+DD*MM'SS` with the sign, degrees zero-padded to `width` digits (the serial form of :St :Sg :Sd).
 fn sexagesimal(v: f64, width: usize) -> String {
     let total = (v.abs() * 3600.0).round() as u64;
@@ -304,6 +316,31 @@ impl Guider {
     pub fn remember_site(&self, lat: f64, lon_east: f64) {
         let (st, sg) = crate::startup::site_commands(lat, lon_east);
         *self.last_location.lock().unwrap_or_else(|e| e.into_inner()) = Some((st, sg));
+    }
+
+    /// Before a sync: when the solved place says the mount's azimuth zero is wrong (it is arbitrary after a boot, and `:CM#` never fixes it), send
+    /// `:SZ` with the true azimuth. Alt-az mode only, needs the site, skips within `ZENITH_GUARD` degrees of the zenith where azimuth is
+    /// ill-conditioned. Best effort: any read or refusal leaves the sync to carry on (design 2026-12-21-guider-azimuth-from-sync).
+    fn set_azimuth_from(&self, m: &Mount, ra: f64, dec: f64) {
+        let Some((lat, lon)) = *self.site.lock().unwrap_or_else(|e| e.into_inner()) else { return };
+        let (alt, true_az) = freestar_sun::horizontal((self.now)(), lat, lon, ra, dec);
+        if alt >= ZENITH_GUARD_ALT {
+            return;
+        }
+        match m.status() {
+            Ok(s) if s.contains('Z') && !s.contains('G') => {}
+            _ => return,
+        }
+        let Some(mount_az) = m.exchange(":GZ#", 1).ok().and_then(|r| r.first().and_then(|s| parse_dms(s))) else { return };
+        let Some(send) = azimuth_to_send(true_az, mount_az) else { return };
+        match m.ack(&format!(":SZ{send:03}#")) {
+            Ok(b'1') => {
+                // the size of the correction only, never a coordinate
+                let off = ((true_az - mount_az + 180.0).rem_euclid(360.0) - 180.0).abs().round();
+                eprintln!("freestar-guider: azimuth set at a sync, the mount was {off} degrees off");
+            }
+            other => crate::warn_once("sz-refused", &format!("the mount refused the azimuth at a sync ({other:?}); the sync goes on")),
+        }
     }
 
     pub fn with_poll(mut self, poll: Duration) -> Guider {
@@ -858,6 +895,7 @@ impl Handler for Guider {
                     _ => (None, None),
                 };
                 let (ra, dec) = ra.zip(dec).filter(|(r, d)| (0.0..24.0).contains(r) && d.abs() <= 90.0).ok_or((108, "expected float param".to_string()))?;
+                self.set_azimuth_from(m, ra, dec);
                 // observed: :Sr (ack 1), :Sd (ack 1), then :CM#, which answers `N/A#` on success (seen under a clear sky)
                 // and `e5#` below the horizon, `e11#` for 209 (spec); other `e..#` is a failure
                 let ok = m.ack(&format!(":Sr{}#", hms(ra))).map_err(fail)? == b'1' && m.ack(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)? == b'1';
