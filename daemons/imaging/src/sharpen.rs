@@ -44,16 +44,18 @@ fn sharpen_plane(plane: &mut [f32], w: usize, h: usize) {
     // a missing pixel counts as background
     let x: Vec<f32> = plane.iter().map(|v| if v.is_nan() { ped } else { (v - bg + ped).max(1e-3) }).collect();
     let kernel = kernel();
+    // as many as the chip has: a faster scope needs no change here
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     let mut est = x.clone();
     let (mut blurred, mut tmp) = (vec![0f32; w * h], vec![0f32; w * h]);
     for _ in 0..ITERATIONS {
-        blur(&est, &mut blurred, &mut tmp, w, h, &kernel);
+        blur(&est, &mut blurred, &mut tmp, w, h, &kernel, threads);
         for (b, xv) in blurred.iter_mut().zip(&x) {
             *b = xv / b.max(1e-3);
         }
         let ratio = std::mem::take(&mut blurred);
         blurred = vec![0f32; w * h];
-        blur(&ratio, &mut blurred, &mut tmp, w, h, &kernel);
+        blur(&ratio, &mut blurred, &mut tmp, w, h, &kernel, threads);
         for (e, c) in est.iter_mut().zip(&blurred) {
             *e *= c;
         }
@@ -87,38 +89,53 @@ fn reflect(i: isize, n: usize) -> usize {
     j as usize
 }
 
-/// `out` = `src` blurred by the separable kernel, edges reflected.
-fn blur(src: &[f32], out: &mut [f32], tmp: &mut [f32], w: usize, h: usize, k: &[f32]) {
+/// `out` = `src` blurred by the separable kernel, edges reflected, on up to `threads` threads; the result does not depend on how many.
+fn blur(src: &[f32], out: &mut [f32], tmp: &mut [f32], w: usize, h: usize, k: &[f32], threads: usize) {
     let r = k.len() - 1;
     // across each row, on a copy padded with its reflected ends so the loop has no edge checks
-    let mut line = vec![0f32; w + 2 * r];
-    for y in 0..h {
-        let row = &src[y * w..(y + 1) * w];
-        for (i, v) in line.iter_mut().enumerate() {
-            *v = row[reflect(i as isize - r as isize, w)];
-        }
-        for (x, o) in tmp[y * w..(y + 1) * w].iter_mut().enumerate() {
-            let mut a = k[0] * line[x + r];
-            for (i, kv) in k.iter().enumerate().skip(1) {
-                a += kv * (line[x + r - i] + line[x + r + i]);
+    in_bands(tmp, w, threads, |first, band| {
+        let mut line = vec![0f32; w + 2 * r];
+        for (y, out_row) in (first..).zip(band.chunks_mut(w)) {
+            let row = &src[y * w..(y + 1) * w];
+            for (i, v) in line.iter_mut().enumerate() {
+                *v = row[reflect(i as isize - r as isize, w)];
             }
-            *o = a;
+            for (x, o) in out_row.iter_mut().enumerate() {
+                let mut a = k[0] * line[x + r];
+                for (i, kv) in k.iter().enumerate().skip(1) {
+                    a += kv * (line[x + r - i] + line[x + r + i]);
+                }
+                *o = a;
+            }
         }
-    }
+    });
     // down the columns, a row at a time so each pass reads whole rows
-    for y in 0..h {
-        let o = &mut out[y * w..(y + 1) * w];
-        for (o, t) in o.iter_mut().zip(&tmp[y * w..(y + 1) * w]) {
-            *o = k[0] * t;
-        }
-        for (i, kv) in k.iter().enumerate().skip(1) {
-            let up = &tmp[reflect(y as isize - i as isize, h) * w..][..w];
-            let down = &tmp[reflect(y as isize + i as isize, h) * w..][..w];
-            for ((o, a), b) in o.iter_mut().zip(up).zip(down) {
-                *o += kv * (a + b);
+    let tmp = &*tmp;
+    in_bands(out, w, threads, |first, band| {
+        for (y, o) in (first..).zip(band.chunks_mut(w)) {
+            for (o, t) in o.iter_mut().zip(&tmp[y * w..(y + 1) * w]) {
+                *o = k[0] * t;
+            }
+            for (i, kv) in k.iter().enumerate().skip(1) {
+                let up = &tmp[reflect(y as isize - i as isize, h) * w..][..w];
+                let down = &tmp[reflect(y as isize + i as isize, h) * w..][..w];
+                for ((o, a), b) in o.iter_mut().zip(up).zip(down) {
+                    *o += kv * (a + b);
+                }
             }
         }
-    }
+    });
+}
+
+/// Runs `work(first row, rows)` on bands of the rows of `plane`, one thread a band.
+fn in_bands(plane: &mut [f32], w: usize, threads: usize, work: impl Fn(usize, &mut [f32]) + Sync) {
+    let rows = (plane.len() / w).div_ceil(threads.max(1)).max(1);
+    let work = &work;
+    std::thread::scope(|scope| {
+        for (i, band) in plane.chunks_mut(rows * w).enumerate() {
+            scope.spawn(move || work(i * rows, band));
+        }
+    });
 }
 
 #[cfg(test)]
@@ -146,6 +163,24 @@ mod tests {
             total += v;
         }
         (m2 / total).sqrt()
+    }
+
+    #[test]
+    fn the_blur_gives_the_same_bits_on_any_number_of_threads() {
+        let k = kernel();
+        // odd sizes: bands of unequal height, a picture with fewer rows than threads, and one with fewer than the kernel
+        for (w, h) in [(37, 29), (16, 3), (5, 1)] {
+            let src: Vec<f32> = (0..w * h).map(|i| ((i * 7919) % 101) as f32 * 0.37 + 100.0).collect();
+            let run = |threads| {
+                let (mut out, mut tmp) = (vec![0f32; w * h], vec![0f32; w * h]);
+                blur(&src, &mut out, &mut tmp, w, h, &k, threads);
+                out.iter().map(|v| v.to_bits()).collect::<Vec<_>>()
+            };
+            let one = run(1);
+            for threads in [2, 3, 4, 8, 64] {
+                assert_eq!(run(threads), one, "{w}x{h} on {threads}");
+            }
+        }
     }
 
     #[test]
