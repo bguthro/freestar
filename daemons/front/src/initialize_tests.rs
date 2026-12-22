@@ -18,6 +18,8 @@ struct World {
     job_hangs: bool,
     wheel_stuck: bool,
     continuous: bool,
+    /// The exposure the app is set to, as the stack daemon reports it.
+    exposure: Option<u64>,
     /// The app's light-pollution filter is on (stock's `stack_lenhance`).
     lp: bool,
     answers_prepare: bool,
@@ -63,7 +65,7 @@ impl World {
                 }
                 let r = match m.as_str() {
                     "prepare_stack" if !w.continuous && !w.answers_prepare => json!({"code": 103, "error": "method not found"}),
-                    "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark}}),
+                    "prepare_stack" => json!({"code": 0, "result": {"continuous": w.continuous, "dark": w.dark, "exposure_ms": q["params"]["exposure_ms"].as_u64().or(w.exposure)}}),
                     "poll_events" => json!({"code": 0, "result": std::mem::take(&mut *w.queued.lock().unwrap())}),
                     "get_stack_state" => json!({"code": 0, "result": {"stacking": w.stacking, "stacked_frame": w.frames.fetch_add(1, Ordering::SeqCst)}}),
                     "get_view_state" if w.scenery => json!({"code": 0, "result": {"View": {"state": "working", "mode": "scenery"}}}),
@@ -514,6 +516,14 @@ fn a_stack_without_a_name_takes_the_one_the_view_was_started_on() {
     let started = started_with(&w, "name-taken", Some(start_view_of("M42")), request());
     assert_eq!(started.len(), 1);
     assert_eq!(started[0]["target_name"], "M42");
+}
+
+#[test]
+fn the_dark_and_the_stack_take_the_exposure_the_daemon_says_the_app_is_set_to() {
+    let w = World { exposure: Some(20_000), ..World::new() };
+    let started = started_with(&w, "app-exposure", None, request());
+    assert_eq!(started[0]["exposure_ms"], 20_000);
+    assert!(w.log().iter().any(|l| l == "start_create_dark 5x20000ms"), "{:?}", w.log());
 }
 
 #[test]

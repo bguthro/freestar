@@ -168,6 +168,11 @@ fn lp_filter_on(addr: &str, timeout: Duration) -> bool {
     stock_result(addr, "get_setting", timeout).is_some_and(|v| v["stack_lenhance"] == true)
 }
 
+/// Stock's `exp_ms.stack_l`: the exposure the app is set to. None when it cannot be read (the stack then takes the default).
+fn stack_exposure(addr: &str, timeout: Duration) -> Option<u64> {
+    stock_result(addr, "get_setting", timeout)?["exp_ms"]["stack_l"].as_u64()
+}
+
 /// Stock's `stack.dbe_enable`: the app's switch for removing the background gradient. Off when it cannot be read.
 fn dbe_enabled(addr: &str, timeout: Duration) -> bool {
     stock_result(addr, "get_setting", timeout).is_some_and(|v| v["stack"]["dbe_enable"] == true)
@@ -265,6 +270,7 @@ fn main() -> ExitCode {
     .with_quality(|d| d.quality())
     .with_save_flags(|| save_flags("127.0.0.1:4700", Duration::from_secs(2)))
     .with_lp_filter(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)))
+    .with_stack_exposure(|| stack_exposure("127.0.0.1:4700", Duration::from_secs(2)))
     .with_camera_cancel(move || {
         if let Some(s) = live.lock().unwrap_or_else(|e| e.into_inner()).take() {
             s.cut();

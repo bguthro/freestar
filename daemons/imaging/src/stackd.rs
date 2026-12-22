@@ -144,6 +144,8 @@ pub struct StackService {
     dbe: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// The app's light-pollution filter (stock's `stack_lenhance`), for the frames' names.
     lp_filter: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// The app's stack exposure in ms (stock's `exp_ms.stack_l`), for a start that names none.
+    stack_exposure: Option<Arc<dyn Fn() -> Option<u64> + Send + Sync>>,
     /// Cuts the connection to the camera daemon, so an exposure in flight is given up and a stop does not wait for it.
     camera_cancel: Option<Arc<dyn Fn() + Send + Sync>>,
     temperature: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
@@ -294,6 +296,16 @@ impl StackService {
         self
     }
 
+    pub fn with_stack_exposure(mut self, f: impl Fn() -> Option<u64> + Send + Sync + 'static) -> StackService {
+        self.stack_exposure = Some(Arc::new(f));
+        self
+    }
+
+    fn exposure_of(&self, params: &Value) -> u64 {
+        let named = params.get("exposure_ms").and_then(Value::as_u64);
+        named.or_else(|| self.stack_exposure.as_ref().and_then(|f| f()).filter(|ms| (1..=600_000).contains(ms))).unwrap_or(DEFAULT_EXPOSURE_MS)
+    }
+
     fn filter(&self) -> &'static str {
         filter_name(self.lp_filter.as_ref().is_some_and(|f| f()))
     }
@@ -378,7 +390,7 @@ impl StackService {
             filter: "",
             exposure_ms: 0,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), dbe: None, lp_filter: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), dbe: None, lp_filter: None, stack_exposure: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
@@ -407,10 +419,10 @@ impl StackService {
             "get_dark_files" => Ok((self.dark_files(), vec![])),
             // for the front's Initialise step: is this a continuous capture, and does the library hold a master for it
             "prepare_stack" => {
-                let exposure_ms = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(DEFAULT_EXPOSURE_MS);
+                let exposure_ms = self.exposure_of(params);
                 let continuous = self.capture_mode.as_ref().and_then(|f| f()).is_some_and(|n| n > 0);
                 let dark = darks::pick_readable(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), STOCK_GAIN).is_some();
-                Ok((json!({"continuous": continuous, "dark": dark}), vec![]))
+                Ok((json!({"continuous": continuous, "dark": dark, "exposure_ms": exposure_ms}), vec![]))
             }
             "get_job_state" => Ok((json!({"working": self.shared.lock().unwrap().working}), vec![])),
             "solve_frame" => self.solve_saved(params).map(|v| (v, vec![])),
@@ -463,7 +475,7 @@ impl StackService {
         if !valid_target(&target) {
             return Err(207);
         }
-        let exposure_ms = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(DEFAULT_EXPOSURE_MS);
+        let exposure_ms = self.exposure_of(params);
         if exposure_ms == 0 || exposure_ms > 600_000 {
             return Err(207);
         }
@@ -1088,7 +1100,7 @@ impl StackService {
 
     /// `start_single_expose {exposure_ms (10000)}`: one frame into `MyWorks/SingleExposure`.
     fn start_single(&self, params: &Value) -> Result<Vec<Value>, i64> {
-        let exposure_ms = params.get("exposure_ms").and_then(Value::as_u64).unwrap_or(DEFAULT_EXPOSURE_MS);
+        let exposure_ms = self.exposure_of(params);
         if exposure_ms == 0 || exposure_ms > 600_000 {
             return Err(207);
         }

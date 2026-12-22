@@ -1093,7 +1093,7 @@ fn the_front_can_ask_whether_a_capture_is_continuous_and_has_a_dark() {
     let dir = album("prepare");
     let svc = StackService::new(dir.clone(), camera(), solved()).with_capture_mode(|| Some(5));
     let r = svc.call("prepare_stack", &json!({"exposure_ms": 10}), 1);
-    assert_eq!(r["result"], json!({"continuous": true, "dark": false}), "{r}");
+    assert_eq!(r["result"], json!({"continuous": true, "dark": false, "exposure_ms": 10}), "{r}");
     assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 2}), 2)["code"], 0);
     assert_eq!(svc.call("get_job_state", &json!({}), 3)["result"]["working"], true);
     let t = Instant::now();
@@ -1581,4 +1581,23 @@ fn stacking_does_not_wait_for_a_preview_that_takes_longer_than_the_exposure() {
 fn each_frame_gets_its_picture_when_the_exposure_leaves_time_for_it() {
     let (renders, outlived) = previews_per_stack("preview-inline", 600_000);
     assert!(renders >= 6 && outlived == 0, "{outlived} of {renders} renders ran past their frame");
+}
+
+/// The app's start names no exposure: stock's `exp_ms.stack_l` decides, and a request that names one still wins.
+#[test]
+fn a_stack_that_names_no_exposure_takes_the_apps_setting() {
+    for (params, want) in [(json!({}), 20_000u64), (json!({"exposure_ms": 30}), 30)] {
+        let asked: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let a = asked.clone();
+        let inner = camera();
+        let opener: Opener = Box::new(move |us, gain| {
+            a.lock().unwrap().push(us);
+            inner(us, gain)
+        });
+        let svc = StackService::new(album("app-exposure"), opener, solved()).with_stack_exposure(|| Some(20_000));
+        assert_eq!(svc.call("prepare_stack", &params, 1)["result"]["exposure_ms"], want);
+        assert_eq!(svc.call("iscope_start_stack", &params, 2)["code"], 0);
+        assert_eq!(asked.lock().unwrap().as_slice(), [want * 1000]);
+        svc.call("iscope_stop_stack", &json!({}), 3);
+    }
 }

@@ -230,6 +230,10 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     if params["restart"] == false && asked["result"]["continuous"] != true {
         return None;
     }
+    // the app names no exposure: the daemon reads its setting, and the dark must be of the same one
+    if let (None, Some(ms), Some(p)) = (params["exposure_ms"].as_u64(), asked["result"]["exposure_ms"].as_u64(), params.as_object_mut()) {
+        p.insert("exposure_ms".into(), ms.into());
+    }
     let has_dark = asked["result"]["dark"].as_bool()?;
     let continuous = asked["result"]["continuous"] == true;
     let dark_needed = !has_dark && params["use_dark"] != false;
