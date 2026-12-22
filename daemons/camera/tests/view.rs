@@ -155,3 +155,67 @@ fn past_four_image_connections_the_oldest_is_dropped() {
     stop.store(true, Ordering::SeqCst);
     server.join().unwrap();
 }
+
+#[test]
+fn short_connections_that_come_and_go_do_not_cut_the_client_that_is_streaming() {
+    // review R14: every accepted socket stayed in the server's list after it closed, so the fifth connection counted five clients and the
+    // server shut down the oldest, the only live one: the app's stream
+    use freestar_camera::view::hub::Frame;
+    let hub = Arc::new(Hub::default());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (h2, s2) = (hub.clone(), stop.clone());
+    let server = std::thread::spawn(move || server::serve(&listener, h2, s2, Default::default()));
+    let mut a = TcpStream::connect(addr).unwrap();
+    a.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    a.write_all(b"{\"id\":21,\"method\":\"begin_streaming\"}\r\n").unwrap();
+    let (_, d) = reply(&mut a);
+    assert_eq!(&d[..], b"done");
+    for _ in 0..6 {
+        let mut c = TcpStream::connect(addr).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        c.write_all(b"{\"id\":2,\"method\":\"test_connection\"}\r\n").unwrap();
+        let _ = reply(&mut c);
+    }
+    std::thread::sleep(Duration::from_millis(300)); // the server sees the closes
+    hub.broadcast(Arc::new(Frame { width: 4, height: 2, words: vec![7; 8] }));
+    let (h, d) = reply(&mut a);
+    assert_eq!((h[14], d.len()), (2, 16), "the streaming client was cut off, or got no picture");
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+}
+
+#[test]
+fn a_stop_and_an_immediate_begin_leave_one_sender_so_a_frame_is_sent_once() {
+    // review R22: the old sender looked at the one flag the new begin had set again, so two threads sent every picture
+    use freestar_camera::view::hub::Frame;
+    let hub = Arc::new(Hub::default());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (h2, s2) = (hub.clone(), stop.clone());
+    let server = std::thread::spawn(move || server::serve(&listener, h2, s2, Default::default()));
+    let mut c = TcpStream::connect(addr).unwrap();
+    c.set_read_timeout(Some(Duration::from_millis(700))).unwrap();
+    c.write_all(b"{\"id\":21,\"method\":\"begin_streaming\"}\r\n").unwrap();
+    let _ = reply(&mut c);
+    std::thread::sleep(Duration::from_millis(100)); // the first sender is waiting for a frame
+    c.write_all(b"{\"id\":22,\"method\":\"stop_streaming\"}\r\n{\"id\":23,\"method\":\"begin_streaming\"}\r\n").unwrap();
+    for _ in 0..2 {
+        let _ = reply(&mut c);
+    }
+    hub.broadcast(Arc::new(Frame { width: 4, height: 2, words: vec![7; 8] }));
+    let mut images = 0;
+    let mut h = [0u8; 80];
+    while c.read_exact(&mut h).is_ok() {
+        let size = u32::from_be_bytes([h[6], h[7], h[8], h[9]]) as usize;
+        let mut d = vec![0u8; size];
+        c.read_exact(&mut d).unwrap();
+        images += usize::from(h[14] == 2);
+    }
+    assert_eq!(images, 1, "the frame went out {images} times");
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+}
+

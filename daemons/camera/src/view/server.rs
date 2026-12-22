@@ -68,7 +68,8 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
     let Ok(read_half) = stream.try_clone() else { return };
     let out = Arc::new(Mutex::new(stream));
     let mut reader = BufReader::new(read_half);
-    let streaming = Arc::new(AtomicBool::new(false));
+    // the flag of the stream this connection is sending, one per stream: a stop then a begin must not wake the old sender again (review R22)
+    let mut streaming: Option<Arc<AtomicBool>> = None;
     while !stop.load(Ordering::SeqCst) {
         let Some(line) = read_line(&mut reader) else { break };
         let Some(req) = parse_request(&line) else {
@@ -80,16 +81,20 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
         let ok = match req.method.as_str() {
             "test_connection" => send(&out, &reply(Code::Ok, req.id, "server connected!")),
             "begin_streaming" => {
-                let first = !streaming.swap(true, Ordering::SeqCst);
-                if first {
+                if streaming.is_none() {
+                    let flag = Arc::new(AtomicBool::new(true));
+                    streaming = Some(flag.clone());
                     let rx = hub.subscribe();
-                    let (out2, flag, id, stop2) = (out.clone(), streaming.clone(), req.id, stop.clone());
+                    let (out2, id, stop2) = (out.clone(), req.id, stop.clone());
                     std::thread::spawn(move || {
                         // `ffff` is stock's "no count", so the count skips it
                         let mut count = 0u16;
                         while flag.load(Ordering::SeqCst) && !stop2.load(Ordering::SeqCst) {
                             match rx.recv_timeout(Duration::from_millis(200)) {
                                 Ok(f) => {
+                                    if !flag.load(Ordering::SeqCst) {
+                                        break; // stopped while the frame was on its way
+                                    }
                                     if !send(&out2, &image(id, f.width, f.height, &f.words, count)) {
                                         break;
                                     }
@@ -107,7 +112,9 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
                 send(&out, &reply(Code::Ok, req.id, "done"))
             }
             "stop_streaming" => {
-                streaming.store(false, Ordering::SeqCst);
+                if let Some(flag) = streaming.take() {
+                    flag.store(false, Ordering::SeqCst);
+                }
                 send(&out, &reply(Code::Ok, req.id, "done"))
             }
             "get_stacked_img" => send_stacked(&out, req.id, &picture).unwrap_or_else(|| send(&out, &reply(Code::Ok, req.id, "there is no image now"))),
@@ -117,26 +124,37 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
             break;
         }
     }
-    streaming.store(false, Ordering::SeqCst);
+    if let Some(flag) = streaming {
+        flag.store(false, Ordering::SeqCst);
+    }
+    // closed here, not left to the server's copy of the socket, which would hold it open until that is dropped
+    let _ = out.lock().map(|s| s.shutdown(Shutdown::Both));
 }
 
 /// Serves connections on `listener` until `stop` is set; each connection has its own thread.
 pub fn serve(listener: &TcpListener, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: PathBuf) {
     let picture = Arc::new(picture);
     let _ = listener.set_nonblocking(true);
-    let mut open: Vec<TcpStream> = Vec::new();
+    let mut open: Vec<(TcpStream, Arc<AtomicBool>)> = Vec::new();
     while !stop.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((s, _)) => {
                 let _ = s.set_nonblocking(false);
+                // only connections still being served count toward the limit (review R14: closed ones stayed in the list and got the live
+                // stream evicted)
+                open.retain(|(_, alive)| alive.load(Ordering::SeqCst));
+                let alive = Arc::new(AtomicBool::new(true));
                 if let Ok(handle) = s.try_clone() {
-                    open.push(handle);
+                    open.push((handle, alive.clone()));
                 }
                 if open.len() > MAX_CLIENTS {
-                    let _ = open.remove(0).shutdown(Shutdown::Both);
+                    let _ = open.remove(0).0.shutdown(Shutdown::Both);
                 }
                 let (h, st, p) = (hub.clone(), stop.clone(), picture.clone());
-                std::thread::spawn(move || connection(s, h, st, p));
+                std::thread::spawn(move || {
+                    connection(s, h, st, p);
+                    alive.store(false, Ordering::SeqCst);
+                });
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => std::thread::sleep(Duration::from_millis(200)),

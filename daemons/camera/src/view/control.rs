@@ -492,6 +492,12 @@ impl Worker {
             let events = self.view.lock().unwrap().fail(self.now_ms());
             self.pending.lock().unwrap().extend(events);
             self.video.clear();
+            // a `save_frame` waiting for a frame will not get one: end its wait now, not after 20 s (review R16)
+            let mut ask = self.frame_ask.state.lock().unwrap();
+            if matches!(*ask, Some(Ask::Wanted(_))) {
+                *ask = Some(Ask::Done(false));
+                self.frame_ask.done.notify_all();
+            }
         }
     }
 
@@ -1806,6 +1812,36 @@ mod tests {
         assert_eq!((u32::from(word(0)), u32::from(word(1))), (SENSOR_WIDTH, SENSOR_HEIGHT));
         assert_eq!(b.len(), 4 + (SENSOR_WIDTH * SENSOR_HEIGHT) as usize * 2);
         assert!(u32::from(word(2)) >= before + 2, "frame {} was exposing when asked ({before})", word(2));
+        svc.shutdown();
+        let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn a_camera_that_fails_while_save_frame_waits_ends_the_wait_at_once() {
+        // review R16: the wait for the frame ran its full 20 s, and the control socket serves one request at a time, so the stop that came
+        // meanwhile queued behind it
+        let file = std::env::temp_dir().join(format!("freestar-failwait-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let dead = Arc::new(AtomicBool::new(false));
+        let d = dead.clone();
+        let open: Opener = Box::new(move |_| {
+            let d = d.clone();
+            Ok(Box::new(move |_| {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                if d.load(Ordering::SeqCst) {
+                    return Err(CaptureError::NoNode);
+                }
+                Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![500; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
+            }))
+        });
+        let svc = service(Arc::new(Hub::default()), open).with_frame_file(file.clone());
+        svc.call("iscope_start_view", &json!({"mode": "star"}), 1);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        dead.store(true, Ordering::SeqCst);
+        let t = Instant::now();
+        let r = svc.call("save_frame", &json!({}), 2);
+        assert_eq!(r["code"], 207, "{r}");
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "the wait for a frame outlived the camera: {:?}", t.elapsed());
         svc.shutdown();
         let _ = std::fs::remove_file(&file);
     }

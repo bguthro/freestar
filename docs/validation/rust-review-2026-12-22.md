@@ -242,4 +242,7 @@ Filled in as findings are verified and fixed (see the commits; a finding is "fix
 | R05 | fixed in stackd: the plate solve runs outside the state lock (`a_slow_solve_does_not_keep_the_state_from_being_read`, red then green). Not done: the front's `start_view` still reads a timed-out `get_stack_state` as "not stacking" (changing it alters the path when stackd is down), and `save()` still sharpens inside the lock |
 | R06 | partly fixed: `iscope_stop_stack` now counts as a stop of the opening steps (`a_stop_of_the_goto_alone_is_not_a_stop_of_the_view`, mutation-checked). Parts 2 and 3 (a `canceled()` check before the direct start; capturing `stops` earlier) are open |
 | R13 | fixed: a dark run's limit grows with its exposure (`a_dark_run_gets_the_time_its_frames_need_...`, red then green) |
+| R14 | fixed: finished connections leave the server's list and close their socket (`short_connections_that_come_and_go_do_not_cut_the_client_that_is_streaming`, red then green) |
+| R16 | partly fixed: a camera failure ends a waiting `save_frame` at once (`a_camera_that_fails_while_save_frame_waits_...`, red then green). Open: `stock()` has no overall deadline |
+| R22 | fixed: one flag per stream and a check after each received frame (`a_stop_and_an_immediate_begin_leave_one_sender_...`, mutation-checked) |
 
