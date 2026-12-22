@@ -142,6 +142,11 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   the hinted solve fails or lands far away, one whole-sky solve and a sync to it. It refuses a target near the Sun.
 - **View plans** (`src/plan.rs`; `docs/validation/view-plan-on-unit.md`): `set_view_plan` runs the items' windows, goto, stack and LP filter, opens the
   wheel after each stack, runs a star auto-focus before each stack when the plan asks (`plan_target_af`), and parks at the end if the plan asks. Not kept across a restart of the front.
+- **Mosaic** (`src/mosaic.rs`; design `docs/superpowers/specs/2026-12-21-mosaic-design.md`): an `iscope_start_view` for a star with `mosaic {scale, angle}` enabled
+  (`|scale| > 1.01` or `|angle| > 0.1`, as the firmware enables it) is a plan of its centers: a lattice over a canvas of the frame times `scale`, turned by `angle`
+  (pitch 0.5 degree, so every footprint is covered whatever the field rotation), visited in a serpentine, 4 frames of 10 s stacked at each in `MyWorks/<name>_tile_<n>`.
+  The app's own `iscope_start_stack` that follows is answered done and sent nowhere (the plan stacks). When the plan ends or is stopped the front runs
+  `freestar-mosaic` to join the tiles into `MyWorks/<name>_mosaic/Stacked_...fit`. Not done: stock's `mosaic_round`/`progress` fields on `Stack` events, the `Setting` estimate, the app's exposure setting (10 s is used).
 - **Opening steps of a stack** (`src/initialize.rs`): the wheel, dark and focus steps stock runs before a capture, and stock's first
   `ContinuousExposure` and `View` events.
 - **Moon goto**: a `solar_sys` view start slews with stock's events and no solve; the picture is `freestar-viewd`'s. The app's Moon button sends no

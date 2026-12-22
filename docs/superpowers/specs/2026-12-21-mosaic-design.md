@@ -38,10 +38,10 @@ arcsec). The canvas is that times `scale`, turned by `angle` (a position angle, 
 - **Ruling:** 4 frames per center (stock's `per_position`), at the app's stack exposure (default 10 s), no more than the cap the app set.
 
 **Orchestration** (front). `iscope_start_view` for a star with an enabled mosaic, hand-over on, replaces the single goto: the front answers it at once, builds a
-`Plan` (one `Item` per center, an always-open window, `stack_cap` of 4 frames' time, target name `<name>_mosaic_<n>` so each center saves in its own folder) and runs it with the existing runner. While it runs the app's own
+`Plan` (one `Item` per center, an always-open window, `stack_cap` of 4 frames' time, target name `<name>_tile_<n>` so each center saves in its own folder) and runs it with the existing runner. While it runs the app's own
 `iscope_start_stack` is answered 0 and does nothing (the plan stacks). A stop of the view or the stack ends the plan, as for a plan.
 
-**Compositor** (`freestar-imaging`, `mosaic` module and a `freestar-mosaic` binary). Reads each center's newest `Stacked_*.fit` under `MyWorks/<name>_mosaic_*`,
+**Compositor** (`freestar-imaging`, `mosaic` module and a `freestar-mosaic` binary). Reads each center's newest `Stacked_*.fit` under `MyWorks/<name>_tile_*`,
 takes the pose from the WCS cards (`CRVAL`, `CD`: roll and scale), picks a canvas pose (tangent point at the mean of the centers, the roll the app's angle, the scale of
 the tiles) large enough for all the footprints, resamples every tile onto it (bilinear, from `register::sky_to_pixel`) and averages where tiles overlap (a pixel with
 no tile stays 0). Writes `MyWorks/<name>_mosaic/Stacked_<n>_mosaic_<name>_..fit` with the canvas WCS, through the same FITS writer. The front runs it when the plan ends.
@@ -55,3 +55,9 @@ canvas pixels stay 0, the written FITS reads back with a correct WCS. Front: a m
 ## What is left
 
 Stock's events on the mosaic (progress), a mosaic Setting estimate, a JPG preview of the mosaic, a live canvas, EQ mode, and a check against the app itself: all in `docs/research/deferred.md`.
+
+## Known limits of v1 (rulings)
+
+- **Ruling:** tile folders are named by target and index only, so a second run of the same name after a larger one joins the stale tiles too. Cost if wrong: an odd mosaic; delete the old `_tile_` folders.
+- **Ruling:** the exposure is 10 s (the app's default), not the app's setting: the setting is not in the view start. Cost: a mosaic always uses 10 s.
+- **Ruling:** the plan runs only in the dark (the plan runner's own check, Sun below -6 degrees); in daylight each center fails with 207.

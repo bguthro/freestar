@@ -1,4 +1,4 @@
-# freestar-imaging: freestar-stack, freestar-stackd, freestar-focus
+# freestar-imaging: freestar-stack, freestar-stackd, freestar-focus, freestar-mosaic
 
 This crate has three binaries: the command `freestar-stack` (below), the live stack service `freestar-stackd` and the focuser command
 `freestar-focus` (both after it).
@@ -64,3 +64,11 @@ star auto-focus sweep itself runs inside `freestar-stackd` (`start_auto_focuse`)
 each and moves to the best fit (a position with fewer than 5 measurable stars is skipped, and it fails with 279 when fewer than 3 positions measure); seen on stars 2026-12-18 (a dense field in 19 s). Evidence: `docs/validation/focuser-on-unit.md`.
 
 Events: every `Stack`, `Exposure`, `DarkLibrary` and `AutoFocus` event the stack daemon sends comes from a constructor in `daemons/events` (`stack.rs`), checked on the host against the spec's schemas; the daemon adds none by hand.
+
+## freestar-mosaic
+
+`freestar-mosaic ALBUM NAME` (`src/mosaic.rs`) joins the newest stack of each `ALBUM/MyWorks/NAME_tile_*` folder into one picture,
+`MyWorks/NAME_mosaic/Stacked_<frames>_NAME_mosaic_<exposure>s_<filter>_<stamp>.fit` with its `.jpg` and `_thn.jpg`, and prints that name. Each tile's pose comes from its
+stack's WCS cards (a file with none is skipped); the canvas is north up at the tiles' scale, its tangent point at the middle of their footprints, binned by a whole number
+above 10 million pixels. Every canvas pixel is the weighted mean of the tiles that reach it (bilinear, weight rising over 60 pixels from a tile's edge, a warp's empty border not counted); a pixel no tile reaches is 0.
+The front runs it when a mosaic plan ends. Stale tiles of an earlier, larger run of the same name are joined too (known limit).
