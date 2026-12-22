@@ -71,8 +71,9 @@ Sources, so you can read what a tool does or install it:
 - **Keep the daemon READMEs current.** A commit that changes what a daemon does (a method, flag, socket, file format or transport, or its
   status on the unit) updates `daemons/<name>/README.md` and that daemon's row in `daemons/README.md` in the same commit. Check each
   claim against the code. Do not edit tracked files while `os/build.sh` runs (the build version goes `-dirty`); do the edits after it.
-- **Every deferral goes in `docs/research/deferred.md`** with the date, the reason, where it is picked up, and a leading tag for where the work can
-  be done (`host`, `indoors`, `day`, `night`, `owner`, `blocked`; legend at the top of that file).
+- **Every deferral goes in `docs/research/deferred.md`**: one line in the Open table (the next `D` id, the tags for where the work can be done: `host`,
+  `indoors`, `day`, `night`, `owner`, `blocked`; a one-line title; `open` or `partly done`; the date) and the detail under the same id in
+  `docs/research/deferred-notes.md` (the reason, where it is picked up, the evidence). `cd tools && uv run python -m research.deferred_list --tag indoors` lists what a tag can start.
 - **A release comes from a clean tree.** Build with `os/build.sh out/p2 out/os` (10+ minutes; run it in the background and log
   to a file), package with `os/update/freestar-release build --zimage out/p3i/zImage ...`, verify, then
   `os/update/freestar-upload <unit> <pkg>.iscope.sign`. Always package with `out/p3i/zImage` (p2i boots to stock and defeats rollback).

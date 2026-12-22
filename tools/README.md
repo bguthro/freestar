@@ -357,6 +357,11 @@ The `backup_gpt` offset (`AlternateLBA + 1 - 33`) is confirmed against a real
 capture: the SSH bundle's `backup_gpt.img` and a Maskrom `rl 122159071` read both
 carry the `EFI PART` secondary header and match byte-for-byte.
 
+## Deferred list
+
+`research/deferred_list.py` lists the open rows of `docs/research/deferred.md`: `uv run python -m research.deferred_list [--tag host|indoors|day|night|owner|blocked] [--status open|"partly done"]`,
+and `--notes D38` prints one item's notes from `docs/research/deferred-notes.md`. `tests/test_deferred_list.py` checks that every row has its notes and every tag is in the legend.
+
 ## Spec shapes (validation)
 
 `validation/spec_shapes.py` checks what we send against the seestar-spec catalog (a checkout at `SEESTAR_SPEC`, default
