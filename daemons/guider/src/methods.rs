@@ -159,7 +159,7 @@ const ZENITH_GUARD_ALT: f64 = 80.0;
 const ALTITUDE_TOLERANCE: f64 = 10.0;
 
 /// A unix time before this (late 2023) is an unset clock.
-const MIN_PLAUSIBLE_UNIX: f64 = 1_700_000_000.0;
+pub(crate) const MIN_PLAUSIBLE_UNIX: f64 = 1_700_000_000.0;
 
 /// Below this many degrees of azimuth error a sync is left to `:CM#`; at or above it the mount's azimuth zero is set first.
 const AZIMUTH_TOLERANCE: f64 = 2.0;
@@ -839,7 +839,11 @@ impl Handler for Guider {
                 };
                 let (ra, dec) = ra.zip(dec).filter(|(r, d)| (0.0..24.0).contains(r) && d.abs() <= 90.0).ok_or((108, "expected float param".to_string()))?;
                 // whoever asks (the front, a bridge client): the Sun is not a target, and the mount is not written to
-                if freestar_sun::near_sun(ra, dec, (self.now)()) {
+                let now = (self.now)();
+                if now < MIN_PLAUSIBLE_UNIX {
+                    return Err((207, "the clock is not set, so the Sun cannot be placed".into())); // review R18
+                }
+                if freestar_sun::near_sun(ra, dec, now) {
                     return Err((207, "too close to the sun".into()));
                 }
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());

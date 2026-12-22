@@ -863,6 +863,16 @@ fn a_goto_the_mount_refuses_maps_its_error_reply_per_the_spec() {
 }
 
 #[test]
+fn a_goto_and_a_rate_are_refused_while_the_clock_is_not_set_since_the_sun_cannot_be_placed() {
+    // review R18: with no time (a unit that booted without a clock) the Sun was computed for the wrong date and the check passed
+    let (m, log) = scripted(&[(":GR#", &["03:11:16#"]), (":GD#", &["+45*00:00#"]), (":GU#", &["nhG018001990#"]), (":GA#", &["+40*00:00#"])]);
+    let mut g = Guider::new(m, "Seestar S50");
+    g.now = Box::new(|| 0.0);
+    assert_eq!(call(&g, "scope_goto", json!({"ra":1.5,"dec":20.25})).unwrap_err().0, 207);
+    assert!(log.lock().unwrap().is_empty(), "the mount was written to: {:?}", log.lock().unwrap());
+}
+
+#[test]
 fn a_failed_cd_only_logs_and_the_goto_goes_on() {
     // spec R18 step 4: `:CE#`/`:CD#` failure only logs
     let (m, log) = scripted(&[(":CD#", &["0"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"]), (":GU#", &["NhZ018101221#"])]);

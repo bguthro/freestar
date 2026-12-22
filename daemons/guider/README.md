@@ -51,7 +51,7 @@ Not handled: a meridian flip, and the mount's limit alerts (`docs/research/defer
 
 ## The Sun
 
-`scope_goto` is refused with 207 `too close to the sun` when the target is within 30 degrees of the Sun, whoever asks (the front, the app, a bridge
+With the clock unset (before 2023) `scope_goto` and a starting `scope_axis_rate` are refused with 207, since the Sun cannot be placed. The last four connection slots (of 16) are kept for loopback. `scope_goto` is refused with 207 `too close to the sun` when the target is within 30 degrees of the Sun, whoever asks (the front, the app, a bridge
 client), and the mount is not written to (`freestar-sun`; proved on the unit with a raw `scope_goto` at the Sun's position, release 548). The
 per-axis rates below are checked with the same test.
 

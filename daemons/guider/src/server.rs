@@ -23,6 +23,14 @@ impl Default for Options {
     }
 }
 
+/// Slots only loopback clients may use, so the front's own connections get in when LAN peers have filled the rest (review R26).
+const LOOPBACK_RESERVE: usize = 4;
+
+/// Whether one more connection fits: `active` are open now, `max` is the cap, and the last `reserve` slots are for loopback.
+fn admit(active: usize, max: usize, reserve: usize, loopback: bool) -> bool {
+    active < if loopback { max } else { max.saturating_sub(reserve.min(max / 2)) }
+}
+
 /// A method's failure: the error `code` and `error` text of the reply.
 pub type Failure = (i64, String);
 
@@ -177,7 +185,7 @@ fn serve_until(listener: TcpListener, handler: Arc<dyn Handler>, hub: Arc<Hub>, 
             }
         };
         let _ = stream.set_nonblocking(false);
-        if active.fetch_add(1, Ordering::SeqCst) >= opts.max_connections {
+        if !admit(active.fetch_add(1, Ordering::SeqCst), opts.max_connections, LOOPBACK_RESERVE, peer.ip().is_loopback()) {
             active.fetch_sub(1, Ordering::SeqCst);
             continue;
         }

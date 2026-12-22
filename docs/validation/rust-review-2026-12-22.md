@@ -245,4 +245,8 @@ Filled in as findings are verified and fixed (see the commits; a finding is "fix
 | R14 | fixed: finished connections leave the server's list and close their socket (`short_connections_that_come_and_go_do_not_cut_the_client_that_is_streaming`, red then green) |
 | R16 | partly fixed: a camera failure ends a waiting `save_frame` at once (`a_camera_that_fails_while_save_frame_waits_...`, red then green). Open: `stock()` has no overall deadline |
 | R22 | fixed: one flag per stream and a check after each received frame (`a_stop_and_an_immediate_begin_leave_one_sender_...`, mutation-checked) |
+| R18 | fixed: a goto and an axis rate are refused (207) while the clock is unset (`a_goto_and_a_rate_are_refused_while_the_clock_is_not_set_...`, red then green) |
+| R19 | fixed: `save_site` starts from `{}` only when the file is missing; one that cannot be read as an object is left alone and the call answers 207 (`a_config_file_that_cannot_be_read_...`, mutation-checked) |
+| R26 | fixed in the guider: the last 4 of 16 connection slots are for loopback (`a_few_connection_slots_are_kept_for_the_machine_itself`). The fileserver half of R25 is open |
+| R04, R05 (front part), R06 (parts 2, 3), R15, R17, R23, R24, R25, R16 (`stock()` deadline) | NOT done: deferred as D78 (see `docs/research/deferred.md`) |
 

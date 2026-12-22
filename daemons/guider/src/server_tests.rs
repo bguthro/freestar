@@ -125,3 +125,15 @@ fn a_non_loopback_policy_closes_idle_connections() {
     let mut s = String::new();
     assert_eq!(r.read_line(&mut s).unwrap(), 0);
 }
+
+#[test]
+fn a_few_connection_slots_are_kept_for_the_machine_itself() {
+    // review R26: sixteen slow peers on the LAN took every slot, and the front's own abort or park connection was closed at accept
+    assert!(!admit(12, 16, 4, false), "the LAN may not take the last slots");
+    assert!(admit(11, 16, 4, false));
+    assert!(admit(12, 16, 4, true), "loopback may");
+    assert!(admit(15, 16, 4, true));
+    assert!(!admit(16, 16, 4, true), "and nobody past the cap");
+    assert!(admit(0, 2, 4, false), "a small cap keeps no reserve beyond its size");
+}
+

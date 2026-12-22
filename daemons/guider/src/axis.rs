@@ -92,7 +92,11 @@ impl Drive {
     /// arm rate `arm` can; on a wedge (status `G`) neither axis is the altitude, so any rate is stopped down there.
     fn guard(&self, arm: f64) -> Result<Option<&'static str>, Failure> {
         let (ra, dec) = self.mount.equ_coord().map_err(|e| e.failure())?;
-        if freestar_sun::near_sun(ra, dec, (self.now)()) {
+        let now = (self.now)();
+        if now < crate::methods::MIN_PLAUSIBLE_UNIX {
+            return Ok(Some("the clock is not set")); // the Sun cannot be placed (review R18)
+        }
+        if freestar_sun::near_sun(ra, dec, now) {
             return Ok(Some("too close to the sun"));
         }
         if arm < 0.0 || self.mount.status().map_err(|e| e.failure())?.contains('G') {

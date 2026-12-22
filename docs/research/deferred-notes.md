@@ -921,3 +921,16 @@ Tags: host. Status: partly done. Was row 142 of the old table.
 **Why.** seen on the sky
 
 **Picked up in.** measuring the refinement on a no-tile field's frames, which the next night can save
+
+## D78 · Rust review findings not yet fixed (R04, R05 front part, R06, R15, R17, R23 to R25)
+
+Tags: host. Status: open.
+
+**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed except: R04 (events lost when a control call outlasts the front's 8 s poll), R05 front part (`start_view` and the goto claim read a timed-out `get_stack_state` as "not stacking"), R06 parts 2 and 3 (no cancel check between the position and the direct `iscope_start_stack`; capture the stop count at the top of `begin`), R15 (a view requested during a restart is ignored), R17 (a plan does not notice its stack ended), R23 (lost wakeup when a front client closes), R24 (repeated star extraction per stacked frame), R25 (fileserver upload dir walk and lingering close deadline), R16 (`stock()` has no overall deadline). Also open: the end of a continuous capture is not saved (stock behavior unseen), `write_master` records 0.0 C when the temperature is unknown, no interleaving tests for R07 and R09, the climb-step `:Q#` gate has no test.
+
+**Deferred.** 2026-12-22
+
+**Why.** each needs a fake-daemon test of its own; the fixed ones were the ones that lose frames or leave the mount moving.
+
+**Picked up in.** the next host session; start with R04, R15 and R17 (the front).
+

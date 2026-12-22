@@ -164,3 +164,26 @@ fn get_user_location_without_a_site_is_204() {
     let (g, _, _) = rig(true, &d);
     assert_eq!(call(&g, "get_user_location", json!(null)).unwrap_err().0, 204);
 }
+
+#[test]
+fn a_config_file_that_cannot_be_read_is_not_replaced_by_one_with_only_the_site() {
+    // review R19: a hand edit with a trailing comma read as `{}`, and the next location the app sent wrote `guider.json` with `site` alone:
+    // the admission mode, the public key and the device were gone, and the bridge was open from the next start
+    let dir = std::env::temp_dir().join(format!("freestar-site-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("guider.json");
+    let broken = r#"{"admission": "signed", "public_key": "abc",}"#;
+    std::fs::write(&path, broken).unwrap();
+    use crate::methods::host_methods::save_site;
+    assert!(save_site(&path, 10.0, 20.0).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), broken, "the file was overwritten");
+    std::fs::remove_file(&path).unwrap();
+    save_site(&path, 10.0, 20.0).unwrap(); // no file yet: one is made
+    assert_eq!(serde_json::from_str::<Value>(&std::fs::read_to_string(&path).unwrap()).unwrap()["site"]["lat"], 10.0);
+    std::fs::write(&path, r#"{"admission":"signed"}"#).unwrap();
+    save_site(&path, 11.0, 21.0).unwrap();
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!((v["admission"].as_str(), v["site"]["lat"].as_f64()), (Some("signed"), Some(11.0)), "other members are kept");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+

@@ -14,9 +14,15 @@ fn first_object(p: &Value) -> Option<&serde_json::Map<String, Value>> {
 }
 
 /// `guider.json` with `site` set, every other member kept. Written beside it and renamed, mode 0600.
-fn save_site(path: &std::path::Path, lat: f64, lon: f64) -> std::io::Result<()> {
+pub(super) fn save_site(path: &std::path::Path, lat: f64, lon: f64) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
-    let mut v = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|v| v.is_object()).unwrap_or_else(|| serde_json::json!({}));
+    // a missing file starts a new one; one that is there but cannot be read as an object is left alone (replacing it would drop the admission
+    // mode and the keys, review R19)
+    let mut v = match std::fs::read_to_string(path) {
+        Ok(t) => serde_json::from_str::<Value>(&t).ok().filter(|v| v.is_object()).ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidData))?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
+        Err(e) => return Err(e),
+    };
     v["site"] = serde_json::json!({"lat": lat, "lon": lon});
     let tmp = path.with_extension("json.tmp");
     let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
