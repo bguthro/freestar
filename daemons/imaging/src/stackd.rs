@@ -89,6 +89,9 @@ pub type FocuserOpener = Arc<dyn Fn() -> Result<Box<dyn crate::focus::Focuser + 
 const FOCUS_RANGE: i64 = 160;
 const FOCUS_STEP: i64 = 40;
 const FOCUS_EXPOSURE_MS: u64 = 500;
+/// Frames to drop after a focuser move: the camera's three capture buffers and the one stuck mid-write in the socket were all taken
+/// before it, and one more for margin.
+const FOCUS_STALE_FRAMES: usize = 5;
 
 /// Where the mount points, degrees of date, if it can say.
 /// The frame count of a continuous capture, if the app has asked for one.
@@ -1154,9 +1157,11 @@ impl StackService {
                 Err(_) => Err(FocusError::Focuser("focuser")),
                 Ok(origin) => {
                     let center = center_of.and_then(|f| f()).unwrap_or(origin);
-                    // A frame already exposing when the focuser moved is stale: take one and discard it, then use the next.
+                    // the stream stays open across moves, so the first frames out were taken before this one
                     let grab = || {
-                        let _ = source();
+                        for _ in 0..FOCUS_STALE_FRAMES {
+                            let _ = source();
+                        }
                         source().map(|raw| solver_frame(&raw, FOCUS_EXPOSURE_MS as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
                     };
                     // stock's graph: the curve so far, after every sample

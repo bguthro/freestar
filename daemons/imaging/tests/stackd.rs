@@ -673,6 +673,50 @@ fn auto_focus_sweeps_and_leaves_the_focuser_at_the_sharpest_position() {
     }
 }
 
+/// As the unit's camera: the stream stays open across moves, and the frames captured while nobody read (three capture buffers and
+/// one stuck mid-write in the socket) come out first, at once, showing where the focuser was.
+fn queueing_camera(at: Arc<AtomicI64>, best: i64) -> Opener {
+    Box::new(move |_, _| {
+        let at = at.clone();
+        let mut held: Option<i64> = None;
+        let (mut seen, mut queued) = (None, 0);
+        let source: Source = Box::new(move || {
+            let now = at.load(Ordering::SeqCst);
+            if seen.replace(now).is_some_and(|s| s != now) {
+                queued = 4;
+            }
+            let shown = match held {
+                Some(h) if queued > 0 => {
+                    queued -= 1;
+                    if queued == 0 {
+                        held = Some(now);
+                    }
+                    h
+                }
+                _ => {
+                    std::thread::sleep(Duration::from_millis(500));
+                    held = Some(now);
+                    now
+                }
+            };
+            Ok(starry(1.5 + (shown - best).abs() as f64 / 150.0, 7))
+        });
+        Ok(source)
+    })
+}
+
+#[test]
+fn auto_focus_measures_frames_taken_after_the_move_not_ones_queued_before_it() {
+    let at = Arc::new(AtomicI64::new(1500));
+    let a = at.clone();
+    let svc = StackService::new(album("af-queued"), queueing_camera(at.clone(), 1460), solved())
+        .with_focuser(move || Ok(Box::new(Rig { at: a.clone(), moves: Arc::default(), delay: Duration::ZERO }) as Box<dyn Focuser + Send>));
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    let done = wait_event(&svc, "AutoFocus", "complete");
+    let best = done["position"].as_i64().unwrap();
+    assert!((best - 1460).abs() <= 15, "{done}");
+}
+
 #[test]
 fn auto_focus_sends_the_graph_after_every_sample_as_stock_does() {
     let (svc, _, _) = focus_service("af-graph", 1500, 1460, true, Duration::ZERO);
