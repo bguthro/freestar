@@ -479,3 +479,15 @@ fn unverified_client_does_not_get_the_version_greeting_or_non_events() {
         assert_eq!(s.from_upstream(line), vec![], "{line}");
     }
 }
+
+#[test]
+fn nothing_the_imager_sends_is_sent_back_to_it() {
+    let lines = [r#"{"id":7,"code":0}"#, r#"{"Event":"PiStatus"}"#, r#"{"Event":"S","method":"pi_get_ap"}"#, "not json", ""];
+    let (mut armed, _c) = armed();
+    let mut plain = fixed();
+    for line in lines {
+        for s in [&mut armed, &mut plain] {
+            assert!(s.from_upstream(line).iter().all(|o| !matches!(o, Out::ToUpstream(_))), "{line}");
+        }
+    }
+}

@@ -30,6 +30,9 @@ type CameraJob = (bool, Vec<(std::path::PathBuf, serde_json::Value)>, Vec<(std::
 /// The camera requests one client may have waiting for its worker; past this the connection is closed.
 const MAX_CAMERA_QUEUE: usize = 256;
 
+/// The least time between two log lines about a refused client.
+const REFUSAL_LOG_GAP: Duration = Duration::from_secs(60);
+
 /// How long the imager may take to accept the loopback connection.
 const UPSTREAM_CONNECT: Duration = Duration::from_secs(2);
 /// A write that makes no progress for this long (a peer that stopped reading) closes the connection.
@@ -84,6 +87,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
         }
     }
     let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel };
+    let mut refusal_logged = None;
     for conn in listener.incoming() {
         let client = match conn {
             Ok(c) => c,
@@ -97,7 +101,10 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
         let peer = client.peer_addr().map_or_else(|_| "unknown peer".to_owned(), |p| p.to_string());
         if active.fetch_add(1, Ordering::SeqCst) >= cfg.max_clients {
             active.fetch_sub(1, Ordering::SeqCst);
-            eprintln!("freestar-front: {peer} refused: {} clients already connected", cfg.max_clients);
+            // a client that keeps retrying would fill the journal
+            if crate::log_due(&mut refusal_logged, Instant::now(), REFUSAL_LOG_GAP) {
+                eprintln!("freestar-front: {peer} refused: {} clients already connected (a refusal is logged once a minute)", cfg.max_clients);
+            }
             refuse(client, &drainers);
             continue;
         }
