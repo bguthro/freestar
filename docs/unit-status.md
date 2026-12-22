@@ -8,7 +8,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 **Release 0.3.1-821-gf5a22b6**, installed 2026-12-22 (previous 806, 802, 798, 795, 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
-The scope was parked and shut down at the end of the 2026-12-22 night session (heater off again). Test output left in `/boot/Image/MyWorks` to delete by hand, with sudo: `Schedar_tile_0` to `Schedar_tile_7` (each with `_sub`), `Schedar_mosaic`, `M81` and `M81_sub` (the 161-frame stack, trailed), `M31` and `M31_sub` (the first soak).
+The scope was parked and shut down at the end of the 2026-12-22 night session (heater off again). The Schedar tile and mosaic folders and `M31` and `M31_sub` (test output) were deleted from `/boot/Image/MyWorks` on 2026-12-22 with the owner's approval. `M81` and `M81_sub` (161 trailed frames, the only full no-tile set; five are copied to the host) are kept for the sky check in D77.
 
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
