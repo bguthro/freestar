@@ -34,6 +34,12 @@ pub struct Stacker {
 }
 
 impl Stacker {
+    /// A copy that can only be finished (`finish_covered`): the mean, the counts and the sizes, not the spread planes or the kept first frame,
+    /// which finishing never reads and which are over half of the memory of the stack (review R24). Adding a frame to it panics.
+    pub fn for_finish(&self) -> Stacker {
+        Stacker { width: self.width, height: self.height, kappa: self.kappa, mean: self.mean.clone(), m2: Default::default(), n: self.n.clone(), counts: self.counts, first: None, noise: self.noise }
+    }
+
     pub fn new(width: usize, height: usize, kappa: f32) -> Stacker {
         let plane = || vec![0f32; width * height];
         let cnt = || vec![0u16; width * height];
@@ -239,6 +245,19 @@ mod tests {
         assert!(img.planes[0][2].is_nan());
         assert_eq!(img.planes[1], vec![200.0, 210.0, 220.0]);
         assert_eq!(img.planes[2], vec![200.0, 210.0, 220.0]);
+    }
+
+    #[test]
+    fn a_copy_for_finishing_gives_the_same_picture_without_the_spread_planes() {
+        let mut s = Stacker::new(4, 2, 3.0);
+        for k in 0..4 {
+            s.add(&flat(4, 2, 100.0 + k as f32));
+        }
+        let copy = s.for_finish();
+        assert!(copy.m2.iter().all(Vec::is_empty) && copy.first.is_none());
+        let (a, ca) = copy.finish_covered(0.5);
+        let (b, cb) = s.finish_covered(0.5);
+        assert_eq!((a.planes, ca.frames), (b.planes, cb.frames));
     }
 
     #[test]

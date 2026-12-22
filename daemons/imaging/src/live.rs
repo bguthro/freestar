@@ -148,7 +148,7 @@ impl LiveStack {
     }
 
     fn clone_stacker(&self) -> Option<StackerCopy> {
-        self.stacker.clone().map(StackerCopy)
+        self.stacker.as_ref().map(|s| StackerCopy(s.for_finish()))
     }
 
     /// The pose of the reference frame, the grid the stack is on; `None` before the first frame.
