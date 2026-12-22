@@ -138,7 +138,7 @@ Tags: indoors. Status: open. Was row 30 of the old table.
 
 ## D12 · Guest mode (8-client cap, guest method table)
 
-Tags: host, owner. Status: open. Was row 31 of the old table.
+Tags: host. Status: open. Was row 31 of the old table.
 
 **Item.** Guest mode: the 8-client cap, the five-method guest table, `set_setting guest_mode` taking effect, closing guests when it goes off
 
@@ -150,7 +150,7 @@ Tags: host, owner. Status: open. Was row 31 of the old table.
 
 ## D13 · Master claim and release, client identity
 
-Tags: host, owner. Status: open. Was row 32 of the old table.
+Tags: host. Status: open. Was row 32 of the old table.
 
 **Item.** Master claim and release (`master_cli`), client identity (`cli_name`, `cli_uuid`), `Client` events, MAC-based master restore
 
@@ -402,7 +402,7 @@ Tags: indoors. Status: open. Was row 52 of the old table.
 
 ## D34 · Stock's stacks are not linear on bright stars
 
-Tags: host, owner. Status: open. Was row 53 of the old table.
+Tags: host. Status: open. Was row 53 of the old table.
 
 **Item.** Stock's stacks are not linear on bright stars (several times brighter than a linear debayer and mean on the same sub-frames); find what stock does (tone curve, sharpening or deconvolution) and decide whether to match it. Also our mid-brightness stars are about 20% fainter in aperture flux (bilinear debayer and warp blur): a bicubic warp or a sharper debayer that does not cost noise
 
@@ -924,12 +924,12 @@ Tags: host. Status: partly done. Was row 142 of the old table.
 
 ## D78 · Rust review leftovers (minors, tests, unit timing)
 
-Tags: host, owner. Status: open.
+Tags: host. Status: open.
 
-**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed. What is left: (1) a continuous capture that ends by itself is not saved as a stack (stock's behavior in that mode was never seen; the sub-frames are saved); look at what stock writes after a continuous capture, then match it. (2) `write_master` labels a master 0.0 C when the sensor temperature cannot be read; stock's file name needs a number and refusing the dark would stop darks when the IMU is unreadable, so the owner decides between the two (or a third). (3) The time of a stacked frame on the unit after the one-extraction change (R24) is not measured (host: three extraction passes 17 to 24 ms, now 5 to 7 ms). (4) The interleavings of R07 and R09 cannot be tested beyond the property tests that exist.
+**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed. What is left: (1) a continuous capture that ends by itself is not saved as a stack (stock's behavior in that mode was never seen; the sub-frames are saved); look at what stock writes after a continuous capture, then match it. (2) `write_master` labels a master 0.0 C when the sensor temperature cannot be read: DECIDED 2026-12-22 by the owner to stay as it is (stock's file name needs a number). (3) The time of a stacked frame on the unit after the one-extraction change (R24) is not measured (host: three extraction passes 17 to 24 ms, now 5 to 7 ms). (4) The interleavings of R07 and R09 cannot be tested beyond the property tests that exist.
 
 **Deferred.** 2026-12-22
 
-**Why.** (1) and (2) need a fact or a decision, (3) the unit.
+**Why.** (1) needs a fact, (3) the unit.
 
-**Picked up in.** the next stack on the unit (3); the owner (2); a look at stock after a continuous capture (1).
+**Picked up in.** the next stack on the unit (3); a look at stock after a continuous capture (1).
