@@ -37,7 +37,7 @@ sidereal time it uses is good to about an arcminute.
 In the guider's `scope_sync`, before the existing `:Sr`, `:Sd`, `:CM#`:
 
 1. Skip all of this unless the mount is in alt-az mode, the site is known and the clock is valid (the same checks the Sun guard uses).
-2. `true = horizontal(now, site, ra, dec)`; skip if `true.alt` is within 10 degrees of the zenith (azimuth is ill-conditioned there; a pose
+2. `true = horizontal(now, site, ra, dec)`; skip if the clock reads before late 2023 (never set), a movement is running, `true.alt` is at or below the horizon, or `true.alt` is within 10 degrees of the zenith; skip if the mount's `:GA#` altitude is more than 10 degrees from `true.alt` (a wrong clock or solve; added after the review) (azimuth is ill-conditioned there; a pose
    near the zenith hid this error on the night).
 3. Read the mount's azimuth (`:GZ#`). `delta = wrap(true.az - mount.az)`; skip if `|delta|` is under 2 degrees (the sync that follows absorbs it).
 4. Otherwise send `:SZ%03d#` with `true.az` rounded to a whole degree (the spec's form). The mount answers `1`. Any other answer or an error:

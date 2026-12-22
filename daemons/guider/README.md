@@ -131,7 +131,9 @@ Events: every event line the guider sends is built by a constructor in `daemons/
 After a boot the mount's azimuth zero is arbitrary and `:CM#` never fixes it: on 2026-12-21 it was about half a turn off the sky, the mount tracked
 the wrong way and every goto missed (`docs/validation/night-2026-12-21.md`). So before its `:Sr`, `:Sd`, `:CM#`, `scope_sync` works out the true azimuth of
 the synced place (`freestar_sun::horizontal`, the guider's site and clock) and, if the mount's `:GZ#` differs by 2 degrees or more, sends
-`:SZ%03d#` with it (whole degrees, north through east; the mount answers `1`). It does nothing in EQ mode, without a site, or within 10 degrees of
-the zenith (altitude 80 or more), where an azimuth is ill-conditioned. A refused or failed `:SZ` is logged once and the sync goes on. The journal
+`:SZ%03d#` with it (whole degrees, north through east; the mount answers `1`). It does nothing in EQ mode, without a site, with a clock that was never set, while any movement is running (the azimuth in flight is not the sky's),
+for a place at or below the horizon (the sync is refused anyway), within 10 degrees of the zenith (altitude 80 or more, where an azimuth is
+ill-conditioned), or when the mount's altitude (`:GA#`) is more than 10 degrees from the solved place's (a wrong clock or solve; the altitude zero does not
+depend on the azimuth zero). A refused or failed `:SZ` is logged once and the sync goes on. The journal
 line (`azimuth set at a sync, the mount was N degrees off`) holds the size of the correction only. The front needs nothing: its whole-sky recovery
 already calls `scope_sync`. Host-tested on a fake mount; see `docs/validation/night-2026-12-21.md` for the by-hand proof and what is left to prove on the unit.

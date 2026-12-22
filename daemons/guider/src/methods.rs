@@ -154,6 +154,13 @@ fn joystick_commands(percent: f64, angle_deg: f64, level: i64, dur: i64) -> Opti
 /// A pose this high (altitude, degrees) is too near the zenith to trust an azimuth worked out from it.
 const ZENITH_GUARD_ALT: f64 = 80.0;
 
+/// How far (degrees) the mount's altitude may differ from the solved place's before the solve or the clock is not trusted for an azimuth
+/// (the unit was 2.8 degrees out of level one night).
+const ALTITUDE_TOLERANCE: f64 = 10.0;
+
+/// A unix time before this (late 2023) is an unset clock.
+const MIN_PLAUSIBLE_UNIX: f64 = 1_700_000_000.0;
+
 /// Below this many degrees of azimuth error a sync is left to `:CM#`; at or above it the mount's azimuth zero is set first.
 const AZIMUTH_TOLERANCE: f64 = 2.0;
 
@@ -319,16 +326,28 @@ impl Guider {
     }
 
     /// Before a sync: when the solved place says the mount's azimuth zero is wrong (it is arbitrary after a boot, and `:CM#` never fixes it), send
-    /// `:SZ` with the true azimuth. Alt-az mode only, needs the site, skips within `ZENITH_GUARD` degrees of the zenith where azimuth is
+    /// `:SZ` with the true azimuth. Alt-az mode only, needs the site, skips within `ZENITH_GUARD_ALT` degrees of the zenith where azimuth is
     /// ill-conditioned. Best effort: any read or refusal leaves the sync to carry on (design 2026-12-21-guider-azimuth-from-sync).
     fn set_azimuth_from(&self, m: &Mount, ra: f64, dec: f64) {
         let Some((lat, lon)) = *self.site.lock().unwrap_or_else(|e| e.into_inner()) else { return };
-        let (alt, true_az) = freestar_sun::horizontal((self.now)(), lat, lon, ra, dec);
-        if alt >= ZENITH_GUARD_ALT {
+        let now = (self.now)();
+        // a clock that was never set (unix_now answers 0 on error) would give a wrong azimuth
+        if now < MIN_PLAUSIBLE_UNIX || self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() || self.motion.try_lock().is_err() {
+            return;
+        }
+        let (alt, true_az) = freestar_sun::horizontal(now, lat, lon, ra, dec);
+        // below the horizon the sync is refused (270) and nothing should have changed; near the zenith an azimuth is ill-conditioned
+        if alt <= 0.0 || alt >= ZENITH_GUARD_ALT {
             return;
         }
         match m.status() {
-            Ok(s) if s.contains('Z') && !s.contains('G') => {}
+            // alt-az only, and not mid-slew (a joystick or a move by another client): the azimuth in flight is not the sky's
+            Ok(s) if s.contains('Z') && !s.contains('G') && Self::move_name(&s) == "none" => {}
+            _ => return,
+        }
+        // the altitude zero does not depend on the azimuth zero: a mount altitude far from the solved place's means a wrong clock or solve
+        match m.exchange(":GA#", 1).ok().and_then(|r| r.first().and_then(|s| parse_dms(s))) {
+            Some(mount_alt) if (mount_alt - alt).abs() <= ALTITUDE_TOLERANCE => {}
             _ => return,
         }
         let Some(mount_az) = m.exchange(":GZ#", 1).ok().and_then(|r| r.first().and_then(|s| parse_dms(s))) else { return };

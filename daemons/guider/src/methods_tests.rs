@@ -891,6 +891,7 @@ fn the_azimuth_is_sent_only_when_the_mount_is_two_degrees_or_more_off_and_the_di
 fn sync_sets_the_azimuth_first_when_the_mount_is_far_off() {
     let (m, log) = scripted(&[
         (":GU#", &["NhZ018101221#"]),
+        (":GA#", &["+45*00:00#"]),
         (":GZ#", &["100*00:00#"]),
         (":SZ270#", &["1"]),
         (":Sr21:00:00#", &["1"]),
@@ -898,20 +899,21 @@ fn sync_sets_the_azimuth_first_when_the_mount_is_far_off() {
         (":CM#", &["N/A#"]),
     ]);
     assert_eq!(call(&site_guider(m), "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
-    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":GZ#", ":SZ270#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":GA#", ":GZ#", ":SZ270#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
 }
 
 #[test]
 fn sync_leaves_the_azimuth_alone_when_it_is_within_two_degrees() {
     let (m, log) = scripted(&[
         (":GU#", &["NhZ018101221#"]),
+        (":GA#", &["+45*00:00#"]),
         (":GZ#", &["270*30:00#"]),
         (":Sr21:00:00#", &["1"]),
         (":Sd+00*00'00#", &["1"]),
         (":CM#", &["N/A#"]),
     ]);
     assert_eq!(call(&site_guider(m), "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
-    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":GZ#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":GA#", ":GZ#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
 }
 
 #[test]
@@ -932,6 +934,7 @@ fn sync_in_eq_mode_sends_no_azimuth() {
 fn a_refused_azimuth_does_not_stop_the_sync() {
     let (m, log) = scripted(&[
         (":GU#", &["NhZ018101221#"]),
+        (":GA#", &["+45*00:00#"]),
         (":GZ#", &["100*00:00#"]),
         (":SZ270#", &["0"]),
         (":Sr21:00:00#", &["1"]),
@@ -939,5 +942,52 @@ fn a_refused_azimuth_does_not_stop_the_sync() {
         (":CM#", &["N/A#"]),
     ]);
     assert_eq!(call(&site_guider(m), "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
-    assert_eq!(log.lock().unwrap().last().unwrap(), ":CM#");
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":GA#", ":GZ#", ":SZ270#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
+}
+
+const SYNC_ONLY: [&str; 3] = [":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"];
+
+fn sync_script() -> Vec<(&'static str, &'static [&'static str])> {
+    vec![(":Sr21:00:00#", &["1"]), (":Sd+00*00'00#", &["1"]), (":CM#", &["N/A#"])]
+}
+
+#[test]
+fn sync_during_a_movement_sends_no_azimuth() {
+    let mut script = sync_script();
+    script.extend([(":GU#", &["NhZ018101221#"][..]), (":GA#", &["+45*00:00#"][..]), (":GZ#", &["100*00:00#"][..])]);
+    let (m, log) = scripted(&script);
+    let g = site_guider(m);
+    *g.moving.lock().unwrap() = Some("ScopeGoto");
+    let _ = call(&g, "scope_sync", json!([21.0, 0.0]));
+    assert!(!log.lock().unwrap().iter().any(|c| c.starts_with(":SZ")), "{:?}", log.lock().unwrap());
+}
+
+#[test]
+fn sync_to_a_place_below_the_horizon_sends_no_azimuth() {
+    // RA 12 h at this time is straight down
+    let (m, log) = scripted(&[(":Sr12:00:00#", &["1"]), (":Sd+00*00'00#", &["1"]), (":CM#", &["e5#"])]);
+    let _ = call(&site_guider(m), "scope_sync", json!([12.0, 0.0]));
+    assert_eq!(*log.lock().unwrap(), vec![":Sr12:00:00#", ":Sd+00*00'00#", ":CM#"]);
+}
+
+#[test]
+fn sync_when_the_mounts_altitude_disagrees_with_the_solved_place_sends_no_azimuth() {
+    // a wrong clock or a wrong solve: the altitude zero does not depend on the azimuth zero, so it is the check
+    let (m, log) = scripted(&[
+        (":GU#", &["NhZ018101221#"]),
+        (":GA#", &["+10*00:00#"]),
+        (":Sr21:00:00#", &["1"]),
+        (":Sd+00*00'00#", &["1"]),
+        (":CM#", &["N/A#"]),
+    ]);
+    assert_eq!(call(&site_guider(m), "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), vec![":GU#", ":GA#", ":Sr21:00:00#", ":Sd+00*00'00#", ":CM#"]);
+}
+
+#[test]
+fn sync_with_an_unset_clock_reads_nothing_and_sends_no_azimuth() {
+    let (m, log) = scripted(&sync_script());
+    let g = Guider::new(m, "x").with_site(Some((0.0, -40.0))).with_time(0.0);
+    assert_eq!(call(&g, "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
+    assert_eq!(*log.lock().unwrap(), SYNC_ONLY.to_vec());
 }
