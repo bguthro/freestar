@@ -15,6 +15,7 @@ pub mod imu;
 pub mod stocktemp;
 pub mod live;
 pub mod metrics;
+pub mod mosaic;
 pub mod pipeline;
 pub mod register;
 pub mod sharpen;
