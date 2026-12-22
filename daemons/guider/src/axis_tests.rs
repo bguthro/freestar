@@ -130,6 +130,30 @@ fn a_rate_counts_as_running_while_its_commands_are_being_sent() {
 }
 
 #[test]
+fn an_abort_waits_for_a_rate_that_is_being_sent_so_its_stop_is_the_last_command() {
+    // review R07: the abort's `:Q#` could come between the two commands of a send (or while the keepalive was asking the mount where it
+    // pointed), and the rest of the send then restarted the axis for its 2 s timed move. The writes are ordered now: a stop waits.
+    let gate = Arc::new(Gate::default());
+    let (m, _, _) = fake_gated(SKY, Some(gate.clone()));
+    let d = Drive::with_timing(m, Box::new(|| DEC_2026), Duration::from_millis(40), RENEW);
+    let sender = d.clone();
+    let t = std::thread::spawn(move || sender.set_rate(1, 0, X300));
+    gate.waiting(); // the rate is published and its first write is held
+    let (abort, done) = (d.clone(), Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    let flag = done.clone();
+    let a = std::thread::spawn(move || {
+        abort.forget();
+        flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(!done.load(std::sync::atomic::Ordering::SeqCst), "the stop did not wait for the send in progress");
+    gate.open();
+    let _ = t.join().unwrap();
+    a.join().unwrap();
+    assert!(!d.active());
+}
+
+#[test]
 fn a_rate_whose_send_fails_is_not_left_running() {
     let gate = Arc::new(Gate::default());
     gate.state.lock().unwrap().2 = true;

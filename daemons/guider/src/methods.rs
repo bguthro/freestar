@@ -249,13 +249,22 @@ impl Guider {
         self
     }
 
-    /// Another motion is running (goto, park, a timed or fine move, a move by angle, opening the arm): its name.
-    fn motion_busy(&self) -> Option<String> {
+    /// Under `motion`: no movement is running and no axis rate has started since the first check (review R08).
+    fn idle_under_motion(&self) -> Result<(), Failure> {
+        if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
+            return Err((203, "equipment is moving".into()));
+        }
+        if self.drive.active() {
+            return Err((207, "axis rates are running; stop them first".into()));
+        }
+        Ok(())
+    }
+
+    /// Another motion is running (goto, park, a timed or fine move, a move by angle, opening the arm): its name, from the movement flag
+    /// and the mount's status; the caller holds `motion`.
+    fn busy_now(&self) -> Option<String> {
         if let Some(name) = *self.moving.lock().unwrap_or_else(|e| e.into_inner()) {
             return Some(name.into());
-        }
-        if self.motion.try_lock().is_err() {
-            return Some("move".into());
         }
         match self.mount.status().map(|s| Self::move_name(&s)) {
             Ok("none") | Err(_) => None,
@@ -296,12 +305,17 @@ impl Guider {
                 if !self.mount.is_connected() {
                     return Err((315, "mount is not connected".into()));
                 }
-                // exclusive with the guider's other motion: a rate does not start while one runs
-                if rate != 0.0 && !d.active() {
-                    if let Some(name) = self.motion_busy() {
+                // exclusive with the guider's other motion: a rate does not start while one runs. `motion` is held until the rate counts as
+                // running, so a goto cannot begin in the gap while the guard reads the mount (review R08)
+                let _motion = if rate != 0.0 && !d.active() {
+                    let Ok(guard) = self.motion.try_lock() else { return Err((207, "mount is busy: move".into())) };
+                    if let Some(name) = self.busy_now() {
                         return Err((207, format!("mount is busy: {name}")));
                     }
-                }
+                    Some(guard)
+                } else {
+                    None
+                };
                 d.set_rate(conn, axis as usize, rate).map(|_| Success::new("0"))
             })(),
             "scope_get_status" => d.status_json().map(Success::new),
@@ -388,12 +402,15 @@ impl Guider {
             let t0 = Instant::now();
             let mut state = "fail";
             let mut level = w.climb.is_none();
+            // after a client's abort the watcher still reports how the movement ended, but it sent `:Q#` and cleared the flag already, and a new
+            // movement may own both now (review R10)
+            let stopped = || stops.load(Ordering::SeqCst) != stops_before;
             while t0.elapsed() < Duration::from_secs(120) {
                 std::thread::sleep(poll);
                 if let (Some(moved), false) = (w.climb, level) {
                     let alt = mount.exchange(":GDd#", 1).ok().and_then(|r| r.first().and_then(|r| r.trim_end_matches('#').trim().parse::<f64>().ok()));
                     if alt.is_some_and(|a| a >= 0.0) {
-                        if moved {
+                        if moved && !stopped() {
                             let _ = mount.send_only(":Q#");
                         }
                         level = true;
@@ -416,14 +433,16 @@ impl Guider {
                         let _ = set_mount_mode(&mount, &location, &events, eq);
                     }
                 }
-            } else {
+            } else if !stopped() {
                 let _ = mount.send_only(":Q#");
             }
             if state == "complete" && w.tracking_on {
-                check_tracking(&mount, &events, stops.load(Ordering::SeqCst) == stops_before);
+                check_tracking(&mount, &events, !stopped());
             }
-            // cleared only now: a new movement must not start while this one still talks to the mount
-            *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            // cleared only now: a new movement must not start while this one still talks to the mount (unless an abort already did)
+            if !stopped() {
+                *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
             let ms = t0.elapsed().as_millis() as u64;
             events.broadcast(&protocol::event_value(&movement_event(w.name, state, ms, w.complete_close, w.equ_mode)));
         });
@@ -439,6 +458,7 @@ impl Guider {
         *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = Some("MoveByAngle");
         let events = self.hub.clone().unwrap_or_else(|| Arc::new(Hub::default()));
         let (mount, moving, poll) = (self.mount.clone(), self.moving.clone(), self.poll);
+        let (stops, stops_before) = (self.stops.clone(), self.stops.load(Ordering::SeqCst));
         let spawned = std::thread::Builder::new().spawn(move || {
             let angle = || mount.exchange(":GDr#", 1).ok().and_then(|r| r.first().and_then(|s| s.trim_end_matches('#').parse::<f64>().ok()));
             events.broadcast(&protocol::event_value(&ev::move_by_angle("start", None)));
@@ -446,12 +466,19 @@ impl Guider {
             let (target, west) = (degree.abs() as f64, degree < 0);
             let timed = if west { ":MTw02#" } else { ":MTe02#" }; // observed: the sign only picks the timed-move direction
             let (mut reported, mut state) = (0.0_f64, "fail");
+            let (mut unread, canceled) = (0, || stops.load(Ordering::SeqCst) != stops_before);
             while let Some(start) = start.filter(|_| t0.elapsed() < Duration::from_secs(120)) {
-                if mount.send_only(":Rvr1440.00#").is_err() || mount.send_only(timed).is_err() {
+                // a client's abort ends the move (review R01); checked again between the two writes
+                if canceled() || mount.send_only(":Rvr1440.00#").is_err() || canceled() || mount.send_only(timed).is_err() {
                     break;
                 }
                 // the angle moved, whichever way the axis reads: the shortest signed difference, taken as a magnitude
-                let moved = angle().map_or(0.0, |a| ((a - start + 180.0).rem_euclid(360.0) - 180.0).abs());
+                let read = angle();
+                unread = if read.is_some() { 0 } else { unread + 1 };
+                if unread >= 3 {
+                    break; // an axis that cannot be read is not driven blind
+                }
+                let moved = read.map_or(0.0, |a| ((a - start + 180.0).rem_euclid(360.0) - 180.0).abs());
                 let done = moved >= target;
                 if done || moved - reported >= 1.0 {
                     reported = moved;
@@ -463,8 +490,10 @@ impl Guider {
                 }
                 std::thread::sleep(poll);
             }
-            let _ = mount.send_only(":Q#");
-            *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if !canceled() {
+                let _ = mount.send_only(":Q#");
+                *moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            }
             events.broadcast(&protocol::event_value(&ev::move_by_angle(state, None)));
         });
         if spawned.is_err() {
@@ -587,8 +616,9 @@ impl Handler for Guider {
                     return Err((315, "mount is not connected".into()));
                 }
                 self.stops.fetch_add(1, Ordering::SeqCst);
+                self.drive.forget(); // first, so no re-send of a rate can follow the stop; `:Q#` also ends the open firmware's velocity mode
                 let _ = m.send_only(":Q#"); // spec: the driver result is ignored; the reply is 0 even when the write fails
-                self.drive.forget(); // `:Q#` also ends the open firmware's velocity mode
+                *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 Ok(Success::new("0"))
             }
             "scope_speed_move" => {
@@ -600,10 +630,11 @@ impl Handler for Guider {
                 if percent.abs() < 0.01 {
                     // stop: observed as :Qe# :Qn# :Qe# :Qn#, answered after about 70 ms
                     self.stops.fetch_add(1, Ordering::SeqCst);
+                    self.drive.forget();
                     for c in [":Qe#", ":Qn#", ":Qe#", ":Qn#"] {
                         m.send_only(c).map_err(fail)?;
                     }
-                    self.drive.forget();
+                    *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
                     return Ok(Success::new("0"));
                 }
                 // Each axis is its own rate and timed move, or a stop when the stick has no part in it (observed for angles and
@@ -632,8 +663,8 @@ impl Handler for Guider {
                     "west" => 'w',
                     "none" => {
                         self.stops.fetch_add(1, Ordering::SeqCst);
-                        m.send_only(":Q#").map_err(fail)?;
                         self.drive.forget();
+                        m.send_only(":Q#").map_err(fail)?;
                         *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         return Ok(Success::new("0"));
                     }
@@ -693,9 +724,7 @@ impl Handler for Guider {
                     (104, "expected int param".to_string())
                 })?;
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
-                if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                    return Err((203, "equipment is moving".into()));
-                }
+                self.idle_under_motion()?;
                 self.move_by_angle(degree);
                 Ok(Success::new("0"))
             }
@@ -751,9 +780,7 @@ impl Handler for Guider {
             "scope_park" => {
                 let equ_mode = req.params.get("equ_mode").and_then(|v| v.as_bool());
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
-                if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                    return Err((203, "equipment is moving".into()));
-                }
+                self.idle_under_motion()?;
                 m.send_only(":hC#").map_err(fail)?;
                 let _ = m.exchange(":GDd#", 1);
                 self.watch(Watch { name: "ScopeHome", equ_mode, done: |s| s.contains('H'), working_close: true, complete_close: true, tracking_on: false, climb: None });
@@ -764,9 +791,7 @@ impl Handler for Guider {
                 // altitude and status every poll, `:Q#` on the first altitude of 0 or more. With the arm already open stock was not
                 // seen; this reads the altitude first and moves nothing then (an unobserved choice, see the design notes).
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
-                if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                    return Err((203, "equipment is moving".into()));
-                }
+                self.idle_under_motion()?;
                 let alt = m.exchange(":GDd#", 1).map_err(fail)?.first().and_then(|r| r.trim_end_matches('#').trim().parse::<f64>().ok()).ok_or((207, "fail to operate".to_string()))?;
                 if alt < 0.0 {
                     m.send_only(":R9#").map_err(fail)?;
@@ -818,9 +843,7 @@ impl Handler for Guider {
                     return Err((207, "too close to the sun".into()));
                 }
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
-                if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-                    return Err((203, "equipment is moving".into()));
-                }
+                self.idle_under_motion()?;
                 // spec R18 step 4: a failed :CD# only logs; the target is sent whatever it answers
                 let _ = m.ack(":CD#");
                 // why a goto was refused is logged once per kind (the mount's reply bytes only, never coordinates)
@@ -914,7 +937,9 @@ impl Handler for Guider {
                     _ => (None, None),
                 };
                 let (ra, dec) = ra.zip(dec).filter(|(r, d)| (0.0..24.0).contains(r) && d.abs() <= 90.0).ok_or((108, "expected float param".to_string()))?;
-                self.set_azimuth_from(m, ra, dec);
+                self.set_azimuth_from(m, ra, dec); // takes `motion` itself (try_lock), so before this one
+                // the target registers are the goto's too: one request at a time writes them (review R09)
+                let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
                 // observed: :Sr (ack 1), :Sd (ack 1), then :CM#, which answers `N/A#` on success (seen under a clear sky)
                 // and `e5#` below the horizon, `e11#` for 209 (spec); other `e..#` is a failure
                 let ok = m.ack(&format!(":Sr{}#", hms(ra))).map_err(fail)? == b'1' && m.ack(&format!(":Sd{}#", sexagesimal(dec, 2))).map_err(fail)? == b'1';

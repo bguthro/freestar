@@ -686,6 +686,126 @@ fn a_park_during_a_goto_is_refused_and_the_goto_keeps_its_watcher() {
 }
 
 #[test]
+fn an_abort_clears_the_movement_so_the_next_one_is_not_refused_and_the_old_watcher_stays_out_of_the_way() {
+    // review R10: after `scope_abort_slew` the watcher kept `moving` set (every goto or park answered 203) up to 120 s, and then
+    // cleared or sent `:Q#` into whatever movement had started since
+    let (m, log) = scripted(&[(":GDd#", &["12.5#"]), (":GU#", &["nhZW018009992#"])]);
+    let (hub, _c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    assert_eq!(g.call(&req_p("scope_park", json!({"equ_mode":false})), &hub).unwrap().result, "0");
+    g.call(&req("scope_abort_slew"), &hub).unwrap();
+    assert!(g.moving.lock().unwrap().is_none(), "the abort left the movement flag set");
+    *g.moving.lock().unwrap() = Some("ScopeGoto"); // a new movement starts
+    settle(); // the abort's own `:Q#` reaches the log
+    let before = log.lock().unwrap().iter().filter(|c| *c == ":Q#").count();
+    std::thread::sleep(Duration::from_millis(150));
+    let l = log.lock().unwrap().clone();
+    assert_eq!(l.iter().filter(|c| *c == ":Q#").count(), before, "the old watcher sent :Q# into the new movement: {l:?}");
+    assert_eq!(*g.moving.lock().unwrap(), Some("ScopeGoto"), "the old watcher cleared the new movement");
+}
+
+type HoldState = Arc<(Mutex<u8>, std::sync::Condvar)>; // 0 armed, 1 a write is waiting, 2 released
+
+/// A serial that holds the first write of `hold` until released, so a test can start a second request while the first is inside it.
+struct Holds {
+    inner: StreamSerial,
+    hold: &'static [u8],
+    state: HoldState,
+}
+
+impl crate::mount::Serial for Holds {
+    fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
+        if bytes.starts_with(self.hold) {
+            let (m, c) = &*self.state;
+            let mut st = m.lock().unwrap();
+            if *st == 0 {
+                *st = 1;
+                c.notify_all();
+                while *st != 2 {
+                    st = c.wait(st).unwrap();
+                }
+            }
+        }
+        self.inner.write_all(bytes)
+    }
+    fn read_some(&mut self, buf: &mut [u8], timeout: Duration) -> std::io::Result<usize> {
+        self.inner.read_some(buf, timeout)
+    }
+}
+
+/// `scripted`, with the first write of `hold` held; returns the mount, its log, and the hold's state.
+fn scripted_held(script: &[(&str, &[&str])], hold: &'static [u8]) -> (Arc<Mount>, Arc<Mutex<Vec<String>>>, HoldState) {
+    let (inner, log) = scripted(script);
+    drop(inner);
+    let (a, mut b) = UnixStream::pair().unwrap();
+    let l = log.clone();
+    l.lock().unwrap().clear();
+    let mut answers: std::collections::HashMap<String, Vec<String>> =
+        script.iter().map(|(k, v)| (k.to_string(), v.iter().map(|s| s.to_string()).collect())).collect();
+    std::thread::spawn(move || {
+        let (mut pending, mut buf) = (String::new(), [0u8; 128]);
+        loop {
+            let n = match b.read(&mut buf) {
+                Ok(0) | Err(_) => return,
+                Ok(n) => n,
+            };
+            pending.push_str(&String::from_utf8_lossy(&buf[..n]));
+            while let Some(i) = pending.find('#') {
+                let cmd: String = pending.drain(..=i).collect();
+                l.lock().unwrap().push(cmd.clone());
+                if let Some(q) = answers.get_mut(&cmd) {
+                    let r = if q.len() > 1 { q.remove(0) } else { q[0].clone() };
+                    let _ = b.write_all(r.as_bytes());
+                }
+            }
+        }
+    });
+    let state: HoldState = Arc::new((Mutex::new(0u8), std::sync::Condvar::new()));
+    let serial = Holds { inner: StreamSerial(a), hold, state: state.clone() };
+    (Arc::new(Mount::new(Some(Box::new(serial))).with_timeout(Duration::from_millis(600))), log, state)
+}
+
+fn wait_held(state: &HoldState) {
+    let (m, c) = &**state;
+    let mut st = m.lock().unwrap();
+    while *st != 1 {
+        st = c.wait(st).unwrap();
+    }
+}
+
+fn release(state: &HoldState) {
+    *state.0.lock().unwrap() = 2;
+    state.1.notify_all();
+}
+
+#[test]
+fn a_goto_and_an_axis_rate_that_start_together_do_not_both_run() {
+    // review R08: the rate was checked against the goto, then asked the mount where it pointed (several exchanges) before it counted as
+    // running; a goto that began in that gap saw nothing moving, and both then drove the mount
+    let (m, log, held) = scripted_held(
+        &[(":GR#", &["03:11:16#"]), (":GD#", &["+45*00:00#"]), (":GFR2#", &["0#"]), (":GFD2#", &["-921600#"]), (":GA#", &["+40*00:00#"]), (":GZ#", &["180*00:00#"]), (":GU#", &["nhG018001990#"]),
+          (":CD#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"])],
+        b":GR#",
+    );
+    let g = Arc::new(Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20)));
+    let rate = {
+        let g = g.clone();
+        std::thread::spawn(move || call(&g, "scope_axis_rate", json!({"axis":0,"rate":0.01})))
+    };
+    wait_held(&held); // the rate is inside its guard: not yet counted as running
+    let goto = {
+        let g = g.clone();
+        std::thread::spawn(move || call(&g, "scope_goto", json!({"ra":1.5,"dec":20.25})))
+    };
+    std::thread::sleep(Duration::from_millis(150));
+    release(&held);
+    let (rate, goto) = (rate.join().unwrap(), goto.join().unwrap());
+    let l = log.lock().unwrap().clone();
+    assert!(rate.is_err() || goto.is_err(), "both started: rate {rate:?}, goto {goto:?}, mount saw {l:?}");
+    g.drive.stop_all(None);
+}
+
+#[test]
 fn a_second_park_while_parking_is_refused_so_watchers_do_not_pile_up() {
     let (m, _log) = scripted(&[(":GDd#", &["-86.9098#"]), (":GU#", &["nhG010101994#"])]);
     let (hub, _c) = hub_with_listener();
@@ -779,6 +899,21 @@ fn move_left_by_angle_repeats_the_timed_move_until_the_angle_is_reached_then_sto
     assert_eq!(&l[..4], &[":GDr#", ":Rvr1440.00#", ":MTe02#", ":GDr#"]);
     assert_eq!(l.iter().filter(|c| *c == ":MTe02#").count(), 4);
     assert_eq!(l.last().unwrap(), ":Q#");
+}
+
+#[test]
+fn an_abort_ends_a_move_by_angle_and_no_timed_move_follows_it() {
+    // review R01: the loop never looked at the clients' stops, so the next poll started the axis again after `:Q#`
+    let (m, log) = scripted(&[(":GDr#", &["0.0000#", "0.5000#"])]);
+    let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
+    assert_eq!(call(&g, "scope_move_left_by_angle", json!([90])).unwrap().result, "0");
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(call(&g, "scope_abort_slew", json!([])).unwrap().result, "0");
+    std::thread::sleep(Duration::from_millis(200));
+    let l = log.lock().unwrap().clone();
+    let abort = l.iter().position(|c| c == ":Q#").expect("the abort sent :Q#");
+    assert!(l[abort + 1..].iter().all(|c| c == ":Q#" || c == ":GDr#"), "the axis was started again after the abort: {:?}", &l[abort..]);
+    assert_eq!(call(&g, "scope_move_left_by_angle", json!([5])).map(|r| r.result).unwrap_or_default(), "0", "the movement flag was cleared by the abort");
 }
 
 #[test]

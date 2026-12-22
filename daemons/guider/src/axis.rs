@@ -48,6 +48,9 @@ struct State {
 pub struct Drive {
     mount: Arc<Mount>,
     state: Mutex<State>,
+    /// Orders what goes to the mount against the stops: a send checks its rate is still the one in force and writes while holding
+    /// this, and a stop takes it first, so no rate command can follow a stop (review R07). Never taken while `state` is held.
+    io: Mutex<()>,
     wake: Condvar,
     period: Duration,
     renew: Duration,
@@ -60,12 +63,12 @@ fn range() -> (f64, f64) {
 
 impl Drive {
     pub fn new(mount: Arc<Mount>, now: Clock) -> Arc<Drive> {
-        Arc::new(Drive { mount, state: Mutex::new(State::default()), wake: Condvar::new(), period: Duration::from_secs(1), renew: RENEW, now })
+        Arc::new(Drive { mount, state: Mutex::new(State::default()), io: Mutex::new(()), wake: Condvar::new(), period: Duration::from_secs(1), renew: RENEW, now })
     }
 
     /// Shorter re-send period and lease, for tests.
     pub fn with_timing(mount: Arc<Mount>, now: Clock, period: Duration, renew: Duration) -> Arc<Drive> {
-        Arc::new(Drive { mount, state: Mutex::new(State::default()), wake: Condvar::new(), period, renew, now })
+        Arc::new(Drive { mount, state: Mutex::new(State::default()), io: Mutex::new(()), wake: Condvar::new(), period, renew, now })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -139,7 +142,15 @@ impl Drive {
             s.renewed = if moving { Some(Instant::now()) } else { None };
             (old, before, moving)
         };
-        if let Err(e) = self.send(new, old) {
+        let sent = {
+            let _io = self.io.lock().unwrap_or_else(|e| e.into_inner());
+            if self.lock().rate == new {
+                self.send(new, old)
+            } else {
+                Err((207, "stopped".to_string())) // an abort came in first: nothing may follow it
+            }
+        };
+        if let Err(e) = sent {
             // the mount did not take it: put back what was in force (a rate that came from an abort in the meantime stays gone)
             let mut s = self.lock();
             if s.rate == new {
@@ -199,7 +210,15 @@ impl Drive {
             } else {
                 match self.guard(r[1]) {
                     Ok(Some(w)) => Some(w),
-                    Ok(None) => self.send(r, r).err().map(|_| "mount"),
+                    Ok(None) => {
+                        // the guard took several exchanges: a stop that came meanwhile has cleared the rate, and the send must not undo it
+                        let _io = self.io.lock().unwrap_or_else(|e| e.into_inner());
+                        if self.lock().rate == r {
+                            self.send(r, r).err().map(|_| "mount")
+                        } else {
+                            None
+                        }
+                    }
                     Err(_) => Some("mount"),
                 }
             };
@@ -211,6 +230,7 @@ impl Drive {
 
     /// Stop both axes now (abort, owner gone, a guard tripped).
     pub fn stop_all(&self, why: Option<&'static str>) {
+        let _io = self.io.lock().unwrap_or_else(|e| e.into_inner());
         let old = {
             let mut s = self.lock();
             let old = s.rate;
@@ -244,6 +264,7 @@ impl Drive {
 
     /// `:Q#` was sent (abort): it stops every axis, so forget the rates without sending more.
     pub fn forget(&self) {
+        let _io = self.io.lock().unwrap_or_else(|e| e.into_inner());
         let mut s = self.lock();
         s.rate = [0.0, 0.0];
         s.owner = None;
