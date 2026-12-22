@@ -2,7 +2,8 @@
 //!
 //! Stock's stacks have a flat background; a stack of a sky with a gradient (light pollution, moonlight, the lens) does
 //! not. The gradient is estimated per channel from block medians, which stars barely move, and subtracted; the channel's
-//! overall median is kept, so the color balance stays what `balance_background` set.
+//! overall median is kept, so the color balance stays what `balance_background` set. Blocks that stick up above their
+//! neighbors (a cluster, a nebula's core) are left out of the model.
 
 use crate::debayer::Rgb;
 
@@ -74,6 +75,47 @@ fn fill(grid: &mut [f32], gw: usize, gh: usize) {
     }
 }
 
+/// Neighborhood half-width, in blocks, a block is judged against, and how many noise widths above it make it a bump.
+const BUMP_RADIUS: isize = 2;
+const BUMP_SIGMAS: f32 = 3.0;
+
+/// The value `i` blocks along a line of `n`, carried past either end by turning the line about its end value, so a ramp stays a ramp.
+fn extended(i: isize, n: usize, at: &dyn Fn(usize) -> f32) -> f32 {
+    let last = n as isize - 1;
+    let end = i.clamp(0, last);
+    let v = at((2 * end - i).clamp(0, last) as usize);
+    if i == end {
+        v
+    } else {
+        2.0 * at(end as usize) - v
+    }
+}
+
+/// Lowers blocks that stick up above their neighborhood to its median: a cluster's stars or a nebula's core, not the sky. Left in
+/// the model they would be subtracted, and dig a dark ring around themselves. Only upward: light is what gets added.
+fn clip_bumps(grid: &mut [f32], gw: usize, gh: usize) {
+    let mut around = Vec::new();
+    let mut near = Vec::with_capacity(grid.len());
+    for y in 0..gh as isize {
+        for x in 0..gw as isize {
+            around.clear();
+            for dy in -BUMP_RADIUS..=BUMP_RADIUS {
+                for dx in -BUMP_RADIUS..=BUMP_RADIUS {
+                    around.push(extended(y + dy, gh, &|row| extended(x + dx, gw, &|col| grid[row * gw + col])));
+                }
+            }
+            near.push(median(&mut around).unwrap_or(f32::NAN));
+        }
+    }
+    let mut off: Vec<f32> = grid.iter().zip(&near).map(|(v, m)| (v - m).abs()).collect();
+    let limit = BUMP_SIGMAS * 1.4826 * median(&mut off).unwrap_or(0.0);
+    for (v, m) in grid.iter_mut().zip(&near) {
+        if *v - m > limit {
+            *v = *m;
+        }
+    }
+}
+
 /// The two block indices around pixel `i` of a row of `n` blocks, and the weight of the second (outside 0 to 1 past the outer centers).
 fn cell(i: usize, n: usize) -> (usize, usize, f32) {
     let f = (i as f32 + 0.5) / BLOCK as f32 - 0.5;
@@ -96,6 +138,7 @@ pub fn subtract_gradient(img: &mut Rgb) {
         if grid.iter().any(|v| v.is_nan()) {
             continue;
         }
+        clip_bumps(&mut grid, gw, gh);
         for y in 0..h {
             // Block centers sit at (b + 0.5) * BLOCK; the model is bilinear between them and continues the outer slope
             // over the half block beyond the last center.
@@ -197,6 +240,29 @@ mod tests {
         let m1 = median(&mut after).unwrap();
         assert!((m1 - m0).abs() < 2.0, "{m0} -> {m1}");
         assert!(img.planes[1][(h - 1) * w].is_nan());
+    }
+
+    /// A dense cluster lifts its blocks' medians; the model must not follow them down into a dark ring around it.
+    #[test]
+    fn a_cluster_does_not_darken_the_sky_around_it() {
+        let (w, h) = (1024, 1024);
+        let mut img = sloped(w, h);
+        let flat = img.planes[1].clone();
+        for y in 448..576 {
+            for x in 384..576 {
+                img.planes[1][y * w + x] += 120.0;
+            }
+        }
+        subtract_gradient(&mut img);
+        let mut clean = Rgb { width: w, height: h, planes: [flat.clone(), flat.clone(), flat] };
+        subtract_gradient(&mut clean);
+        // the sky just outside the cluster, on all four sides, comes out as it would with no cluster
+        for (x, y) in [(360, 512), (600, 512), (480, 420), (480, 600), (360, 420)] {
+            let (got, want) = (img.planes[1][y * w + x], clean.planes[1][y * w + x]);
+            assert!((got - want).abs() < 6.0, "at {x},{y}: {got} against {want}");
+        }
+        // and the cluster keeps its light
+        assert!(img.planes[1][512 * w + 480] - clean.planes[1][512 * w + 480] > 110.0);
     }
 
     #[test]

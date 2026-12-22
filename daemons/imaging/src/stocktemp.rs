@@ -31,7 +31,10 @@ pub fn ask(addr: SocketAddr, wait: Duration) -> Option<f64> {
                 return None;
             }
             let t = v.pointer("/result/temperature").and_then(Value::as_f64)?;
-            return t.is_finite().then_some(t);
+            // the MPU-6500 gives a signed 16-bit count at 333.87 a degree; stock adds it up unsigned, so a negative one (below
+            // 21 C) comes out 65536 counts high, past anything the sensor can read
+            let t = if t > 125.0 { t - 65536.0 / 333.87 } else { t };
+            return (-40.0..=125.0).contains(&t).then_some(t);
         }
     }
 }
@@ -80,5 +83,13 @@ mod tests {
         assert_eq!(ask(fake(&[]), Duration::from_millis(100)), None);
         let free = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         assert_eq!(ask(free, W), None);
+    }
+
+    /// Stock reads the IMU's signed register as unsigned, so below 21 C it answers 196 degrees high (212.45 seen on a 16 C sensor).
+    #[test]
+    fn a_reading_stock_took_as_unsigned_is_put_back() {
+        let a = fake(&[r#"{"method":"get_sensor_temperature","result":{"temperature":212.451996},"code":0,"id":1}"#]);
+        let t = ask(a, W).unwrap();
+        assert!((t - 16.16).abs() < 0.05, "{t}");
     }
 }

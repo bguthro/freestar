@@ -13,7 +13,7 @@ stock's file shape. A command, not a service; nothing starts it.
 For each frame: read it (16-bit, `BZERO` 32768, Bayer `GRBG`), solve it with `freestar-solve`'s library (the tiles in
 `/boot/Image/freestar/solver/` by default), subtract the dark if one is given, debayer (bilinear), warp it onto the first
 solved frame from the two solutions (center, roll, scale; no separate star matcher), and add it to a running mean with
-per-pixel sigma clipping (`--kappa`, default 3.5; from the fourth sample of a pixel on, with the spread never below the frame noise measured from the first two frames), then makes the three channel medians equal, as stock's stacks are, and subtracts the background gradient (block medians of 64 px, bilinear, each channel's median kept; `--no-gradient` leaves it).
+per-pixel sigma clipping (`--kappa`, default 3.5; from the fourth sample of a pixel on, with the spread never below the frame noise measured from the first two frames), then makes the three channel medians equal, as stock's stacks are, and subtracts the background gradient (block medians of 64 px, bilinear, each channel's median kept; blocks that stick up above their neighbors, a cluster or a nebula's core, are left out of the model; `--no-gradient` leaves it).
 
 `--debayer mhc` uses the Malvar-He-Cutler filters: sharper cores but more noise; bilinear (the default) gave the better signal-to-noise on the unit's test set.
 

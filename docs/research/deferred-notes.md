@@ -939,15 +939,3 @@ Tags: host. Status: open.
 **Why.** (1) needs a fact, (3) the unit.
 
 **Picked up in.** the next stack on the unit (3); a look at stock after a continuous capture (1).
-
-## D79 · Gradient removal darkens the sky around a dense cluster
-
-Tags: host. Status: open.
-
-**Item.** With gradient removal on, a cluster core sits in a dark ring: the background model is pulled up by the stars and subtracted. Seen on the Double Cluster stack of 2026-12-22 and reproduced on the host by restacking its 30 sub-frames with and without `--no-gradient`; strong with soft stars, faint but visible in focus (`validation/night-2026-12-22.md`).
-
-**Deferred.** 2026-12-22
-
-**Why.** found during the night session; the fix needs a host test with a synthetic cluster
-
-**Picked up in.** `daemons/imaging/src/background.rs`: keep star-heavy cells out of the fit
