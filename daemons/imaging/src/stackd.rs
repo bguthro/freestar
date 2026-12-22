@@ -631,6 +631,7 @@ impl StackService {
                 drop(stack_span);
                 // The sub-frame goes to the album by the app's flags (every frame when they are unknown), once it is known whether it stacked.
                 if SaveFlags::keep(flags, matches!(outcome, Ok(Outcome::Stacked))) && std::fs::create_dir_all(&sub_dir).is_ok() {
+                    let _span = frame_span.as_ref().map(|f| f.child("save_sub"));
                     if let Ok(bytes) = sub_bytes(&raw, &SubMeta { exposure_s, gain, imagetyp: "Light".into(), filter: Some(filter.to_string()).filter(|f| !f.is_empty()), object: Some(target.clone()) }) {
                         // Two frames in one second (short exposures) get a counter on the name; a file is never overwritten,
                         // and a nearly full partition is left alone (the stack still goes on).
@@ -644,6 +645,7 @@ impl StackService {
                 }
                 // written before the events, which are what make the app ask for it
                 if let (Some(path), Ok(Outcome::Stacked)) = (&preview, &outcome) {
+                    let _span = frame_span.as_ref().map(|f| f.child("preview"));
                     let job = shared.lock().unwrap().live.later();
                     if let Some((image, _, _)) = job.and_then(|job| job(0.0, dbe)) {
                         let _ = write_preview(path, &image);

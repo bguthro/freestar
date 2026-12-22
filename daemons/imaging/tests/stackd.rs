@@ -485,7 +485,8 @@ fn a_stack_exports_a_trace_per_frame() {
     let dir = album("t-grow");
     let (addr, bodies) = collector();
     let tracer = freestar_telemetry::Tracer::from_endpoint(Some(&format!("http://{addr}")), "freestar-stackd", "test").unwrap();
-    let svc = StackService::new(dir.clone(), camera(), solved()).with_tracer(tracer.clone());
+    let preview = dir.join("preview.rgb");
+    let svc = StackService::new(dir.clone(), camera(), solved()).with_preview(preview).with_tracer(tracer.clone());
     svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "SecretTarget", "exposure_ms": 10}), 1);
     wait_for(&svc, 3);
     svc.call("iscope_stop_stack", &json!({}), 2);
@@ -502,6 +503,11 @@ fn a_stack_exports_a_trace_per_frame() {
     assert_eq!(capture["parentSpanId"], frame["spanId"]);
     assert_eq!(stack["parentSpanId"], frame["spanId"]);
     assert_eq!(solve["parentSpanId"], stack["spanId"]);
+    // the two steps after the stack are spans of their own: most of a frame's time on the unit was in no span
+    for name in ["save_sub", "preview"] {
+        let span = by(name).into_iter().find(|s| s["traceId"] == trace).unwrap_or_else(|| panic!("no {name} span"));
+        assert_eq!(span["parentSpanId"], frame["spanId"], "{name}");
+    }
     assert_ne!(frames[0]["traceId"], frames[1]["traceId"], "one trace per frame");
     let attrs = frame["attributes"].to_string();
     assert!(attrs.contains("\"result\"") && attrs.contains("stacked") && attrs.contains("exposure_ms"), "{attrs}");
