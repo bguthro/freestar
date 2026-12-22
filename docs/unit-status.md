@@ -5,7 +5,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-790-g77caff4**, installed 2026-12-22 (previous 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-795-gc692173**, installed 2026-12-22 (previous 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 The scope was parked and shut down at the end of the 2026-12-22 night session (heater off again). Test output left in `/boot/Image/MyWorks` to delete by hand, with sudo: `Schedar_tile_0` to `Schedar_tile_7` (each with `_sub`), `Schedar_mosaic`, `M81` and `M81_sub` (the 161-frame stack, trailed), `M31` and `M31_sub` (the first soak).
@@ -13,6 +13,7 @@ The scope was parked and shut down at the end of the 2026-12-22 night session (h
 Solver tiles `n8-0009`, `n8-0017` and `n8-0276` were replaced 2026-12-20 with epoch-corrected builds (the old files are beside them as
 `.npz.bak` in `/boot/Image/freestar/solver/`).
 
+What 795 adds to 790: the front honors the app's stack dither (`stack_dither`) once `dither_speed_per_pixel` is set in `/home/pi/freestar/front.json`; it is not set, so nothing moves. Measured indoors the same day: one speed unit of `scope_fine_move` is 16 arcseconds and the mount follows a step (about 0.15 per pixel). Seen after the install: stock answering, hand-over on, wheel 1, focuser 1563. Not seen: a stack with dither on. Open check, at night: set `dither_speed_per_pixel` to 0.15, start a stack with the app's dither on, and look at the journal's `dither step` lines and the frames (solved shift of about the asked pixels, axis signs, trailed frames dropped).
 What 790 adds to 787: a mosaic's tiles are shifted to the first tile's sky level before they are joined (host-tested; on the real Schedar tiles it removed most seam steps), and a stacked frame is moved onto the reference by its stars' offset as well as by the solver's pose (host-tested on synthetic stars; the sky run did not test it, see the night note). Open check: a stack on a sky with a solver tile, measuring star elongation against a sub-frame.
 What 787 adds to 784: the stack daemon makes a mosaic's picture (method `compose_mosaic`), because the front runs as `pi` and cannot write the album. Seen on the sky: a mosaic of 8 centers (scale 1.5) stacked 48 frames and composed itself.
 What 784 adds to 773: the app's mosaic (a star view start with `mosaic` enabled) runs as a plan of centers, 4 frames of 10 s at each in `MyWorks/<name>_tile_<n>`, and `freestar-mosaic` joins the tiles into `MyWorks/<name>_mosaic/` when the plan ends. Seen: shape checks control 25 checked, 0 problems (on 780; not re-run on 784, the front's two client slots were busy); the new command is installed; the compositor joined two real stacks on the Mac. Seen on the sky with 787 (see its note). Not seen: the app's own mosaic screen. Open check: start a mosaic from the app and look at its screen.
@@ -69,6 +70,7 @@ after each item's stack, also when canceled, and a stack's `View` event reports 
 | 747 | 2026-12-21 | The guider and the updater build their events through the events crate; every daemon now does | parked indoors, installed, confirmed; both shape checks as before; park events and the updater greeting seen |
 | 751 | 2026-12-21 | Review fixes: front member order restored, one scenery shape in the camera, guider text pinned | parked indoors, installed, confirmed; shape checks as before; star and scenery views seen |
 | 769 | 2026-12-21 | `scope_sync` sets the mount's azimuth (`:SZ`) from a solved place | parked outdoors, installed, confirmed; shape checks as before (guider: the two known differences); a star goto's first sync corrected the azimuth, round stars with tracking on, the Moon button complete in 25 s |
+| 795 | 2026-12-22 | Stack dither in the front (off until `dither_speed_per_pixel` is set) | parked, installed; stock answering, wheel 1, focuser 1563; dither not run on the sky |
 | 790 | 2026-12-22 | Mosaic tiles leveled to the first tile; a frame is also moved by its stars' offset | parked, installed; a 161-frame stack ran (see the night note: trailed, because the sky had no solver tile) |
 | 787 | 2026-12-22 | The stack daemon composes the mosaic | parked, installed; a scale 1.5 mosaic of 8 centers ran on the sky and composed 48 frames |
 | 784 | 2026-12-21 | The mosaic: a plan of centers and `freestar-mosaic` (780 had the first cut, 784 the review fixes) | parked, installed, confirmed (shape check run on 780 only); not run on the sky (hazy) |
