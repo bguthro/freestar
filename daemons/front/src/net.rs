@@ -219,6 +219,8 @@ impl Shared {
         let _ = self.client.shutdown(Shutdown::Both);
         let _ = self.upstream.shutdown(Shutdown::Both);
         self.dispatch.shutdown();
+        // under the queue lock: a worker that has checked `reason` but not yet waited holds it, so the notify cannot fall between the two (review R23)
+        drop(self.camera_q.lock().unwrap_or_else(|e| e.into_inner()));
         self.camera_cv.notify_all();
     }
 

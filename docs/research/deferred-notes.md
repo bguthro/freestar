@@ -922,15 +922,15 @@ Tags: host. Status: partly done. Was row 142 of the old table.
 
 **Picked up in.** measuring the refinement on a no-tile field's frames, which the next night can save
 
-## D78 · Rust review findings not yet fixed (R23 to R25, the `stock()` deadline)
+## D78 · Rust review findings not yet fixed (R24, R25, the `stock()` deadline)
 
 Tags: host. Status: open.
 
-**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed except: R23 (lost wakeup when a front client closes), R24 (repeated star extraction per stacked frame), R25 (fileserver upload dir walk and lingering close deadline), R16 (`stock()` has no overall deadline). Also open: the end of a continuous capture is not saved (stock behavior unseen), `write_master` records 0.0 C when the temperature is unknown, no interleaving tests for R07 and R09, the climb-step `:Q#` gate has no test.
+**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed except: R24 (repeated star extraction per stacked frame), R25 (fileserver upload dir walk and lingering close deadline), R16 (`stock()` has no overall deadline). Also open: the end of a continuous capture is not saved (stock behavior unseen), `write_master` records 0.0 C when the temperature is unknown, no interleaving tests for R07 and R09, the climb-step `:Q#` gate has no test.
 
 **Deferred.** 2026-12-22
 
 **Why.** each needs a fake-daemon test of its own; the fixed ones were the ones that lose frames or leave the mount moving.
 
-**Picked up in.** the next host session; start with R23 (the front). A plan whose stack failed ends the item as failed; restarting the stack once is not built.
+**Picked up in.** the next host session; start with R25. A plan whose stack failed ends the item as failed; restarting the stack once is not built.
 
