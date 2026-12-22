@@ -231,6 +231,34 @@ fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 
     }
 }
 
+/// The median of each plane over the pixels that hold data (every ninth, which is plenty for a median of millions).
+fn medians(rgb: &Rgb) -> [f32; 3] {
+    let n = rgb.width * rgb.height;
+    let mut out = [0.0; 3];
+    for (k, m) in out.iter_mut().enumerate() {
+        let mut v: Vec<f32> = (0..n).step_by(9).filter(|&i| rgb.planes.iter().any(|p| p[i] != 0.0)).map(|i| rgb.planes[k][i]).collect();
+        v.sort_by(|a, b| a.total_cmp(b));
+        *m = v.get(v.len() / 2).copied().unwrap_or(0.0);
+    }
+    out
+}
+
+/// Shifts each plane so its median is `target`'s (haze lifts one tile's background above its neighbor's and shows as a step where they meet); a pixel
+/// with no data stays missing, and a data pixel never goes to 0.
+fn level(rgb: &mut Rgb, target: [f32; 3]) {
+    let now = medians(rgb);
+    let n = rgb.width * rgb.height;
+    let has: Vec<bool> = (0..n).map(|i| rgb.planes.iter().any(|p| p[i] != 0.0)).collect();
+    for (k, plane) in rgb.planes.iter_mut().enumerate() {
+        let shift = target[k] - now[k];
+        for (v, h) in plane.iter_mut().zip(&has) {
+            if *h {
+                *v = (*v + shift).max(1.0);
+            }
+        }
+    }
+}
+
 /// Tiles further than this from the middle one are of another run and are left out, degrees.
 const NEAR_DEG: f64 = 5.0;
 
@@ -298,10 +326,16 @@ pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, Stri
     let mut canvas = Canvas::new(&shapes, MAX_CANVAS_PIXELS).ok_or("the tiles do not fit one canvas")?;
     // pass 2
     let (mut frames, mut used) = (0u32, 0usize);
+    let mut level_to: Option<[f32; 3]> = None;
     for (path, _) in &found {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        let Some((h, rgb)) = read_stack(&bytes) else { continue };
+        let Some((h, mut rgb)) = read_stack(&bytes) else { continue };
         drop(bytes);
+        // the first tile sets the level of the sky; the others are brought to it
+        match level_to {
+            Some(target) => level(&mut rgb, target),
+            None => level_to = Some(medians(&rgb)),
+        }
         canvas.add(&Tile { rgb, pose: h.pose, meta: h.meta.clone() });
         frames += h.meta.stack_count;
         used += 1;
@@ -544,5 +578,39 @@ mod tests {
         }
         assert!(std::fs::read_dir(dir.join("MyWorks")).unwrap().next().is_none(), "nothing was made");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tiles_are_leveled_to_the_first_before_they_are_joined() {
+        let dir = std::env::temp_dir().join(format!("freestar-mosaic-level-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let works = dir.join("MyWorks");
+        let base = tiles().remove(0);
+        // the same sky twice, the second under a brighter haze
+        for (i, offset) in [0.0f32, 1000.0].iter().enumerate() {
+            let mut rgb = base.rgb.clone();
+            for p in &mut rgb.planes {
+                p.iter_mut().for_each(|v| *v += offset);
+            }
+            let d = works.join(format!("Sky_tile_{i}"));
+            std::fs::create_dir_all(&d).unwrap();
+            let bytes = to_bytes_with(&rgb, &base.meta, &Sky { pose: Some(base.pose), object: None, filter: Some("IRCUT".into()) });
+            std::fs::write(d.join(format!("Stacked_4_Sky_tile_{i}_10.0s_IRCUT_20261221-230000.fit")), &bytes).unwrap();
+        }
+        let saved = compose_album(&dir, "Sky").unwrap();
+        let (_, mosaic) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
+        let (_, first) = read_stack(&std::fs::read(works.join("Sky_tile_0").join("Stacked_4_Sky_tile_0_10.0s_IRCUT_20261221-230000.fit")).unwrap()).unwrap();
+        // the canvas holds the first tile's level of sky, not the middle of it and the brighter copy (500 counts up); the resampling of this test's sharp sky moves a median by tens of counts
+        let (m, f) = (first_median(&mosaic, 0), first_median(&first, 0));
+        assert!((m - f).abs() < 100.0, "mosaic {m}, first tile {f}");
+        // and the level function itself
+        let mut rgb = first.clone();
+        level(&mut rgb, [first_median(&first, 0) + 100.0, 0.0, 0.0]);
+        assert!((first_median(&rgb, 0) - first_median(&first, 0) - 100.0).abs() < 2.0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn first_median(r: &Rgb, k: usize) -> f32 {
+        medians(r)[k]
     }
 }
