@@ -5,7 +5,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Release 0.3.1-802-g7c4cd68**, installed 2026-12-22 (previous 798, 795, 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
+**Release 0.3.1-821-gf5a22b6**, installed 2026-12-22 (previous 806, 802, 798, 795, 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
 listed, with what it changed and what was seen, in [`release-history.md`](release-history.md).
 
 The scope was parked and shut down at the end of the 2026-12-22 night session (heater off again). Test output left in `/boot/Image/MyWorks` to delete by hand, with sudo: `Schedar_tile_0` to `Schedar_tile_7` (each with `_sub`), `Schedar_mosaic`, `M81` and `M81_sub` (the 161-frame stack, trailed), `M31` and `M31_sub` (the first soak).
@@ -74,6 +74,8 @@ after each item's stack, also when canceled, and a stack's `View` event reports 
 | 747 | 2026-12-21 | The guider and the updater build their events through the events crate; every daemon now does | parked indoors, installed, confirmed; both shape checks as before; park events and the updater greeting seen |
 | 751 | 2026-12-21 | Review fixes: front member order restored, one scenery shape in the camera, guider text pinned | parked indoors, installed, confirmed; shape checks as before; star and scenery views seen |
 | 769 | 2026-12-21 | `scope_sync` sets the mount's azimuth (`:SZ`) from a solved place | parked outdoors, installed, confirmed; shape checks as before (guider: the two known differences); a star goto's first sync corrected the azimuth, round stars with tracking on, the Moon button complete in 25 s |
+| 821 | 2026-12-22 | The adversarial Rust review's fixes (`validation/rust-review-2026-12-22.md`): guider aborts and axis rates, stackd saves a dead camera's stack and solves outside its lock, one star search per stacked frame, picture-server and fileserver limits, plan restarts a failed stack once | booted indoors, confirmed: services active, hand-over on, wheel open at 1, stock answering, stackd and viewd answer on their sockets; nothing stacked yet, so the changes to stacking, the guider and the plan are host-tested only |
+| 806 | 2026-12-22 | A blank line is ignored as stock ignores it; stack names with punctuation accepted | booted indoors, confirmed; blank lines and the name checks seen on the unit |
 | 802 | 2026-12-22 | Fallback roll convention fixed; star refinement fits a turn | parked indoors, installed, confirmed; shape checks as before; the refinement measured on three real frames on the host, a stack not yet seen |
 | 798 | 2026-12-22 | Dither steps cut to the guider's clamp and made up, one watch at a time; refusal log once a minute | parked indoors, installed, confirmed; shape checks as before (control 25/0, guider the two known differences); dither unrun on the sky |
 | 795 | 2026-12-22 | Stack dither in the front (off until `dither_speed_per_pixel` is set) | parked, installed; stock answering, wheel 1, focuser 1563; dither not run on the sky |
