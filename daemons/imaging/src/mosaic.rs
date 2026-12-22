@@ -54,6 +54,10 @@ pub fn read_header(bytes: &[u8]) -> Option<Header> {
         return None;
     }
     let (cd11, cd12) = (number(&c, "CD1_1")?, number(&c, "CD1_2")?);
+    let (width, height) = (number(&c, "NAXIS1")?, number(&c, "NAXIS2")?);
+    if !(2.0..=20_000.0).contains(&width) || !(2.0..=20_000.0).contains(&height) {
+        return None;
+    }
     let pose = Pose {
         ra_deg: number(&c, "CRVAL1")?,
         dec_deg: number(&c, "CRVAL2")?,
@@ -61,9 +65,12 @@ pub fn read_header(bytes: &[u8]) -> Option<Header> {
         roll_deg: cd12.atan2(-cd11).to_degrees(),
         scale_arcsec_per_px: cd11.hypot(cd12) * 3600.0,
     };
+    if ![pose.ra_deg, pose.dec_deg, pose.roll_deg, pose.scale_arcsec_per_px].iter().all(|v| v.is_finite()) || pose.scale_arcsec_per_px <= 0.0 {
+        return None;
+    }
     Some(Header {
-        width: number(&c, "NAXIS1")? as usize,
-        height: number(&c, "NAXIS2")? as usize,
+        width: width as usize,
+        height: height as usize,
         pose,
         meta: Meta { exposure_s: number(&c, "EXPTIME").unwrap_or(0.0), gain: number(&c, "GAIN").unwrap_or(0.0) as u32, stack_count: number(&c, "STACKCNT").unwrap_or(1.0) as u32 },
     })
@@ -88,7 +95,7 @@ pub struct Tile {
 }
 
 /// The canvas pose and size (pixels of the binned canvas) that holds every tile's footprint, north up.
-fn canvas_for(tiles: &[(usize, usize, Pose)], max_pixels: usize) -> (Pose, usize, usize) {
+fn canvas_for(tiles: &[(usize, usize, Pose)], max_pixels: usize) -> Option<(Pose, usize, usize)> {
     // the tangent point: the mean direction of the tile centers
     let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
     for (_, _, p) in tiles {
@@ -119,33 +126,61 @@ fn canvas_for(tiles: &[(usize, usize, Pose)], max_pixels: usize) -> (Pose, usize
         pose.dec_deg = dec.to_degrees();
     }
     let (u0, u1, v0, v1) = extent(&pose);
-    let (w, h) = ((u1 - u0).ceil() as usize + 2, (v1 - v0).ceil() as usize + 2);
-    let bin = (((w * h) as f64 / max_pixels as f64).sqrt().ceil() as usize).max(1);
+    let (wf, hf) = ((u1 - u0).ceil() + 2.0, (v1 - v0).ceil() + 2.0);
+    // footprints that are not on one patch of sky (a bad pose) would ask for a canvas of no use
+    if !(wf.is_finite() && hf.is_finite()) || wf > 100_000.0 || hf > 100_000.0 {
+        return None;
+    }
+    let (w, h) = (wf as usize, hf as usize);
+    let bin = ((wf * hf / max_pixels as f64).sqrt().ceil() as usize).max(1);
     pose.scale_arcsec_per_px *= bin as f64;
-    (pose, w.div_ceil(bin), h.div_ceil(bin))
+    Some((pose, w.div_ceil(bin), h.div_ceil(bin)))
+}
+
+/// The canvas being built: tiles are added one at a time, so only one need be in memory.
+pub struct Canvas {
+    pose: Pose,
+    width: usize,
+    height: usize,
+    sum: [Vec<f32>; 3],
+    weight: Vec<f32>,
+}
+
+impl Canvas {
+    /// The canvas for tiles of these (width, height, pose) shapes; `max_pixels` bounds it (binned by a whole number above it). `None` for no tile or footprints that make no sense together.
+    pub fn new(shapes: &[(usize, usize, Pose)], max_pixels: usize) -> Option<Canvas> {
+        if shapes.is_empty() {
+            return None;
+        }
+        let (pose, width, height) = canvas_for(shapes, max_pixels)?;
+        let n = width * height;
+        Some(Canvas { pose, width, height, sum: [vec![0.0; n], vec![0.0; n], vec![0.0; n]], weight: vec![0.0; n] })
+    }
+
+    pub fn add(&mut self, tile: &Tile) {
+        add_tile(tile, &self.pose, self.width, self.height, &mut self.sum, &mut self.weight);
+    }
+
+    /// The mean of the tiles at each pixel (0 where none reached), in place, and the canvas pose.
+    pub fn finish(self) -> (Rgb, Pose) {
+        let Canvas { pose, width, height, mut sum, weight } = self;
+        for plane in &mut sum {
+            for (v, w) in plane.iter_mut().zip(&weight) {
+                *v = if *w > 0.0 { *v / *w } else { 0.0 };
+            }
+        }
+        (Rgb { width, height, planes: sum }, pose)
+    }
 }
 
 /// The canvas of `tiles`, and its pose. A pixel no tile reaches is 0. `max_pixels` bounds the canvas (binned by a whole number above it).
 pub fn compose(tiles: &[Tile], max_pixels: usize) -> Option<(Rgb, Pose)> {
     let shapes: Vec<(usize, usize, Pose)> = tiles.iter().map(|t| (t.rgb.width, t.rgb.height, t.pose)).collect();
-    if shapes.is_empty() {
-        return None;
-    }
-    let (canvas, cw, ch) = canvas_for(&shapes, max_pixels);
-    let mut sum = [vec![0f32; cw * ch], vec![0f32; cw * ch], vec![0f32; cw * ch]];
-    let mut weight = vec![0f32; cw * ch];
+    let mut canvas = Canvas::new(&shapes, max_pixels)?;
     for t in tiles {
-        add_tile(t, &canvas, cw, ch, &mut sum, &mut weight);
+        canvas.add(t);
     }
-    let mut out = Rgb { width: cw, height: ch, planes: [vec![0.0; cw * ch], vec![0.0; cw * ch], vec![0.0; cw * ch]] };
-    for i in 0..cw * ch {
-        if weight[i] > 0.0 {
-            for (o, s) in out.planes.iter_mut().zip(&sum) {
-                o[i] = s[i] / weight[i];
-            }
-        }
-    }
-    Some((out, canvas))
+    Some(canvas.finish())
 }
 
 fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 3], weight: &mut [f32]) {
@@ -196,27 +231,39 @@ fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 
     }
 }
 
-/// The canvas as the picture stretch takes it: a pixel no tile reached (0 in every plane) is missing, so the sky's median sets the stretch, not the empty margin's.
-fn picture(canvas: &Rgb) -> freestar_image_filer::imaging::Image {
-    let n = canvas.width * canvas.height;
-    let mut data = Vec::with_capacity(3 * n);
-    for plane in &canvas.planes {
-        data.extend((0..n).map(|i| if canvas.planes.iter().all(|p| p[i] == 0.0) { f32::NAN } else { plane[i] }));
-    }
-    freestar_image_filer::imaging::Image { width: canvas.width as u32, height: canvas.height as u32, planes: 3, data }
+/// Tiles further than this from the middle one are of another run and are left out, degrees.
+const NEAR_DEG: f64 = 5.0;
+
+fn unit(p: &Pose) -> [f64; 3] {
+    let (ra, dec) = (p.ra_deg.to_radians(), p.dec_deg.to_radians());
+    [dec.cos() * ra.cos(), dec.cos() * ra.sin(), dec.sin()]
+}
+
+fn separation_deg(a: &Pose, b: &Pose) -> f64 {
+    let (u, v) = (unit(a), unit(b));
+    (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Which poses are within `NEAR_DEG` of the most central one (the one with the least total separation from the others).
+fn near_the_middle(poses: &[Pose]) -> Vec<bool> {
+    let total = |p: &Pose| poses.iter().map(|q| separation_deg(p, q)).sum::<f64>();
+    let Some(middle) = poses.iter().min_by(|a, b| total(a).total_cmp(&total(b))) else { return vec![] };
+    poses.iter().map(|p| separation_deg(middle, p) <= NEAR_DEG).collect()
 }
 
 /// Composes the newest stack of each `MyWorks/<name>_tile_<n>` folder under `album` and saves it as
 /// `MyWorks/<name>_mosaic/Stacked_<frames>_<name>_mosaic_<exposure>s_<filter>_<stamp>.fit` (with the pictures beside it). Returns that name, relative to `album`.
+/// Two passes, so one tile at a time is in memory: the headers size the canvas, then each tile is read and added. A tile more than `NEAR_DEG` from the
+/// middle one (a leftover of another run of the same name) is left out.
 pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, String> {
     use crate::fits::{to_bytes_with, write_new, Sky};
+    use std::io::Read;
     let works = album.join("MyWorks");
     let prefix = format!("{name}_tile_");
-    let mut tiles = Vec::new();
-    let mut filter = String::new();
-    let mut stamp = String::new();
     let mut dirs: Vec<_> = std::fs::read_dir(&works).map_err(|e| format!("no album: {e}"))?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).collect();
     dirs.sort_by_key(|e| e.file_name());
+    // pass 1: the newest stack of each folder, and its header (a file that is not a plate-solved stack is skipped)
+    let mut found: Vec<(std::path::PathBuf, Header)> = Vec::new();
     for d in dirs {
         let newest = std::fs::read_dir(d.path())
             .map_err(|e| e.to_string())?
@@ -227,31 +274,59 @@ pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, Stri
             })
             .max_by_key(|f| f.metadata().and_then(|m| m.modified()).ok());
         let Some(file) = newest else { continue };
-        let bytes = std::fs::read(file.path()).map_err(|e| e.to_string())?;
-        // a file that is not a plate-solved stack is skipped (the compose says how many it used)
-        let Some((h, rgb)) = read_stack(&bytes) else { continue };
-        if filter.is_empty() {
-            // the filter and the first stamp are the last two fields of the name: Stacked_<n>_<target>_<exposure>s_<filter>_<stamp>.fit
-            let stem = file.file_name().to_string_lossy().trim_end_matches(".fit").to_owned();
-            let mut f = stem.rsplit('_');
-            stamp = f.next().unwrap_or("").to_owned();
-            filter = f.next().unwrap_or("").to_owned();
+        let mut head = Vec::new();
+        std::fs::File::open(file.path()).and_then(|f| f.take(64 * 1024).read_to_end(&mut head)).map_err(|e| e.to_string())?;
+        if let Some(h) = read_header(&head) {
+            found.push((file.path(), h));
         }
-        tiles.push(Tile { rgb, pose: h.pose, meta: h.meta });
     }
-    if tiles.is_empty() {
+    let keep = near_the_middle(&found.iter().map(|f| f.1.pose).collect::<Vec<_>>());
+    let found: Vec<_> = found.into_iter().zip(keep).filter(|(_, k)| *k).map(|(f, _)| f).collect();
+    if found.is_empty() {
         return Err(format!("no stacked tiles for {name}"));
     }
-    let (canvas, pose) = compose(&tiles, MAX_CANVAS_PIXELS).ok_or("nothing to compose")?;
-    let frames: u32 = tiles.iter().map(|t| t.meta.stack_count).sum();
-    let meta = Meta { exposure_s: tiles[0].meta.exposure_s, gain: tiles[0].meta.gain, stack_count: frames };
+    // the filter and the first stamp are the last two fields of the name: Stacked_<n>_<target>_<exposure>s_<filter>_<stamp>.fit
+    let stem = found[0].0.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut fields = stem.rsplit('_');
+    let stamp = fields.next().unwrap_or("").to_owned();
+    let filter = fields.next().unwrap_or("").to_owned();
+    let shapes: Vec<_> = found.iter().map(|(_, h)| (h.width, h.height, h.pose)).collect();
+    let mut canvas = Canvas::new(&shapes, MAX_CANVAS_PIXELS).ok_or("the tiles do not fit one canvas")?;
+    // pass 2
+    let (mut frames, mut used) = (0u32, 0usize);
+    for (path, _) in &found {
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let Some((h, rgb)) = read_stack(&bytes) else { continue };
+        drop(bytes);
+        canvas.add(&Tile { rgb, pose: h.pose, meta: h.meta.clone() });
+        frames += h.meta.stack_count;
+        used += 1;
+    }
+    if used == 0 {
+        return Err(format!("no stacked tiles for {name}"));
+    }
+    let (canvas, pose) = canvas.finish();
+    let meta = Meta { exposure_s: found[0].1.meta.exposure_s, gain: found[0].1.meta.gain, stack_count: frames };
     let fits = to_bytes_with(&canvas, &meta, &Sky { pose: Some(pose), object: Some(format!("{name}_mosaic")), filter: Some(filter.clone()).filter(|f| !f.is_empty()) });
     let dir = works.join(format!("{name}_mosaic"));
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = format!("Stacked_{frames}_{name}_mosaic_{:.1}s_{filter}_{stamp}.fit", meta.exposure_s);
     write_new(&dir.join(&file), &fits).map_err(|e| format!("could not write the mosaic: {e:?}"))?;
-    crate::stackd::write_pictures_of(&dir.join(&file), &picture(&canvas));
+    drop(fits);
+    crate::stackd::write_pictures_of(&dir.join(&file), &picture(canvas));
     Ok(format!("MyWorks/{name}_mosaic/{file}"))
+}
+
+/// The canvas as the picture stretch takes it: a pixel no tile reached (0 in every plane) is missing, so the sky's median sets the stretch, not the empty margin's.
+fn picture(canvas: Rgb) -> freestar_image_filer::imaging::Image {
+    let n = canvas.width * canvas.height;
+    let empty: Vec<bool> = (0..n).map(|i| canvas.planes.iter().all(|p| p[i] == 0.0)).collect();
+    let (width, height) = (canvas.width as u32, canvas.height as u32);
+    let mut data = Vec::with_capacity(3 * n);
+    for plane in canvas.planes {
+        data.extend(plane.into_iter().zip(&empty).map(|(v, e)| if *e { f32::NAN } else { v }));
+    }
+    freestar_image_filer::imaging::Image { width, height, planes: 3, data }
 }
 
 #[cfg(test)]
@@ -415,11 +490,43 @@ mod tests {
         let (canvas, _) = compose(&tiles(), MAX_CANVAS_PIXELS).unwrap();
         let n = canvas.width * canvas.height;
         assert!(canvas.planes[0].iter().filter(|v| **v == 0.0).count() > n / 5, "a large empty margin");
-        let shown = freestar_image_filer::imaging::stretch(&picture(&canvas)).unwrap();
+        let shown = freestar_image_filer::imaging::stretch(&picture(Rgb { width: canvas.width, height: canvas.height, planes: canvas.planes.clone() })).unwrap();
         let mut sky: Vec<u8> = (0..n).filter(|&i| canvas.planes[0][i] != 0.0).map(|i| shown[i]).collect();
         sky.sort_unstable();
         // the stretch puts the sky median at a tenth of full scale; counting the margin as sky would turn the picture white or black
         assert!((15..=45).contains(&sky[sky.len() / 2]), "median {}", sky[sky.len() / 2]);
         assert!((0..n).filter(|&i| canvas.planes[0][i] == 0.0).all(|i| shown[i] == 0), "the margin stays black");
+    }
+
+    #[test]
+    fn a_header_that_cannot_be_a_tile_is_refused() {
+        let thin = to_bytes_with(&render(&pose(114.0, 17.0, 0.0), 1, 5), &meta(), &Sky { pose: Some(pose(114.0, 17.0, 0.0)), object: None, filter: None });
+        assert!(read_header(&thin).is_none(), "a tile of one pixel across");
+        let mut bad = pose(114.0, 17.0, 0.0);
+        bad.ra_deg = f64::NAN;
+        let nan = to_bytes_with(&render(&pose(114.0, 17.0, 0.0), 20, 20), &meta(), &Sky { pose: Some(bad), object: None, filter: None });
+        assert!(read_header(&nan).is_none(), "a pose that is not a number");
+    }
+
+    #[test]
+    fn a_stale_tile_far_from_the_others_is_left_out() {
+        let dir = std::env::temp_dir().join(format!("freestar-mosaic-far-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let works = dir.join("MyWorks");
+        let mut all = tiles();
+        // a third tile of an old run on another part of the sky
+        let far = pose(200.0, -30.0, 0.0);
+        all.push(Tile { rgb: render(&far, 240, 400), pose: far, meta: meta() });
+        for (i, t) in all.iter().enumerate() {
+            let d = works.join(format!("Sky_tile_{i}"));
+            std::fs::create_dir_all(&d).unwrap();
+            let bytes = to_bytes_with(&t.rgb, &t.meta, &Sky { pose: Some(t.pose), object: None, filter: Some("IRCUT".into()) });
+            std::fs::write(d.join(format!("Stacked_4_Sky_tile_{i}_10.0s_IRCUT_20261221-230000.fit")), &bytes).unwrap();
+        }
+        let saved = compose_album(&dir, "Sky").unwrap();
+        let (h, _) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
+        assert_eq!(h.meta.stack_count, 8, "the two near tiles' frames only");
+        assert!(h.width < 1000 && h.height < 1000, "{} x {}", h.width, h.height);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
