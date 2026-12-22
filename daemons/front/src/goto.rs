@@ -642,9 +642,13 @@ fn exposing() -> Value {
     view_ev::continuous_exposure("working", 0, 0.0)
 }
 
-/// Whether a request ends the view: a stop of the goto alone does not.
+/// Whether a request ends the view or the stack that is opening: a stop of the goto alone does not.
 pub(crate) fn stops_the_view(request: &Value) -> bool {
-    request["method"] == "iscope_stop_view" && request["params"]["stage"] != "AutoGoto"
+    match request["method"].as_str() {
+        Some("iscope_stop_view") => request["params"]["stage"] != "AutoGoto",
+        Some("iscope_stop_stack") => true, // the opening steps of a stack (a dark, a focus) end on it as on a stop of the view (review R06)
+        _ => false,
+    }
 }
 
 /// The app's stop. A running goto is canceled and its slew aborted; with `stage` `AutoGoto` the view goes on, so it is answered

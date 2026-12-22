@@ -239,4 +239,7 @@ Filled in as findings are verified and fixed (see the commits; a finding is "fix
 | R12 | fixed: `darks::pick_readable` skips a master that cannot be read and `prepare_stack` uses it (`a_master_that_cannot_be_read_is_skipped_...`). Not fixed: `write_master` still records 0.0 C when the temperature is unknown |
 | R20 | fixed: a grab that fails after a stop is a stop (`a_stop_that_cuts_the_camera_mid_exposure_...`, red then green) |
 | R21 | fixed: resuming at another exposure saves the old stack and starts a new one (`resuming_a_stopped_stack_at_another_exposure_...`, red then green) |
+| R05 | fixed in stackd: the plate solve runs outside the state lock (`a_slow_solve_does_not_keep_the_state_from_being_read`, red then green). Not done: the front's `start_view` still reads a timed-out `get_stack_state` as "not stacking" (changing it alters the path when stackd is down), and `save()` still sharpens inside the lock |
+| R06 | partly fixed: `iscope_stop_stack` now counts as a stop of the opening steps (`a_stop_of_the_goto_alone_is_not_a_stop_of_the_view`, mutation-checked). Parts 2 and 3 (a `canceled()` check before the direct start; capturing `stops` earlier) are open |
+| R13 | fixed: a dark run's limit grows with its exposure (`a_dark_run_gets_the_time_its_frames_need_...`, red then green) |
 

@@ -26,6 +26,16 @@ const START_TIMEOUT: Duration = Duration::from_secs(40);
 /// Our request ids on the connection to stock; replies are picked by id, events are skipped.
 const STOCK_ID: u64 = 9_000_001;
 
+/// How long a camera job may run before it is cut off: five minutes, or for a dark the time its frames need and some to spare (a run of
+/// 60 s frames cannot finish in five minutes, review R13).
+fn job_limit(method: &str, exposure_ms: u64) -> Duration {
+    if method == "start_create_dark" {
+        let frames = Duration::from_millis(exposure_ms.saturating_mul(u64::from(DARK_FRAMES)));
+        return JOB_LIMIT.max(frames.mul_f64(1.5) + Duration::from_secs(60));
+    }
+    JOB_LIMIT
+}
+
 /// One request to stock on a connection of its own. The result of a code 0 reply.
 pub(crate) fn stock_call(stock: SocketAddr, method: &str, params: Value) -> Option<Value> {
     let mut s = TcpStream::connect_timeout(&stock, CALL_TIMEOUT).ok()?;
@@ -115,11 +125,12 @@ impl Sequence {
 
     /// Start a camera job and wait for it to end (its own events reach the clients through the pump). `stop` cancels it.
     fn job(&self, method: &str, params: Value, stop: &str) {
+        let limit = job_limit(method, params["exposure_ms"].as_u64().unwrap_or(0));
         if !self.stack(method, params) {
             crate::warn_once("initialize-job", &format!("{method} did not start; the capture goes on without it"));
             return;
         }
-        let end = Instant::now() + JOB_LIMIT;
+        let end = Instant::now() + limit;
         loop {
             if self.canceled() || Instant::now() >= end {
                 let _ = call(&self.stack, stop, &json!({}), CALL_TIMEOUT);

@@ -306,6 +306,26 @@ fn resuming_a_stopped_stack_at_another_exposure_starts_a_new_one_after_saving_th
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+#[test]
+fn a_slow_solve_does_not_keep_the_state_from_being_read() {
+    // review R05: the worker held the state lock through the plate solve, so `get_stack_state` waited out a 20 s fallback solve, the front's
+    // 8 s call timed out, and it took that for "not stacking"
+    let dir = album("slow-solve");
+    let slow: Solve = Box::new(|_, _| {
+        std::thread::sleep(Duration::from_millis(1500));
+        Ok(Pose { ra_deg: 1.0, dec_deg: 2.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 })
+    });
+    let svc = StackService::new(dir.clone(), camera(), slow);
+    svc.call("iscope_start_stack", &json!({"target_name": "SlowSolve", "exposure_ms": 10}), 1);
+    std::thread::sleep(Duration::from_millis(500)); // the first frame is in its solve
+    let t = Instant::now();
+    let state = svc.call("get_stack_state", &json!({}), 2);
+    assert!(t.elapsed() < Duration::from_millis(300), "the state read waited {:?} for the solve", t.elapsed());
+    assert_eq!(state["code"], 0);
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 fn line(text: &str, prefix: &str) -> f64 {
     text.lines().find(|l| l.starts_with(prefix)).unwrap_or_else(|| panic!("no {prefix} in {text}")).rsplit(' ').next().unwrap().parse().unwrap()
 }

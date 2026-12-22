@@ -621,3 +621,13 @@ fn only_the_latest_dither_watch_goes_on_and_a_stop_of_the_view_ends_it() {
     hub.view_stopped();
     assert!(second());
 }
+
+#[test]
+fn a_dark_run_gets_the_time_its_frames_need_not_a_flat_five_minutes() {
+    // review R13: five frames of 60 s cannot finish in 300 s, so the run was cut off and a stack at that exposure never had a dark
+    assert_eq!(job_limit("start_create_dark", 10_000), Duration::from_secs(300), "the usual case keeps the old limit");
+    assert!(job_limit("start_create_dark", 60_000) >= Duration::from_secs(5 * 60 + 60), "{:?}", job_limit("start_create_dark", 60_000));
+    assert!(job_limit("start_create_dark", 600_000) >= Duration::from_secs(5 * 600));
+    assert_eq!(job_limit("start_auto_focuse", 600_000), Duration::from_secs(300), "other jobs keep it");
+}
+

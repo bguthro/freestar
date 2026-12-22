@@ -587,24 +587,30 @@ impl StackService {
                 let processing = Instant::now();
                 let (outcome, add_time) = {
                     let mut solve = solve.lock().unwrap();
-                    let mut s = shared.lock().unwrap();
-                    if s.first_stamp.is_empty() {
-                        s.first_stamp = when.clone();
-                    }
                     let began = Instant::now();
-                    let outcome = match quality.and_then(|q| s.live.screen(q)) {
-                        Some(poor) => Ok(poor),
-                        None => s.live.add(frame, |f| {
-                            if identity {
-                                return Ok(Pose { ra_deg: 0.0, dec_deg: 0.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 });
-                            }
+                    // the state lock is not held while the frame is solved: a solve can take 30 s, and a state read behind it times out (review R05)
+                    let screened = {
+                        let mut s = shared.lock().unwrap();
+                        if s.first_stamp.is_empty() {
+                            s.first_stamp = when.clone();
+                        }
+                        quality.and_then(|q| s.live.screen(q))
+                    };
+                    let solved = match screened {
+                        Some(_) => None,
+                        None if identity => Some(Ok(Pose { ra_deg: 0.0, dec_deg: 0.0, roll_deg: 0.0, scale_arcsec_per_px: 3.6 })),
+                        None => {
                             let t = Instant::now();
                             let span = stack_span.as_ref().map(|s| s.child("solve"));
-                            let r = solve(f, hint);
+                            let r = solve(&frame, hint);
                             drop(span);
                             solve_time = t.elapsed();
-                            r
-                        }),
+                            Some(r)
+                        }
+                    };
+                    let outcome = match (screened, solved) {
+                        (Some(poor), _) => Ok(poor),
+                        (None, solved) => shared.lock().unwrap().live.add(frame, |_| solved.expect("solved unless screened out")),
                     };
                     (outcome, began.elapsed())
                 };

@@ -478,6 +478,9 @@ fn a_stop_of_the_goto_alone_is_not_a_stop_of_the_view() {
     assert!(stops_the_view(&json!({"method": "iscope_stop_view"})));
     assert!(stops_the_view(&json!({"method": "iscope_stop_view", "params": {"stage": "Stack"}})));
     assert!(!stops_the_view(&json!({"method": "iscope_start_view"})));
+    // review R06: a stop of the stack while its dark or focus runs was answered 0 by stackd, which does nothing then, and the opening steps
+    // never saw it: the stack started when the dark ended
+    assert!(stops_the_view(&json!({"method": "iscope_stop_stack"})));
 }
 
 #[test]
