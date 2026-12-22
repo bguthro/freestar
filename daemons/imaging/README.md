@@ -39,7 +39,7 @@ Compare with stock's own stack of the same sub-frames: `python -m imaging.compar
 `freestar-stackd [--album DIR] [--tiles DIR] [--camera SOCKET] [--control SOCKET] [--metrics ADDR] [--otlp URL]` is the live stack: the service
 behind the app's record button and the stacks of view plans and mosaics. It takes frames from `freestar-camerad`, solves each one
 (`freestar-solve`'s library, with stock's astrometry.net as the fallback for a sky with no tile), registers it onto the first frame from the two
-poses, and grows the stack. Before the solve each frame is judged by its star count, star width and star roundness against the frames stacked so far
+poses (then moved by the median offset of the frame's stars from the first frame's, when at least 5 match within 4 pixels), and grows the stack. Before the solve each frame is judged by its star count, star width and star roundness against the frames stacked so far
 (`freestar-solver`'s `frame_quality`; `gate.rs`): after 5 frames, one with under half the median star count, or a median star width or elongation over 1.3 times the
 median, is dropped as `poor_quality` (`frame_errcode` 263, counted in `dropped_frame`) and never stacked; the width figure was tuned on the sky (good frames of one field vary by about 5 percent, 200 steps of defocus widen the stars 1.4 to 1.5 times), the elongation figure has not been seen against real trailing. It saves each sub-frame as `MyWorks/<target>_sub/Light_<target>_<exposure>s_<filter>_<stamp>.fit` and the stack as
 `MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`, as stock does, with a `.jpg` and a `_thn.jpg` beside it (the image filer's stretch;

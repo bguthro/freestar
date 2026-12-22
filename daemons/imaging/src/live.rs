@@ -27,6 +27,8 @@ pub struct LiveStack {
     /// Width, height, gain and exposure of the first frame offered; later frames must match.
     shape: Option<(usize, usize, Option<u32>, Option<f64>)>,
     reference: Option<Pose>,
+    /// The stars of the reference frame, in its pixels: later frames are shifted to match them, over and above the solver's pose.
+    reference_stars: Vec<(f64, f64)>,
     stacker: Option<Stacker>,
     stacked: u32,
     dropped: u32,
@@ -35,7 +37,7 @@ pub struct LiveStack {
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, sharpen: true, shape: None, reference: None, stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
+        LiveStack { kappa, method, dark, sharpen: true, shape: None, reference: None, reference_stars: Vec::new(), stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
@@ -65,6 +67,7 @@ impl LiveStack {
     pub fn clear(&mut self) {
         self.shape = None;
         self.reference = None;
+        self.reference_stars.clear();
         self.stacker = None;
         self.stacked = 0;
         self.gate.reset();
@@ -108,6 +111,7 @@ impl LiveStack {
             }
         };
         let (w, h) = (frame.width, frame.height);
+        let stars = frame_stars(&frame);
         let mut mosaic = Mosaic { width: w, height: h, data: frame.pixels };
         if let Some(d) = &self.dark {
             calibrate::subtract(&mut mosaic, d)?;
@@ -115,8 +119,15 @@ impl LiveStack {
         let mut rgb = debayer(self.method, &mosaic.data, w, h);
         drop(mosaic);
         match self.reference {
-            None => self.reference = Some(pose),
-            Some(r) => rgb = register::warp(&rgb, &register::between(&r, &pose, w, h)),
+            None => {
+                self.reference = Some(pose);
+                self.reference_stars = stars;
+            }
+            Some(r) => {
+                let by_pose = register::between(&r, &pose, w, h);
+                let t = register::refine(&by_pose, &self.reference_stars, &stars).unwrap_or(by_pose);
+                rgb = register::warp(&rgb, &t);
+            }
         }
         self.stacker.get_or_insert_with(|| Stacker::new(w, h, self.kappa)).add(&rgb);
         self.stacked += 1;
@@ -156,6 +167,21 @@ impl LiveStack {
         StackerCopy(self.stacker.ok_or(StackError::NoFrames)?).finish_with(meta, min_cover, gradient, self.sharpen).ok_or(StackError::NoFrames)
     }
 }
+
+/// The frame's stars as `(x, y)` in its pixels, brightest first (what `register::refine` matches).
+fn frame_stars(frame: &Frame) -> Vec<(f64, f64)> {
+    // the extractor panics on a frame this small (a test's, never a camera's)
+    if frame.width < 2 * MIN_BINNED || frame.height < 2 * MIN_BINNED {
+        return Vec::new();
+    }
+    let plane = freestar_solver::luma::bin_bayer(frame);
+    freestar_solver::extract::extract_stars(&plane, STARS).iter().map(|s| (s.x, s.y)).collect()
+}
+
+/// Stars used to refine a frame's place: the brightest few are the cleanest and plenty to find a shift.
+const STARS: usize = 60;
+/// Smallest binned side the star extractor accepts.
+const MIN_BINNED: usize = 64;
 
 struct StackerCopy(Stacker);
 
@@ -294,5 +320,41 @@ mod tests {
         assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
         assert!(s.finish(0.0, false).is_ok());
         assert_eq!(LiveStack::new(3.5, Method::Bilinear, None).finish(0.0, false).unwrap_err(), StackError::NoFrames);
+    }
+
+    /// A synthetic sky: gaussian stars on noise, in a frame of the real shape's proportions, shifted by `(dx, dy)` pixels.
+    fn sky(dx: f64, dy: f64) -> Frame {
+        let (w, h) = (400usize, 600usize);
+        let mut px = vec![0u16; w * h];
+        let mut seed = 12345u32;
+        for v in px.iter_mut() {
+            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+            *v = 1000 + (seed >> 28) as u16;
+        }
+        for i in 0..60 {
+            let (sx, sy) = (30.0 + (i % 8) as f64 * 48.0 + (i * 13 % 11) as f64, 40.0 + (i / 8) as f64 * 70.0 + (i * 7 % 13) as f64);
+            let (cx, cy) = (sx + dx, sy + dy);
+            for y in (cy as i64 - 6)..(cy as i64 + 7) {
+                for x in (cx as i64 - 6)..(cx as i64 + 7) {
+                    let r2 = (x as f64 - cx).powi(2) + (y as f64 - cy).powi(2);
+                    px[y as usize * w + x as usize] += (4000.0 * (-r2 / (2.0 * 1.6 * 1.6)).exp()) as u16;
+                }
+            }
+        }
+        Frame { width: w, height: h, pixels: px, header: Header { bayer: Some("GRBG".into()), gain: Some(80), exptime_s: Some(10.0), ..Header::default() } }
+    }
+
+    #[test]
+    fn a_frame_the_pose_misplaces_is_put_where_its_stars_are() {
+        // the solver says both frames point at the same place; the second one's stars are 2 pixels right and 1.5 up
+        let peak = |s: &LiveStack| s.snapshot(0.0, false).unwrap().0.planes[1].iter().cloned().fold(f32::MIN, f32::max);
+        let mut one = LiveStack::new(3.5, Method::Bilinear, None);
+        one.set_sharpen(false);
+        one.add(sky(0.0, 0.0), |_| Ok(pose())).unwrap();
+        let mut two = LiveStack::new(3.5, Method::Bilinear, None);
+        two.set_sharpen(false);
+        two.add(sky(0.0, 0.0), |_| Ok(pose())).unwrap();
+        two.add(sky(2.0, -1.5), |_| Ok(pose())).unwrap();
+        assert!(peak(&two) > 0.9 * peak(&one), "stacked peak {} against one frame's {}", peak(&two), peak(&one));
     }
 }

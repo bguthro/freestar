@@ -82,6 +82,43 @@ pub fn between(reference: &Pose, other: &Pose, width: usize, height: usize) -> T
     Transform { m: [a, b, x0 - a * cx - b * cy, d, e, y0 - d * cx - e * cy] }
 }
 
+/// How far (pixels) a frame star may lie from where the pose puts a reference star and still be its match.
+const MATCH_RADIUS: f64 = 4.0;
+/// Matches needed before the stars are believed over the pose.
+const MIN_MATCHES: usize = 5;
+
+/// `t` moved by the stars' own residual: each reference star is looked for in the frame near where `t` puts it, and the median offset of the
+/// matches is added to `t`. The solver's pose is good to a fraction of an arcsecond in the sky but a stack of frames smears by a pixel or two
+/// from it, and the stars see exactly what the pixels do. `None` (keep `t`) when fewer than `MIN_MATCHES` stars match. Stars are `(x, y)` in each frame's own pixels.
+pub fn refine(t: &Transform, reference: &[(f64, f64)], frame: &[(f64, f64)]) -> Option<Transform> {
+    let mut residuals: Vec<(f64, f64)> = Vec::new();
+    for &(x, y) in reference {
+        let (px, py) = t.apply(x, y);
+        let mut near = frame.iter().map(|&(fx, fy)| (fx - px, fy - py, (fx - px).hypot(fy - py))).filter(|r| r.2 <= MATCH_RADIUS);
+        let Some(best) = near.next().map(|first| near.fold(first, |a, b| if b.2 < a.2 { b } else { a })) else { continue };
+        residuals.push((best.0, best.1));
+    }
+    let median = |v: &mut Vec<f64>| {
+        v.sort_by(|a, b| a.total_cmp(b));
+        v[v.len() / 2]
+    };
+    if residuals.len() < MIN_MATCHES {
+        return None;
+    }
+    let (mx, my) = (median(&mut residuals.iter().map(|r| r.0).collect()), median(&mut residuals.iter().map(|r| r.1).collect()));
+    // the matches that agree with the median are the stars; the rest are other things (hot pixels, a neighbor)
+    let agree: Vec<&(f64, f64)> = residuals.iter().filter(|r| (r.0 - mx).hypot(r.1 - my) <= 1.0).collect();
+    if agree.len() < MIN_MATCHES {
+        return None;
+    }
+    let n = agree.len() as f64;
+    let (dx, dy) = (agree.iter().map(|r| r.0).sum::<f64>() / n, agree.iter().map(|r| r.1).sum::<f64>() / n);
+    let mut m = t.m;
+    m[2] += dx;
+    m[5] += dy;
+    Some(Transform { m })
+}
+
 /// `img` resampled onto the reference grid with `t` (reference pixel to `img` pixel), bilinear; pixels that fall outside
 /// `img`, or next to a missing (NaN) one, are missing.
 pub fn warp(img: &Rgb, t: &Transform) -> Rgb {
@@ -172,5 +209,47 @@ mod tests {
         let out = warp(&img, &Transform { m: [1.0, 0.0, 0.5, 0.0, 1.0, 0.0] });
         assert_eq!(&out.planes[0][..3], &[5.0, 15.0, 25.0]);
         assert!(out.planes[0][3].is_nan());
+    }
+
+    fn grid_stars() -> Vec<(f64, f64)> {
+        // thirty stars spread over the frame
+        (0..30).map(|i| (40.0 + 33.0 * (i % 6) as f64 + (i * 7 % 5) as f64, 60.0 + 59.0 * (i / 6) as f64 + (i * 3 % 7) as f64)).collect()
+    }
+
+    #[test]
+    fn refine_moves_the_transform_by_the_stars_residual() {
+        let t = Transform { m: [1.0, 0.0, 3.0, 0.0, 1.0, -2.0] };
+        let reference = grid_stars();
+        // the frame's stars are where the transform says plus 1.3 right and 0.7 up
+        let frame: Vec<(f64, f64)> = reference.iter().map(|&(x, y)| { let (a, b) = t.apply(x, y); (a + 1.3, b - 0.7) }).collect();
+        let r = refine(&t, &reference, &frame).unwrap();
+        for &(x, y) in &reference {
+            let (want, got) = ((t.apply(x, y).0 + 1.3, t.apply(x, y).1 - 0.7), r.apply(x, y));
+            assert!((want.0 - got.0).abs() < 1e-9 && (want.1 - got.1).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn refine_ignores_stars_that_are_not_in_both_and_a_few_bad_matches() {
+        let t = Transform { m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0] };
+        let reference = grid_stars();
+        let mut frame: Vec<(f64, f64)> = reference.iter().map(|&(x, y)| (x + 0.6, y + 0.4)).collect();
+        // stars only the frame has, a hot pixel next to a real star, and three real stars that are not in the reference
+        frame.extend([(5.0, 5.0), (500.0, 900.0), (700.0, 1500.0), (reference[3].0 + 0.6 + 2.0, reference[3].1 + 0.4 + 2.0)]);
+        frame.truncate(frame.len());
+        let r = refine(&t, &reference[3..], &frame).unwrap();
+        let got = r.apply(100.0, 100.0);
+        assert!((got.0 - 100.6).abs() < 0.05 && (got.1 - 100.4).abs() < 0.05, "{got:?}");
+    }
+
+    #[test]
+    fn refine_does_nothing_without_enough_matches_or_for_a_shift_that_is_a_wrong_solve() {
+        let t = Transform { m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0] };
+        let reference = grid_stars();
+        let few: Vec<(f64, f64)> = reference.iter().take(3).map(|&(x, y)| (x + 0.5, y)).collect();
+        assert!(refine(&t, &reference, &few).is_none(), "three matches are not enough");
+        let far: Vec<(f64, f64)> = reference.iter().map(|&(x, y)| (x + 9.0, y)).collect();
+        assert!(refine(&t, &reference, &far).is_none(), "nothing within the match radius");
+        assert!(refine(&t, &[], &reference).is_none());
     }
 }
