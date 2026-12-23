@@ -934,7 +934,7 @@ Tags: night. Status: partly done.
 
 **Item.** On release 840 the first goto after a reboot ended `solve failed` in 26 s; afterwards tracking was off and the mount reported a position about an hour of right ascension and several degrees from the target. The same goto again succeeded (first solve 23 s). The unit's logs show the slew polled for about 8 s and no sync; they do not say why the mount was elsewhere (`validation/night-2026-12-22.md`). Not seen on the reboots before it that night (837, 839).
 
-Followed up the same night with three reboots: the first slew after a boot ends about 6 degrees short every time it was read, and the mount's own status then says no goto is running (`nNZ0` on release 846; on 844 it was called done in a state ending in 5 without `N`, which 846 no longer accepts, as stock does not). The front's solve, sync and second goto then land exactly. With tracking on at that first solve (846) it solved. Left: why the mount stops short (stock would report this goto failed, its watcher requiring 0.1 degree).
+Followed up the same night with three reboots: the first slew after a boot ends about 6 degrees short every time it was read, and the mount's own status then says no goto is running (`nNZ0` on release 846; on 844 it was called done in a state ending in 5 without `N`, which 846 no longer accepts, as stock does not). The front's solve, sync and second goto then land exactly. With tracking on at that first solve (846) it solved. A goto from park without a reboot lands on target, so it follows a boot. Left: why the mount stops short (stock would report this goto failed, its watcher requiring 0.1 degree).
 
 **Deferred.** 2026-12-22
 

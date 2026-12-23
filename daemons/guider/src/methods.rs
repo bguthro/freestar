@@ -7,7 +7,7 @@ use crate::protocol::{self, Request};
 use crate::server::{ConnInfo, Failure, Handler, Hub, Success};
 use freestar_events::guiding as ev;
 use serde_json::Value;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -38,6 +38,8 @@ pub struct Guider {
     charger: Box<dyn Fn() -> bool + Send + Sync>,
     /// The movement the watcher is running, so `scope_is_moving` can name it while it runs.
     moving: Arc<Mutex<Option<&'static str>>>,
+    /// Set by an abort until the mount is seen at rest: it ignores a park sent while it is still stopping.
+    stopping: AtomicBool,
     /// Counts the clients' stops, so a watcher knows its movement was cut short.
     stops: Arc<AtomicUsize>,
     /// Unix seconds now, for the Sun's position (a goto never goes near it).
@@ -223,7 +225,7 @@ fn fail(e: MountError) -> Failure {
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
         let drive = Drive::new(mount.clone(), Box::new(unix_now));
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stops: Arc::default(), now: Box::new(unix_now), drive }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stopping: AtomicBool::new(false), stops: Arc::default(), now: Box::new(unix_now), drive }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
@@ -628,6 +630,7 @@ impl Handler for Guider {
                     return Err((315, "mount is not connected".into()));
                 }
                 self.stops.fetch_add(1, Ordering::SeqCst);
+                self.stopping.store(true, Ordering::SeqCst);
                 self.drive.forget(); // first, so no re-send of a rate can follow the stop; `:Q#` also ends the open firmware's velocity mode
                 let _ = m.send_only(":Q#"); // spec: the driver result is ignored; the reply is 0 even when the write fails
                 *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -793,6 +796,13 @@ impl Handler for Guider {
                 let equ_mode = req.params.get("equ_mode").and_then(|v| v.as_bool());
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
                 self.idle_under_motion()?;
+                // `:hC#` has no reply, so a mount that is still stopping would drop it unnoticed
+                if self.stopping.load(Ordering::SeqCst) {
+                    if self.busy_now().is_some() {
+                        return Err((203, "equipment is moving".into()));
+                    }
+                    self.stopping.store(false, Ordering::SeqCst);
+                }
                 m.send_only(":hC#").map_err(fail)?;
                 let _ = m.exchange(":GDd#", 1);
                 self.watch(Watch { name: "ScopeHome", equ_mode, done: |s| s.contains('H'), working_close: true, complete_close: true, tracking_on: false, climb: None });

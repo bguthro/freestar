@@ -1173,3 +1173,15 @@ fn a_goto_is_not_over_until_the_mount_says_no_goto_is_running() {
     let polls = log.lock().unwrap().iter().filter(|l| *l == ":GU#").count();
     assert!(polls >= 3, "called done after {polls} status reads");
 }
+
+#[test]
+fn a_park_is_refused_while_the_mount_is_still_stopping_after_an_abort() {
+    // seen on the unit: `:hC#` sent while the mount stops after an abort is ignored, and it has no reply to say so
+    let (m, log) = scripted(&[(":GDd#", &["12.5#"]), (":GU#", &["nhZ010000006#", "NhZ018101221#"])]);
+    let (hub, _c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    g.call(&req("scope_abort_slew"), &hub).unwrap();
+    assert_eq!(call(&g, "scope_park", json!({"equ_mode":false})).unwrap_err().0, 203);
+    assert!(!log.lock().unwrap().contains(&":hC#".to_string()), "parked into a stopping mount: {:?}", log.lock().unwrap());
+    assert_eq!(call(&g, "scope_park", json!({"equ_mode":false})).unwrap().result, "0");
+}
