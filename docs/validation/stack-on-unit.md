@@ -237,3 +237,11 @@ bilinear debayer and bilinear warp; a cubic warp beside them. Mid-brightness sta
 Drizzle 0.4 and 1.0 came out within 2% of 0.7. At 12 and 40 frames drizzle lost more signal to noise (about 12% and 7%). Stars about 7% narrower
 for about 10% more noise, hard to tell apart on screen, and it would change the live stack's core. Not taken. Most of our star width is not the
 debayer or the warp.
+
+## A trail in the first frames (2026-12-23, D32)
+
+No pixel was clipped before its fourth sample, so a satellite or plane in one of the first four stayed in the mean (host test: 3951 where 1001
+was due after 20 frames). At the fourth sample the brightest of the four is now tested against the other three and taken out. On the unit,
+`freestar-stack` on the same 85 sub-frames, no dark: 2,257,891 samples clipped before, 2,401,076 after (0.027% of all samples more; about 2% of
+pixel-channels lose one early sample), 176 to 185 s. What the extra ones are was not looked at (hot pixels moved by dithering are likely; no
+dark was given), and the two pictures were not compared. Not caught: two outliers on one pixel among its first four.
