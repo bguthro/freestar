@@ -342,7 +342,7 @@ Tags: host. Status: open. Was row 48 of the old table.
 
 Tags: host. Status: open. Was row 49 of the old table.
 
-**Item.** Stage 2 task-review minors, per module: **extract** (no length assertion in `bin_bayer`: `read_frame` guarantees the length, so left); **build_tiles.py** (a missing value becomes 0.0); **annotate** (loose catalog-count test bound; targets centered on the hint, not the tile); **tests** (temporary directories left on a failed assert); rustfmt is not installed for 1.94.1, so `cargo fmt` was never run
+**Item.** Stage 2 task-review minors, per module: **extract** (no length assertion in `bin_bayer`: `read_frame` guarantees the length, so left); **build_tiles.py** (a missing value becomes 0.0: checked 2026-12-23, harmless, the Gaia query selects `phot_g_mean_mag < 12` so a magnitude is never missing); **annotate** (loose catalog-count test bound; targets centered on the hint, not the tile); **tests** (temporary directories left on a failed assert); rustfmt is not installed for 1.94.1, so `cargo fmt` was never run
 
 **Deferred.** 2026-12-11 (stage 2 task reviews); 2026-12-17: the BZERO 0 clamp test, the star-cap-keeps-the-brightest test and the `TileError` docs are in
 
