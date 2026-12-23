@@ -189,6 +189,7 @@ pub struct Camera {
     /// The black-level sysfs file (`cam_s_off`) when found, and whether we changed it from the default.
     black: Option<std::path::PathBuf>,
     black_changed: bool,
+    cg_changed: bool,
 }
 
 fn open_node(path: &Path) -> Result<c_int, CaptureError> {
@@ -212,7 +213,7 @@ impl Camera {
                 return Err(e);
             }
         };
-        let mut cam = Camera { video, subdev: sub, maps: Vec::new(), streaming: false, stride: 0, compact: false, wait_ms: 10_000, abort: None, black: find_black_level(), black_changed: false };
+        let mut cam = Camera { video, subdev: sub, maps: Vec::new(), streaming: false, stride: 0, compact: false, wait_ms: 10_000, abort: None, black: find_black_level(), black_changed: false, cg_changed: false };
         cam.set_format()?;
         Ok(cam)
     }
@@ -315,6 +316,26 @@ impl Camera {
     }
 }
 
+impl Camera {
+    /// The driver's conversion gain switch, beside `cam_s_off`.
+    fn cg_file(&self) -> Option<std::path::PathBuf> {
+        Some(self.black.as_ref()?.with_file_name("cam_s_cg")).filter(|p| p.exists())
+    }
+
+    /// Sets the conversion gain for `gain` and returns the register value that goes with it. A driver without the switch stays in low
+    /// conversion gain, where the gain is the register.
+    fn set_conversion(&mut self, gain: u32) -> u32 {
+        let (hcg, register) = crate::sensor::conversion_for(gain);
+        let Some(path) = self.cg_file() else { return gain };
+        if std::fs::write(path, if hcg { "1" } else { "0" }).is_err() {
+            eprintln!("cam_s_cg refused");
+            return gain;
+        }
+        self.cg_changed |= hcg;
+        register
+    }
+}
+
 impl Device for Camera {
     fn set_abort(&mut self, abort: Box<dyn Fn() -> bool + Send>) {
         self.abort = Some(abort);
@@ -334,6 +355,7 @@ impl Device for Camera {
         // The exposure cannot exceed the frame, so the blanking that makes room for it is set first.
         self.set_control(CID_VBLANK, vblank_for(lines).min(i32::MAX as u32) as i32)?;
         self.set_control(CID_EXPOSURE, lines.min(i32::MAX as u32) as i32)?;
+        let gain = self.set_conversion(gain);
         self.set_control(CID_ANALOGUE_GAIN, gain as i32)?;
         // The longest wait for a frame: the exposure itself (lines at 29.63 us) plus a margin.
         let exposure_ms = (lines as f64 * crate::sensor::LINE_TIME_US / 1000.0) as u64;
@@ -429,6 +451,9 @@ impl Device for Camera {
 impl Drop for Camera {
     fn drop(&mut self) {
         self.stop();
+        if let (true, Some(p)) = (self.cg_changed, self.cg_file()) {
+            let _ = std::fs::write(p, "0");
+        }
         if let (true, Some(p)) = (self.black_changed, &self.black) {
             // Leave the sensor driver as found.
             let _ = std::fs::write(p, crate::sensor::BLACK_DEFAULT.to_string());

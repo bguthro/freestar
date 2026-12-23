@@ -99,15 +99,31 @@ pub const BLACK_DEFAULT: u32 = 30;
 /// The highest gain with a measured black-level correction; above it the black level is not held (the median falls
 /// toward zero and the sensor goes into a different regime near 170).
 pub const BLACK_OK_MAX_GAIN: u32 = 150;
-/// Measured on the unit (2026-12-12, wheel closed, 10 ms, `cam_s_off` 200): how many black-level units (16 counts each)
-/// the median falls below its gain-0 value at each gain. The fall does not depend on the black level set.
-const BLACK_DROP: &[(u32, u32)] =
-    &[(0, 0), (30, 0), (35, 1), (50, 2), (60, 3), (70, 5), (80, 7), (90, 11), (100, 16), (110, 23), (120, 33), (130, 47), (140, 67), (150, 95)];
+/// From this gain the sensor runs in high conversion gain with the register this many steps lower: the same signal with about half the
+/// read noise (measured on the unit, `docs/validation/night-2026-12-22.md`). It is stock's own switch at its gain 80. The gain this crate
+/// takes and reports stays on the one scale, as if there were no switch.
+pub const HCG_FROM_GAIN: u32 = 28;
+
+/// (high conversion gain, the `ANALOGUE_GAIN` register) for a gain.
+pub fn conversion_for(gain: u32) -> (bool, u32) {
+    if gain >= HCG_FROM_GAIN {
+        (true, gain - HCG_FROM_GAIN)
+    } else {
+        (false, gain)
+    }
+}
+
+/// Measured on the unit (2026-12-23, wheel closed, 100 us, high conversion gain): how many black-level units (16 counts each) the median
+/// falls below its low-gain value at each register gain. In low conversion gain, used only below `HCG_FROM_GAIN`, it does not fall.
+const BLACK_DROP: &[(u32, u32)] = &[(0, 0), (10, 0), (30, 1), (50, 3), (70, 7), (90, 16), (106, 28), (122, 49)];
 
 /// The `cam_s_off` value that keeps the black pedestal at its gain-0 level at `gain`: the default plus the measured
 /// fall, interpolated and rounded up. Above `BLACK_OK_MAX_GAIN` it stays at the value for that gain.
 pub fn black_offset_for_gain(gain: u32) -> u32 {
-    let g = gain.min(BLACK_OK_MAX_GAIN);
+    let (hcg, g) = conversion_for(gain.min(BLACK_OK_MAX_GAIN));
+    if !hcg {
+        return BLACK_DEFAULT;
+    }
     let i = BLACK_DROP.iter().rposition(|(x, _)| *x <= g).unwrap_or(0);
     let (g0, d0) = BLACK_DROP[i];
     let drop = match BLACK_DROP.get(i + 1) {
@@ -136,13 +152,21 @@ mod black_tests {
     use super::*;
 
     #[test]
+    fn from_gain_28_the_sensor_runs_in_high_conversion_gain() {
+        // as stock does from its gain 80 (D85): same signal, about half the read noise, measured on the unit
+        assert_eq!(conversion_for(0), (false, 0));
+        assert_eq!(conversion_for(27), (false, 27));
+        assert_eq!(conversion_for(28), (true, 0));
+        assert_eq!(conversion_for(134), (true, 106));
+        assert_eq!(conversion_for(MAX_GAIN), (true, 212));
+    }
+
+    #[test]
     fn the_black_offset_is_the_default_until_the_fall_starts_then_rises() {
-        assert_eq!(black_offset_for_gain(0), 30);
-        assert_eq!(black_offset_for_gain(30), 30);
-        assert_eq!(black_offset_for_gain(40), 32, "1.33 units between 35 (1) and 50 (2), rounded up");
-        assert_eq!(black_offset_for_gain(80), 37);
-        assert_eq!(black_offset_for_gain(100), 46);
-        assert_eq!(black_offset_for_gain(150), 125);
+        // the fall is by register gain, so it starts 28 steps later than the gain asked for
+        for (gain, offset) in [(0, 30), (27, 30), (28, 30), (38, 30), (58, 31), (78, 33), (80, 34), (98, 37), (118, 46), (134, 58), (150, 79)] {
+            assert_eq!(black_offset_for_gain(gain), offset, "gain {gain}");
+        }
     }
 
     #[test]

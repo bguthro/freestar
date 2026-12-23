@@ -12,7 +12,7 @@ seconds, so stop `freestar-stock-world` first and start it again afterwards. It 
 |---|---|
 | `--out DIR` | where the FITS files go (created if missing; a path with `..` is refused; an existing file is never overwritten) |
 | `--exposure-us N` | exposure in microseconds, 1 to 600,000,000; converted to sensor lines at 29.63 µs per line |
-| `--gain N` | `ANALOGUE_GAIN`, 0 to 240 |
+| `--gain N` | 0 to 240, in the sensor's 0.3 dB steps; from 28 the sensor runs in high conversion gain (`sensor::conversion_for`), as stock does |
 | `--count N` | frames to keep, 1 to 64 (default 1); the first frame the sensor delivers is dropped |
 | `--type` | `bias`, `dark` (default) or `light`; goes in `IMAGETYP` and the file name |
 | `--node`, `--subdev` | the raw capture node (default `/dev/video1`) and the sensor sub-device (default `/dev/v4l-subdev2`) |
@@ -49,7 +49,7 @@ a unit test that runs on the unit's architecture (under qemu in the build image)
 `freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH]` serves requests on a Unix socket (default `/run/freestar/camera.sock`, mode 0660),
 one client at a time: `{"cmd":"ping"}`, `{"cmd":"capture","exposure_us","gain"|"stock_gain","count"}` (1 to 8 frames; `stock_gain` is stock's 0 to 400, as `gain / 3` below 80 and `28 + (gain - 80) / 3` from 80; a reply line, then the
 frames as 16-bit little-endian words) and `{"cmd":"stream","exposure_us","gain"}` (a `set` line that takes the exposure to about 3 s or more restarts the sensor's stream around the change, or no frame comes; a header line with `frame_bytes`, then frames back to back
-until the client leaves). Before each capture or stream it sets the sensor's black level for the gain (`sensor::black_offset_for_gain`, measured
+until the client leaves). From gain 28 it uses the sensor's high conversion gain (same signal, about half the read noise). Before each capture or stream it sets the sensor's black level for the gain (`sensor::black_offset_for_gain`, measured
 to gain 150) and puts it back at the end. Run it with the stock world stopped, or with the camera hand-over on (stock then runs without the camera).
 
 `freestar-viewd [--listen ADDR:PORT] [--camera SOCKET] [--control SOCKET]` is the live view: stock's 4800 frame protocol on the TCP address (default

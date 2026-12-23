@@ -107,7 +107,7 @@ mod tests {
     fn the_black_offset_for_the_gain_is_set_once_before_the_controls() {
         let mut dev = Fake::default();
         capture(&mut dev, 10_000, 100, 2).unwrap();
-        assert_eq!(dev.blacks, vec![46]);
+        assert_eq!(dev.blacks, vec![38]);
     }
 
     #[test]
