@@ -160,7 +160,7 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   centers the disc (`moon.rs`, `Goto::center_moon`): a 1 ms frame from viewd and the stack daemon's `find_disc` say where the lit part is; when it is
   not in the picture the mount looks around the computed place (two rings of eight, 0.6 and 1.2 degrees); two 0.1 degree test moves (along RA, then
   Dec) measure how the picture shifts, which gives the map from mount moves to picture shifts whatever the mode, roll or handedness; it moves by the
-  offset and looks again, up to six times, to within 0.05 degree. If the disc is not found anywhere the mount is synced on a star field (once per goto): the zenith, else a field 55 degrees of Dec off it on the
+  offset and looks again, up to twelve times, to within 0.05 degree; a move that loses the disc is taken back and tried again at half the size. If the disc is not found anywhere the mount is synced on a star field (once per goto): the zenith, else a field 55 degrees of Dec off it on the
   meridian, at least 50 degrees from the Moon; a 5 s whole-sky solve of it, `scope_sync`, back to the computed place, and the search again (`Goto::recover`, `moon::reference_field`).
   No stars solved (cloud, haze), or a field too near the Sun: no sync, and the mount goes back to the computed place. If the disc is still not found the mount ends at
   the computed place and the goto still completes (the app can nudge); the journal says which of the three happened. A start that carries coordinates is slewed to and not centered, and the second slew of stock's sequence is

@@ -31,6 +31,8 @@ struct Sky {
     solves: Arc<Mutex<Vec<Value>>>,
     frames: Arc<Mutex<Vec<Value>>>,
     syncs: Arc<Mutex<Vec<(f64, f64)>>>,
+    /// The disc is not seen after this many slews, once (a move that took it out of the picture).
+    blind_after: Option<usize>,
 }
 
 impl Sky {
@@ -51,6 +53,7 @@ impl Sky {
             solves: Arc::default(),
             frames: Default::default(),
             syncs: Arc::default(),
+            blind_after: None,
         }
     }
 
@@ -68,6 +71,9 @@ impl Sky {
 
     /// The disc as `find_disc` would report it from where the mount points.
     fn disc(&self) -> Value {
+        if self.blind_after == Some(self.gotos.lock().unwrap().len()) {
+            return json!({"found": false});
+        }
         let (ra, dec) = self.truth();
         let (a, d) = ((self.moon.0 - ra) * 15.0 * dec.to_radians().cos(), self.moon.1 - dec);
         let (s, c) = (self.roll_deg.to_radians().sin() * 1500.0, self.roll_deg.to_radians().cos() * 1500.0);
@@ -314,5 +320,19 @@ fn the_recovery_runs_once_and_a_disc_that_is_still_not_there_ends_at_the_compute
     let (last, home) = (*run.sky.gotos.lock().unwrap().last().unwrap(), freestar_sun::moon::topocentric(now, SITE.0, SITE.1));
     assert!((last.0 - home.0).abs() < 1e-9 && (last.1 - home.1).abs() < 1e-9, "it ends at the computed place: {last:?}");
     assert_eq!(run.sky.gotos.lock().unwrap().len(), FIELD_SLEW + 1 + 16 + 1, "the field, the way back, a second search and home");
+    assert_eq!(run.end()["state"], "complete");
+}
+
+#[test]
+fn a_move_that_loses_the_disc_is_taken_back_and_tried_again_smaller() {
+    // seen on the unit: the first centering move overshot, the disc was gone, and the mount was left looking past it
+    let now = a_safe_time();
+    let mut sky = Sky::new(now, (0.2, -0.15), 30.0, false);
+    // slews: the computed place, the two test moves, back, then the first correction, which is the one that sees nothing
+    sky.blind_after = Some(5);
+    let (run, _) = press("lost", now, sky, None, Some(SITE));
+    let gotos = run.sky.gotos.lock().unwrap().clone();
+    assert_eq!(gotos[5], gotos[0], "back to where the disc was seen: {gotos:?}");
+    assert!(run.sky.miss() <= 0.06, "the Moon is {} degrees from the middle", run.sky.miss());
     assert_eq!(run.end()["state"], "complete");
 }

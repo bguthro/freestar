@@ -339,7 +339,8 @@ impl Goto {
             },
             None => return Ok(()),
         };
-        let (mut map, mut before) = (None, f64::MAX);
+        // `part` of each computed move is made: halved when one loses the disc (a map measured on a disc cut by the edge can overshoot)
+        let (mut map, mut before, mut part) = (None, f64::MAX, 1.0);
         for _ in 0..moon::PASSES {
             if map.is_none() {
                 map = self.calibrate(at, seen)?;
@@ -361,11 +362,16 @@ impl Goto {
                 continue;
             }
             before = miss;
-            at = moon::moved(at, along_ra, along_dec);
-            self.slew_to(at.0, at.1)?;
+            let to = moon::moved(at, along_ra * part, along_dec * part);
+            self.slew_to(to.0, to.1)?;
             match self.look() {
-                Some(Some(next)) => seen = next,
-                _ => break,
+                Some(Some(next)) => (at, seen) = (to, next),
+                Some(None) => {
+                    eprintln!("freestar-front: Moon centering: the move lost the disc; back to where it was seen");
+                    self.slew_to(at.0, at.1)?;
+                    (map, before, part) = (None, f64::MAX, part / 2.0);
+                }
+                None => break,
             }
         }
         Ok(())
