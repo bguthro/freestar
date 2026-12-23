@@ -263,3 +263,7 @@ scope covered, 28.6 C: median 480 and the same on all four color sites, as the 2
 (turned to the saved frames orientation) the residual is 23.5 DN against 104.3 DN for the new frame alone, and 67% of the master's hot pixels
 are hot in the new frame. So the masters stay usable. Without the cover, in daylight, wheel closed and arm closed, the same capture read about
 2000 with a color pattern: a dark taken indoors in daylight can be silently bad.
+
+Release 897 refuses such a dark (color sites more than 32 DN apart, or any above 16384). Seen on the unit: a dark run with the filter wheel
+left open in daylight ended `DarkLibrary fail`, `light_in_dark`, and no master was written; a run that read 480 on all four sites completed (its
+test master was removed). Not measured: the lowest light level it catches.
