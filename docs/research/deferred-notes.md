@@ -862,18 +862,6 @@ Tags: night. Status: open. Was row 92 of the old table.
 
 **Picked up in.** log the status letters on the first EQ night, then add the watcher
 
-## D72 · Before a goto: :CE# on the charger, :CD# off it (built; gotos on the unit still to see)
-
-Tags: night. Status: partly done. BUILT 2026-12-22: the guider reads `/sys/class/power_supply/charger/online` before each goto. Was row 93 of the old table.
-
-**Item.** Before a goto the stock guider sends `:CE#` when the charger is online and `:CD#` when it is not (spec R18); ours always sends `:CD#`
-
-**Deferred.** 2026-12-20
-
-**Why.** what either does on the mount is unknown, and gotos have worked with `:CD#` on charger and on battery
-
-**Picked up in.** with any guider change that reads the charger, or if gotos behave differently from stock's on charger
-
 ## D73 · Busy and conflict answers that differ from stock's
 
 Tags: owner. Status: partly done. Was row 136 of the old table.
@@ -940,11 +928,13 @@ Tags: host. Status: open.
 
 **Picked up in.** the next stack on the unit (3); a look at stock after a continuous capture (1).
 
-## D80 · The first goto after a reboot can fail its solve and leave tracking off
+## D80 · The first slew after a reboot stops about 6 degrees short (the solve recovers it)
 
-Tags: night. Status: open.
+Tags: night. Status: partly done.
 
 **Item.** On release 840 the first goto after a reboot ended `solve failed` in 26 s; afterwards tracking was off and the mount reported a position about an hour of right ascension and several degrees from the target. The same goto again succeeded (first solve 23 s). The unit's logs show the slew polled for about 8 s and no sync; they do not say why the mount was elsewhere (`validation/night-2026-12-22.md`). Not seen on the reboots before it that night (837, 839).
+
+Followed up the same night with three reboots: the first slew after a boot ends about 6 degrees short every time it was read, and the mount's own status then says no goto is running (`nNZ0` on release 846; on 844 it was called done in a state ending in 5 without `N`, which 846 no longer accepts, as stock does not). The front's solve, sync and second goto then land exactly. With tracking on at that first solve (846) it solved. Left: why the mount stops short (stock would report this goto failed, its watcher requiring 0.1 degree).
 
 **Deferred.** 2026-12-22
 
