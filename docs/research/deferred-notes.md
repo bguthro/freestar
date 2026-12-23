@@ -780,6 +780,8 @@ Tags: night. Status: partly done. Was row 86 of the old table.
 
 **Item.** View plans: SEEN ON THE SKY 2026-12-20 (`validation/night-2026-12-20.md`): a plan with `plan_target_af` and an LP item ran a goto, a focus, a 28-frame stack and ended with the wheel open (the focus's end event was not caught). `plan_target_af` (autofocus per target) is BUILT 2026-12-19: when it is true the runner ends the live view and runs one star auto-focus after each goto and before the stack, with the opening steps' events; a failed focus does not stop the item. Stock's own events and failure behavior for it were not recorded, so the route and the failure case are our choices; needs a night; a plan does not survive a restart of the front (it would need the plan, its start day and the stack state saved and resumed; a crash of the front is rare, so not worth the risk yet); `Target complete` and `ViewPlan complete` are guessed names; stock's behavior for a window not yet open was not recorded (ours waits); an after-midnight item written as a small minute count counts as passed. DONE 2026-12-17: `stack_total_sec` caps an item's stacking time; wide-camera items fail the target (207)
 
+Night 2026-12-22: a two item plan with autofocus completed on the sky, with camerad killed during the second item; the plan restarted the stack itself (`validation/night-2026-12-22.md`).
+
 **Deferred.** 2026-12-17
 
 **Why.** Design `2026-12-16-view-plan-design.md`: none needed for the first night
@@ -815,6 +817,8 @@ Tags: blocked. Status: open. Was row 88 of the old table.
 Tags: night, owner. Status: partly done. Was row 89 of the old table.
 
 **Item.** The `.jpg` and `_thn.jpg` beside a stack are BUILT 2026-12-20 and SEEN ON THE SKY the same night (a stop that saves took 13.1 s and answered 0; the files were written beside the `.fit`); the wheel stays at the filter after a plan (stock's wheel after a plan was not recorded, so it is left alone rather than guessed). The `Unknown` name is FIXED 2026-12-17, host-tested: the front remembers the name of the latest `iscope_start_view` and gives it to a stack that arrives without one (the plan names its own)
+
+Night 2026-12-22: after a plan without LP the wheel ended at 1.
 
 **Deferred.** 2026-12-17
 
@@ -949,4 +953,16 @@ Tags: indoors. Status: open.
 **Why.** the Moon recovery now asks for 2 s; the cause in the sensor driver (frame blanking changed while streaming) is not known
 
 **Picked up in.** `daemons/camera/src/v4l2.rs` (`set_controls`): try restarting the stream on a large exposure change; a failed view should also say so
+
+## D82 · A camerad crash can lose the .jpg and _thn.jpg of the stack it cuts off
+
+Tags: indoors. Status: open.
+
+**Item.** When `freestar-camerad` dies mid stack, `stackd` saves what it has; systemd restarts `stackd` with the camera about 1 s later, so the `.fit` was written whole and the `.jpg` and `_thn.jpg` were not (release 854, `validation/night-2026-12-22.md`).
+
+**Deferred.** 2026-12-22
+
+**Why.** the FIT is kept, and camerad was killed by hand
+
+**Picked up in.** the unit files under `os/overlay` (why `stackd` is stopped with camerad), or finishing the save on SIGTERM in `daemons/imaging`
 
