@@ -960,6 +960,8 @@ Tags: night. Status: open.
 
 **Item.** On the M35 field a stack began with stars drifting about 20 pixels per 10 s frame, mostly along altitude, for two minutes; later readings were 2 to 6 pixels (one 26). The Double Cluster field, minutes apart, was 0 to 2 (release 863, `validation/night-2026-12-22.md`). The tracking is the mount firmware's; whether stock shows the same is not known.
 
+Again the same night: M81 0 to 1 pixel per 10 s over three minutes; M35 2 to 5 pixels and then, within the same three minutes, 20 to 36 pixels, in azimuth, with the stars visibly drawn out and no command sent to the guider.
+
 **Deferred.** 2026-12-23
 
 **Why.** seen on one field on one night
