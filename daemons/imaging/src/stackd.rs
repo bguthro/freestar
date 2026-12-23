@@ -53,8 +53,14 @@ fn filter_name(lp: bool) -> &'static str {
 }
 const KAPPA: f32 = 3.5;
 
+/// How long a frame may take to arrive after its exposure ends.
+const READOUT: Duration = Duration::from_millis(500);
+const STEP_LIMIT: Duration = Duration::from_secs(30);
+
 /// The state shared with the worker.
 struct Shared {
+    /// Since when the mount has been still (in the future while it moves): a frame whose exposure began before this has trails.
+    still_since: Option<Instant>,
     live: LiveStack,
     working: bool,
     started: Option<Instant>,
@@ -379,6 +385,7 @@ impl StackService {
         let shared = Shared {
             live: LiveStack::new(KAPPA, Method::Bilinear, None),
             working: false,
+            still_since: None,
             started: None,
             target: "Unknown".into(),
             first_stamp: String::new(),
@@ -443,6 +450,12 @@ impl StackService {
                 // after the stop, which waits for a frame in progress, so nothing writes the picture back
                 self.drop_preview();
                 self.shared.lock().unwrap().live.clear();
+                Ok((json!(0), vec![]))
+            }
+            // the front, around a step of the mount; a step that never reports its end is let go after a while
+            "mount_moving" => {
+                let now = Instant::now();
+                self.shared.lock().unwrap().still_since = Some(if params["moving"] == true { now + STEP_LIMIT } else { now });
                 Ok((json!(0), vec![]))
             }
             "poll_events" => Ok((json!(std::mem::take(&mut self.shared.lock().unwrap().events)), vec![])),
@@ -593,6 +606,14 @@ impl StackService {
                 let _frame = busy.lock().unwrap_or_else(|e| e.into_inner());
                 if flag.load(Ordering::SeqCst) {
                     break;
+                }
+                // the mount moved during this exposure (a dither step): not stacked, saved or counted, and the app's countdown starts over
+                {
+                    let mut s = shared.lock().unwrap();
+                    if s.still_since.is_some_and(|t| t.elapsed() < Duration::from_millis(exposure_ms) + READOUT) {
+                        s.events.extend(announce(exposure_ms));
+                        continue;
+                    }
                 }
                 // The last frame of a continuous capture is in: the camera is not needed again, and its daemon serves one client at a
                 // time, waiting on this connection (the stream drops here, but a second handle kept for stop holds it open) until it is

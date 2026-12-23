@@ -1601,3 +1601,23 @@ fn a_stack_that_names_no_exposure_takes_the_apps_setting() {
         svc.call("iscope_stop_stack", &json!({}), 3);
     }
 }
+
+#[test]
+fn frames_exposed_while_the_mount_moves_are_neither_stacked_nor_dropped() {
+    // seen on the sky: a dither step trailed the frame in the camera, and it was stacked
+    let dir = album("moving");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    svc.call("iscope_start_stack", &json!({"target_name": "M", "exposure_ms": 10}), 1);
+    wait_for(&svc, 2);
+    assert_eq!(svc.call("mount_moving", &json!({"moving": true}), 2)["code"], 0);
+    // the frame being processed when the call came is let through
+    std::thread::sleep(Duration::from_secs(2));
+    let state = || svc.call("get_stack_state", &json!({}), 3)["result"].clone();
+    let held = state()["stacked_frame"].as_u64().unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!((state()["stacked_frame"].as_u64(), state()["dropped_frame"].as_u64()), (Some(held), Some(0)));
+    assert_eq!(svc.call("mount_moving", &json!({"moving": false}), 4)["code"], 0);
+    wait_for(&svc, held + 2);
+    svc.call("iscope_stop_stack", &json!({}), 5);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

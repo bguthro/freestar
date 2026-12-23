@@ -462,6 +462,8 @@ Tags: night. Status: partly done. Was row 57 of the old table.
 
 Seen 2026-12-22 while fixing autofocus: a camera stream left open hands out up to four queued frames first, so after a dither step the next frames stacked may be ones taken during it; check this with the gate's drops.
 
+Night 2026-12-22: 0.15 moves the stars about the pixels asked. A trailed frame was stacked; fixed with `mount_moving`. Left: what stock syncs to and how long it waits, and the value in `front.json` as shipped (still 0).
+
 **Deferred.** 2026-12-22
 
 **Why.** the stack's own gap list lumped it with others; found when the owner asked whether we dither

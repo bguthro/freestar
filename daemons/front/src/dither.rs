@@ -127,8 +127,15 @@ impl Dither {
                 let (dx, dy) = (dx.clamp(-rx, rx), dy.clamp(-ry, ry));
                 let v = speed((dx, dy), self.speed_per_pixel)?;
                 let before = self.mount.position();
-                self.mount.fine_move(v).ok()?;
-                self.mount.wait_idle(STEP_LIMIT, &canceled);
+                // the stack leaves out any frame exposed while the mount moves
+                let moving = |m: bool| drop(crate::backend::call(&stack, "mount_moving", &serde_json::json!({ "moving": m }), crate::backend::CALL_TIMEOUT));
+                moving(true);
+                let moved = self.mount.fine_move(v);
+                if moved.is_ok() {
+                    self.mount.wait_idle(STEP_LIMIT, &canceled);
+                }
+                moving(false);
+                moved.ok()?;
                 // what the mount says it moved by, for the calibration: the difference only, in arcseconds
                 if let (Some(a), Some(b)) = (before, self.mount.position()) {
                     eprintln!("freestar-front: dither step of {dx:.1}, {dy:.1} px at speed {:.2}, {:.2}: the mount reports {:.1}, {:.1} arcsec of RA (not scaled by the declination) and Dec", v[0], v[1], (b.0 - a.0) * 54_000.0, (b.1 - a.1) * 3_600.0);

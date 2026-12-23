@@ -176,6 +176,8 @@ mod watch {
         stack: std::path::PathBuf,
         guider: Mount,
         moves: Arc<Mutex<Vec<Value>>>,
+        /// What the mount and the stack daemon were told, in order.
+        log: Arc<Mutex<Vec<String>>>,
     }
 
     fn fakes(name: &str, setting: Value) -> Fakes {
@@ -187,9 +189,12 @@ mod watch {
         let stock = tcp(move |_| setting.clone());
         let moves = Arc::new(Mutex::new(Vec::new()));
         let m = moves.clone();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (l1, l2) = (log.clone(), log.clone());
         let guider = tcp(move |q| match q["method"].as_str().unwrap() {
             "scope_fine_move" => {
                 m.lock().unwrap().push(q["params"].clone());
+                l1.lock().unwrap().push("move".to_string());
                 json!(0)
             }
             "scope_is_moving" => json!("none"),
@@ -205,10 +210,16 @@ mod watch {
                 let mut line = String::new();
                 BufReader::new(&c).read_line(&mut line).unwrap();
                 let mut w = &c;
+                let q: Value = serde_json::from_str(&line).unwrap();
+                if q["method"] == "mount_moving" {
+                    l2.lock().unwrap().push(format!("moving {}", q["params"]["moving"]));
+                    let _ = writeln!(w, "{}", json!({"code": 0, "result": 0}));
+                    continue;
+                }
                 let _ = writeln!(w, "{}", json!({"code": 0, "result": {"stacking": true, "stacked_frame": n.fetch_add(1, Ordering::SeqCst)}}));
             }
         });
-        Fakes { stock, stack: sock, guider: Mount(guider, Duration::from_secs(5)), moves }
+        Fakes { stock, stack: sock, guider: Mount(guider, Duration::from_secs(5)), moves, log }
     }
 
     fn wait_for(moves: &Arc<Mutex<Vec<Value>>>, n: usize) {
@@ -230,6 +241,8 @@ mod watch {
         assert!(moves.len() >= 2, "{moves:?}");
         let (dx, dy) = point(1, 50.0);
         assert_eq!(moves[0], json!({"speed": [dx * 0.1, dy * 0.1], "dur_sec": 1}));
+        // the stack is told around each step, so the frame the step trails is not stacked
+        assert_eq!(f.log.lock().unwrap()[..3], ["moving true", "move", "moving false"]);
     }
 
     #[test]
