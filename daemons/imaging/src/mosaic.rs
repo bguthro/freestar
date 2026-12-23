@@ -321,7 +321,14 @@ fn align(pose: Pose, width: usize, height: usize, placed: &[(f64, f64)], stars: 
     let (cos, sin) = (along.0 - origin.0, along.1 - origin.1);
     let (dx, dy) = (cx - origin.0, cy - origin.1);
     let (ra, dec) = pixel_to_sky(&pose, width, height, cos * dx + sin * dy, -sin * dx + cos * dy);
-    Pose { ra_deg: ra.to_degrees(), dec_deg: dec.to_degrees(), roll_deg: pose.roll_deg - sin.atan2(cos).to_degrees(), ..pose }
+    let mut moved = Pose { ra_deg: ra.to_degrees(), dec_deg: dec.to_degrees(), roll_deg: pose.roll_deg - sin.atan2(cos).to_degrees(), ..pose };
+    // near the pole north turns as the middle moves in RA: the roll is corrected by where a point below the middle now falls
+    let (px, py) = (cx - origin.0, cy + 100.0 - origin.1);
+    let (below_ra, below_dec) = pixel_to_sky(&pose, width, height, cos * px + sin * py, -sin * px + cos * py);
+    let (x, y) = sky_to_pixel(&moved, width, height, below_ra, below_dec);
+    let (mx, my) = sky_to_pixel(&moved, width, height, ra, dec);
+    moved.roll_deg -= (x - mx).atan2(y - my).to_degrees();
+    moved
 }
 
 /// Composes the newest stack of each `MyWorks/<name>_tile_<n>` folder under `album` and saves it as
@@ -669,6 +676,20 @@ mod tests {
         let (a, b, c) = (pose(114.59, 17.0, 0.0), pose(114.59, 17.2, 0.0), pose(114.59, 17.4, 0.0));
         let worst = worst_star("order", &[(1, a, a), (2, b, b), (10, c, off(c))]);
         assert!(worst < 5.0, "a star shows {worst:.1} pixels from where it is");
+    }
+
+    #[test]
+    fn near_the_pole_the_roll_follows_north_when_the_middle_moves_in_ra() {
+        // review D84: 40 arcseconds sideways at dec 89.5 turns north by more than a degree
+        let truth = pose(114.0, 89.5, 0.0);
+        let mut said = truth;
+        said.ra_deg += 40.0 / 3600.0 / 89.5f64.to_radians().cos();
+        let (w, h) = (1000usize, 1600usize);
+        let stars: Vec<(f64, f64)> = (0..80u32).map(|i| (f64::from((i * 7919) % 900) + 50.0, f64::from((i * 104_729) % 1500) + 50.0)).collect();
+        let placed: Vec<(f64, f64)> = stars.iter().map(|&(x, y)| pixel_to_sky(&truth, w, h, x, y)).collect();
+        let got = align(said, w, h, &placed, &stars);
+        let worst = placed.iter().zip(&stars).map(|(&(ra, dec), &(x, y))| { let (a, b) = sky_to_pixel(&got, w, h, ra, dec); (a - x).hypot(b - y) }).fold(0.0, f64::max);
+        assert!(worst < 1.0, "a star lands {worst:.1} pixels off");
     }
 
     #[test]

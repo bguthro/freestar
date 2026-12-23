@@ -132,7 +132,8 @@ impl Dither {
                 moving(true);
                 let moved = self.mount.fine_move(v);
                 if moved.is_ok() {
-                    self.mount.wait_idle(STEP_LIMIT, &canceled);
+                    // not cut short by a stop: a new stack would take a frame while the mount still moves
+                    self.mount.wait_idle(STEP_LIMIT, &|| false);
                 }
                 moving(false);
                 moved.ok()?;

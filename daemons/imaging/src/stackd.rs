@@ -1198,7 +1198,7 @@ impl StackService {
                     // the stream stays open across moves, so the first frames out were taken before this one
                     let grab = || {
                         for _ in 0..FOCUS_STALE_FRAMES {
-                            let _ = source();
+                            source().map_err(|_| "camera")?;
                         }
                         source().map(|raw| solver_frame(&raw, FOCUS_EXPOSURE_MS as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
                     };

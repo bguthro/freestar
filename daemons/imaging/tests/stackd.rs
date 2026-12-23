@@ -1650,3 +1650,25 @@ fn a_shutdown_waits_for_the_save_of_a_stack_whose_camera_died() {
     assert!(files.iter().any(|f| f.ends_with("_thn.jpg")), "{files:?}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn an_auto_focus_on_a_camera_that_gives_nothing_fails_at_the_first_frame() {
+    // review D84: the frames thrown away after a move had their errors ignored, and each could wait 20 s on a stalled camera
+    use std::sync::atomic::AtomicUsize;
+    let reads = Arc::new(AtomicUsize::new(0));
+    let n = reads.clone();
+    let open: Opener = Box::new(move |_, _| {
+        let n = n.clone();
+        let source: Source = Box::new(move || {
+            n.fetch_add(1, Ordering::SeqCst);
+            Err(freestar_camera::error::CaptureError::CaptureFailed)
+        });
+        Ok(source)
+    });
+    let at = Arc::new(AtomicI64::new(1500));
+    let moves: Arc<Mutex<Vec<i64>>> = Arc::default();
+    let svc = StackService::new(album("af-stalled"), open, solved()).with_focuser(move || Ok(Box::new(Rig { at: at.clone(), moves: moves.clone(), delay: Duration::ZERO }) as Box<dyn Focuser + Send>));
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    assert_eq!(wait_event(&svc, "AutoFocus", "fail")["error"], "camera");
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+}

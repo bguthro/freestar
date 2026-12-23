@@ -178,6 +178,8 @@ mod watch {
         moves: Arc<Mutex<Vec<Value>>>,
         /// What the mount and the stack daemon were told, in order.
         log: Arc<Mutex<Vec<String>>>,
+        /// How many looks find the mount still moving; the first look after them is logged as "still".
+        busy: Arc<AtomicU64>,
     }
 
     fn fakes(name: &str, setting: Value) -> Fakes {
@@ -190,14 +192,26 @@ mod watch {
         let moves = Arc::new(Mutex::new(Vec::new()));
         let m = moves.clone();
         let log = Arc::new(Mutex::new(Vec::new()));
-        let (l1, l2) = (log.clone(), log.clone());
+        let (l1, l2, l3) = (log.clone(), log.clone(), log.clone());
+        let busy = Arc::new(AtomicU64::new(0));
+        let b = busy.clone();
+        let was_busy = AtomicBool::new(false);
         let guider = tcp(move |q| match q["method"].as_str().unwrap() {
             "scope_fine_move" => {
                 m.lock().unwrap().push(q["params"].clone());
                 l1.lock().unwrap().push("move".to_string());
                 json!(0)
             }
-            "scope_is_moving" => json!("none"),
+            "scope_is_moving" => {
+                if b.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                    was_busy.store(true, Ordering::SeqCst);
+                    return json!("ScopeGoto");
+                }
+                if was_busy.swap(false, Ordering::SeqCst) {
+                    l3.lock().unwrap().push("still".to_string());
+                }
+                json!("none")
+            }
             "scope_get_horiz_coord" => horiz.clone(),
             _ => json!("[1.0,20.0,3.0]"),
         });
@@ -219,7 +233,7 @@ mod watch {
                 let _ = writeln!(w, "{}", json!({"code": 0, "result": {"stacking": true, "stacked_frame": n.fetch_add(1, Ordering::SeqCst)}}));
             }
         });
-        Fakes { stock, stack: sock, guider: Mount(guider, Duration::from_secs(5)), moves, log }
+        Fakes { stock, stack: sock, guider: Mount(guider, Duration::from_secs(5)), moves, log, busy }
     }
 
     fn wait_for(moves: &Arc<Mutex<Vec<Value>>>, n: usize) {
@@ -280,5 +294,20 @@ mod watch {
         Dither { mount: on.guider, speed_per_pixel: 0.0 }.watch(on.stack.clone(), on.stock, || false);
         std::thread::sleep(Duration::from_millis(2500));
         assert!(off.moves.lock().unwrap().is_empty() && on.moves.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_watch_stopped_during_a_step_says_still_only_when_the_mount_is() {
+        // review D84: the stack took the next frame while the mount was still moving
+        let f = fakes("stopped-mid-step", json!({"stack_dither": {"pix": 40, "interval": 1, "enable": true}}));
+        f.busy.store(3, Ordering::SeqCst);
+        let moves = f.moves.clone();
+        Dither { speed_per_pixel: 0.15, mount: f.guider }.watch(f.stack.clone(), f.stock, move || !moves.lock().unwrap().is_empty());
+        let end = std::time::Instant::now() + Duration::from_secs(8);
+        while !f.log.lock().unwrap().iter().any(|l| l == "moving false") && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(*f.log.lock().unwrap(), ["moving true", "move", "still", "moving false"]);
     }
 }

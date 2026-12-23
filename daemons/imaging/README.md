@@ -61,7 +61,7 @@ Never written: the site, `RA`, `DEC` and `DATE-OBS`.
 ## freestar-focus
 
 `freestar-focus status | move POSITION` reads or moves the focuser through the open `eaf` driver (0 to 2600; stock's imager must be stopped). The
-star auto-focus sweep itself runs inside `freestar-stackd` (`start_auto_focuse`): it reaches every position from above, drops the 5 frames the camera may have queued before the move, takes the focus measure at
+star auto-focus sweep itself runs inside `freestar-stackd` (`start_auto_focuse`): it reaches every position from above, drops the 5 frames the camera may have queued before the move (a failed read ends the run with `fail`, `camera`), takes the focus measure at
 each and moves to the best fit (a position with fewer than 5 measurable stars is skipped, and it fails with 279 when fewer than 3 positions measure); seen on stars 2026-12-18 (a dense field in 19 s). Evidence: `docs/validation/focuser-on-unit.md`.
 
 Events: every `Stack`, `Exposure`, `DarkLibrary` and `AutoFocus` event the stack daemon sends comes from a constructor in `daemons/events` (`stack.rs`), checked on the host against the spec's schemas; the daemon adds none by hand.

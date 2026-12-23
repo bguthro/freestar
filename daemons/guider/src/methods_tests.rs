@@ -1185,3 +1185,15 @@ fn a_park_is_refused_while_the_mount_is_still_stopping_after_an_abort() {
     assert!(!log.lock().unwrap().contains(&":hC#".to_string()), "parked into a stopping mount: {:?}", log.lock().unwrap());
     assert_eq!(call(&g, "scope_park", json!({"equ_mode":false})).unwrap().result, "0");
 }
+
+#[test]
+fn a_park_is_refused_while_the_mount_is_still_stopping_after_the_arrows_are_let_go() {
+    // review D84: `scope_move none` sends the same `:Q#` as an abort, and a park right after it would be dropped just the same
+    let (m, log) = scripted(&[(":GDd#", &["12.5#"]), (":GU#", &["nhZ010000006#", "NhZ018101221#"])]);
+    let (hub, _c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20));
+    g.call(&req_p("scope_move", json!(["none"])), &hub).unwrap();
+    assert_eq!(call(&g, "scope_park", json!({"equ_mode":false})).unwrap_err().0, 203);
+    assert!(!log.lock().unwrap().contains(&":hC#".to_string()), "parked into a stopping mount: {:?}", log.lock().unwrap());
+    assert_eq!(call(&g, "scope_park", json!({"equ_mode":false})).unwrap().result, "0");
+}

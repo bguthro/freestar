@@ -254,8 +254,14 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
         sent += events.len();
         if socket == stack && events.iter().any(ends_continuous_capture) {
             // as stock does: the run is over, so the next stack is an ordinary one
-            if let Some(stock) = hub.stock.get() {
-                if crate::initialize::stock_call(*stock, "set_setting", json!({"stack": {"cont_capt": false}})).is_none() {
+            // on a thread of its own: a stock that is slow to answer must not hold up the events
+            if let Some(stock) = hub.stock.get().copied() {
+                let off = move || {
+                    if crate::initialize::stock_call(stock, "set_setting", json!({"stack": {"cont_capt": false}})).is_none() {
+                        crate::warn_once("cont-capt-off", "continuous capture could not be turned off");
+                    }
+                };
+                if std::thread::Builder::new().name("front-cont-off".into()).spawn(off).is_err() {
                     crate::warn_once("cont-capt-off", "continuous capture could not be turned off");
                 }
             }
@@ -487,6 +493,18 @@ mod tests {
         pump_collecting(json!([fail_event()]), ViewBehavior::default(), 2, Duration::ZERO, |_| {});
         STOCK_FOR_TESTS.with(|a| a.set(None));
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), (json!("set_setting"), json!({"stack": {"cont_capt": false}})));
+    }
+
+    #[test]
+    fn a_stock_that_does_not_answer_does_not_hold_up_the_events() {
+        // review D84: the pump thread waited for stock's reply, and every event behind it with it
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        STOCK_FOR_TESTS.with(|a| a.set(Some(l.local_addr().unwrap())));
+        let t = Instant::now();
+        let mut pumped = Duration::ZERO;
+        pump_collecting(json!([fail_event()]), ViewBehavior::default(), 2, Duration::ZERO, |_| pumped = t.elapsed());
+        STOCK_FOR_TESTS.with(|a| a.set(None));
+        assert!(pumped < Duration::from_secs(2), "the pump took {pumped:?}");
     }
 
     #[test]

@@ -38,7 +38,7 @@ pub struct Guider {
     charger: Box<dyn Fn() -> bool + Send + Sync>,
     /// The movement the watcher is running, so `scope_is_moving` can name it while it runs.
     moving: Arc<Mutex<Option<&'static str>>>,
-    /// Set by an abort until the mount is seen at rest: it ignores a park sent while it is still stopping.
+    /// Set by an abort or `scope_move none` until the mount is seen at rest: it ignores a park sent while it is still stopping.
     stopping: AtomicBool,
     /// Counts the clients' stops, so a watcher knows its movement was cut short.
     stops: Arc<AtomicUsize>,
@@ -678,6 +678,7 @@ impl Handler for Guider {
                     "west" => 'w',
                     "none" => {
                         self.stops.fetch_add(1, Ordering::SeqCst);
+                        self.stopping.store(true, Ordering::SeqCst);
                         self.drive.forget();
                         m.send_only(":Q#").map_err(fail)?;
                         *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;

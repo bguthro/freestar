@@ -372,7 +372,11 @@ impl Goto {
                     self.slew_to(at.0, at.1)?;
                     (map, before, part) = (None, f64::MAX, part / 2.0);
                 }
-                None => break,
+                // no frame: not left at a place nothing was seen from (after a stop this moves nothing and ends the goto)
+                None => {
+                    self.slew_to(at.0, at.1)?;
+                    break;
+                }
             }
         }
         Ok(())
@@ -405,6 +409,10 @@ impl Goto {
                 if self.center.is_some() && self.count == 1 {
                     if let Err(end) = self.center_moon() {
                         return end;
+                    }
+                    // a stop during a look ends the centering without a slew that would notice it
+                    if self.canceled() {
+                        return End::Canceled;
                     }
                 }
                 // a Moon frame has no stars to solve: stock's solve fails once, it goes again, and the second pass ends the goto

@@ -33,6 +33,8 @@ struct Sky {
     syncs: Arc<Mutex<Vec<(f64, f64)>>>,
     /// The disc is not seen after each of these many slews (a move that took it out of the picture).
     blind_after: Vec<usize>,
+    /// No frame can be taken after this many slews; with `true` because the app pressed stop.
+    no_frame: Option<(usize, bool)>,
 }
 
 impl Sky {
@@ -54,6 +56,7 @@ impl Sky {
             frames: Default::default(),
             syncs: Arc::default(),
             blind_after: Vec::new(),
+            no_frame: None,
         }
     }
 
@@ -108,8 +111,14 @@ impl Sky {
     }
 
     fn view(&self, name: &str) -> PathBuf {
-        let frames = self.frames.clone();
+        let (frames, sky) = (self.frames.clone(), self.clone());
         self.daemon(&format!("{name}-v"), move |m, params| if m == "save_frame" {
+            if let Some((_, stop)) = sky.no_frame.filter(|(n, _)| *n == sky.gotos.lock().unwrap().len()) {
+                if let Some(hub) = sky.hub.as_ref().filter(|_| stop) {
+                    hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
+                }
+                return json!({"code": 207, "error": "no frame"});
+            }
             frames.lock().unwrap().push(params.clone()); json!({"code": 0, "result": {"exposure_ms": 1}}) } else { json!({"code": 0, "result": 0, "events": []}) })
     }
 
@@ -345,4 +354,25 @@ fn losing_the_disc_twice_still_centers_it() {
     sky.blind_after = vec![5, 10];
     let (run, _) = press("lost-twice", now, sky, None, Some(SITE));
     assert!(run.sky.miss() <= 0.06, "the Moon is {} degrees from the middle", run.sky.miss());
+}
+
+#[test]
+fn a_look_that_gets_no_frame_leaves_the_mount_where_the_disc_was_seen() {
+    let now = a_safe_time();
+    let mut sky = Sky::new(now, (0.2, -0.15), 30.0, false);
+    // slews: the computed place, the two test moves, back, then the first correction, after which no frame comes
+    sky.no_frame = Some((5, false));
+    let (run, _) = press("no-frame", now, sky, None, Some(SITE));
+    let gotos = run.sky.gotos.lock().unwrap().clone();
+    assert_eq!(gotos.get(5), gotos.first(), "back to where the disc was seen: {gotos:?}");
+}
+
+#[test]
+fn a_stop_during_a_look_ends_the_goto_as_canceled_not_complete() {
+    let now = a_safe_time();
+    let mut sky = Sky::new(now, (0.2, -0.15), 30.0, false);
+    sky.no_frame = Some((5, true));
+    let (run, _) = press("stop-in-look", now, sky, None, Some(SITE));
+    assert_eq!(run.end()["state"], "cancel");
+    assert_eq!(run.sky.gotos.lock().unwrap().len(), 5, "no slew after the stop");
 }

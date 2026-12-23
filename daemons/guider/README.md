@@ -39,6 +39,8 @@ moves nothing if the arm is already open), `pi_set_time`, `set_user_location` an
 32-bit guider says for `flip_calibration` and `get_device_state`. Reply lines are byte-compatible with the stock ones
 (member order, `\r\n`); the imager checks some replies by substring.
 
+A `scope_park` sent while the mount is still stopping after `scope_abort_slew` or `scope_move none` answers 203 (the mount would drop it unnoticed).
+
 The mount is touched only when a request needs it; nothing polls the line at rest. While a motion runs, the goto and park watcher reads the status every 500 ms until it ends (a goto ends after the slew and the few seconds of clearing backlash, status digit 6, when the mount tracks by itself; a park sent sooner is ignored by the mount), the move-by-angle worker reads the axis angle (`:GDr#`), and a fine move waits for the stop (as stock does). With no mount (the device is absent or A park sent after `scope_abort_slew` answers 203 until the mount reports no movement, because it drops a park sent while it is still stopping.
 held by another process) a mount request answers 315.
 
