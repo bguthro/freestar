@@ -1,6 +1,7 @@
-//! The running stacker: a per-pixel Welford mean with sigma-clipped rejection once a pixel has three samples.
+//! The running stacker: a per-pixel Welford mean with sigma-clipped rejection once a pixel has four samples. The first four go in
+//! unclipped, so the brightest of them is remembered and taken out again at the fourth if the other three disown it.
 //!
-//! Resident state is a mean, a sum of squared deviations and a count per pixel and channel (about 62 MB for a
+//! Resident state is a mean, a sum of squared deviations, a count and the early peak per pixel and channel (about 87 MB for a
 //! 1080 x 1920 frame), plus the frame being added. Missing (NaN) pixels are not counted.
 
 use crate::debayer::Rgb;
@@ -26,6 +27,8 @@ pub struct Stacker {
     mean: [Vec<f32>; 3],
     m2: [Vec<f32>; 3],
     n: [Vec<u16>; 3],
+    /// The brightest of a pixel's first `MIN_SAMPLES` samples: a satellite or plane that no clipping had yet seen.
+    peak: [Vec<f32>; 3],
     counts: Counts,
     /// The first frame, kept until the second arrives to measure the frame noise from their difference.
     first: Option<Rgb>,
@@ -37,7 +40,7 @@ impl Stacker {
     /// A copy that can only be finished (`finish_covered`): the mean, the counts and the sizes, not the spread planes or the kept first frame,
     /// which finishing never reads and which are over half of the memory of the stack (review R24). Adding a frame to it panics.
     pub fn for_finish(&self) -> Stacker {
-        Stacker { width: self.width, height: self.height, kappa: self.kappa, mean: self.mean.clone(), m2: Default::default(), n: self.n.clone(), counts: self.counts, first: None, noise: self.noise }
+        Stacker { width: self.width, height: self.height, kappa: self.kappa, mean: self.mean.clone(), m2: Default::default(), peak: Default::default(), n: self.n.clone(), counts: self.counts, first: None, noise: self.noise }
     }
 
     pub fn new(width: usize, height: usize, kappa: f32) -> Stacker {
@@ -50,6 +53,7 @@ impl Stacker {
             mean: [plane(), plane(), plane()],
             m2: [plane(), plane(), plane()],
             n: [cnt(), cnt(), cnt()],
+            peak: [plane(), plane(), plane()],
             counts: Counts::default(),
             first: None,
             noise: None,
@@ -86,7 +90,30 @@ impl Stacker {
                 self.mean[c][i] += d / n1 as f32;
                 self.m2[c][i] += d * (v - self.mean[c][i]);
                 self.n[c][i] = n1;
+                if n1 <= MIN_SAMPLES {
+                    // the plane starts at zero, which no first sample is compared with
+                    self.peak[c][i] = if n == 0 { v } else { self.peak[c][i].max(v) };
+                    if let (true, Some(noise)) = (n1 == MIN_SAMPLES, self.noise) {
+                        self.drop_outlying_peak(c, i, noise[c]);
+                    }
+                }
             }
+        }
+    }
+
+    /// Takes the pixel's brightest early sample back out of the mean if it lies outside the clip of the others.
+    fn drop_outlying_peak(&mut self, c: usize, i: usize, noise: f32) {
+        let (n, peak, mean) = (self.n[c][i] as f32, self.peak[c][i], self.mean[c][i]);
+        let rest = (mean * n - peak) / (n - 1.0);
+        let m2 = (self.m2[c][i] - (peak - mean) * (peak - rest)).max(0.0);
+        let sd = (m2 / (n - 2.0)).sqrt().max(noise).max(ABS_FLOOR);
+        if peak - rest > self.kappa * sd {
+            self.mean[c][i] = rest;
+            self.m2[c][i] = m2;
+            self.n[c][i] -= 1;
+            // the others have been judged; only what comes now can be the peak of the next look
+            self.peak[c][i] = f32::NEG_INFINITY;
+            self.counts.rejected += 1;
         }
     }
 
@@ -196,6 +223,23 @@ mod tests {
     }
 
     #[test]
+    fn a_trail_in_any_of_the_first_four_frames_is_taken_out_again() {
+        for bad in 0..4 {
+            let mut s = Stacker::new(4, 4, 3.5);
+            for k in 0..20 {
+                let mut f = flat(4, 4, 1000.0 + (k % 3) as f32);
+                if k == bad {
+                    f.planes[1][6] = 60000.0; // a satellite trail pixel
+                }
+                s.add(&f);
+            }
+            let (out, counts) = s.finish();
+            assert!((out.planes[1][6] - 1001.0).abs() < 1.0, "trail in frame {bad}: got {}", out.planes[1][6]);
+            assert_eq!(counts.rejected, 1, "trail in frame {bad}");
+        }
+    }
+
+    #[test]
     fn a_pixel_missing_in_some_frames_is_the_mean_of_the_rest_and_never_seen_is_missing() {
         let mut s = Stacker::new(2, 1, 3.0);
         for k in 0..4 {
@@ -254,7 +298,7 @@ mod tests {
             s.add(&flat(4, 2, 100.0 + k as f32));
         }
         let copy = s.for_finish();
-        assert!(copy.m2.iter().all(Vec::is_empty) && copy.first.is_none());
+        assert!(copy.m2.iter().chain(&copy.peak).all(Vec::is_empty) && copy.first.is_none());
         let (a, ca) = copy.finish_covered(0.5);
         let (b, cb) = s.finish_covered(0.5);
         assert_eq!((a.planes, ca.frames), (b.planes, cb.frames));

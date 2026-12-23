@@ -13,7 +13,7 @@ stock's file shape. A command, not a service; nothing starts it.
 For each frame: read it (16-bit, `BZERO` 32768, Bayer `GRBG`), solve it with `freestar-solve`'s library (the tiles in
 `/boot/Image/freestar/solver/` by default), subtract the dark if one is given, debayer (bilinear), warp it onto the first
 solved frame from the two solutions (center, roll, scale; no separate star matcher), and add it to a running mean with
-per-pixel sigma clipping (`--kappa`, default 3.5; from the fourth sample of a pixel on, with the spread never below the frame noise measured from the first two frames), then makes the three channel medians equal, as stock's stacks are, and subtracts the background gradient (block medians of 64 px, bilinear, each channel's median kept; blocks that stick up above their neighbors, a cluster or a nebula's core, are left out of the model; `--no-gradient` leaves it).
+per-pixel sigma clipping (`--kappa`, default 3.5; from the fourth sample of a pixel on, with the spread never below the frame noise measured from the first two frames; at the fourth sample the brightest of the four is taken out again if the other three disown it, so a satellite or plane in the first frames does not stay), then makes the three channel medians equal, as stock's stacks are, and subtracts the background gradient (block medians of 64 px, bilinear, each channel's median kept; blocks that stick up above their neighbors, a cluster or a nebula's core, are left out of the model; `--no-gradient` leaves it).
 
 `--debayer mhc` uses the Malvar-He-Cutler filters: sharper cores but more noise; bilinear (the default) gave the better signal-to-noise on the unit's test set.
 
@@ -29,7 +29,7 @@ named, never stacked unregistered. Frames of a different size, exposure or gain,
 (`size_mismatch`). Failures print `{"ok":false,"reason":...}` and exit 1; a usage error or an unreadable tile index exits 2.
 An existing output file is never overwritten (`exists`). It never writes under `/boot/Image/MyWorks`.
 
-Memory: a mean, a squared-deviation sum and a count for each of three planes (about 62 MB at 1080 x 1920) plus the frame in
+Memory: a mean, a squared-deviation sum, a count and the early peak for each of three planes (about 87 MB at 1080 x 1920) plus the frame in
 flight.
 
 Compare with stock's own stack of the same sub-frames: `python -m imaging.compare_stacks OURS.fit STOCK.fit` (in `tools/`).
