@@ -76,6 +76,8 @@ Tags: night. Status: partly done. Was row 25 of the old table.
 
 **Item.** Frame quality gate: the thresholds (a frame is poor under 0.5 of the median star count, or over 1.3 times the median star width or elongation, after 5 frames; the width figure was tuned on the sky 2026-12-20, the elongation figure has not been seen against real trailing) and the gate costs a second star extraction per frame. BUILT 2026-12-20 (design `superpowers/specs/2026-12-20-frame-quality-gate-design.md`), SEEN ON THE SKY 2026-12-20 (`validation/night-2026-12-20.md`): +200 steps of defocus dropped 2 frames at 1.5, +500 dropped 4 in a row, both `poor_quality`, and the flags decided what was saved. Stock has no `set_stack_setting` (103); the two flags are read from `get_setting`'s `stack` block when a stack starts, so changing them mid-stack applies to the next stack
 
+Night 2026-12-22: with deliberate nudges, no nudged frame was rejected (stars seen twice, up to 40 arcseconds), and a stack that began drifting took its trails as the baseline (`validation/night-2026-12-22.md`). The thresholds are relative, so neither is a tuning matter: a jump shows as two stars rather than a long one, and needs a measure of its own.
+
 **Deferred.** 2026-12-20
 
 **Why.** what stock itself counts as a failed frame is not known, and no poor frame has been seen on the sky
@@ -961,3 +963,16 @@ Tags: indoors. Status: open.
 **Why.** the Moon recovery now asks for 2 s; the cause in the sensor driver (frame blanking changed while streaming) is not known
 
 **Picked up in.** `daemons/camera/src/v4l2.rs` (`set_controls`): try restarting the stream on a large exposure change; a failed view should also say so
+
+## D83 · Tracking drifts on some fields
+
+Tags: night. Status: open.
+
+**Item.** On the M35 field a stack began with stars drifting about 20 pixels per 10 s frame, mostly along altitude, for two minutes; later readings were 2 to 6 pixels (one 26). The Double Cluster field, minutes apart, was 0 to 2 (release 863, `validation/night-2026-12-22.md`). The tracking is the mount firmware's; whether stock shows the same is not known.
+
+**Deferred.** 2026-12-23
+
+**Why.** seen on one field on one night
+
+**Picked up in.** a night with a stock boot: the same field, the drift between sub-frames compared
+
