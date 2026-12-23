@@ -221,3 +221,19 @@ Three things the first tries got wrong, kept here so they are not repeated:
 
 What is left against stock: stock's peaks are still 1.8 to 2 times ours at the same flux, and above flux 5000 its flux is 1.3 times ours (the
 bright-star lift); our faint stars look a little weaker next to stock's in the side-by-side (our picture is also resampled for that view).
+
+## Bayer drizzle tried and not taken (2026-12-23, host analysis)
+
+81 dithered 10 s Double Cluster sub-frames of 2026-12-22 (match residual 0.19 px, field moved 379 by 134 px), dark subtracted, per-color sky
+removed, plain mean, throwaway numpy code. Each raw pixel placed in its own color on the reference grid (drop size 0.4, 0.7, 1.0) against today's
+bilinear debayer and bilinear warp; a cubic warp beside them. Mid-brightness stars:
+
+| | half-flux diameter, bright stars (px) | empty-aperture noise | signal to noise |
+|---|---|---|---|
+| bilinear (today) | 4.98 | 215 | 474 |
+| cubic warp | 4.88 | 219 | 469 |
+| drizzle 0.7 | 4.61 | 235 | 445 |
+
+Drizzle 0.4 and 1.0 came out within 2% of 0.7. At 12 and 40 frames drizzle lost more signal to noise (about 12% and 7%). Stars about 7% narrower
+for about 10% more noise, hard to tell apart on screen, and it would change the live stack's core. Not taken. Most of our star width is not the
+debayer or the warp.

@@ -366,7 +366,7 @@ Tags: host. Status: open. Was row 50 of the old table.
 
 Tags: host. Status: partly done. Was row 51 of the old table.
 
-**Item.** `freestar-stack` quality items: register by the solver's pose and then a turn (within 2 degrees) and a shift from matched stars (DONE 2026-12-22, host-tested on synthetic stars, not yet measured on the sky; scale is not refined), bilinear debayer, a fixed sigma-clip kappa of 3, no flat or bias frames
+**Item.** `freestar-stack` quality items: register by the solver's pose and then a turn (within 2 degrees) and a shift from matched stars (DONE 2026-12-22, host-tested on synthetic stars, not yet measured on the sky; scale is not refined), bilinear debayer (kept: MHC and Bayer drizzle measured and not taken, `validation/stack-on-unit.md`), a fixed sigma-clip kappa of 3, no flat or bias frames
 
 **Deferred.** 2026-12-11 (stage 4a)
 
