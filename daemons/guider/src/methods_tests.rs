@@ -519,7 +519,7 @@ fn goto_arriving(statuses: &[&str], te: &str, gat: &str) -> (Guider, Arc<Hub>, s
 
 #[test]
 fn a_goto_that_arrives_without_tracking_turns_it_on_as_stock_does() {
-    let (_g, _hub, c, log) = goto_arriving(&["nhG018009992#", "nhG018101221#", "nhG018101221#", "NhG018101221#"], "1", "1#");
+    let (_g, _hub, c, log) = goto_arriving(&["nhG018009992#", "nNhG018101221#", "nNhG018101221#", "NhG018101221#"], "1", "1#");
     let ev = event_lines(c, 3);
     assert!(ev[1].contains("\"state\":\"on\",\"tracking\":true"), "{}", ev[1]);
     assert!(log.lock().unwrap().contains(&":Te#".to_string()), "tracking was never requested: {:?}", log.lock().unwrap());
@@ -538,7 +538,7 @@ fn a_goto_is_not_over_while_the_mount_clears_backlash_and_tracks_by_itself_after
 
 #[test]
 fn a_goto_whose_tracking_the_mount_refuses_says_so_instead_of_claiming_it() {
-    let (_g, _hub, c, _log) = goto_arriving(&["nhG018009992#", "nhG018101221#"], "0", "e5#");
+    let (_g, _hub, c, _log) = goto_arriving(&["nhG018009992#", "nNhG018101221#"], "0", "e5#");
     let ev = event_lines(c, 3);
     assert!(ev[1].contains("\"state\":\"off\",\"tracking\":false") && ev[1].contains("\"code\":270"), "{}", ev[1]);
 }
@@ -547,7 +547,7 @@ fn a_goto_whose_tracking_the_mount_refuses_says_so_instead_of_claiming_it() {
 fn an_aborted_goto_does_not_turn_tracking_on() {
     // moving for a while, then stopped by the abort and not tracking
     let mut statuses = vec!["nhG018009992#"; 10];
-    statuses.push("nhG018101221#");
+    statuses.push("nNhG018101221#");
     let (g, hub, c, log) = goto_arriving(&statuses, "1", "1#");
     g.call(&req("scope_abort_slew"), &hub).unwrap();
     let ev = event_lines(c, 3);
@@ -1162,4 +1162,14 @@ fn a_goto_on_charger_sends_ce_as_stock_does() {
     let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20)).with_charger(|| true);
     assert_eq!(g.call(&req_p("scope_goto", json!({"ra":1.5,"dec":20.25})), &hub).unwrap().result, "0");
     assert_eq!(log.lock().unwrap()[0], ":CE#", "{:?}", log.lock().unwrap());
+}
+
+#[test]
+fn a_goto_is_not_over_until_the_mount_says_no_goto_is_running() {
+    // the first goto after a boot passed through a state ending in 5 without `N`, short of the target; stock waits for `N` (spec R19)
+    let (_g, _hub, c, log) = goto_arriving(&["nhZbb018009995#", "nhZbb018009995#", "NhZ018101221#"], "0", "e5#");
+    let ev = event_lines(c, 3);
+    assert!(ev[2].contains("\"state\":\"complete\""), "{}", ev[2]);
+    let polls = log.lock().unwrap().iter().filter(|l| *l == ":GU#").count();
+    assert!(polls >= 3, "called done after {polls} status reads");
 }

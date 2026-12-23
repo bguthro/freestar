@@ -29,7 +29,7 @@ the stock `-H` go-home, and the compass heading as a first guess for `:SZ#` (`sc
 `scope_get_equ_coord` (which also sends the `ScopeTrack` event, as stock does), `scope_get_state`, `scope_get_horiz_coord`,
 `scope_is_moving`, `scope_get_mode`, `scope_get_track_state`, `scope_get_pierside`, `scope_get_track_mode`,
 `scope_get_slew_rate`, and the setters observed in capture B: `scope_abort_slew`, `scope_move`, `scope_set_track_state`,
-`scope_park` (with its `ScopeHome` events), `scope_goto` (with `ScopeGoto`/`ScopeTrack` events; `:CE#` before it while the charger is online, else `:CD#`; no `:SZ#`, see `scope_sync`),
+`scope_park` (with its `ScopeHome` events), `scope_goto` (with `ScopeGoto`/`ScopeTrack` events; `:CE#` before it while the charger is online, else `:CD#`; no `:SZ#`, see `scope_sync`; a goto is complete once `:GU#` has `N` and neither the goto nor the backlash code),
 `scope_set_eq_mode`, `scope_set_location`, `scope_get_location`, `scope_get_time`, `scope_set_time`, `scope_sync` (also sets the mount's azimuth, see below),
 `scope_set_track_mode`, `scope_set_slew_rate`, and the beep and guide-rate answers (207 and 210). Added after the first run on the unit: `scope_speed_move` as the app's joystick (`percent`, `level`,
 `angle`, `dur_sec`; percent 0 stops), `scope_move_to_horizon` (the app's "open arm", with `ScopeMoveToHorizon` events; it reads the altitude first and

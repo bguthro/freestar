@@ -409,6 +409,8 @@ impl Guider {
             let t0 = Instant::now();
             let mut state = "fail";
             let mut level = w.climb.is_none();
+            // what the mount last said, flags and the state code only, never the digits (D80)
+            let mut last = String::new();
             // after a client's abort the watcher still reports how the movement ended, but it sent `:Q#` and cleared the flag already, and a new
             // movement may own both now (review R10)
             let stopped = || stops.load(Ordering::SeqCst) != stops_before;
@@ -424,10 +426,9 @@ impl Guider {
                     }
                 }
                 if let Ok(s) = mount.status() {
+                    last = s.chars().filter(char::is_ascii_alphabetic).chain(s.trim_end_matches('#').chars().last()).collect();
                     if level && (w.done)(&s) {
-                        // what the mount said when the movement was called done: flags and the state code only, never the digits (D80)
-                        let flags: String = s.chars().filter(char::is_ascii_alphabetic).chain(s.trim_end_matches('#').chars().last()).collect();
-                        eprintln!("freestar-guider: {} done after {} ms, status {flags}", w.name, t0.elapsed().as_millis());
+                        eprintln!("freestar-guider: {} done after {} ms, status {last}", w.name, t0.elapsed().as_millis());
                         state = "complete";
                         break;
                     }
@@ -444,6 +445,7 @@ impl Guider {
                     }
                 }
             } else if !stopped() {
+                eprintln!("freestar-guider: {} not done after {} ms, status {last}", w.name, t0.elapsed().as_millis());
                 let _ = mount.send_only(":Q#");
             }
             if state == "complete" && w.tracking_on {
@@ -882,7 +884,8 @@ impl Handler for Guider {
                 }
                 let _ = m.exchange(":GDd#", 1);
                 // the slew ends in a few seconds of clearing backlash (last digit 6, seen on the unit), after which the mount tracks by itself
-                self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| !s.ends_with('2') && !s.ends_with('6'), working_close: true, complete_close: false, tracking_on: true, climb: None });
+                // `N` is the mount saying no goto is running (spec R19); the digit alone let another state pass for done
+                self.watch(Watch { name: "ScopeGoto", equ_mode: None, done: |s| s.contains('N') && !s.ends_with('2') && !s.ends_with('6'), working_close: true, complete_close: false, tracking_on: true, climb: None });
                 Ok(Success::new("0"))
             }
             "scope_get_time" => {
