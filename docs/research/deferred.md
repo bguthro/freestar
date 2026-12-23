@@ -94,12 +94,12 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
-| D85 | indoors, night | High conversion gain from stock gain 80, as stock does | open | 2026-12-23 |
 
 ## Done
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D85 High conversion gain from stock gain 80, as stock does | 2026-12-23 | the camera switches from gain 28 with its own black-level table; on the unit, wheel closed, read noise is about half (25.4 to 14.0 counts at the stack's gain, the same signal and dark current), black level flat to gain 150; not seen on the sky | `daemons/camera` |
 | D33 Stock gain above 200 and between the mapped values | 2026-12-13 | stock's rule read from the sensor on the unit (`gain / 3` below 80; from 80 high conversion gain and `(gain - 80) / 3`; top 400); every gain 0 to 400 now maps (host test) | `daemons/camera` |
 | D01 Target names with punctuation ("Barnard's Galaxy") | 2026-12-20 | seen on the unit indoors: a stack named `Barnard's Galaxy` made its folders, and the FITS `OBJECT` card reads it back with the apostrophe doubled (`register: identity`, so no sky) | `daemons/imaging` |
 | D44 The light-pollution filter | 2026-12-16 | a 10 s identity stack on the unit with `stack_lenhance` on: wheel to 2, frames and stack named and carded `LP`, a temperature-matched master dark applied; its effect on a sky picture is not judged | `daemons/imaging` |
