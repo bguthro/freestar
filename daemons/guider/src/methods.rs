@@ -34,6 +34,8 @@ pub struct Guider {
     engine: Option<Arc<Engine>>,
     /// How often the park watcher reads the status (stock: every 500 ms).
     poll: Duration,
+    /// Is the external charger online: a goto says so to the mount (spec R18).
+    charger: Box<dyn Fn() -> bool + Send + Sync>,
     /// The movement the watcher is running, so `scope_is_moving` can name it while it runs.
     moving: Arc<Mutex<Option<&'static str>>>,
     /// Counts the clients' stops, so a watcher knows its movement was cut short.
@@ -221,13 +223,18 @@ fn fail(e: MountError) -> Failure {
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
         let drive = Drive::new(mount.clone(), Box::new(unix_now));
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stops: Arc::default(), now: Box::new(unix_now), drive }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stops: Arc::default(), now: Box::new(unix_now), drive }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
     pub fn with_time(mut self, unix_secs: f64) -> Guider {
         self.now = Box::new(move || unix_secs);
         self.drive = Drive::new(self.mount.clone(), Box::new(move || unix_secs));
+        self
+    }
+
+    pub fn with_charger(mut self, online: impl Fn() -> bool + Send + Sync + 'static) -> Guider {
+        self.charger = Box::new(online);
         self
     }
 
@@ -848,8 +855,8 @@ impl Handler for Guider {
                 }
                 let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
                 self.idle_under_motion()?;
-                // spec R18 step 4: a failed :CD# only logs; the target is sent whatever it answers
-                let _ = m.ack(":CD#");
+                // spec R18 step 4: a failure only logs; the target is sent whatever it answers
+                let _ = m.ack(if (self.charger)() { ":CE#" } else { ":CD#" });
                 // why a goto was refused is logged once per kind (the mount's reply bytes only, never coordinates)
                 let sr = m.ack(&format!(":Sr{}#", hms(ra)));
                 let sd = m.ack(&format!(":Sd{}#", sexagesimal(dec, 2)));

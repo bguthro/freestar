@@ -862,9 +862,9 @@ Tags: night. Status: open. Was row 92 of the old table.
 
 **Picked up in.** log the status letters on the first EQ night, then add the watcher
 
-## D72 · Before a goto: :CE# on the charger, :CD# off it (ours always :CD#)
+## D72 · Before a goto: :CE# on the charger, :CD# off it (built; gotos on the unit still to see)
 
-Tags: indoors. Status: open. Was row 93 of the old table.
+Tags: night. Status: partly done. BUILT 2026-12-22: the guider reads `/sys/class/power_supply/charger/online` before each goto. Was row 93 of the old table.
 
 **Item.** Before a goto the stock guider sends `:CE#` when the charger is online and `:CD#` when it is not (spec R18); ours always sends `:CD#`
 

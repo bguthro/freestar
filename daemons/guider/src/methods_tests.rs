@@ -1153,3 +1153,13 @@ fn sync_with_an_unset_clock_reads_nothing_and_sends_no_azimuth() {
     assert_eq!(call(&g, "scope_sync", json!([21.0, 0.0])).unwrap().result, "0");
     assert_eq!(*log.lock().unwrap(), SYNC_ONLY.to_vec());
 }
+
+#[test]
+fn a_goto_on_charger_sends_ce_as_stock_does() {
+    // spec R18 step 4: `:CE#` while the charger is online, else `:CD#`
+    let (m, log) = scripted(&[(":CE#", &["1"]), (":Sr01:30:00#", &["1"]), (":Sd+20*15'00#", &["1"]), (":MS#", &["0"]), (":GDd#", &["12.5#"]), (":GU#", &["NhZ018101221#"])]);
+    let (hub, _c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20)).with_charger(|| true);
+    assert_eq!(g.call(&req_p("scope_goto", json!({"ra":1.5,"dec":20.25})), &hub).unwrap().result, "0");
+    assert_eq!(log.lock().unwrap()[0], ":CE#", "{:?}", log.lock().unwrap());
+}

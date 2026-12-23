@@ -93,7 +93,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D69 | night, owner | Stock mosaics are not paneled (spec corrected) | partly done | 2026-12-17 |
 | D70 | night | EQ mode: no meridian flip under the hand-over | open | 2026-12-20 |
 | D71 | night | The guider raises no limit alerts | open | 2026-12-20 |
-| D72 | indoors | Before a goto: :CE# on the charger, :CD# off it (ours always :CD#) | open | 2026-12-20 |
+| D72 | night | Before a goto: :CE# on the charger, :CD# off it (built; gotos on the unit still to see) | partly done | 2026-12-20 |
 | D73 | owner | Busy and conflict answers that differ from stock's | partly done | 2026-12-21 |
 | D74 | night, host | Mosaic v1 differs from stock's (events, estimated hours, live canvas, EQ) | open | 2026-12-21 |
 | D75 | host | Mosaic review minors (corner coverage, seams, older folders) | open | 2026-12-21 |

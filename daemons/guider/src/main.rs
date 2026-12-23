@@ -65,7 +65,7 @@ fn main() {
     let hub = Hub::new();
     let engine = freestar_guider::guiding::Engine::new(freestar_guider::guiding::SimCfg { mount_name: cfg.mount_name.clone(), ..Default::default() }, hub.clone());
     let host = Arc::new(freestar_guider::host::SystemHost::new("/usr/share/zoneinfo".into(), "/home/pi/freestar/timezone-request".into()));
-    let guider = Arc::new(Guider::new(mount.clone(), &cfg.mount_name).with_hub(hub.clone()).with_engine(engine).with_host(host, cfg_path.clone()).with_site(cfg.site));
+    let guider = Arc::new(Guider::new(mount.clone(), &cfg.mount_name).with_hub(hub.clone()).with_engine(engine).with_host(host, cfg_path.clone()).with_site(cfg.site).with_charger(|| std::fs::read_to_string("/sys/class/power_supply/charger/online").is_ok_and(|v| v.trim() == "1")));
     spawn_startup(mount.clone(), guider.clone(), cfg.site);
     let key = cfg.public_key.as_deref().and_then(|p| match std::fs::read_to_string(p).ok().and_then(|t| freestar_guider::bridge::parse_public_key(&t)) {
         Some(k) => Some(k),
