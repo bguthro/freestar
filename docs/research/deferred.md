@@ -59,7 +59,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D35 | indoors | Live view gaps (failure shape, modes other than star, ffff images) | open | 2026-12-12 |
 | D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |
 | D37 | night | Live stack gaps (4d) | open | 2026-12-12 |
-| D38 | night | Stack dither (built on the host; the sky check is open) | partly done | 2026-12-22 |
+| D38 | night | Stack dither (works on the sky; what stock syncs to and waits is open) | partly done | 2026-12-22 |
 | D39 | indoors | Dark library gaps (4e) | partly done | 2026-12-12 |
 | D40 | host | Telemetry beyond metrics | partly done | 2026-12-12 |
 | D41 | host, owner | Log export to VictoriaLogs | partly done | 2026-12-12 |

@@ -454,7 +454,7 @@ Tags: night. Status: open. Was row 56 of the old table.
 
 **Picked up in.** phase 4d
 
-## D38 · Stack dither (built on the host; the sky check is open)
+## D38 · Stack dither (works on the sky; what stock syncs to and waits is open)
 
 Tags: night. Status: partly done. Was row 57 of the old table.
 
