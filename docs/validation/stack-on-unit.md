@@ -255,3 +255,11 @@ A phone's white screen behind paper against the front, arm at the horizon, 24 fr
 turned half a turn (the geometric mean of the two cancels a linear unevenness of the screen; the two differed by -0.7% to +0.8%). Black level
 removed. Against the center, brightness at 0.9 to 1.0 of the half diagonal is 0.994, and the four corners 0.991 to 0.997. No pixel is more than
 1% below its surroundings (deepest 0.4%), so no dust shadow. A flat would correct under 1%: not built.
+
+## Old darks against high conversion gain (release 890, 2026-12-23, D39)
+
+The 10 s library masters (gain 80 stock) were taken before high conversion gain. A new median of 5 frames of 10 s at our gain 28, wheel closed,
+scope covered, 28.6 C: median 480 and the same on all four color sites, as the 25 to 28 C masters read. After subtracting the 28.3 C master
+(turned to the saved frames orientation) the residual is 23.5 DN against 104.3 DN for the new frame alone, and 67% of the master's hot pixels
+are hot in the new frame. So the masters stay usable. Without the cover, in daylight, wheel closed and arm closed, the same capture read about
+2000 with a color pattern: a dark taken indoors in daylight can be silently bad.
