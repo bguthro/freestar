@@ -31,8 +31,10 @@ The owner sets the scope on a wedge, starts alignment in the app, turns the wedg
 
 Precession is not optional: between J2000 and 2026 the pole moved about 9 arcminutes, more than the accuracy wanted.
 
-The adjustment is badly defined when the telescope points close to either knob's axis (near the zenith for azimuth, near due east or west on
-the horizon for altitude). The start position is chosen away from both.
+The adjustment cannot be measured when the telescope points near due east or west, at any height: there both knobs move the picture along the
+same line (straight up is part of this). Within about 15 degrees of that plane no figure is updated. So the adjustment is done where the
+telescope points well to the north or south; if the third point is not there, the telescope is first turned (about the polar axis) to such a
+spot and solved once before the knobs are touched.
 
 ## When a point does not solve
 

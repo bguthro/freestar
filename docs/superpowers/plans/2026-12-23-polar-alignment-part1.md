@@ -66,11 +66,11 @@ the recording night, does events and methods.
 **Produces:** `fn knob_turn(axis: Dir, before: (Dir, f64), after: (Dir, f64)) -> Option<Dir>`: takes the tracking turn about `axis` out of the
 `after` point (sidereal rate times the time between them), solves for the azimuth and altitude turns (two unknowns, Newton steps; the altitude
 axis is level and square to the axis' azimuth) and returns the new axis; `None` when the two turns move the picture the same way or hardly at
-all (smallest singular value under 0.2).
+all (smallest singular value under 0.2: near due east or west at any height). Takes `site` for the hemisphere.
 
 - [ ] Tests: `tracking_alone_leaves_the_axis_where_it_was` (a point 10 minutes later from `horizontal` of a fixed star with the axis on the pole:
   moves under 5 arcseconds, which fixes the sign of the tracking turn); `a_knob_turn_is_followed` (turns (0.5, -0.3) degrees: new axis within
-  10 arcseconds); `near_the_zenith_the_azimuth_knob_cannot_be_measured` and `low_due_east_the_altitude_knob_cannot` (`None`).
+  10 arcseconds); `near_the_zenith_the_azimuth_knob_cannot_be_measured` and `due_east_or_west_at_any_height_the_knobs_cannot_be_told_apart` (`None`).
 - [ ] Fails, implement, passes, commit `front: follow the wedge knobs from one solve`.
 
 ## Task 4: the sequence, with retries
@@ -99,7 +99,7 @@ with `Mount`.
 **Files:** modify `docs/validation/night-tests.md`.
 
 - [ ] Add "Recording stock's polar alignment (before part 2)": hand-over off; `handover.sh record on`; wedge and EQ mode from the app; start
-  alignment away from the zenith and from low east or west; follow it to the end once; then once more with a deliberate knob turn during
+  alignment pointing well to the north or south, not near due east or west at any height; follow it to the end once; then once more with a deliberate knob turn during
   adjustment; try pause, cancel and restart; visit every alignment or calibration screen in EQ mode and note what it offers (one-star?); if it
   can be done without risk, cover the lens for one point to see how stock reports a retry. Note stock's final error figure and leave the wedge
   untouched. Then `record off`; the recording stays private on the unit (it holds the site).
