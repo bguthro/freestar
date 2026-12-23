@@ -23,7 +23,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | id | tags | item | status | since |
 |---|---|---|---|---|
 | D01 | indoors | Target names with punctuation ("Barnard's Galaxy"): accepted on the unit; folder and FITS card unseen | partly done | 2026-12-20 |
-| D02 | day, night, owner | Moon button: the app sends no target, so the front computes the Moon's place (built; sky check open) | open | 2026-12-20 |
+| D02 | day, night, owner | Moon button: works on the sky; zoom in the Moon view left | partly done | 2026-12-20 |
 | D03 | night | Guider sets the mount's azimuth at a sync (built, seen once; more nights) | partly done | 2026-12-21 |
 | D04 | night, owner | Moon button and the compass: out-of-level scope, calibration lost after reboots | open | 2026-12-21 |
 | D05 | indoors | Stock imager crashes (the 12-20 crash not reproduced; get_focuser_caps refused) | partly done | 2026-12-20 |

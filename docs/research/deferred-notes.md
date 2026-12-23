@@ -14,13 +14,15 @@ Tags: indoors. Status: partly done. Was row 20 of the old table.
 
 **Picked up in.** a night stack of a target with punctuation in its name: look at the album folder and the `OBJECT` card
 
-## D02 · Moon button: the app sends no target, so the front computes the Moon's place (built; sky check open)
+## D02 · Moon button: the app sends no target, so the front computes the Moon's place (works on the sky; zoom left)
 
-Tags: day, night, owner. Status: open. Was row 21 of the old table.
+Tags: day, night, owner. Status: partly done. Was row 21 of the old table.
 
 **Item.** Moon mode on the app's own Moon button: the app sends no `target_ra_dec` (seen 2026-12-20), so nothing slews and the video is black. Needs (1) the front to work out the Moon's place itself (topocentric, of date, from the site the guider holds and the clock; my astropy figures agreed with the mount's own conversion), and (2) a correction after the goto, because the mount's pointing was 1.0 degree off in azimuth against the sky (compass not calibrated) and the field is 0.71 x 1.27 degrees: find the disc in a short frame (the Moon is the one bright blob; a plate solve fails 251 in moonlight) and sync or nudge the mount to center it, as stock's `planet_correction` and `scan_planet_tip` probably do. Also: zoom in the Moon view is ignored by the view daemon (`rtsp_roi_index` is scenery only; the app's request is not recorded, so a recording is needed first); the exposure fell from the 3 ms hold to 0.6 ms with the disc in view (why not known); `start_scan_planet` is answered 524
 
 Night 2026-12-22: the recovery ran on the sky and could not work (a 5 s frame the camera does not deliver in a Moon view, at a gain that shows no stars); fixed to 2 s at the star gain. A disc found and centered is still not seen.
+
+Night 2026-12-22, release 854: the button found and centered the disc on the sky (`validation/night-2026-12-22.md`). Left: zoom in the Moon view (needs the app's request recorded), and the minutes the recovery takes when the mount is far out.
 
 **Deferred.** 2026-12-20
 
