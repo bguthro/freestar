@@ -142,3 +142,18 @@ and a real discharge. The unreadable-gauge and unreadable-charger cases are host
 `system.env.before-park`; it survives releases, see the release 338 section). After `systemctl restart --no-block freestar-system` the journal showed the
 one-line notice that the park is armed, the daemon seeded within a second, the metrics still served (100 percent, charger online), and no park was sent
 (the real gauge is 100). To turn it off: remove the flag from that file and restart the service.
+
+## The charger status through an unplug and replug (release 890, 2026-12-23)
+
+The chip's status register (0x0B, read directly) beside `bq25890-charger/status` and stock's `pi_status`, sampled every 2 s from a full battery:
+
+| time | chip | kernel | stock |
+|---|---|---|---|
+| start | done, power good | Full, online 1 | Full |
+| unplugged | not charging, no power | Discharging, online 0 | Discharging (2 s later) |
+| replugged | fast charging, power good | Charging, online 1 | Charging |
+| 70 s on | done, power good | Full, online 1 | Full (2 s later) |
+
+The kernel matched the chip at every sample, the original fault (`Not charging` while fast charging) included. The gauge (`battery/status`,
+`current_now`) lags by about a minute: it read `Full` for 56 s after the unplug and `Charging` for 70 s after the replug, with a negative
+current for much of the fast charge. Nothing of ours decides on those two fields (the low-battery stops use `capacity`).

@@ -498,18 +498,6 @@ Tags: host. Status: partly done. Was row 62 of the old table.
 
 **Picked up in.** goto centering (4i) or the switch-over (4z); stages 4i and 4z
 
-## D45 · Battery: what is left after the kernel fix
-
-Tags: indoors. Status: partly done. Was row 64 of the old table.
-
-**Item.** Battery: what is left after the kernel fix
-
-**Deferred.** 2026-12-13
-
-**Why.** Stock's figure is now right (release 0.3.1-319, `validation/power-status-on-unit.md`). Done 2026-12-13 (release 0.3.1-326): the kernel gauge and charger state are in `freestar-system --metrics`. Prometheus job and Grafana panels seen working; stackd and camerad series seen through 9479 on the unit 2026-12-13. Still open: DONE 2026-12-13 for `night_run.py` (it stops the stack at or below 20 percent or on an unreadable gauge, exit 3; `night_run.py park` is run once stock is back; not yet seen on the unit, and a scheduler-driven run under Freestar is covered by the opt-in `freestar-system --park-below 5`, DONE 2026-12-13, release 362, proven on the unit with a faked gauge); the charger driver now refreshes its status on a read (kernel patch 0004, release 0.3.1-346; the stuck case itself not yet seen fixed, needs a charge-state change) (the kernel file said Not charging while the chip was fast charging); the conversion was checked against ZWO's driver 2026-12-13 (it uses a 128-entry table; ours reads up to 2 C low between 15 and 45 C, see `specs/2026-12-13-charger-temp-design.md`): the table is patch 0005 (on the unit since 2026-12-14, release 372; temp read 17 C against 15 C before).
-
-**Picked up in.** the next telemetry pass, and the first unattended run under Freestar; telemetry, 4z
-
 ## D46 · Blind solve: what diofinder does
 
 Tags: host. Status: open. Was row 65 of the old table.
