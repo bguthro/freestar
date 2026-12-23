@@ -13,6 +13,8 @@ pub const MAX_CANVAS_PIXELS: usize = 10_000_000;
 const RAMP: f64 = 60.0;
 /// How many stars of each tile the alignment takes.
 const TILE_STARS: usize = 200;
+/// Two tiles' stars this close (tile pixels) are one star.
+const SAME_STAR_PX: f64 = 8.0;
 
 /// What the cards of a stack file say.
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +294,17 @@ fn tile_stars(rgb: &Rgb) -> Vec<(f64, f64)> {
     Detections::from_plane(plane, TILE_STARS).stars(TILE_STARS).iter().map(|s| (s.x, s.y)).collect()
 }
 
+/// Adds a placed tile's stars to the canvas's (radians), leaving out those already there.
+fn remember(placed: &mut Vec<(f64, f64)>, pose: &Pose, width: usize, height: usize, stars: &[(f64, f64)]) {
+    let near = (SAME_STAR_PX * pose.scale_arcsec_per_px / 3600.0).to_radians();
+    for &(x, y) in stars {
+        let (ra, dec) = pixel_to_sky(pose, width, height, x, y);
+        if !placed.iter().any(|&(a, d)| (d - dec).abs() < near && ((a - ra) * dec.cos()).abs() < near) {
+            placed.push((ra, dec));
+        }
+    }
+}
+
 /// The tile's pose moved and turned so that its stars lie on the ones already on the canvas (`placed`, radians): a solve is only good to
 /// tens of arcseconds and, from astrometry.net, about a degree of roll. A tile that shares too few stars keeps its pose.
 fn align(pose: Pose, width: usize, height: usize, placed: &[(f64, f64)], stars: &[(f64, f64)]) -> Pose {
@@ -325,7 +338,8 @@ pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, Stri
     let works = album.join("MyWorks");
     let prefix = format!("{name}_tile_");
     let mut dirs: Vec<_> = std::fs::read_dir(&works).map_err(|e| format!("no album: {e}"))?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)).collect();
-    dirs.sort_by_key(|e| e.file_name());
+    // by tile number (the names share the prefix, so the shorter name is the lower number): a tile is fitted to the ones before it
+    dirs.sort_by_key(|e| (e.file_name().len(), e.file_name()));
     // pass 1: the newest stack of each folder, and its header (a file that is not a plate-solved stack is skipped)
     let mut found: Vec<(std::path::PathBuf, Header)> = Vec::new();
     for d in dirs {
@@ -371,7 +385,7 @@ pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, Stri
         }
         let stars = tile_stars(&rgb);
         let pose = align(h.pose, h.width, h.height, &placed, &stars);
-        placed.extend(stars.iter().map(|&(x, y)| pixel_to_sky(&pose, h.width, h.height, x, y)));
+        remember(&mut placed, &pose, h.width, h.height, &stars);
         canvas.add(&Tile { rgb, pose, meta: h.meta.clone() });
         frames += h.meta.stack_count;
         used += 1;
@@ -572,16 +586,15 @@ mod tests {
         assert!((0..n).filter(|&i| canvas.planes[0][i] == 0.0).all(|i| shown[i] == 0), "the margin stays black");
     }
 
-    #[test]
-    fn a_tile_whose_pose_is_a_little_wrong_is_laid_on_the_stars_of_the_others() {
-        // seen on the sky: tiles solved by astrometry.net disagree by up to 30 arcseconds and a degree, and every star was doubled
-        let dir = std::env::temp_dir().join(format!("freestar-mosaic-align-{}", std::process::id()));
+    /// Composes tiles of a made-up star field and says how far from its place (canvas pixels) any star shows. Each tile is its folder
+    /// number, where it really points and what its header says.
+    fn worst_star(name: &str, tiles: &[(u32, Pose, Pose)]) -> f64 {
+        let dir = std::env::temp_dir().join(format!("freestar-mosaic-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let (w, h) = (400usize, 600usize);
-        let truth = [pose(114.59, 17.2, 0.0), pose(114.66, 17.27, 10.0)];
-        // made-up stars over both fields, a fixed scatter
-        let stars: Vec<(f64, f64)> = (0..160u32)
-            .map(|i| pixel_to_sky(&truth[0], w, h, f64::from((i * 7919) % 700) - 100.0, f64::from((i * 104_729) % 1000) - 150.0))
+        // made-up stars over all the fields, a fixed scatter
+        let stars: Vec<(f64, f64)> = (0..320u32)
+            .map(|i| pixel_to_sky(&tiles[0].1, w, h, f64::from((i * 7919) % 700) - 100.0, f64::from((i * 104_729) % 2000) - 1100.0))
             .collect();
         let field = |p: &Pose| {
             let mut planes = [vec![500f32; w * h], vec![500f32; w * h], vec![500f32; w * h]];
@@ -601,11 +614,7 @@ mod tests {
             }
             Rgb { width: w, height: h, planes }
         };
-        // the second tile's header is off by 30 arcseconds and a degree of roll
-        let mut wrong = truth[1];
-        wrong.dec_deg += 30.0 / 3600.0;
-        wrong.roll_deg += 1.0;
-        for (i, (seen, said)) in [(truth[0], truth[0]), (truth[1], wrong)].iter().enumerate() {
+        for (i, seen, said) in tiles {
             let d = dir.join(format!("MyWorks/Sky_tile_{i}"));
             std::fs::create_dir_all(&d).unwrap();
             let bytes = to_bytes_with(&field(seen), &meta(), &Sky { pose: Some(*said), object: None, filter: Some("IRCUT".into()) });
@@ -635,8 +644,41 @@ mod tests {
                 }
             }
         }
-        assert!(worst < 5.0, "a star shows {worst:.1} pixels from where it is");
         let _ = std::fs::remove_dir_all(&dir);
+        worst
+    }
+
+    /// The header as astrometry.net may give it: 30 arcseconds and a degree off.
+    fn off(mut p: Pose) -> Pose {
+        p.dec_deg += 30.0 / 3600.0;
+        p.roll_deg += 1.0;
+        p
+    }
+
+    #[test]
+    fn a_tile_whose_pose_is_a_little_wrong_is_laid_on_the_stars_of_the_others() {
+        // seen on the sky: tiles solved by astrometry.net disagree by up to 30 arcseconds and a degree, and every star was doubled
+        let (a, b) = (pose(114.59, 17.2, 0.0), pose(114.66, 17.27, 10.0));
+        let worst = worst_star("align", &[(0, a, a), (1, b, off(b))]);
+        assert!(worst < 5.0, "a star shows {worst:.1} pixels from where it is");
+    }
+
+    #[test]
+    fn tiles_are_taken_in_the_order_of_their_numbers_not_of_their_names() {
+        // review: tile_10 sorted before tile_2, was placed while nothing overlapped it, and kept its wrong pose
+        let (a, b, c) = (pose(114.59, 17.0, 0.0), pose(114.59, 17.2, 0.0), pose(114.59, 17.4, 0.0));
+        let worst = worst_star("order", &[(1, a, a), (2, b, b), (10, c, off(c))]);
+        assert!(worst < 5.0, "a star shows {worst:.1} pixels from where it is");
+    }
+
+    #[test]
+    fn a_star_seen_by_several_tiles_is_remembered_once() {
+        // review: three copies of a star let two chance matches pass for six
+        let p = pose(114.59, 17.2, 0.0);
+        let mut placed = Vec::new();
+        remember(&mut placed, &p, 400, 600, &[(100.0, 100.0), (200.0, 300.0)]);
+        remember(&mut placed, &p, 400, 600, &[(101.0, 100.5), (200.0, 300.0), (50.0, 50.0)]);
+        assert_eq!(placed.len(), 3);
     }
 
     #[test]
