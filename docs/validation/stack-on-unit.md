@@ -248,3 +248,10 @@ dark was given), and the two pictures were not compared. Not caught: two outlier
 
 The peaks were then made 16-bit and freed after the eighth frame (release 890): 12 MB for the first 8 frames, nothing after. Same frames:
 2,386,566 clipped (14,510 fewer than with the peaks kept, 128,675 more than without the rule), 191 s (one run each, so the times say little).
+
+## Flats measured and not taken (release 890, 2026-12-23, D32)
+
+A phone's white screen behind paper against the front, arm at the horizon, 24 frames of 0.27 to 0.34 s at gain 28, then 24 more with the phone
+turned half a turn (the geometric mean of the two cancels a linear unevenness of the screen; the two differed by -0.7% to +0.8%). Black level
+removed. Against the center, brightness at 0.9 to 1.0 of the half diagonal is 0.994, and the four corners 0.991 to 0.997. No pixel is more than
+1% below its surroundings (deepest 0.4%), so no dust shadow. A flat would correct under 1%: not built.

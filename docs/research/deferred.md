@@ -51,7 +51,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D29 | host | Stage 2 review minors (solver harness) | open | 2026-12-11 |
 | D30 | host | Stage 2 task-review minors, per module | open | 2026-12-11 |
 | D31 | host | Special stacking modes (comet, star trails, meteors, star removal, AVI) | open | 2026-12-11 |
-| D32 | host | freestar-stack quality items (turn and shift done; debayer, sigma clip, flats) | partly done | 2026-12-11 |
+| D32 | night | freestar-stack: the turn-and-shift registration is not yet measured on the sky | partly done | 2026-12-11 |
 | D34 | host, owner | Stock's stacks are not linear on bright stars | open | 2026-12-12 |
 | D35 | indoors | Live view gaps (failure shape, modes other than star, ffff images) | open | 2026-12-12 |
 | D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |

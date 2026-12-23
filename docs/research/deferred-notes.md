@@ -362,11 +362,11 @@ Tags: host. Status: open. Was row 50 of the old table.
 
 **Picked up in.** after 4z, one at a time, if wanted
 
-## D32 · freestar-stack quality items (turn and shift done; debayer, sigma clip, flats)
+## D32 · freestar-stack: the turn-and-shift registration is not yet measured on the sky
 
-Tags: host. Status: partly done. Was row 51 of the old table.
+Tags: night. Status: partly done. Was row 51 of the old table.
 
-**Item.** `freestar-stack` quality items: register by the solver's pose and then a turn (within 2 degrees) and a shift from matched stars (DONE 2026-12-22, host-tested on synthetic stars, not yet measured on the sky; scale is not refined), bilinear debayer (kept: MHC and Bayer drizzle measured and not taken, `validation/stack-on-unit.md`), trails in a pixel's first four frames (DONE 2026-12-23), a fixed sigma-clip kappa of 3, no flat or bias frames
+**Item.** `freestar-stack` quality items: register by the solver's pose and then a turn (within 2 degrees) and a shift from matched stars (DONE 2026-12-22, host-tested on synthetic stars, not yet measured on the sky; scale is not refined), bilinear debayer (kept: MHC and Bayer drizzle measured and not taken, `validation/stack-on-unit.md`), trails in a pixel's first four frames (DONE 2026-12-23), a fixed sigma-clip kappa (3.5, kept), no flat frames (measured 2026-12-23: under 1% to correct, not built) and no bias frames (the dark master holds the bias)
 
 **Deferred.** 2026-12-11 (stage 4a)
 
