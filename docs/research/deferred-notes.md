@@ -902,6 +902,8 @@ Tags: host. Status: partly done. Was row 141 of the old table.
 
 **Item.** 2026-12-22 mosaic: match the tiles' backgrounds beyond a constant per tile (DONE 2026-12-22 for the constant: each tile's median is shifted to the first tile's, host-tested, not yet seen on a picture; a gradient across a tile, from haze or the horizon, still shows as a step); stars are smeared in a stack by the solver-pose-only registration (see the stack quality row above); the heater setting is off after every reboot (DECIDED by the owner 2026-12-22: it stays that way, so the battery is not drained unless the user asks for the heater; nothing to build)
 
+Night 2026-12-22: an 8 tile mosaic showed no background step between tiles (through tree branches, so a gradient case is still unseen).
+
 **Deferred.** 2026-12-22
 
 **Why.** seen in the first mosaic picture
