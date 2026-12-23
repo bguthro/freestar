@@ -1,8 +1,8 @@
 //! The running stacker: a per-pixel Welford mean with sigma-clipped rejection once a pixel has four samples. The first four go in
 //! unclipped, so the brightest of them is remembered and taken out again at the fourth if the other three disown it.
 //!
-//! Resident state is a mean, a sum of squared deviations, a count and the early peak per pixel and channel (about 87 MB for a
-//! 1080 x 1920 frame), plus the frame being added. Missing (NaN) pixels are not counted.
+//! Resident state is a mean, a sum of squared deviations and a count per pixel and channel (about 62 MB for a
+//! 1080 x 1920 frame; the early peaks add 12 MB until the eighth frame), plus the frame being added. Missing (NaN) pixels are not counted.
 
 use crate::debayer::Rgb;
 
@@ -16,6 +16,8 @@ pub struct Counts {
 
 /// A pixel is clipped only once it has this many samples.
 const MIN_SAMPLES: u16 = 4;
+/// The early peaks are kept for this many frames. Past it only pixels that drift into view late still lack samples, and they go unguarded.
+const PEAK_FRAMES: u32 = 8;
 /// Until the frame noise is measured, no pixel is clipped; a deviation under this many ADU never is.
 const ABS_FLOOR: f32 = 2.0;
 
@@ -28,7 +30,8 @@ pub struct Stacker {
     m2: [Vec<f32>; 3],
     n: [Vec<u16>; 3],
     /// The brightest of a pixel's first `MIN_SAMPLES` samples: a satellite or plane that no clipping had yet seen.
-    peak: [Vec<f32>; 3],
+    /// Whole numbers, 0 for none; empty after `PEAK_FRAMES`.
+    peak: [Vec<u16>; 3],
     counts: Counts,
     /// The first frame, kept until the second arrives to measure the frame noise from their difference.
     first: Option<Rgb>,
@@ -53,7 +56,7 @@ impl Stacker {
             mean: [plane(), plane(), plane()],
             m2: [plane(), plane(), plane()],
             n: [cnt(), cnt(), cnt()],
-            peak: [plane(), plane(), plane()],
+            peak: [cnt(), cnt(), cnt()],
             counts: Counts::default(),
             first: None,
             noise: None,
@@ -90,29 +93,32 @@ impl Stacker {
                 self.mean[c][i] += d / n1 as f32;
                 self.m2[c][i] += d * (v - self.mean[c][i]);
                 self.n[c][i] = n1;
-                if n1 <= MIN_SAMPLES {
-                    // the plane starts at zero, which no first sample is compared with
-                    self.peak[c][i] = if n == 0 { v } else { self.peak[c][i].max(v) };
+                if n1 <= MIN_SAMPLES && !self.peak[c].is_empty() {
+                    // rounded, and saturating at 0, which is never taken for an outlier
+                    self.peak[c][i] = self.peak[c][i].max((v + 0.5) as u16);
                     if let (true, Some(noise)) = (n1 == MIN_SAMPLES, self.noise) {
                         self.drop_outlying_peak(c, i, noise[c]);
                     }
                 }
             }
         }
+        if self.counts.frames >= PEAK_FRAMES {
+            self.peak = Default::default();
+        }
     }
 
     /// Takes the pixel's brightest early sample back out of the mean if it lies outside the clip of the others.
     fn drop_outlying_peak(&mut self, c: usize, i: usize, noise: f32) {
-        let (n, peak, mean) = (self.n[c][i] as f32, self.peak[c][i], self.mean[c][i]);
+        let (n, peak, mean) = (self.n[c][i] as f32, f32::from(self.peak[c][i]), self.mean[c][i]);
         let rest = (mean * n - peak) / (n - 1.0);
         let m2 = (self.m2[c][i] - (peak - mean) * (peak - rest)).max(0.0);
         let sd = (m2 / (n - 2.0)).sqrt().max(noise).max(ABS_FLOOR);
-        if peak - rest > self.kappa * sd {
+        if peak > 0.0 && peak - rest > self.kappa * sd {
             self.mean[c][i] = rest;
             self.m2[c][i] = m2;
             self.n[c][i] -= 1;
             // the others have been judged; only what comes now can be the peak of the next look
-            self.peak[c][i] = f32::NEG_INFINITY;
+            self.peak[c][i] = 0;
             self.counts.rejected += 1;
         }
     }
@@ -240,6 +246,25 @@ mod tests {
     }
 
     #[test]
+    fn the_early_peaks_are_given_back_after_the_eighth_frame() {
+        let mut s = Stacker::new(2, 1, 3.5);
+        let mut late = flat(2, 1, 100.0);
+        for c in 0..3 {
+            late.planes[c][1] = f32::NAN; // a pixel that drifts into view only later
+        }
+        for k in 0..8 {
+            assert!(!s.peak[0].is_empty(), "held before frame {k}");
+            s.add(&late);
+        }
+        assert!(s.peak.iter().all(|p| p.capacity() == 0), "freed, not only cleared");
+        for _ in 0..5 {
+            s.add(&flat(2, 1, 100.0));
+        }
+        let (out, _) = s.finish();
+        assert_eq!(out.planes[0], vec![100.0, 100.0]);
+    }
+
+    #[test]
     fn a_pixel_missing_in_some_frames_is_the_mean_of_the_rest_and_never_seen_is_missing() {
         let mut s = Stacker::new(2, 1, 3.0);
         for k in 0..4 {
@@ -298,7 +323,7 @@ mod tests {
             s.add(&flat(4, 2, 100.0 + k as f32));
         }
         let copy = s.for_finish();
-        assert!(copy.m2.iter().chain(&copy.peak).all(Vec::is_empty) && copy.first.is_none());
+        assert!(copy.m2.iter().all(Vec::is_empty) && copy.peak.iter().all(Vec::is_empty) && copy.first.is_none());
         let (a, ca) = copy.finish_covered(0.5);
         let (b, cb) = s.finish_covered(0.5);
         assert_eq!((a.planes, ca.frames), (b.planes, cb.frames));

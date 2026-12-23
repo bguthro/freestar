@@ -29,7 +29,7 @@ named, never stacked unregistered. Frames of a different size, exposure or gain,
 (`size_mismatch`). Failures print `{"ok":false,"reason":...}` and exit 1; a usage error or an unreadable tile index exits 2.
 An existing output file is never overwritten (`exists`). It never writes under `/boot/Image/MyWorks`.
 
-Memory: a mean, a squared-deviation sum, a count and the early peak for each of three planes (about 87 MB at 1080 x 1920) plus the frame in
+Memory: a mean, a squared-deviation sum and a count for each of three planes (about 62 MB at 1080 x 1920; 12 MB more until the eighth frame, for the early peaks) plus the frame in
 flight.
 
 Compare with stock's own stack of the same sub-frames: `python -m imaging.compare_stacks OURS.fit STOCK.fit` (in `tools/`).
