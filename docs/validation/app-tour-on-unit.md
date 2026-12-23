@@ -33,3 +33,10 @@ Stock's answers, recorded first: a start of a running view answers 0; a start du
 - A photo and a short video taken in Scenery showed in the album with thumbnails and opened.
 - `air_ble` stopped (it did not restart): the app, closed and reopened, connected over station Wi-Fi and Scenery worked (D25). Not tried:
   pairing or Wi-Fi setup without it.
+
+## Do not disturb: the lamps (release 901, 2026-12-23)
+
+Stock alone, `dark_mode` true: a Scenery view switches GPIO 85, 86 (power lamp) and 110, 111, 116, 117 (battery lamps) low, and the stop
+restores them; the owner saw both sets go out and come back. Under the hand-over before this release they stayed lit. With release 901, a
+Scenery view started through the front: the same six lines low during the view, high after the stop, no `lamps.json` left behind. Not tried on
+the unit: a stack, a goto, a front restart mid view, a charger change mid view.
