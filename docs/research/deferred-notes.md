@@ -968,6 +968,8 @@ Again the same night: M81 0 to 1 pixel per 10 s over three minutes; M35 2 to 5 p
 
 **Picked up in.** a night with a stock boot: the same field, the drift between sub-frames compared
 
+Measured 2026-12-23 (`docs/validation/night-2026-12-22.md`): on M35 a smooth swing of period 12 to 14 minutes, on M81 a steady 0.2 px/s. Next: the same field twice an hour apart, and the stock imager on the same field, to tell the drive from ours.
+
 ## D84 · Review leftovers of 2026-12-22
 
 Found by the read-only review of the night's code, not fixed because each is narrow; none seen on the unit.
