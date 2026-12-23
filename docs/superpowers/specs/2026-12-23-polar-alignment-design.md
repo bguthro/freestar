@@ -34,6 +34,22 @@ Precession is not optional: between J2000 and 2026 the pole moved about 9 arcmin
 The adjustment is badly defined when the telescope points close to either knob's axis (near the zenith for azimuth, near due east or west on
 the horizon for altitude). The start position is chosen away from both.
 
+## When a point does not solve
+
+A run does not end because one picture fails (cloud, a tree, a roof, a lamp, a shaken tripod).
+
+- A failed point is taken again once where it is: what failed may have moved.
+- If it fails again, the scope goes to another spot instead: further round the polar axis by half a step, or, where a limit stops that, on the
+  other side of the points already solved. Every spot obeys the Sun rule, stays off the meridian and above the horizon, and is at least half a
+  step from each solved point, so the circle stays well defined. A spot that failed is not tried again.
+- The first point is treated the same way.
+- A run has 4 alternate spots in all. When they are used up, or no spot is left that obeys the rules, it ends with `fail` 251 (solve failed)
+  and no error figure: two points are never turned into a guess.
+- The app is kept in the current point's stage, with `retry_cnt` counting the retries (the status producer carries it). How the app shows it is
+  seen on the recording night, if a stock point fails then.
+- While the knobs are turned, a failed solve changes nothing: the last error stays and the next frame is tried. After 5 in a row the event
+  says the solve is failing, so that a stale figure is not taken for a live one.
+
 ## Pieces
 
 - `daemons/front/src/polar.rs`: the sequence (states `start`, `exp1`, `solve1`, `calc1`, `move1`, `delay1`, ... as in the spec's stage table),
@@ -58,6 +74,7 @@ The recorder runs with the hand-over off, so a stock alignment from the app give
 ## Proof
 
 - Host: synthetic sites and a mount model with a known axis error give frames' positions; the fit returns the error within 10 arcseconds, the
-  adjustment update tracks a knob turn, and J2000 input without precession fails the test.
+  adjustment update tracks a knob turn, failed solves at one, several and all spots retake, move on
+  and give up as above, and J2000 input without precession fails the test.
 - Unit: after aligning with stock on the first night, ours on the same untouched wedge reads under 5 arcminutes; then a deliberate knob turn
   is reported in the right direction, and a long stack keeps round stars after aligning with ours alone.
