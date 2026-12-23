@@ -133,6 +133,10 @@ To roll back only `freestar-system` (the front then sends every method to stock,
 
 ## What else the front does
 
+- **Do not disturb.** With the flag on, stock's `dark_mode` true and a view running (live view, stack, goto, or the gap between them), the
+  power lamp and the four battery lamps are switched off, and off again every 2 s (stock may light them); otherwise they are put back. What they
+  were is kept in `/home/pi/freestar/lamps.json`, so a restarted front restores them (`src/lamps.rs`; `pwrled-misc` and `pwm-gpio-misc`).
+
 - **The camera hand-over** (`handover.sh on`; `docs/validation/handover-on-unit.md`). While the flag is set the stock imager runs without
   the camera and the front answers the camera methods itself, from `freestar-camerad`, `freestar-stackd` and `freestar-viewd`: it sends the
   stack methods to stackd and the view methods to viewd, merges their state into `get_view_state`, and passes their events to every client

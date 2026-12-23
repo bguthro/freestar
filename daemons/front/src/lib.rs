@@ -8,6 +8,7 @@ mod dither;
 mod events;
 mod goto;
 mod initialize;
+mod lamps;
 mod moon;
 mod mosaic;
 mod mount;

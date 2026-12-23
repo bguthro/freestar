@@ -87,6 +87,13 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("events", &format!("no thread for camera events: {e}"));
         }
     }
+    {
+        let (flag, stack, view, hub) = (cfg.handover_flag.clone(), cfg.stack.clone(), cfg.view.clone(), hub.clone());
+        let state = std::path::PathBuf::from("/home/pi/freestar/lamps.json");
+        if let Err(e) = std::thread::Builder::new().name("front-lamps".into()).spawn(move || crate::lamps::run(flag, stack, view, state, hub)) {
+            crate::warn_once("lamps", &format!("no thread for the lamps: {e}"));
+        }
+    }
     let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel };
     let mut refusal_logged = None;
     for conn in listener.incoming() {
