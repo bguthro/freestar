@@ -134,18 +134,6 @@ Night 2026-12-22: a second 76 minute run, 380 of 390 stacked, memory level (`val
 
 **Picked up in.** `docs/validation/app-run.md` and the next night
 
-## D11 · Camera replies for odd request ids differ from stock's
-
-Tags: indoors. Status: open. Was row 30 of the old table.
-
-**Item.** Camera replies for requests with no id, an id above u64, or a 32-bit-truncated id differ from stock's echo (the app is not known to send them)
-
-**Deferred.** 2026-12-14
-
-**Why.** whole-branch review minor
-
-**Picked up in.** if the app run shows a difference
-
 ## D12 · Guest mode (8-client cap, guest method table)
 
 Tags: host. Status: open. Was row 31 of the old table.
@@ -570,18 +558,6 @@ Tags: host. Status: open. Was row 65 of the old table.
 
 **Picked up in.** the blind-solve retry, a Mac-only spike; stage 4 or 5
 
-## D47 · get_focuser_caps aborts stock (fixed and seen)
-
-Tags: indoors. Status: partly done. Was row 67 of the old table.
-
-**Item.** `get_focuser_caps` still reaches stock with the hand-over off, and aborts it
-
-**Deferred.** 2026-12-21
-
-**Why.** FIXED AND SEEN 2026-12-21 (release 723, hand-over on and off: 207, stock's pid unchanged): `get_focuser_caps` is a `refuse` method in `classification.json` (207), answered by the front in both modes, and the view route and viewd arm are gone. Was: stock aborts on it with or without the camera (`validation/stock-baseline-2026-12-21.md`), and the app never sends it, so any client can restart stock with one request in either mode. Under the hand-over viewd answers 207; with the hand-over off the front relays it.
-
-**Picked up in.** Nothing: closed.
-
 ## D48 · Stock's two ScopeTrack events at a star-view start
 
 Tags: owner. Status: partly done. Was row 68 of the old table.
@@ -943,18 +919,6 @@ A slew from the closed arm without a reboot (release 871) ran straight to the ta
 **Why.** seen once; needs the mount's position logged through a first goto
 
 **Picked up in.** the next reboot under stars: read the mount after the slew and before the solve, in `daemons/front/src/goto.rs`
-
-## D81 · A jump from a short exposure to 4 s or more on a running stream delivers no frame
-
-Tags: indoors. Status: open.
-
-**Item.** On the unit (release 849), a `camera.sock` stream started at 3 ms and set to 4 s gave one frame and then none until the camera service gave up (2 x exposure + 5 s) and closed the stream; 3 s worked; from 500 ms, 4 s and 10 s worked. A view that asks for such a frame fails and stays dead while its view state still reads working. Also `viewd` reads frames with a fixed 15 s timeout, so a 10 s `save_frame` in a star view fails too. Nothing sends either today (`validation/night-2026-12-22.md`).
-
-**Deferred.** 2026-12-22
-
-**Why.** the Moon recovery now asks for 2 s; the cause in the sensor driver (frame blanking changed while streaming) is not known
-
-**Picked up in.** `daemons/camera/src/v4l2.rs` (`set_controls`): try restarting the stream on a large exposure change; a failed view should also say so
 
 ## D83 · Tracking drifts on some fields
 

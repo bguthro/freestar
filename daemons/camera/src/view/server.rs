@@ -72,11 +72,15 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
     let mut streaming: Option<Arc<AtomicBool>> = None;
     while !stop.load(Ordering::SeqCst) {
         let Some(line) = read_line(&mut reader) else { break };
-        let Some(req) = parse_request(&line) else {
-            if !send(&out, &reply(Code::Error, 0, "unknown mothod")) {
-                break;
+        let req = match parse_request(&line) {
+            Some(Ok(req)) => req,
+            refused => {
+                let why = refused.and_then(Result::err).unwrap_or("unknown mothod");
+                if !send(&out, &reply(Code::Error, 0, why)) {
+                    break;
+                }
+                continue;
             }
-            continue;
         };
         let ok = match req.method.as_str() {
             "test_connection" => send(&out, &reply(Code::Ok, req.id, "server connected!")),

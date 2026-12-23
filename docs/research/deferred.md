@@ -32,7 +32,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D08 | night, owner | Photometry screen: no daemon handles its nine methods | open | 2026-12-20 |
 | D09 | night | Polar alignment under the hand-over (stock has no camera then) | open | 2026-12-20 |
 | D10 | night, owner | Hours-long hand-over runs with stars | partly done | 2026-12-14 |
-| D11 | indoors | Camera replies for odd request ids differ from stock's | open | 2026-12-14 |
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D14 | host | Guider sending local requests (play_sound) to port 4701 | open | 2026-12-09 |
@@ -68,7 +67,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D44 | indoors | The light-pollution filter | partly done | 2026-12-16 |
 | D45 | indoors | Battery: what is left after the kernel fix | partly done | 2026-12-13 |
 | D46 | host | Blind solve: what diofinder does | open | 2026-12-13 |
-| D47 | indoors | get_focuser_caps aborts stock (fixed and seen) | partly done | 2026-12-21 |
 | D48 | owner | Stock's two ScopeTrack events at a star-view start | partly done | 2026-12-21 |
 | D49 | host, day | Spec events for imager functions we do not have (AutoExp, BatchStack, ...) | open | 2026-12-21 |
 | D50 | host | Spec events for imager plumbing (Alert kinds, AppStateChange, ...) | open | 2026-12-21 |
@@ -98,13 +96,15 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D76 | host | Mosaic: tile backgrounds beyond a constant (the heater stays off per boot, decided) | partly done | 2026-12-22 |
 | D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
-| D81 | indoors | A jump from a short exposure to 4 s or more on a running stream delivers no frame | open | 2026-12-22 |
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
 
 ## Done
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D81 A jump from a short exposure to 4 s or more on a running stream delivers no frame | 2026-12-22 | camerad stops and starts the stream around a change into long exposures; on the unit every jump that had failed (3 and 30 ms to 4 and 10 s) delivers, and a 10 s `save_frame` in a star view answers 0; the sensor driver is unchanged | `daemons/camera` |
+| D11 Camera replies for odd request ids differ from stock's | 2026-12-14 | stock's 4800 asked on the unit: no id `can't find id field`, a string or fraction `invalid id type`, -1 echoes 255; `viewd` now does the same (host test) | `daemons/camera` |
+| D47 get_focuser_caps aborts stock | 2026-12-21 | refused by the front in both modes, seen on the unit (release 723: 207, stock's pid unchanged) | `daemons/front` |
 | D84 Review leftovers of the night of 2026-12-22 | 2026-12-23 | all six fixed, each with a host test that failed first (park after `scope_move none`, a Moon look with no frame or a stop, the `cont_capt` call off the pump, a dither step outlasting its watch, a stalled camera in autofocus, the mosaic roll near the pole); not seen on the sky | `daemons/{guider,front,imaging}` |
 | D77 Stacks of a sky with no solver tile came out trailed | 2026-12-22 | seen on the sky 2026-12-23 (release 863): 40 of 40 M81 frames stacked, stars round to the corners; its mosaic still doubled stars until the compositor fitted the tiles to each other (release 868, twins 51 to 6 percent); not seen: a crowded field, where the wide search could lock onto wrong stars | `validation/night-2026-12-22.md` |
 | D82 A camerad crash could lose the .jpg and _thn.jpg of the stack it cut off | 2026-12-22 | the stack service now waits for that save before it exits; host-tested | `daemons/imaging/src/stackd.rs` |

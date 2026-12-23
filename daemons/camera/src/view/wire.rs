@@ -109,12 +109,21 @@ pub struct Request {
     pub method: String,
 }
 
-/// `None` for a line that is not a JSON object with a method.
-pub fn parse_request(line: &str) -> Option<Request> {
+/// `None` for a line that is not a JSON object with a method; `Some(Err(text))` for one stock refuses over its id. The reply carries
+/// the id's low byte, and 0 for an integer past 64 bits.
+pub fn parse_request(line: &str) -> Option<Result<Request, &'static str>> {
     let v: Value = serde_json::from_str(line.trim()).ok()?;
     let method = v.get("method")?.as_str()?.to_string();
-    let id = v.get("id").and_then(Value::as_u64).unwrap_or(0) as u8;
-    Some(Request { id, method })
+    let Some(id) = v.get("id") else { return Some(Err("can't find id field")) };
+    // serde_json reads an integer past 64 bits as a float of at least 2^63
+    let huge = |f: f64| f.abs() >= 9.2e18;
+    let id = match (id.as_u64(), id.as_i64(), id.as_f64()) {
+        (Some(n), _, _) => n as u8,
+        (_, Some(n), _) => n as u8,
+        (_, _, Some(f)) if huge(f) => 0,
+        _ => return Some(Err("invalid id type")),
+    };
+    Some(Ok(Request { id, method }))
 }
 
 #[cfg(test)]
@@ -156,10 +165,23 @@ mod tests {
 
     #[test]
     fn requests_parse_and_junk_does_not() {
-        assert_eq!(parse_request("{\"id\":21,\"method\":\"begin_streaming\"}\r\n"), Some(Request { id: 21, method: "begin_streaming".into() }));
-        assert_eq!(parse_request("{\"method\":\"x\"}").unwrap().id, 0);
+        let want = Request { id: 21, method: "begin_streaming".into() };
+        assert_eq!(parse_request("{\"id\":21,\"method\":\"begin_streaming\"}\r\n"), Some(Ok(want)));
         assert!(parse_request("nonsense").is_none());
         assert!(parse_request("{\"id\":1}").is_none());
+    }
+
+    #[test]
+    fn odd_ids_are_answered_as_stock_answers_them() {
+        // seen on the unit, stock's 4800 against ours (D11)
+        let id = |id: &str| parse_request(&format!("{{\"id\":{id},\"method\":\"test_connection\"}}")).unwrap().map(|r| r.id);
+        assert_eq!(id("258"), Ok(2));
+        assert_eq!(id("4294967301"), Ok(5));
+        assert_eq!(id("-1"), Ok(255));
+        assert_eq!(id("18446744073709551616"), Ok(0));
+        assert_eq!(id("\"7\""), Err("invalid id type"));
+        assert_eq!(id("2.9"), Err("invalid id type"));
+        assert_eq!(parse_request("{\"method\":\"test_connection\"}"), Some(Err("can't find id field")));
     }
 
     fn hex(b: &[u8]) -> String {
