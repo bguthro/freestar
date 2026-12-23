@@ -914,18 +914,6 @@ Night 2026-12-22: an 8 tile mosaic showed no background step between tiles (thro
 
 **Picked up in.** when a mosaic is wanted for a picture and not a test
 
-## D77 · Stacks of a sky with no tile trail (roll fixed, turn refinement done; sky check open)
-
-Tags: host. Status: partly done. Was row 142 of the old table.
-
-**Item.** Stacks and mosaics of a sky with no solver tile come out trailed (found 2026-12-22, M81, release 790): the astrometry.net fallback gave a roll that the registration does not use as its convention. CONVENTION DONE 2026-12-22 (host-tested, from three real frames of that run; the stack roll is `180 - up`, `daemons/solver/src/astrometry.rs`): between two frames the star pattern turned as the fallback's roll did, with the same sign, which the registration reads as the opposite sign, and with the converted roll 20 of about 45 stars matched between the two nearest frames (0 to 1 before, with every other sign and quarter turn tried). Not in release 798; it needs a release. The fallback's roll is only good to about one degree (frames 35 and 155 on needed 0.5 and 0.8 degrees of roll correction, after which 40 to 72 of about 50 stars matched), 10 to 17 pixels at the edge of the frame. ROTATION REFINEMENT DONE 2026-12-22 (host-tested on synthetic stars over a full frame; `register::refine` now looks within 25 pixels and tries turns up to 2 degrees each way about the middle of the stars, then fits one turn and shift to the stars that agree); MEASURED 2026-12-22 on the three saved M81 frames (real stars, the converted fallback poses, the real `refine`): stars within 2 pixels went from 2, 1 and 0 by pose to 49, 38 and 43 of 60 after it, for the pairs 5-40, 5-160 and 40-160. STILL OPEN: a stack of real frames and the sky are not seen with it, and whether the wide search ever locks onto wrong stars in a crowded field is not known; a pose off by more than 2 degrees is still kept as it is. A second route: build tiles for the sky of the owner's usual targets
-
-**Deferred.** 2026-12-22
-
-**Why.** seen on the sky
-
-**Picked up in.** measuring the refinement on a no-tile field's frames, which the next night can save
-
 ## D78 · Rust review leftovers (minors, tests, unit timing)
 
 Tags: host. Status: open.
