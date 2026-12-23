@@ -124,6 +124,8 @@ Tags: night, owner. Status: partly done. Was row 29 of the old table.
 
 **Item.** Camera hand-over: hours of stock camera-less and stars. 2026-12-18: a 75-minute star-mode stack through the front ran with no drops (458 of 459 frames, memory flat, 29 C; `validation/night-2026-12-18.md`); several hours and the app on it stay open. The app itself is DONE (the owner's app runs from 2026-12-14 on, `docs/validation/app-run.md`; reboot and a stackd crash were proved 2026-12-14)
 
+Night 2026-12-22: a second 76 minute run, 380 of 390 stacked, memory level (`validation/night-2026-12-22.md`).
+
 **Deferred.** 2026-12-14
 
 **Why.** needs the owner and a night
