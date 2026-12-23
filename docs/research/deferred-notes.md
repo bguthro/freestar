@@ -936,6 +936,8 @@ Followed up the same night with three reboots: the first slew after a boot ends 
 
 Night 2026-12-23, the mount polled every second through the first slew after a boot (release 863): the reported altitude climbs from the closed-arm value, backs off and stops, and as the slew ends the reported position jumps to a much higher altitude at the same azimuth (equatorial coordinates appear then). The second slew goes to the target from there. So the first slew runs from a reported position that is not where the arm is; why is not known.
 
+A slew from the closed arm without a reboot (release 871) ran straight to the target: it is the boot, not the closed arm.
+
 **Deferred.** 2026-12-22
 
 **Why.** seen once; needs the mount's position logged through a first goto
