@@ -117,3 +117,14 @@ that it stops at dawn, and that it parks at the end with `viewplan_gohome`.
 
 - Test 3, the header words, partly: read on sky 2026-12-12; `03e8 0001` constant, the last word looks like a frame index (`ffff` on alternate frames). The word kept counting across wheel positions, so it does not depend on the wheel. Only the app run is open. Details in `docs/validation/sky-night-2026-12-13.md`.
 - Test 2, dense Milky Way field and a sparser one: 61 single 10 s frames solved 61 of 61, median RMS under 1 arcsec, 15 ms per solve, 2026-12-11. Details in `docs/validation/sky-night-2026-12-11.md`. Still open from test 2: 2 s frames from the stock path, and seeded versus blind timing.
+
+## Recording stock's polar alignment (before part 2 of phase 4h)
+
+The recording is private and stays on the unit: it holds the site. Plan: `superpowers/plans/2026-12-23-polar-alignment-part1.md`.
+
+1. Hand-over off, `handover.sh record on`, the scope on the wedge, EQ mode switched from the app.
+2. Start alignment with the telescope pointing well to the north or south, not near due east or west at any height. Follow it to the end once.
+3. Again, with one deliberate knob turn during the adjustment, so the update is seen.
+4. Try pause, cancel and restart. Visit every alignment and calibration screen in EQ mode and note what it offers (a one-star choice?).
+5. If it can be done without risk, cover the front for one point, to see how stock reports a retry.
+6. Note stock's final error figure and leave the wedge untouched. `record off`. Then hand-over on for the EQ checks above.

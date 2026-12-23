@@ -13,6 +13,7 @@ mod moon;
 mod mosaic;
 mod mount;
 mod plan;
+mod polar;
 mod polar_math;
 pub mod net;
 pub mod recorder;
