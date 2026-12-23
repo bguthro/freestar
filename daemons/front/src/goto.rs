@@ -344,9 +344,13 @@ impl Goto {
             if map.is_none() {
                 map = self.calibrate(at, seen)?;
             }
-            let Some(m) = &map else { break };
+            let Some(m) = &map else {
+                eprintln!("freestar-front: Moon centering: the test moves gave no map of the picture");
+                break;
+            };
             let (along_ra, along_dec) = m.mount_move(seen.shift());
             let miss = along_ra.hypot(along_dec);
+            eprintln!("freestar-front: Moon centering: {miss:.3} degrees to move, disc at the edge: {}", seen.touches_edge);
             if miss <= moon::CENTERED_DEG && !seen.touches_edge {
                 return Ok(());
             }

@@ -31,9 +31,9 @@ pub type Opener = Box<dyn Fn(&str) -> Result<Source, CaptureError> + Send + Sync
 /// The star view's exposure (stock's).
 pub const STAR_EXPOSURE_US: u64 = 500_000;
 /// The exposure (us) and sensor gain a `solar_sys` view opens at. Measured on the Moon 2026-12-18 (71 percent lit, 27 degrees up, lowest gain):
-/// 10 ms clipped 6 percent of the frame, 5 ms clipped 1 percent, 2 ms peaked at 51000 of 65535, 1 ms at 15000, 0.5 ms was dark. 3 ms puts the
-/// disc at about half of full scale. Stock's own value in this mode has not been read (its Moon view is an RTSP video with auto exposure).
-pub const SOLAR_START: (u64, u32) = (3_000, 0);
+/// 10 ms clipped 6 percent of the frame, 5 ms clipped 1 percent, 2 ms peaked at 51000 of 65535, 1 ms at 15000, 0.5 ms was dark. 3 ms was the hold until
+/// 2026-12-22, when it clipped a 98 percent Moon to white; 1 ms showed its detail (99th percentile about 25000). Stock's own value in this mode has not been read (its Moon view is an RTSP video with auto exposure).
+pub const SOLAR_START: (u64, u32) = (1_000, 0);
 /// How long `save_frame` waits for its frame.
 const FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
 /// Degrees C from the camera's temperature chip.
@@ -1855,18 +1855,18 @@ mod tests {
         let svc = service(Arc::new(Hub::default()), recording_open(changes.clone())).with_frame_file(file.clone()).with_star_gain(80);
         svc.call("iscope_start_view", &json!({"mode": "solar_sys", "target_type": "moon"}), 1);
         std::thread::sleep(std::time::Duration::from_millis(100));
-        let r = svc.call("save_frame", &json!({"exposure_ms": 1}), 2);
-        assert_eq!((r["code"].clone(), r["result"]["exposure_ms"].clone()), (json!(0), json!(1)), "{r}");
+        // an exposure that is not the view's own, so that the change and the way back can be told apart
+        let r = svc.call("save_frame", &json!({"exposure_ms": 2}), 2);
+        assert_eq!((r["code"].clone(), r["result"]["exposure_ms"].clone()), (json!(0), json!(2)), "{r}");
         assert!(file.exists());
-        // a frame of stars in a Moon view takes the star view's gain: at the Moon's own none would show
-        changes.lock().unwrap().clear();
-        assert_eq!(svc.call("save_frame", &json!({"exposure_ms": 2000, "stars": true}), 4)["code"], 0);
-        assert!(changes.lock().unwrap().contains(&(2_000_000, 80)), "{:?}", changes.lock().unwrap());
-        changes.lock().unwrap().insert(0, (1_000, SOLAR_START.1));
         // the Moon is taken at the view's own gain (the lowest), not the star view's 80, and the view's own exposure comes back
-        assert_eq!(changes.lock().unwrap().first(), Some(&(1_000, SOLAR_START.1)));
-        assert!(wait_for(&changes, (SOLAR_START.0, SOLAR_START.1)), "{:?}", changes.lock().unwrap());
-        assert_eq!(changes.lock().unwrap().last(), Some(&(SOLAR_START.0, SOLAR_START.1)), "{:?}", changes.lock().unwrap());
+        assert!(wait_for(&changes, SOLAR_START));
+        let seen = changes.lock().unwrap().clone();
+        assert_eq!((seen.first(), seen.last()), (Some(&(2_000, SOLAR_START.1)), Some(&SOLAR_START)), "{seen:?}");
+        // a frame of stars in a Moon view takes the star view's gain: at the Moon's own none would show
+        assert_eq!(svc.call("save_frame", &json!({"exposure_ms": 2000, "stars": true}), 4)["code"], 0);
+        let seen = changes.lock().unwrap().clone();
+        assert!(seen.contains(&(2_000_000, 80)), "{seen:?}");
         svc.call("iscope_stop_view", &json!({}), 3);
         svc.shutdown();
         let _ = std::fs::remove_file(&file);
