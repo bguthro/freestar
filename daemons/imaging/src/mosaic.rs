@@ -4,12 +4,15 @@
 //! tiles overlap, with the weight fading toward a tile's edge so no seam shows.
 use crate::debayer::Rgb;
 use crate::fits::Meta;
-use crate::register::{pixel_to_sky, sky_to_pixel, Pose};
+use freestar_solver::extract::Detections;
+use crate::register::{pixel_to_sky, refine, sky_to_pixel, Pose, Transform};
 
 /// A canvas above this many pixels is binned by a whole number so that it fits (the unit has little memory).
 pub const MAX_CANVAS_PIXELS: usize = 10_000_000;
 /// A tile's weight rises to 1 over this many pixels from its edge.
 const RAMP: f64 = 60.0;
+/// How many stars of each tile the alignment takes.
+const TILE_STARS: usize = 200;
 
 /// What the cards of a stack file say.
 #[derive(Debug, Clone, PartialEq)]
@@ -279,6 +282,35 @@ fn near_the_middle(poses: &[Pose]) -> Vec<bool> {
     poses.iter().map(|p| separation_deg(middle, p) <= NEAR_DEG).collect()
 }
 
+/// The stars of a tile in its own pixels, from its green plane.
+fn tile_stars(rgb: &Rgb) -> Vec<(f64, f64)> {
+    let (w, g) = (rgb.width, &rgb.planes[1]);
+    let plane = ndarray::Array2::from_shape_fn((rgb.height / 2, w / 2), |(y, x)| {
+        let i = 2 * y * w + 2 * x;
+        (g[i] + g[i + 1] + g[i + w] + g[i + w + 1]) / 4.0
+    });
+    Detections::from_plane(plane, TILE_STARS).stars(TILE_STARS).iter().map(|s| (s.x, s.y)).collect()
+}
+
+/// The tile's pose moved and turned so that its stars lie on the ones already on the canvas (`placed`, radians): a solve is only good to
+/// tens of arcseconds and, from astrometry.net, about a degree of roll. A tile that shares too few stars keeps its pose.
+fn align(pose: Pose, width: usize, height: usize, placed: &[(f64, f64)], stars: &[(f64, f64)]) -> Pose {
+    let predicted: Vec<(f64, f64)> = placed
+        .iter()
+        .map(|&(ra, dec)| sky_to_pixel(&pose, width, height, ra, dec))
+        .filter(|&(x, y)| x >= 0.0 && y >= 0.0 && x < width as f64 && y < height as f64)
+        .collect();
+    let Some(t) = refine(&Transform { m: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0] }, &predicted, stars) else { return pose };
+    // where the old pose says the tile's middle star-field is: the point that the fit carries to the middle
+    let (cx, cy) = sky_to_pixel(&pose, width, height, pose.ra_deg.to_radians(), pose.dec_deg.to_radians());
+    let origin = t.apply(0.0, 0.0);
+    let along = t.apply(1.0, 0.0);
+    let (cos, sin) = (along.0 - origin.0, along.1 - origin.1);
+    let (dx, dy) = (cx - origin.0, cy - origin.1);
+    let (ra, dec) = pixel_to_sky(&pose, width, height, cos * dx + sin * dy, -sin * dx + cos * dy);
+    Pose { ra_deg: ra.to_degrees(), dec_deg: dec.to_degrees(), roll_deg: pose.roll_deg - sin.atan2(cos).to_degrees(), ..pose }
+}
+
 /// Composes the newest stack of each `MyWorks/<name>_tile_<n>` folder under `album` and saves it as
 /// `MyWorks/<name>_mosaic/Stacked_<frames>_<name>_mosaic_<exposure>s_<filter>_<stamp>.fit` (with the pictures beside it). Returns that name, relative to `album`.
 /// Two passes, so one tile at a time is in memory: the headers size the canvas, then each tile is read and added. A tile more than `NEAR_DEG` from the
@@ -327,6 +359,7 @@ pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, Stri
     // pass 2
     let (mut frames, mut used) = (0u32, 0usize);
     let mut level_to: Option<[f32; 3]> = None;
+    let mut placed: Vec<(f64, f64)> = Vec::new();
     for (path, _) in &found {
         let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
         let Some((h, mut rgb)) = read_stack(&bytes) else { continue };
@@ -336,7 +369,10 @@ pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, Stri
             Some(target) => level(&mut rgb, target),
             None => level_to = Some(medians(&rgb)),
         }
-        canvas.add(&Tile { rgb, pose: h.pose, meta: h.meta.clone() });
+        let stars = tile_stars(&rgb);
+        let pose = align(h.pose, h.width, h.height, &placed, &stars);
+        placed.extend(stars.iter().map(|&(x, y)| pixel_to_sky(&pose, h.width, h.height, x, y)));
+        canvas.add(&Tile { rgb, pose, meta: h.meta.clone() });
         frames += h.meta.stack_count;
         used += 1;
     }
@@ -534,6 +570,73 @@ mod tests {
         // the stretch puts the sky median at a tenth of full scale; counting the margin as sky would turn the picture white or black
         assert!((15..=45).contains(&sky[sky.len() / 2]), "median {}", sky[sky.len() / 2]);
         assert!((0..n).filter(|&i| canvas.planes[0][i] == 0.0).all(|i| shown[i] == 0), "the margin stays black");
+    }
+
+    #[test]
+    fn a_tile_whose_pose_is_a_little_wrong_is_laid_on_the_stars_of_the_others() {
+        // seen on the sky: tiles solved by astrometry.net disagree by up to 30 arcseconds and a degree, and every star was doubled
+        let dir = std::env::temp_dir().join(format!("freestar-mosaic-align-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (w, h) = (400usize, 600usize);
+        let truth = [pose(114.59, 17.2, 0.0), pose(114.66, 17.27, 10.0)];
+        // made-up stars over both fields, a fixed scatter
+        let stars: Vec<(f64, f64)> = (0..160u32)
+            .map(|i| pixel_to_sky(&truth[0], w, h, f64::from((i * 7919) % 700) - 100.0, f64::from((i * 104_729) % 1000) - 150.0))
+            .collect();
+        let field = |p: &Pose| {
+            let mut planes = [vec![500f32; w * h], vec![500f32; w * h], vec![500f32; w * h]];
+            for (n, &(ra, dec)) in stars.iter().enumerate() {
+                let (sx, sy) = sky_to_pixel(p, w, h, ra, dec);
+                for y in (sy as i64 - 5)..=(sy as i64 + 5) {
+                    for x in (sx as i64 - 5)..=(sx as i64 + 5) {
+                        if x < 0 || y < 0 || x >= w as i64 || y >= h as i64 {
+                            continue;
+                        }
+                        let v = (3000.0 + 40.0 * (n % 50) as f64) * (-((x as f64 - sx).powi(2) + (y as f64 - sy).powi(2)) / 6.0).exp();
+                        for plane in &mut planes {
+                            plane[y as usize * w + x as usize] += v as f32;
+                        }
+                    }
+                }
+            }
+            Rgb { width: w, height: h, planes }
+        };
+        // the second tile's header is off by 30 arcseconds and a degree of roll
+        let mut wrong = truth[1];
+        wrong.dec_deg += 30.0 / 3600.0;
+        wrong.roll_deg += 1.0;
+        for (i, (seen, said)) in [(truth[0], truth[0]), (truth[1], wrong)].iter().enumerate() {
+            let d = dir.join(format!("MyWorks/Sky_tile_{i}"));
+            std::fs::create_dir_all(&d).unwrap();
+            let bytes = to_bytes_with(&field(seen), &meta(), &Sky { pose: Some(*said), object: None, filter: Some("IRCUT".into()) });
+            std::fs::write(d.join(format!("Stacked_4_Sky_tile_{i}_10.0s_IRCUT_20261221-230000.fit")), &bytes).unwrap();
+        }
+        let saved = compose_album(&dir, "Sky").unwrap();
+        let (hd, canvas) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
+        let (cw, ch) = (canvas.width, canvas.height);
+        // every star reaches the canvas at one place: what is bright near it lies within a few pixels of it
+        let mut worst = 0f64;
+        for &(ra, dec) in &stars {
+            let (cx, cy) = sky_to_pixel(&hd.pose, cw, ch, ra, dec);
+            if cx < 15.0 || cy < 15.0 || cx > cw as f64 - 15.0 || cy > ch as f64 - 15.0 {
+                continue;
+            }
+            for y in (cy as usize - 14)..(cy as usize + 14) {
+                for x in (cx as usize - 14)..(cx as usize + 14) {
+                    let here = (x as f64 - cx).hypot(y as f64 - cy);
+                    // only what this star made: nothing nearer to another star
+                    let other = stars.iter().filter(|&&o| o != (ra, dec)).any(|&(a, d)| {
+                        let (ox, oy) = sky_to_pixel(&hd.pose, cw, ch, a, d);
+                        (x as f64 - ox).hypot(y as f64 - oy) < here + 12.0
+                    });
+                    if !other && canvas.planes[1][y * cw + x] > 1400.0 {
+                        worst = worst.max(here);
+                    }
+                }
+            }
+        }
+        assert!(worst < 5.0, "a star shows {worst:.1} pixels from where it is");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
