@@ -939,3 +939,15 @@ Tags: host. Status: open.
 **Why.** (1) needs a fact, (3) the unit.
 
 **Picked up in.** the next stack on the unit (3); a look at stock after a continuous capture (1).
+
+## D80 · The first goto after a reboot can fail its solve and leave tracking off
+
+Tags: night. Status: open.
+
+**Item.** On release 840 the first goto after a reboot ended `solve failed` in 26 s; afterwards tracking was off and the mount reported a position about an hour of right ascension and several degrees from the target. The same goto again succeeded (first solve 23 s). The unit's logs show the slew polled for about 8 s and no sync; they do not say why the mount was elsewhere (`validation/night-2026-12-22.md`). Not seen on the reboots before it that night (837, 839).
+
+**Deferred.** 2026-12-22
+
+**Why.** seen once; needs the mount's position logged through a first goto
+
+**Picked up in.** the next reboot under stars: read the mount after the slew and before the solve, in `daemons/front/src/goto.rs`
