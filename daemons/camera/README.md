@@ -48,7 +48,7 @@ a unit test that runs on the unit's architecture (under qemu in the build image)
 
 `freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH]` serves requests on a Unix socket (default `/run/freestar/camera.sock`, mode 0660),
 one client at a time: `{"cmd":"ping"}`, `{"cmd":"capture","exposure_us","gain"|"stock_gain","count"}` (1 to 8 frames; a reply line, then the
-frames as 16-bit little-endian words) and `{"cmd":"stream","exposure_us","gain"}` (a header line with `frame_bytes`, then frames back to back
+frames as 16-bit little-endian words) and `{"cmd":"stream","exposure_us","gain"}` (a `set` line that takes the exposure to about 3 s or more restarts the sensor's stream around the change, or no frame comes; a header line with `frame_bytes`, then frames back to back
 until the client leaves). Before each capture or stream it sets the sensor's black level for the gain (`sensor::black_offset_for_gain`, measured
 to gain 150) and puts it back at the end. Run it with the stock world stopped, or with the camera hand-over on (stock then runs without the camera).
 

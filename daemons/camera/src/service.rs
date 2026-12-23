@@ -11,7 +11,7 @@ use crate::device::Device;
 use crate::error::CaptureError;
 use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
 use crate::metrics::CameraMetrics;
-use crate::sensor::{black_offset_for_gain, check_gain, exposure_lines, sensor_gain_for_stock, BLACK_OK_MAX_GAIN};
+use crate::sensor::{black_offset_for_gain, check_gain, exposure_lines, sensor_gain_for_stock, BLACK_OK_MAX_GAIN, SLAVE_LINES};
 use crate::frame::le_bytes;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
@@ -154,6 +154,8 @@ fn run_stream<D: Device>(
         return 0;
     }
     let size = (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize;
+    // the exposure in force, in lines (`begin` has checked it)
+    let mut lines = exposure_lines(exposure_us).unwrap_or(0);
     // a client that can read shared memory gets its frames there, if the place for them can be made
     let mut ring = if shm { crate::shm::Ring::create(&crate::shm::dir()).ok() } else { None };
     let mut head = json!({"ok": true, "width": SENSOR_WIDTH, "height": SENSOR_HEIGHT, "frame_bytes": size, "exposure_us": exposure_us,
@@ -164,7 +166,7 @@ fn run_stream<D: Device>(
     let _ = out.set_write_timeout(Some(Duration::from_secs(10)));
     if writeln!(out, "{head}").is_ok() {
         if let Some(ring) = ring.as_mut() {
-            frames_out = stream_shared(&mut dev, out, ring, stop, metrics);
+            frames_out = stream_shared(&mut dev, out, ring, stop, metrics, lines);
         } else {
             // Frames are sent on a thread of their own, so that copying the next one out of the driver overlaps sending the last.
             let Ok(mut writer) = out.try_clone() else {
@@ -190,11 +192,11 @@ fn run_stream<D: Device>(
                     }
                     sent
                 });
-                let mut lines = Vec::new();
+                let mut pending = Vec::new();
                 let mut period = Duration::ZERO;
                 let mut due = std::time::Instant::now();
                 while !stop() {
-                    apply_settings(&mut dev, out, &mut lines, &mut period, &mut Vec::new());
+                    apply_settings(&mut dev, out, &mut pending, &mut period, &mut Vec::new(), &mut lines);
                     // a client that wants fewer frames than the sensor gives: the others are not worth unpacking
                     if std::time::Instant::now() < due {
                         if dev.skip_frame().is_err() {
@@ -250,12 +252,12 @@ fn run_stream<D: Device>(
 
 /// The shared-memory stream: each frame is unpacked into a free place of the ring and the client is told which (`{"slot":N}`). The client
 /// gives a place back with `{"cmd":"release","slot":N}` when it is done with the frame; while it holds every place the frames are skipped.
-fn stream_shared<D: Device>(dev: &mut D, out: &mut UnixStream, ring: &mut crate::shm::Ring, stop: &dyn Fn() -> bool, metrics: Option<&CameraMetrics>) -> u64 {
+fn stream_shared<D: Device>(dev: &mut D, out: &mut UnixStream, ring: &mut crate::shm::Ring, stop: &dyn Fn() -> bool, metrics: Option<&CameraMetrics>, mut lines: u32) -> u64 {
     let mut free: Vec<usize> = (0..crate::shm::SLOTS).rev().collect();
-    let (mut lines, mut released, mut period) = (Vec::new(), Vec::new(), Duration::ZERO);
+    let (mut pending, mut released, mut period) = (Vec::new(), Vec::new(), Duration::ZERO);
     let (mut due, mut sent, mut took, mut counted) = (std::time::Instant::now(), 0u64, 0.0f64, 0u32);
     while !stop() {
-        apply_settings(dev, out, &mut lines, &mut period, &mut released);
+        apply_settings(dev, out, &mut pending, &mut period, &mut released, &mut lines);
         for slot in released.drain(..) {
             if slot < crate::shm::SLOTS && !free.contains(&slot) {
                 free.push(slot);
@@ -342,7 +344,7 @@ fn peer_gone(s: &UnixStream) -> bool {
 
 /// Takes the `set` and `release` lines the client has sent since the last frame and changes exposure and gain while streaming. Anything
 /// else is ignored. Never blocks.
-fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut Vec<u8>, period: &mut Duration, released: &mut Vec<usize>) {
+fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut Vec<u8>, period: &mut Duration, released: &mut Vec<usize>, lines: &mut u32) {
     if from.set_nonblocking(true).is_err() {
         return;
     }
@@ -368,9 +370,21 @@ fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut V
             *period = Duration::from_micros(period_us.min(1_000_000));
         }
         let (Some(exposure_us), Ok(gain)) = (number(&v, "exposure_us"), gain_of(&v)) else { continue };
-        if let (Ok(lines), Ok(gain)) = (exposure_lines(exposure_us), check_gain(gain)) {
+        if let (Ok(wanted), Ok(gain)) = (exposure_lines(exposure_us), check_gain(gain)) {
             dev.set_black_offset(black_offset_for_gain(gain));
-            let _ = dev.set_controls(lines, gain);
+            // into the long exposures the driver restarts the sensor under the running stream, and from a short frame no frame then
+            // comes (seen on the unit, D81): the stream is stopped and started around the change instead
+            let restart = *lines < SLAVE_LINES && wanted >= SLAVE_LINES;
+            if restart {
+                dev.stop();
+            }
+            if dev.set_controls(wanted, gain).is_ok() {
+                *lines = wanted;
+            }
+            if restart {
+                // a start that fails ends the stream at the next frame
+                let _ = dev.start();
+            }
         }
     }
     // a line that never ends is not one of ours
@@ -509,7 +523,9 @@ mod tests {
             self.0.lock().unwrap().push("skip".into());
             Ok(())
         }
-        fn stop(&mut self) {}
+        fn stop(&mut self) {
+            self.0.lock().unwrap().push("stop".into());
+        }
     }
 
     #[test]
@@ -532,6 +548,43 @@ mod tests {
         assert!(log.lock().unwrap().iter().filter(|l| *l == "skip").count() >= 4);
         drop((reader, client));
         service.join().unwrap();
+    }
+
+    /// Streams at `from` microseconds, sets `to`, and returns what the device was told after the set.
+    fn told_on_a_change(from: u64, to: u64) -> Vec<String> {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let device = Logged::default();
+        let log = device.0.clone();
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(device.clone()), server, &|| false, None, None));
+        writeln!(client, r#"{{"cmd":"stream","exposure_us":{from},"gain":0}}"#).unwrap();
+        let mut reader = BufReader::new(client.try_clone().unwrap());
+        let mut head = String::new();
+        reader.read_line(&mut head).unwrap();
+        writeln!(client, r#"{{"cmd":"set","exposure_us":{to},"gain":0}}"#).unwrap();
+        let mut frame = vec![0u8; (SENSOR_WIDTH * SENSOR_HEIGHT * 2) as usize];
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let wanted = format!("controls {} 0", exposure_lines(to).unwrap());
+        while !log.lock().unwrap().contains(&wanted) {
+            assert!(std::time::Instant::now() < end, "the set never arrived");
+            reader.read_exact(&mut frame).unwrap();
+        }
+        reader.read_exact(&mut frame).unwrap();
+        drop((reader, client));
+        service.join().unwrap();
+        let log = log.lock().unwrap().clone();
+        let first = log.iter().position(|l| l == "start").unwrap() + 1;
+        let last = log.len() - 1; // the stop that ends the stream
+        log[first..last].iter().filter(|l| *l != "skip").cloned().collect()
+    }
+
+    #[test]
+    fn a_set_into_long_exposures_restarts_the_stream_and_others_do_not() {
+        // seen on the unit (D81): from 3 ms to 4 s on a running stream the driver's own restart delivered no frame
+        let long = exposure_lines(4_000_000).unwrap();
+        assert_eq!(told_on_a_change(3_000, 4_000_000), ["stop".to_string(), format!("controls {long} 0"), "start".to_string()]);
+        for (from, to) in [(3_000, 3_000_000), (4_000_000, 8_000_000), (4_000_000, 3_000)] {
+            assert_eq!(told_on_a_change(from, to), [format!("controls {} 0", exposure_lines(to).unwrap())], "{from} to {to}");
+        }
     }
 
     #[test]

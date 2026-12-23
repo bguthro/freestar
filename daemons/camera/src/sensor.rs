@@ -4,6 +4,8 @@ use crate::error::CaptureError;
 
 /// The sensor's real line time (HMAX 4400 at 148.5 MHz), microseconds. The board file's 29.0 makes stock's exposures 1.2 to 3.3% short.
 pub const LINE_TIME_US: f64 = 29.63;
+/// From this many lines (about 3 s) the sensor driver times the exposure from the SoC (slave mode), and restarts its stream to get there.
+pub const SLAVE_LINES: u32 = 101_252;
 /// The longest exposure accepted, microseconds.
 pub const MAX_EXPOSURE_US: u64 = 600_000_000;
 /// The highest `ANALOGUE_GAIN`.

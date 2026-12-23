@@ -4,6 +4,10 @@
 
 use std::process::ExitCode;
 
+/// The longest the view waits for one frame from the camera service: a 10 s `save_frame` and the start of its stream fit.
+#[cfg(target_os = "linux")]
+const FRAME_READ: std::time::Duration = std::time::Duration::from_secs(25);
+
 /// One request to the stock imager, which drives the focuser; the result of a code 0 reply.
 #[cfg(target_os = "linux")]
 fn stock(method: &str, params: serde_json::Value) -> Option<serde_json::Value> {
@@ -123,7 +127,7 @@ fn main() -> ExitCode {
         };
         // the picture views read their frames in place from shared memory (the star view, which makes few, uses the socket)
         let video = mode == MODE_SCENERY || mode == MODE_SOLAR_SYS;
-        let mut s = if video { Stream::open_shared(&camera, exposure_us, gain, Duration::from_secs(15))? } else { Stream::open(&camera, exposure_us, gain, Duration::from_secs(15))? };
+        let mut s = if video { Stream::open_shared(&camera, exposure_us, gain, FRAME_READ)? } else { Stream::open(&camera, exposure_us, gain, FRAME_READ)? };
         if video {
             s.set_period(camera_period_us(hd))?;
             // the frames are read on a thread of their own, so that reading one overlaps developing the last

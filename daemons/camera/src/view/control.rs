@@ -34,8 +34,10 @@ pub const STAR_EXPOSURE_US: u64 = 500_000;
 /// 10 ms clipped 6 percent of the frame, 5 ms clipped 1 percent, 2 ms peaked at 51000 of 65535, 1 ms at 15000, 0.5 ms was dark. 3 ms was the hold until
 /// 2026-12-22, when it clipped a 98 percent Moon to white; 1 ms showed its detail (99th percentile about 25000). Stock's own value in this mode has not been read (its Moon view is an RTSP video with auto exposure).
 pub const SOLAR_START: (u64, u32) = (1_000, 0);
-/// How long `save_frame` waits for its frame.
-const FRAME_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+/// How long `save_frame` waits for a frame of `exposure_ms`: three at the new exposure go by before the one taken (D81).
+fn frame_wait(exposure_ms: Option<u64>) -> std::time::Duration {
+    std::time::Duration::from_millis(20_000 + 4 * exposure_ms.unwrap_or(0))
+}
 /// Degrees C from the camera's temperature chip.
 pub type Thermometer = Box<dyn Fn() -> Option<f64> + Send + Sync>;
 /// Makes an encoder for a picture of the given width and height.
@@ -188,7 +190,7 @@ impl ViewService {
         // `stars`: a frame to solve, so at the star view's gain even in a Moon view, whose own shows none
         *self.solve_exposure.lock().unwrap() = asked_ms.map(|ms| (ms * 1000, params["stars"] == true));
         *state = Some(Ask::Wanted(skip));
-        let (mut state, _) = self.frame_ask.done.wait_timeout_while(state, FRAME_WAIT, |s| matches!(s, Some(Ask::Wanted(_)))).unwrap();
+        let (mut state, _) = self.frame_ask.done.wait_timeout_while(state, frame_wait(asked_ms), |s| matches!(s, Some(Ask::Wanted(_)))).unwrap();
         match state.take() {
             Some(Ask::Done(true)) => Ok(json!({"exposure_ms": asked_ms.unwrap_or(STAR_EXPOSURE_US / 1000)})),
             _ => Err(207),
@@ -998,6 +1000,13 @@ mod tests {
         svc.call("iscope_stop_view", &json!({}), 2);
         let asked = sizes.lock().unwrap().clone();
         asked
+    }
+
+    #[test]
+    fn save_frame_waits_long_enough_for_the_longest_exposure_it_takes() {
+        // four frames of 10 s can go by before the one asked for is written
+        assert!(frame_wait(Some(10_000)) > std::time::Duration::from_secs(40));
+        assert_eq!(frame_wait(None), std::time::Duration::from_secs(20));
     }
 
     #[test]
