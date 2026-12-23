@@ -12,6 +12,8 @@ pub enum StackError {
     Exists,
     /// The output path or file could not be written.
     WriteFailed,
+    /// A dark run whose frames show the color pattern of light.
+    LightInDark,
 }
 
 impl StackError {
@@ -22,6 +24,7 @@ impl StackError {
             StackError::BadFits => "bad_fits",
             StackError::Exists => "exists",
             StackError::WriteFailed => "write_failed",
+            StackError::LightInDark => "light_in_dark",
         }
     }
 }

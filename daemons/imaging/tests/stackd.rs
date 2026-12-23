@@ -1672,3 +1672,22 @@ fn an_auto_focus_on_a_camera_that_gives_nothing_fails_at_the_first_frame() {
     assert_eq!(wait_event(&svc, "AutoFocus", "fail")["error"], "camera");
     assert_eq!(reads.load(Ordering::SeqCst), 1);
 }
+
+#[test]
+fn a_dark_run_that_sees_light_fails_and_writes_no_master() {
+    let dir = album("leak");
+    let open: Opener = Box::new(|_, _| {
+        let source: Source = Box::new(|| {
+            let (w, h) = (SENSOR_WIDTH, SENSOR_HEIGHT);
+            // light through the color filters: one diagonal of the pattern reads higher than the other
+            let data: Vec<u16> = (0..w * h).map(|i| if (i % w + i / w) % 2 == 0 { 2100 } else { 1500 }).collect();
+            Ok(RawFrame { width: w, height: h, data: data.into() })
+        });
+        Ok(source)
+    });
+    let svc = StackService::new(dir.clone(), open, solved());
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 3}), 1)["code"], 0);
+    assert_eq!(wait_event(&svc, "DarkLibrary", "fail")["error"], "light_in_dark");
+    assert!(!dir.join("darklibrary").exists(), "nothing to pick later");
+    std::fs::remove_dir_all(&dir).ok();
+}

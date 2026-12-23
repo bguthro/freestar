@@ -136,6 +136,16 @@ pub fn to_bytes(m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: f64)
     out
 }
 
+/// The four color sites of a dark read the same (equal on every master measured); light reaches them unequally through the filters.
+pub fn has_light(m: &Mosaic) -> bool {
+    let medians = [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(x, y)| {
+        let mut site: Vec<u16> = m.data.chunks(m.width).skip(y).step_by(2).flat_map(|row| row.iter().skip(x).step_by(2).copied()).collect();
+        let mid = site.len() / 2;
+        *site.select_nth_unstable(mid).1
+    });
+    medians.iter().max().unwrap() - medians.iter().min().unwrap() > 32
+}
+
 /// Writes the master as a new file in its exposure's folder; the name relative to the album.
 pub fn write_master(album: &Path, m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: f64, stamp: &str) -> Result<String, StackError> {
     let dir = album.join(DIR).join(folder_for(exposure_s));

@@ -1101,6 +1101,9 @@ impl StackService {
                 return;
             }
             let done = master(&frames).map_err(|e| e.reason()).and_then(|m| {
+                if darks::has_light(&m) {
+                    return Err(StackError::LightInDark.reason());
+                }
                 darks::write_master(&album, &m, count as u32, exposure_ms as f64 / 1000.0, gain, temp.unwrap_or(0.0), &stamp(SystemTime::now()))
                     .map_err(|e| e.reason())
             });
