@@ -27,7 +27,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D04 | night, owner | Moon button and the compass: out-of-level scope, calibration lost after reboots | open | 2026-12-21 |
 | D05 | indoors | Stock imager crashes (the 12-20 crash not reproduced; get_focuser_caps refused) | partly done | 2026-12-20 |
 | D06 | night | Frame quality gate: tune the thresholds on the sky | partly done | 2026-12-20 |
-| D07 | indoors | iscope_stop_view with nothing running: the app screen not rechecked | partly done | 2026-12-20 |
 | D08 | night, owner | Photometry screen: no daemon handles its nine methods | open | 2026-12-20 |
 | D09 | night | Polar alignment under the hand-over (stock has no camera then) | open | 2026-12-20 |
 | D10 | night, owner | Hours-long hand-over runs with stars | partly done | 2026-12-14 |
@@ -76,7 +75,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D58 | owner | Initialise before a record-button stack that has a master | open | 2026-12-15 |
 | D59 | night, owner | Planet mode and the rest of Moon mode | partly done | 2026-12-16 |
 | D61 | day | Scenery picture turns purple or gets a strip on the left | open | 2026-12-16 |
-| D62 | indoors | Scenery view: get_device_state shows stock's brightness values | open | 2026-12-16 |
 | D63 | night, owner | App walk-through gaps (saturation, brightness, smart track) | open | 2026-12-16 |
 | D64 | host | Goto review minors (the Sun check trusts the clock; the slew's path) | partly done | 2026-12-16 |
 | D65 | night | View plans: seen on the sky; the open gaps | partly done | 2026-12-17 |
@@ -98,6 +96,8 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D07 iscope_stop_view with nothing running: the app screen not rechecked | 2026-12-20 | checked with the app: a view that died under it, then backed out, leaves nothing stuck and starts again | `validation/app-tour-on-unit.md` |
+| D62 Scenery view: get_device_state shows stock's brightness values | 2026-12-16 | after a change and a reopen, sliders and picture both came back at defaults and agreed | `validation/app-tour-on-unit.md` |
 | D45 Battery: what is left after the kernel fix | 2026-12-13 | the charger status followed the chip through an unplug and replug on the unit (discharging, fast charging, full); `night_run.py`'s own low-battery stop is still not seen on the unit | `validation/power-status-on-unit.md` |
 | D85 High conversion gain from stock gain 80, as stock does | 2026-12-23 | the camera switches from gain 28 with its own black-level table; on the unit, wheel closed, read noise is about half (25.4 to 14.0 counts at the stack's gain, the same signal and dark current), black level flat to gain 150; not seen on the sky | `daemons/camera` |
 | D33 Stock gain above 200 and between the mapped values | 2026-12-13 | stock's rule read from the sensor on the unit (`gain / 3` below 80; from 80 high conversion gain and `(gain - 80) / 3`; top 400); every gain 0 to 400 now maps (host test) | `daemons/camera` |

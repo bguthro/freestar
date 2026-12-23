@@ -72,18 +72,6 @@ Night 2026-12-22: with deliberate nudges, no nudged frame was rejected (stars se
 
 **Picked up in.** a clear night: stack through a passing cloud or a tracking slip, read the drops and the saved sub-frames, tune the three numbers; fold the measure into the solve result if the extra extraction shows in the frame time
 
-## D07 · iscope_stop_view with nothing running: the app screen not rechecked
-
-Tags: indoors. Status: partly done. Was row 26 of the old table.
-
-**Item.** SEEN ON THE UNIT 2026-12-20 (release 693: an `iscope_stop_view` through the front with nothing running answered 0 and sent `View cancel none`; `validation/night-2026-12-20.md`); the app screen itself not rechecked, and stock's own events for an idle stop are now RECORDED (2026-12-21, stock boot): none at all, `0` only. Our `View` cancel mode `none` on an idle stop is therefore an addition that stock does not make; it stays because the stuck screen it fixes cannot arise on stock, and an extra `View cancel none` to an app already out of the view is harmless (not checked in the app). Was: FIX WRITTEN 2026-12-20 (it came back a second time the same evening: the Moon view could not be left after I stopped the view directly on the view daemon, so the app never saw the stop; the recorder showed four `iscope_stop_view` presses, each answered 0 with no event; `View::stop` now sends `View` cancel with mode `none` when nothing is working, the front's own silent stop before a camera method still drops its events). `iscope_stop_view` with no view running sent no events (`View::stop` returned none unless the view was working), so an app screen that is out of step stays on the live view: seen 2026-12-20 after the front restarted twice (session recorder on, then off) with the app in the live view; the unit's view state was `none` and the app could not leave until a view was started and stopped from a test client (that sent the full stop events) and the app was quit and reopened
-
-**Deferred.** 2026-12-20
-
-**Why.** stock's events for a stop with nothing running were not recorded; the spec says a full stop repeats `View` with mode `none` (inferred), so sending `View` cancel with mode `none` from an idle stop is a likely fix, but it is a guess
-
-**Picked up in.** if it happens again without a front restart; then record stock's idle stop on a stock boot, and test first
-
 ## D08 · Photometry screen: no daemon handles its nine methods
 
 Tags: night, owner. Status: open. Was row 27 of the old table.
@@ -286,7 +274,7 @@ Tags: indoors. Status: open. Was row 44 of the old table.
 
 **Deferred.** 2026-12-10 (from `docs/CAMERA_SPEC.md`)
 
-**Why.** on fw 4.27 a central connected without pairing and `air_ble`'s own app-level check refused ordinary methods (fw 7.x not tested; `superpowers/specs/2026-12-21-wifi-ble-open-stack-design.md` 2.2); replacing or filtering the Bluetooth bridge is stage 6 work
+**Why.** on fw 4.27 a central connected without pairing and `air_ble`'s own app-level check refused ordinary methods (fw 7.x not tested; `superpowers/specs/2026-12-21-wifi-ble-open-stack-design.md` 2.2); replacing or filtering the Bluetooth bridge is stage 6 work (2026-12-23: with `air_ble` stopped the app connected over station Wi-Fi and worked; the owner believes Bluetooth only serves first-time Wi-Fi pairing. Not decided whether to keep it off.)
 
 **Picked up in.** stage 6 (radio), or sooner by stopping `air_ble` under Freestar if the owner does not use Bluetooth
 
@@ -394,7 +382,7 @@ Tags: indoors. Status: open. Was row 54 of the old table.
 
 **Deferred.** 2026-12-12 (stage 4c)
 
-**Why.** `star` is the mode the stack and every other phase needs; the words are ignored by the open client
+**Why.** `star` is the mode the stack and every other phase needs; the words are ignored by the open client (2026-12-23: a view service restart freezes the picture with no event; backing out recovers. `validation/app-tour-on-unit.md`.)
 
 **Picked up in.** before 4z, with an owner-approved app run on a Freestar boot
 
@@ -673,18 +661,6 @@ Tags: day. Status: open. Was row 81 of the old table.
 **Why.** Seen twice, not reproduced on demand (and not in 14 more daylight cycles on 2026-12-18, `validation/scenery-daylight-2026-12-18.md`): direct camera streams with stalls and exposure changes, and many view sessions with autofocus, zoom, photo and video, were all normal. Likely the sensor frame arriving shifted by some rows (an odd shift swaps the color order; red and blue were exactly equal with green low). Stopping and starting the view cleared it Manual exposure shows a purple tint in very dim or very short pictures: probably noise clipped unevenly, not proven
 
 **Picked up in.** When it is seen again. Then: have camerad check each frame's color order, log it and restart the stream (stacks read the same frames)
-
-## D62 · Scenery view: get_device_state shows stock's brightness values
-
-Tags: indoors. Status: open. Was row 82 of the old table.
-
-**Item.** Scenery view: `get_device_state` shows stock's brightness and manual-exposure values, not the view's; they reset when the view starts
-
-**Deferred.** 2026-12-16
-
-**Why.** The view holds them itself; stock is not told
-
-**Picked up in.** If the app's sliders disagree with the picture after reconnecting
 
 ## D63 · App walk-through gaps (saturation, brightness, smart track)
 

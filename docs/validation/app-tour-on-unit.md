@@ -22,3 +22,14 @@ Moon, solar, dark, autofocus, albums and polar alignment were not exercised.
 
 Stock's answers, recorded first: a start of a running view answers 0; a start during a stack ends the stack and returns to the live view; `iscope_get_app_state` carries `View`, with `Stack` inside it while stacking. With the hand-over on, a test client then ran: start, start again, record, stop stage `Stack`, stop at once, start, state query, record, start during the record, start, state query, stop. Every request answered 0 within 1.4 s, and the view was working again at both state queries. Not yet checked from the app.
 
+
+## Indoor app session (release 897, 2026-12-23, hand-over on)
+
+- Album: folders holding only FITS files show no thumbnail, as expected; the others do. Deleting a video from the app worked.
+- Scenery: brightness and manual exposure changed, app closed and reopened: the scope reported defaults and the view started in automatic
+  exposure, so sliders and picture agreed (D62). Whether stock keeps the brightness across this is not known.
+- `freestar-viewd` restarted under a running Scenery view: the picture froze with no event. Backing out sent `iscope_stop_view`, answered 0
+  with `View cancel none`, and Scenery started again (D07).
+- A photo and a short video taken in Scenery showed in the album with thumbnails and opened.
+- `air_ble` stopped (it did not restart): the app, closed and reopened, connected over station Wi-Fi and Scenery worked (D25). Not tried:
+  pairing or Wi-Fi setup without it.
