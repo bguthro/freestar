@@ -245,3 +245,6 @@ was due after 20 frames). At the fourth sample the brightest of the four is now 
 `freestar-stack` on the same 85 sub-frames, no dark: 2,257,891 samples clipped before, 2,401,076 after (0.027% of all samples more; about 2% of
 pixel-channels lose one early sample), 176 to 185 s. What the extra ones are was not looked at (hot pixels moved by dithering are likely; no
 dark was given), and the two pictures were not compared. Not caught: two outliers on one pixel among its first four.
+
+The peaks were then made 16-bit and freed after the eighth frame (release 890): 12 MB for the first 8 frames, nothing after. Same frames:
+2,386,566 clipped (14,510 fewer than with the peaks kept, 128,675 more than without the rule), 191 s (one run each, so the times say little).
