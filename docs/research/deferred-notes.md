@@ -934,6 +934,8 @@ Tags: night. Status: partly done.
 
 Followed up the same night with three reboots: the first slew after a boot ends about 6 degrees short every time it was read, and the mount's own status then says no goto is running (`nNZ0` on release 846; on 844 it was called done in a state ending in 5 without `N`, which 846 no longer accepts, as stock does not). The front's solve, sync and second goto then land exactly. With tracking on at that first solve (846) it solved. A goto from park without a reboot lands on target, so it follows a boot. Left: why the mount stops short (stock would report this goto failed, its watcher requiring 0.1 degree).
 
+Night 2026-12-23, the mount polled every second through the first slew after a boot (release 863): the reported altitude climbs from the closed-arm value, backs off and stops, and as the slew ends the reported position jumps to a much higher altitude at the same azimuth (equatorial coordinates appear then). The second slew goes to the target from there. So the first slew runs from a reported position that is not where the arm is; why is not known.
+
 **Deferred.** 2026-12-22
 
 **Why.** seen once; needs the mount's position logged through a first goto
