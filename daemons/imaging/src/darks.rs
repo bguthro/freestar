@@ -137,13 +137,15 @@ pub fn to_bytes(m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: f64)
 }
 
 /// The four color sites of a dark read the same (equal on every master measured); light reaches them unequally through the filters.
+/// Light strong enough to clip them all leaves them equal, so a dark is also never above a quarter of full scale (masters read about 480).
 pub fn has_light(m: &Mosaic) -> bool {
     let medians = [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(x, y)| {
         let mut site: Vec<u16> = m.data.chunks(m.width).skip(y).step_by(2).flat_map(|row| row.iter().skip(x).step_by(2).copied()).collect();
         let mid = site.len() / 2;
         *site.select_nth_unstable(mid).1
     });
-    medians.iter().max().unwrap() - medians.iter().min().unwrap() > 32
+    let (low, high) = (medians.iter().min().unwrap(), medians.iter().max().unwrap());
+    *high > 16384 || high - low > 32
 }
 
 /// Writes the master as a new file in its exposure's folder; the name relative to the album.
@@ -169,6 +171,13 @@ mod tests {
         let d = std::env::temp_dir().join(format!("freestar-darks-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
+    }
+
+    #[test]
+    fn light_that_saturates_every_color_site_is_still_light() {
+        let m = |v: u16| Mosaic { width: 4, height: 2, data: vec![v; 8] };
+        assert!(has_light(&m(65535)));
+        assert!(!has_light(&m(480)));
     }
 
     #[test]
