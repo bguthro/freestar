@@ -2,18 +2,6 @@
 
 The evidence and history behind each open row of [`deferred.md`](deferred.md), under the same id. Added to as the work goes; a closed item's notes move to its Done row.
 
-## D01 · Target names with punctuation ("Barnard's Galaxy"): host-tested, not seen on the unit
-
-Tags: indoors. Status: partly done. Was row 20 of the old table.
-
-**Item.** A target name with a full stop, an apostrophe, brackets or non-ASCII letters (the app can send "Barnard's Galaxy" or "Heart (IC 1805)"): DONE 2026-12-20 (host-tested, `a_name_with_punctuation_is_a_target_and_one_that_climbs_out_of_the_album_is_not`; SEEN ON THE UNIT 2026-12-22, release 802, indoors, `iscope_start_stack` to stackd: `Barnard's Galaxy`, `Heart (IC 1805)`, `Nébuleuse d'Orion` and a 60-letter name all started and stopped with 0, and `.hidden`, `../escape`, `a/b`, `a:b`, ` padded` and an empty name were refused with 207, nothing escaped the album; no frame was saved indoors, so the album folder and the FITS `OBJECT` card of such a name are still unseen): `freestar-stackd` keeps any name except an empty or padded one, a leading `.`, a control character, or `/`, `\`, `:`; the FITS `OBJECT` card doubles an apostrophe, replaces non-ASCII characters with `_` and is cut to 80 columns (a name over about 37 characters used to overflow the card and break the header; seen on no unit)
-
-**Deferred.** 2026-12-20
-
-**Why.** stock's own rule was never recorded
-
-**Picked up in.** a night stack of a target with punctuation in its name: look at the album folder and the `OBJECT` card
-
 ## D02 · Moon button: the app sends no target, so the front computes the Moon's place (works on the sky; zoom left)
 
 Tags: day, night, owner. Status: partly done. Was row 21 of the old table.
@@ -521,18 +509,6 @@ Tags: host. Status: partly done. Was row 62 of the old table.
 **Why.** Stock's `target_ra_dec` and `scope_get_equ_coord` are coordinates of date; the solver and catalog are J2000 (offset 0.4 degrees in 2026: `validation/sky-night-2026-12-13.md`). DONE 2026-12-13 for the hint: `freestar-stackd` precesses the app's `ra_dec` to J2000 before the solver sees it (`daemons/imaging/src/epoch.rs`, tested against the measured Pleiades shift). The way back (`to_j2000`, `of_date`) exists for the goto centering, which is host-tested; the goto centering was proven on the sky 2026-12-18 (`validation/night-2026-12-18.md`). Still open: any RA/Dec written for the app (stack headers are J2000).
 
 **Picked up in.** goto centering (4i) or the switch-over (4z); stages 4i and 4z
-
-## D44 · The light-pollution filter
-
-Tags: indoors. Status: partly done. Was row 63 of the old table.
-
-**Item.** The light-pollution filter, found 2026-12-16
-
-**Deferred.** 2026-12-16
-
-**Why.** FIXED in release 527: the app's request is `set_setting {"stack_lenhance": true}` (stock reads it back once the wheel has moved, about a second) and stock moves the wheel to 2. The front's capture steps now reopen the wheel to 2 while it is on, and `freestar-stackd` names frames `LP`: `Light_1.0s_LP_...` seen on the unit. Not yet run through a real capture with darks
-
-**Picked up in.** the next app capture
 
 ## D45 · Battery: what is left after the kernel fix
 

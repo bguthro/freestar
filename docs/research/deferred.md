@@ -22,7 +22,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | id | tags | item | status | since |
 |---|---|---|---|---|
-| D01 | indoors | Target names with punctuation ("Barnard's Galaxy"): accepted on the unit; folder and FITS card unseen | partly done | 2026-12-20 |
 | D02 | day, night, owner | Moon button: works on the sky; zoom in the Moon view left | partly done | 2026-12-20 |
 | D03 | night | Guider sets the mount's azimuth at a sync (built, seen once; more nights) | partly done | 2026-12-21 |
 | D04 | night, owner | Moon button and the compass: out-of-level scope, calibration lost after reboots | open | 2026-12-21 |
@@ -64,7 +63,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D41 | host, owner | Log export to VictoriaLogs | partly done | 2026-12-12 |
 | D42 | host | Whole-sky solver tiles, finer drop reasons, 2 s standalone solves (superseded for tiles) | partly done | 2026-12-13 |
 | D43 | host | Epoch of the pointing hint | partly done | 2026-12-13 |
-| D44 | indoors | The light-pollution filter | partly done | 2026-12-16 |
 | D45 | indoors | Battery: what is left after the kernel fix | partly done | 2026-12-13 |
 | D46 | host | Blind solve: what diofinder does | open | 2026-12-13 |
 | D48 | owner | Stock's two ScopeTrack events at a star-view start | partly done | 2026-12-21 |
@@ -102,6 +100,8 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D01 Target names with punctuation ("Barnard's Galaxy") | 2026-12-20 | seen on the unit indoors: a stack named `Barnard's Galaxy` made its folders, and the FITS `OBJECT` card reads it back with the apostrophe doubled (`register: identity`, so no sky) | `daemons/imaging` |
+| D44 The light-pollution filter | 2026-12-16 | a 10 s identity stack on the unit with `stack_lenhance` on: wheel to 2, frames and stack named and carded `LP`, a temperature-matched master dark applied; its effect on a sky picture is not judged | `daemons/imaging` |
 | D81 A jump from a short exposure to 4 s or more on a running stream delivers no frame | 2026-12-22 | camerad stops and starts the stream around a change into long exposures; on the unit every jump that had failed (3 and 30 ms to 4 and 10 s) delivers, and a 10 s `save_frame` in a star view answers 0; the sensor driver is unchanged | `daemons/camera` |
 | D11 Camera replies for odd request ids differ from stock's | 2026-12-14 | stock's 4800 asked on the unit: no id `can't find id field`, a string or fraction `invalid id type`, -1 echoes 255; `viewd` now does the same (host test) | `daemons/camera` |
 | D47 get_focuser_caps aborts stock | 2026-12-21 | refused by the front in both modes, seen on the unit (release 723: 207, stock's pid unchanged) | `daemons/front` |
