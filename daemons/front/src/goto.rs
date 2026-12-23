@@ -356,12 +356,13 @@ impl Goto {
                 return Ok(());
             }
             // a move that did not bring it closer: the map was measured on a disc cut by the edge, so it is measured again from here
-            if miss > before * 0.7 {
+            if miss > before {
                 map = None;
                 before = f64::MAX;
                 continue;
             }
-            before = miss;
+            // a part move is only asked for that part of the gain
+            before = miss * (1.0 - 0.3 * part);
             let to = moon::moved(at, along_ra * part, along_dec * part);
             self.slew_to(to.0, to.1)?;
             match self.look() {

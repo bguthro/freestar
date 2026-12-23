@@ -10,6 +10,11 @@ const ID: u64 = 9_000_002;
 /// How long an aborted slew may take to be over: the mount then clears backlash (about ten seconds on the unit) and ignores what it
 /// is sent meanwhile.
 pub(crate) const IDLE_LIMIT: Duration = Duration::from_secs(30);
+const PARK_TRIES: u32 = 20;
+#[cfg(not(test))]
+const PARK_GAP: Duration = Duration::from_secs(1);
+#[cfg(test)]
+const PARK_GAP: Duration = Duration::from_millis(10);
 const ABORT_TRIES: u32 = 3;
 const ABORT_GAP: Duration = Duration::from_millis(300);
 const POLL: Duration = Duration::from_millis(200);
@@ -89,11 +94,17 @@ impl Mount {
         if let Value::String(s) = &v { serde_json::from_str(s).ok() } else { Some(v) }
     }
 
-    /// Parks the arm and waits for it to stop; a park the guider refuses is left to the app to see.
+    /// Parks the arm and waits for it to stop. The guider refuses while the mount is still clearing an abort (some 10 s), so it is asked
+    /// again; a park still refused then is left to the app to see.
     pub(crate) fn park(&self) {
-        if self.call("scope_park", json!({})).is_ok() {
-            self.wait_idle(SLEW_LIMIT, &|| false);
+        for _ in 0..PARK_TRIES {
+            if self.call("scope_park", json!({})).is_ok() {
+                self.wait_idle(SLEW_LIMIT, &|| false);
+                return;
+            }
+            std::thread::sleep(PARK_GAP);
         }
+        eprintln!("freestar-front: the guider refused to park");
     }
 
     /// Asks for the slew to stop, again if the guider refuses: nothing else stops it.

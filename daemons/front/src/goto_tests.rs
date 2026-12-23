@@ -32,6 +32,8 @@ pub(crate) struct World {
     pub(crate) stack_failed: Arc<AtomicBool>,
     /// How many aborts the guider refuses before it takes one.
     pub(crate) abort_refusals: Arc<AtomicUsize>,
+    /// How many parks the guider refuses before it takes one.
+    pub(crate) park_refusals: Arc<AtomicUsize>,
     /// How long the front waits for a slew to end (0: the default).
     pub(crate) slew_limit: Duration,
     /// How many more looks find the mount moving after an abort (the guider clears its watch on its next poll).
@@ -129,6 +131,7 @@ impl World {
                         let settling = w.settling.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
                         (0, json!(if settling || (w.hangs.load(Ordering::SeqCst) && w.count("scope_goto") > 0) { "ScopeGoto" } else { "none" }))
                     }
+                    "scope_park" if w.park_refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() => (203, json!(0)),
                     "scope_abort_slew" if w.abort_refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() => (207, json!(0)),
                     "scope_abort_slew" => {
                         w.hangs.store(false, Ordering::SeqCst);
@@ -742,3 +745,12 @@ fn a_stack_daemon_that_does_not_answer_in_time_is_taken_to_be_stacking_not_idle(
     assert!(!maybe_stacking(&std::env::temp_dir().join("fs-nobody-home.sock")));
 }
 
+
+#[test]
+fn a_park_refused_while_the_mount_clears_an_abort_is_asked_again() {
+    // review: a plan that parks right after a slew was aborted got 203 and left the arm open
+    let world = World::solving(&[Some(0.0)]);
+    world.park_refusals.store(3, Ordering::SeqCst);
+    world.mount().park();
+    assert_eq!(world.count("scope_park"), 4);
+}
