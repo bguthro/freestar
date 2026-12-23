@@ -661,7 +661,7 @@ mod tests {
             (r#"{"cmd":"capture","gain":1}"#, CaptureError::BadExposure),
             (r#"{"cmd":"capture","exposure_us":1}"#, CaptureError::BadGain),
             (r#"{"cmd":"capture","exposure_us":1,"gain":1,"stock_gain":80}"#, CaptureError::BadRequest),
-            (r#"{"cmd":"capture","exposure_us":1,"stock_gain":123}"#, CaptureError::UnmappedGain),
+            (r#"{"cmd":"capture","exposure_us":1,"stock_gain":401}"#, CaptureError::UnmappedGain),
             (r#"{"cmd":"capture","exposure_us":1,"gain":1,"count":0}"#, CaptureError::BadCount),
             (r#"{"cmd":"capture","exposure_us":1,"gain":1,"count":9}"#, CaptureError::BadCount),
             (r#"{"cmd":"capture","exposure_us":1,"gain":-1}"#, CaptureError::BadGain),

@@ -120,15 +120,15 @@ pub fn black_offset_for_gain(gain: u32) -> u32 {
     BLACK_DEFAULT + drop
 }
 
-/// Stock `Gain` values with a measured sensor gain: (stock, sensor). Measured on the sky on 2026-12-12 (10 s frames of one field, wheel open): the
-/// background median and noise, and the bright-pixel tail, of stock's saved sub-frames at stock gains 0 to 200 against `freestar-camerad` frames at
-/// sensor gains 2 to 68 (`docs/validation/sky-night-2026-12-13.md`). Stock's `Gain` is in 0.1 dB steps and the sensor's in 0.3 dB, and stock 80 is
-/// sensor 28: sensor = 28 + (stock - 80) / 3, rounded; stock 0 sits at the sensor's flat low end. Other values are refused until measured.
-pub const STOCK_GAIN_TABLE: &[(u32, u32)] = &[(0, 1), (20, 8), (40, 15), (60, 21), (80, 28), (100, 35), (120, 41), (160, 55), (200, 68)];
-
-/// The sensor `ANALOGUE_GAIN` for a stock `Gain`, or `unmapped_gain`.
+/// The sensor `ANALOGUE_GAIN` for a stock `Gain` (0 to 400, stock's own top), or `unmapped_gain`. Read from the sensor while the stock
+/// imager ran (`docs/validation/night-2026-12-22.md`): gain / 3 below 80; from 80 high conversion gain and (gain - 80) / 3. We run in
+/// low conversion gain, where the same signal is 28 steps more (`docs/validation/sky-night-2026-12-13.md`).
 pub fn sensor_gain_for_stock(stock: u32) -> Result<u32, CaptureError> {
-    STOCK_GAIN_TABLE.iter().find(|(s, _)| *s == stock).map(|(_, g)| *g).ok_or(CaptureError::UnmappedGain)
+    match stock {
+        0..=79 => Ok(stock / 3),
+        80..=400 => Ok(28 + (stock - 80) / 3),
+        _ => Err(CaptureError::UnmappedGain),
+    }
 }
 
 #[cfg(test)]
@@ -164,11 +164,12 @@ mod stock_gain_tests {
 
     #[test]
     fn stock_80_maps_and_unmeasured_values_are_refused() {
-        assert_eq!(sensor_gain_for_stock(80), Ok(28));
-        assert_eq!(sensor_gain_for_stock(0), Ok(1));
-        assert_eq!(sensor_gain_for_stock(200), Ok(68));
-        assert_eq!(sensor_gain_for_stock(90), Err(CaptureError::UnmappedGain));
-        assert_eq!(sensor_gain_for_stock(400), Err(CaptureError::UnmappedGain));
-        assert!(STOCK_GAIN_TABLE.iter().all(|(_, g)| check_gain(*g).is_ok()));
+        // stock's own register values, read on the unit (D33): gain / 3 below 80; from 80 high conversion gain and (gain - 80) / 3.
+        // We stay in low conversion gain, where that is 28 steps more (measured on the sky).
+        for (stock, sensor) in [(0, 0), (20, 6), (79, 26), (80, 28), (83, 29), (200, 68), (250, 84), (400, 134)] {
+            assert_eq!(sensor_gain_for_stock(stock), Ok(sensor), "stock {stock}");
+        }
+        assert_eq!(sensor_gain_for_stock(401), Err(CaptureError::UnmappedGain), "stock refuses it too");
+        assert!((0..=400).all(|g| check_gain(sensor_gain_for_stock(g).unwrap()).is_ok()));
     }
 }

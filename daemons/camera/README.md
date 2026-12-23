@@ -47,7 +47,7 @@ a unit test that runs on the unit's architecture (under qemu in the build image)
 ## freestar-camerad and freestar-viewd (stage 4b, 4c)
 
 `freestar-camerad [--socket PATH] [--node PATH] [--subdev PATH]` serves requests on a Unix socket (default `/run/freestar/camera.sock`, mode 0660),
-one client at a time: `{"cmd":"ping"}`, `{"cmd":"capture","exposure_us","gain"|"stock_gain","count"}` (1 to 8 frames; a reply line, then the
+one client at a time: `{"cmd":"ping"}`, `{"cmd":"capture","exposure_us","gain"|"stock_gain","count"}` (1 to 8 frames; `stock_gain` is stock's 0 to 400, as `gain / 3` below 80 and `28 + (gain - 80) / 3` from 80; a reply line, then the
 frames as 16-bit little-endian words) and `{"cmd":"stream","exposure_us","gain"}` (a `set` line that takes the exposure to about 3 s or more restarts the sensor's stream around the change, or no frame comes; a header line with `frame_bytes`, then frames back to back
 until the client leaves). Before each capture or stream it sets the sensor's black level for the gain (`sensor::black_offset_for_gain`, measured
 to gain 150) and puts it back at the end. Run it with the stock world stopped, or with the camera hand-over on (stock then runs without the camera).
@@ -55,7 +55,7 @@ to gain 150) and puts it back at the end. Run it with the stock world stopped, o
 `freestar-viewd [--listen ADDR:PORT] [--camera SOCKET] [--control SOCKET]` is the live view: stock's 4800 frame protocol on the TCP address (default
 `127.0.0.1:4810`; with the hand-over on, outside port 4800 is redirected to it and loopback 4800 stays stock's; a request with no `id`, or one that is no whole number, gets stock's error text) and `iscope_start_view`, `iscope_stop_view` (a `stage` string stops that stage alone, as the spec says, and the view runs none, so it is answered and the view goes on; with no stage, or one that is no string, the whole view stops); a stop of a running view carries stock's `Setting` event (the stack look, read from stock's settings) between its two `View` cancels and `get_view_state` on a Unix control socket
 (default `/run/freestar/view.sock`: one JSON line `{"id","method","params"}` in, one reply line out, with the events the call caused under
-`events`; every event comes from a constructor in `daemons/events`, checked against the spec's schemas). It streams 0.5 s star-view frames (stock gain 80, our sensor gain 2), turned to stock's 1080 x 1920 orientation. The framing is in
+`events`; every event comes from a constructor in `daemons/events`, checked against the spec's schemas). It streams 0.5 s star-view frames (stock gain 80, our sensor gain 28), turned to stock's 1080 x 1920 orientation. The framing is in
 `docs/validation/image-socket-4800.md`. Both daemons ship as systemd units (`freestar-camerad.service`, `freestar-viewd.service`).
 
 ### How frames move: sockets and shared memory

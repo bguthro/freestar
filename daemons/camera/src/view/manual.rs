@@ -1,5 +1,5 @@
 //! The scenery view's brightness, exposure and gain as the app sets them. Stock's gain runs 0 to 400 in tenths of a dB;
-//! the sensor's steps are three of those, and stock 80 is sensor 28 (`sensor::STOCK_GAIN_TABLE`).
+//! the sensor's steps are three of those, and stock 80 is sensor 28 (`sensor::sensor_gain_for_stock`).
 
 use super::expose::SCENERY_BRIGHTNESS;
 use serde_json::{json, Value};

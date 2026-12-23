@@ -52,7 +52,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D30 | host | Stage 2 task-review minors, per module | open | 2026-12-11 |
 | D31 | host | Special stacking modes (comet, star trails, meteors, star removal, AVI) | open | 2026-12-11 |
 | D32 | host | freestar-stack quality items (turn and shift done; debayer, sigma clip, flats) | partly done | 2026-12-11 |
-| D33 | indoors | Stock gain above 200 and between the mapped values | open | 2026-12-13 |
 | D34 | host, owner | Stock's stacks are not linear on bright stars | open | 2026-12-12 |
 | D35 | indoors | Live view gaps (failure shape, modes other than star, ffff images) | open | 2026-12-12 |
 | D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |
@@ -95,11 +94,13 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
+| D85 | indoors, night | High conversion gain from stock gain 80, as stock does | open | 2026-12-23 |
 
 ## Done
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D33 Stock gain above 200 and between the mapped values | 2026-12-13 | stock's rule read from the sensor on the unit (`gain / 3` below 80; from 80 high conversion gain and `(gain - 80) / 3`; top 400); every gain 0 to 400 now maps (host test) | `daemons/camera` |
 | D01 Target names with punctuation ("Barnard's Galaxy") | 2026-12-20 | seen on the unit indoors: a stack named `Barnard's Galaxy` made its folders, and the FITS `OBJECT` card reads it back with the apostrophe doubled (`register: identity`, so no sky) | `daemons/imaging` |
 | D44 The light-pollution filter | 2026-12-16 | a 10 s identity stack on the unit with `stack_lenhance` on: wheel to 2, frames and stack named and carded `LP`, a temperature-matched master dark applied; its effect on a sky picture is not judged | `daemons/imaging` |
 | D81 A jump from a short exposure to 4 s or more on a running stream delivers no frame | 2026-12-22 | camerad stops and starts the stream around a change into long exposures; on the unit every jump that had failed (3 and 30 ms to 4 and 10 s) delivers, and a 10 s `save_frame` in a star view answers 0; the sensor driver is unchanged | `daemons/camera` |
