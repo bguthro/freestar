@@ -51,6 +51,29 @@ pub fn horizontal(unix_secs: f64, lat_deg: f64, lon_deg: f64, ra_hours: f64, dec
     (alt.to_degrees(), az.to_degrees().rem_euclid(360.0))
 }
 
+/// A J2000 position (RA in hours, Dec in degrees) precessed to the mean equator of the date (Meeus, chapter 21). Nutation and aberration,
+/// some tens of arcseconds together, are left out.
+pub fn of_date(unix_secs: f64, ra_hours: f64, dec_deg: f64) -> (f64, f64) {
+    let t = (unix_secs / 86_400.0 + 2_440_587.5 - 2_451_545.0) / 36_525.0;
+    let arcsec = |a: f64, b: f64, c: f64| ((a + (b + c * t) * t) * t / 3600.0).to_radians();
+    let (zeta, z) = (arcsec(2306.2181, 0.30188, 0.017998), arcsec(2306.2181, 1.09468, 0.018203));
+    let theta = arcsec(2004.3109, -0.42665, -0.041833);
+    let (ra, dec) = ((ra_hours * 15.0).to_radians() + zeta, dec_deg.to_radians());
+    let a = dec.cos() * ra.sin();
+    let b = theta.cos() * dec.cos() * ra.cos() - theta.sin() * dec.sin();
+    let c = theta.sin() * dec.cos() * ra.cos() + theta.cos() * dec.sin();
+    // atan2 rather than asin: exact at the pole too
+    ((a.atan2(b) + z).to_degrees().rem_euclid(360.0) / 15.0, c.atan2(a.hypot(b)).to_degrees())
+}
+
+/// The degrees refraction adds to a true altitude (Saemundsson); nothing well below the horizon.
+pub fn refraction(alt_deg: f64) -> f64 {
+    if alt_deg < -1.0 {
+        return 0.0;
+    }
+    1.02 / (alt_deg + 10.3 / (alt_deg + 5.11)).to_radians().tan() / 60.0
+}
+
 /// Whether a target (RA in hours, as the app and the mount give it) is too close to the Sun to slew to.
 pub fn near_sun(ra_hours: f64, dec: f64, unix_secs: f64) -> bool {
     separation((ra_hours * 15.0, dec), position(unix_secs)) < KEEP_AWAY
@@ -59,6 +82,27 @@ pub fn near_sun(ra_hours: f64, dec: f64, unix_secs: f64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn precession_moves_the_pole_about_nine_arcminutes_by_2026() {
+        let (_, dec) = of_date(1_797_984_000.0, 0.0, 90.0); // 2026-12-23
+        assert!((dec - 89.85).abs() < 0.01, "{dec}");
+    }
+
+    #[test]
+    fn precession_matches_a_worked_example() {
+        // Meeus 21.b, theta Persei to 2028 November 13.19, proper motion already applied to the J2000 place
+        let (ra, dec) = of_date(1_857_702_816.0, 2.0 + 44.0 / 60.0 + 12.975 / 3600.0, 49.0 + 13.0 / 60.0 + 39.90 / 3600.0);
+        let want = (2.0 + 46.0 / 60.0 + 11.331 / 3600.0, 49.0 + 20.0 / 60.0 + 54.54 / 3600.0);
+        assert!((ra - want.0).abs() * 15.0 * 3600.0 < 5.0 && (dec - want.1).abs() * 3600.0 < 5.0, "{ra} {dec}");
+    }
+
+    #[test]
+    fn refraction_is_about_an_arcminute_at_45_degrees() {
+        assert!((refraction(45.0) - 0.0167).abs() < 0.002);
+        assert!((refraction(0.0) - 0.48).abs() < 0.05);
+        assert_eq!(refraction(-2.0), 0.0);
+    }
 
     #[test]
     fn the_altitude_follows_the_hour_angle() {
