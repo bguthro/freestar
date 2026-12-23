@@ -640,11 +640,13 @@ Tags: owner. Status: partly done. Was row 72 of the old table.
 
 ## D53 · Continuous capture, first cut
 
-Tags: night. Status: open. Was row 73 of the old table.
+Tags: night. Status: partly done. Was row 73 of the old table.
 
 **Item.** Continuous capture, first cut (release 411 or later): stackd reads `stack.cont_capt` and `stack.capt_num` from the stock imager at each start and, with it on, sends stock's observed events (Initialise, `Stack working cont_capt_frame`, `frame_complete`, a fail 263 when nothing stacked) and stops after n frames. Not done: the initialization's auto-focus sweep and dark capture (stock ran them first; ours starts at once), the success terminal event (guessed `complete`; never seen), and stock's odd counts (stacked equalled dropped when nothing solved; ours counts truthfully).
 
 Night 2026-12-22: stock's run ends with `Stack fail` at the count and saves no stack; no success event was seen in two runs (`validation/night-2026-12-22.md`).
+
+Night 2026-12-22: ours ran 4 of 4 on the sky with autofocus, and now turns `cont_capt` off at the end as stock does. Left: a dark capture at the start, and stock's success event, if it has one.
 
 **Deferred.** 2026-12-14
 

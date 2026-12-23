@@ -17,6 +17,8 @@ pub(crate) trait Listener: Send + Sync {
 /// The clients to tell. Holds them weakly, so a closed client is dropped from the list by the next event.
 #[derive(Default)]
 pub(crate) struct Hub {
+    /// The imager that holds the app's settings; set by the server.
+    pub(crate) stock: std::sync::OnceLock<std::net::SocketAddr>,
     clients: Mutex<Vec<Weak<dyn Listener>>>,
     /// A live view restart is under way (one at a time).
     restarting: AtomicBool,
@@ -251,6 +253,12 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
         let events = relay(socket, hub);
         sent += events.len();
         if socket == stack && events.iter().any(ends_continuous_capture) {
+            // as stock does: the run is over, so the next stack is an ordinary one
+            if let Some(stock) = hub.stock.get() {
+                if crate::initialize::stock_call(*stock, "set_setting", json!({"stack": {"cont_capt": false}})).is_none() {
+                    crate::warn_once("cont-capt-off", "continuous capture could not be turned off");
+                }
+            }
             restart_view(view.to_path_buf(), hub.clone(), star_view());
         }
     }
@@ -406,6 +414,8 @@ mod tests {
         serde_json::from_str(FAIL).unwrap()
     }
 
+    thread_local!(static STOCK_FOR_TESTS: std::cell::Cell<Option<std::net::SocketAddr>> = const { std::cell::Cell::new(None) });
+
     /// Pumps once with the stack daemon reporting `events`; `after` runs right after the pump returns (the restart is on its own thread);
     /// then waits for `expect_lines` lines to reach the client (or 6 s) and `settle` more. Returns the view daemon's asks and the lines.
     fn pump_collecting(events: Value, b: ViewBehavior, expect_lines: usize, settle: Duration, after: impl FnOnce(&Hub)) -> (Vec<String>, Vec<String>) {
@@ -418,6 +428,9 @@ mod tests {
         let (hub, client) = (Arc::new(Hub::default()), Arc::new(Collect(Mutex::new(Vec::new()))));
         let listener: Arc<dyn Listener> = client.clone();
         hub.add(Arc::downgrade(&listener));
+        if let Some(a) = STOCK_FOR_TESTS.with(|a| a.get()) {
+            hub.stock.set(a).unwrap();
+        }
         pump_once(&stack, &view, &hub);
         after(&hub);
         let t0 = Instant::now();
@@ -451,6 +464,29 @@ mod tests {
             let seen = pump_with_stack_events(json!([{"Event": "Stack", "state": state, "cont_capt_frame": 5, "route": ["View"]}]));
             assert_eq!(seen, vec!["iscope_start_view"], "state {state}");
         }
+    }
+
+    #[test]
+    fn the_end_of_a_continuous_capture_turns_the_setting_off_as_stock_does() {
+        // seen on the sky: stock had cont_capt off after its run; ours left it on, so the next stack was a continuous one again
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stock = l.local_addr().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut line = String::new();
+                std::io::BufRead::read_line(&mut std::io::BufReader::new(&c), &mut line).unwrap();
+                let q: Value = serde_json::from_str(&line).unwrap();
+                let _ = std::io::Write::write_all(&mut &c, format!("{}\r\n", json!({"id": q["id"], "code": 0, "result": 0})).as_bytes());
+                tx.send((q["method"].clone(), q["params"].clone())).unwrap();
+            }
+        });
+        pump_collecting(json!([fail_event()]), ViewBehavior::default(), 2, Duration::ZERO, |_| {});
+        assert!(rx.try_recv().is_err(), "a front that does not know stock's address sends nothing");
+        STOCK_FOR_TESTS.with(|a| a.set(Some(stock)));
+        pump_collecting(json!([fail_event()]), ViewBehavior::default(), 2, Duration::ZERO, |_| {});
+        STOCK_FOR_TESTS.with(|a| a.set(None));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), (json!("set_setting"), json!({"stack": {"cont_capt": false}})));
     }
 
     #[test]

@@ -153,7 +153,7 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   The app's own `iscope_start_stack` that follows is answered done and sent nowhere (the plan stacks). When the plan ends or is stopped (and has let go of the camera and the claim on the app's stack start) the front asks the
   stack daemon (`compose_mosaic`, which owns the album; the front runs as `pi`) to join the tiles into `MyWorks/<name>_mosaic/Stacked_...fit`. Not done: stock's `mosaic_round`/`progress` fields on `Stack` events, the `Setting` estimate, the app's exposure setting (10 s is used).
 - **Opening steps of a stack** (`src/initialize.rs`): the wheel, dark and focus steps stock runs before a capture, and stock's first
-  `ContinuousExposure` and `View` events.
+  `ContinuousExposure` and `View` events. When a continuous capture ends the front also turns stock's `stack.cont_capt` off, as stock does.
 - **Moon goto**: a `solar_sys` view start slews with stock's events and no solve; the picture is `freestar-viewd`'s. The app's Moon button sends no
   coordinates: the front computes the Moon's place from the clock and the guider's site (`freestar_sun::moon`, parallax included), slews there, then
   centers the disc (`moon.rs`, `Goto::center_moon`): a 1 ms frame from viewd and the stack daemon's `find_disc` say where the lit part is; when it is

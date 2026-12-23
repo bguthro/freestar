@@ -74,7 +74,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D50 | host | Spec events for imager plumbing (Alert kinds, AppStateChange, ...) | open | 2026-12-21 |
 | D51 | host | Spec events for the guider (AppState, MountConnection, ...) | open | 2026-12-21 |
 | D52 | owner | The app leaves continuous capture when the hand-over stops the live view | partly done | 2026-12-14 |
-| D53 | night | Continuous capture, first cut | open | 2026-12-14 |
+| D53 | night | Continuous capture, first cut | partly done | 2026-12-14 |
 | D54 | indoors | Recording a pure stock boot | open | 2026-12-15 |
 | D55 | owner | The replayer's shape rules are first guesses | open | 2026-12-15 |
 | D56 | owner | Replayer: later work (heartbeats done) | partly done | 2026-12-15 |

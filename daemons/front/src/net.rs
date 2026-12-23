@@ -80,6 +80,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
     let routes = Arc::new(Routes::load(&cfg.classification, &cfg.to_stock).with_stack_routes(&cfg.stack_routes));
     let camera = CameraPaths { flag: cfg.handover_flag.clone(), stack: cfg.stack.clone(), view: cfg.view.clone() };
     let hub = Arc::new(Hub::default());
+    let _ = hub.stock.set(cfg.upstream);
     {
         let (flag, stack, view, hub, every) = (cfg.handover_flag.clone(), cfg.stack.clone(), cfg.view.clone(), hub.clone(), opts.event_poll);
         if let Err(e) = std::thread::Builder::new().name("front-events".into()).spawn(move || events::run(flag, stack, view, hub, every)) {
