@@ -10,8 +10,9 @@ pub(crate) const FRAME_MS: u64 = 1;
 pub(crate) const CENTERED_DEG: f64 = 0.05;
 /// How far the two test moves go, in degrees on the sky.
 pub(crate) const PROBE_DEG: f64 = 0.1;
-/// The most moves toward the middle before the goto gives up where it is.
-pub(crate) const PASSES: usize = 6;
+/// The most moves toward the middle before the goto gives up where it is. On the unit (2026-12-22) a disc that started cut by the edge
+/// came from 0.87 to 0.19 degree in six, the first ones falling far short.
+pub(crate) const PASSES: usize = 12;
 /// The search for a disc that is not in the frame: rings of eight places this far (degrees) from the computed one, nearest first.
 pub(crate) const RINGS_DEG: [f64; 2] = [0.6, 1.2];
 
