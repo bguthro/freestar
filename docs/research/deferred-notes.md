@@ -20,6 +20,8 @@ Tags: day, night, owner. Status: open. Was row 21 of the old table.
 
 **Item.** Moon mode on the app's own Moon button: the app sends no `target_ra_dec` (seen 2026-12-20), so nothing slews and the video is black. Needs (1) the front to work out the Moon's place itself (topocentric, of date, from the site the guider holds and the clock; my astropy figures agreed with the mount's own conversion), and (2) a correction after the goto, because the mount's pointing was 1.0 degree off in azimuth against the sky (compass not calibrated) and the field is 0.71 x 1.27 degrees: find the disc in a short frame (the Moon is the one bright blob; a plate solve fails 251 in moonlight) and sync or nudge the mount to center it, as stock's `planet_correction` and `scan_planet_tip` probably do. Also: zoom in the Moon view is ignored by the view daemon (`rtsp_roi_index` is scenery only; the app's request is not recorded, so a recording is needed first); the exposure fell from the 3 ms hold to 0.6 ms with the disc in view (why not known); `start_scan_planet` is answered 524
 
+Night 2026-12-22: the recovery ran on the sky and could not work (a 5 s frame the camera does not deliver in a Moon view, at a gain that shows no stars); fixed to 2 s at the star gain. A disc found and centered is still not seen.
+
 **Deferred.** 2026-12-20
 
 **Why.** a feature, not a fix: it needs a design (Moon ephemeris source, disc finder, sync or slew) and a recording of the app's zoom request; the first cut works only with coordinates given to the front
@@ -933,3 +935,16 @@ Followed up the same night with three reboots: the first slew after a boot ends 
 **Why.** seen once; needs the mount's position logged through a first goto
 
 **Picked up in.** the next reboot under stars: read the mount after the slew and before the solve, in `daemons/front/src/goto.rs`
+
+## D81 · A jump from a short exposure to 4 s or more on a running stream delivers no frame
+
+Tags: indoors. Status: open.
+
+**Item.** On the unit (release 849), a `camera.sock` stream started at 3 ms and set to 4 s gave one frame and then none until the camera service gave up (2 x exposure + 5 s) and closed the stream; 3 s worked; from 500 ms, 4 s and 10 s worked. A view that asks for such a frame fails and stays dead while its view state still reads working. Also `viewd` reads frames with a fixed 15 s timeout, so a 10 s `save_frame` in a star view fails too. Nothing sends either today (`validation/night-2026-12-22.md`).
+
+**Deferred.** 2026-12-22
+
+**Why.** the Moon recovery now asks for 2 s; the cause in the sensor driver (frame blanking changed while streaming) is not known
+
+**Picked up in.** `daemons/camera/src/v4l2.rs` (`set_controls`): try restarting the stream on a large exposure change; a failed view should also say so
+

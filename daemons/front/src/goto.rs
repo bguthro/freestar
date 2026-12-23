@@ -192,7 +192,7 @@ impl Goto {
 
     /// Where a frame of `exposure_ms` solves to, with `hint` (RA hours, Dec) as the guess.
     fn solve_at(&self, hint: (f64, f64), exposure_ms: u64, wide: bool) -> Option<(f64, f64)> {
-        let frame = call(&self.view, "save_frame", &json!({"exposure_ms": exposure_ms}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+        let frame = call(&self.view, "save_frame", &json!({"exposure_ms": exposure_ms, "stars": true}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
         let ask = json!({"ra": hint.0, "dec": hint.1, "exposure_ms": frame["result"]["exposure_ms"], "wide": wide});
         let solved = call(&self.stack, "solve_frame", &ask, SOLVE_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
         solved["result"]["ra"].as_f64().zip(solved["result"]["dec"].as_f64())

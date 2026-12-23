@@ -19,8 +19,9 @@ pub(crate) const RINGS_DEG: [f64; 2] = [0.6, 1.2];
 pub(crate) const REFERENCE_DEG: f64 = 55.0;
 /// A recovery field is at least this far (degrees) from the Moon, whose glow hides the stars.
 pub(crate) const KEEP_FROM_MOON_DEG: f64 = 50.0;
-/// The exposure (ms) of the recovery frame: longer than a goto's 2 s, as the sky may still be bright.
-pub(crate) const REFERENCE_EXPOSURE_MS: u64 = 5000;
+/// The exposure (ms) of the recovery frame, a goto's 2 s. A Moon view does not survive a jump from its short exposure to 4 s or more (on the
+/// unit no frame came and the view failed).
+pub(crate) const REFERENCE_EXPOSURE_MS: u64 = 2000;
 
 /// What the stack daemon's `find_disc` saw: the disc's centroid and the picture's size, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -29,6 +29,7 @@ struct Sky {
     stop_in_solve: bool,
     hub: Option<Arc<Hub>>,
     solves: Arc<Mutex<Vec<Value>>>,
+    frames: Arc<Mutex<Vec<Value>>>,
     syncs: Arc<Mutex<Vec<(f64, f64)>>>,
 }
 
@@ -48,6 +49,7 @@ impl Sky {
             stop_in_solve: false,
             hub: None,
             solves: Arc::default(),
+            frames: Default::default(),
             syncs: Arc::default(),
         }
     }
@@ -100,7 +102,9 @@ impl Sky {
     }
 
     fn view(&self, name: &str) -> PathBuf {
-        self.daemon(&format!("{name}-v"), |m, _| if m == "save_frame" { json!({"code": 0, "result": {"exposure_ms": 1}}) } else { json!({"code": 0, "result": 0, "events": []}) })
+        let frames = self.frames.clone();
+        self.daemon(&format!("{name}-v"), move |m, params| if m == "save_frame" {
+            frames.lock().unwrap().push(params.clone()); json!({"code": 0, "result": {"exposure_ms": 1}}) } else { json!({"code": 0, "result": 0, "events": []}) })
     }
 
     fn stack(&self, name: &str) -> PathBuf {
@@ -267,6 +271,11 @@ fn a_mount_that_is_out_is_synced_on_a_star_field_and_then_the_disc_is_found_and_
     let solves = run.sky.solves.lock().unwrap();
     assert_eq!(solves.len(), 1);
     assert_eq!(solves[0]["wide"], true, "the whole sky, as a star goto's recovery does");
+    // the star field's frame: the star view's gain (the Moon view's own shows no stars), and short enough for the camera to take
+    let frames = run.sky.frames.lock().unwrap();
+    let starry: Vec<_> = frames.iter().filter(|f| f["stars"] == true).collect();
+    assert_eq!(starry.len(), 1, "{frames:?}");
+    assert!(starry[0]["exposure_ms"].as_u64().unwrap() <= 3000, "{frames:?}");
     let hint = (solves[0]["ra"].as_f64().unwrap(), solves[0]["dec"].as_f64().unwrap());
     let moon = freestar_sun::moon::topocentric(now, SITE.0, SITE.1);
     assert!(freestar_sun::separation((hint.0 * 15.0, hint.1), (moon.0 * 15.0, moon.1)) >= moon::KEEP_FROM_MOON_DEG, "the star field is away from the Moon: {hint:?}");

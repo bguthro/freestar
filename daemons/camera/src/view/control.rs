@@ -93,7 +93,7 @@ pub struct ViewService {
     frame_file: Option<std::path::PathBuf>,
     frame_ask: Arc<FrameAsk>,
     /// The exposure (us) a `save_frame` asked for, until the star view's loop gives it to the camera.
-    solve_exposure: Arc<Mutex<Option<u64>>>,
+    solve_exposure: Arc<Mutex<Option<(u64, bool)>>>,
     /// The sensor gain the star view runs at, for the exposure changes that `save_frame` makes.
     star_gain: u32,
 }
@@ -185,7 +185,8 @@ impl ViewService {
         let mut state = self.frame_ask.state.lock().unwrap();
         // a new exposure reaches the sensor one or two frames late, so those frames (taken at the old one) are let go by
         let skip = if asked_ms.is_some() { 3 } else { 1 };
-        *self.solve_exposure.lock().unwrap() = asked_ms.map(|ms| ms * 1000);
+        // `stars`: a frame to solve, so at the star view's gain even in a Moon view, whose own shows none
+        *self.solve_exposure.lock().unwrap() = asked_ms.map(|ms| (ms * 1000, params["stars"] == true));
         *state = Some(Ask::Wanted(skip));
         let (mut state, _) = self.frame_ask.done.wait_timeout_while(state, FRAME_WAIT, |s| matches!(s, Some(Ask::Wanted(_)))).unwrap();
         match state.take() {
@@ -477,7 +478,7 @@ struct Worker {
     hd: bool,
     frame_file: Option<std::path::PathBuf>,
     frame_ask: Arc<FrameAsk>,
-    solve_exposure: Arc<Mutex<Option<u64>>>,
+    solve_exposure: Arc<Mutex<Option<(u64, bool)>>>,
     star_gain: u32,
 }
 
@@ -506,9 +507,9 @@ impl Worker {
     fn frame_change(&self, long: &mut bool, own: (u64, u32)) -> Option<(u64, u32)> {
         let asked = self.solve_exposure.lock().unwrap().take();
         let waiting = matches!(*self.frame_ask.state.lock().unwrap(), Some(Ask::Wanted(_)));
-        if let Some(us) = asked {
+        if let Some((us, stars)) = asked {
             *long = true;
-            Some((us, own.1))
+            Some((us, if stars { self.star_gain } else { own.1 }))
         } else if *long && !waiting {
             *long = false;
             Some(own)
@@ -1857,6 +1858,11 @@ mod tests {
         let r = svc.call("save_frame", &json!({"exposure_ms": 1}), 2);
         assert_eq!((r["code"].clone(), r["result"]["exposure_ms"].clone()), (json!(0), json!(1)), "{r}");
         assert!(file.exists());
+        // a frame of stars in a Moon view takes the star view's gain: at the Moon's own none would show
+        changes.lock().unwrap().clear();
+        assert_eq!(svc.call("save_frame", &json!({"exposure_ms": 2000, "stars": true}), 4)["code"], 0);
+        assert!(changes.lock().unwrap().contains(&(2_000_000, 80)), "{:?}", changes.lock().unwrap());
+        changes.lock().unwrap().insert(0, (1_000, SOLAR_START.1));
         // the Moon is taken at the view's own gain (the lowest), not the star view's 80, and the view's own exposure comes back
         assert_eq!(changes.lock().unwrap().first(), Some(&(1_000, SOLAR_START.1)));
         assert!(wait_for(&changes, (SOLAR_START.0, SOLAR_START.1)), "{:?}", changes.lock().unwrap());
