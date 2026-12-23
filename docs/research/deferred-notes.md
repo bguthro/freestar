@@ -274,7 +274,7 @@ Tags: indoors. Status: open. Was row 44 of the old table.
 
 **Deferred.** 2026-12-10 (from `docs/CAMERA_SPEC.md`)
 
-**Why.** on fw 4.27 a central connected without pairing and `air_ble`'s own app-level check refused ordinary methods (fw 7.x not tested; `superpowers/specs/2026-12-21-wifi-ble-open-stack-design.md` 2.2); replacing or filtering the Bluetooth bridge is stage 6 work (2026-12-23: with `air_ble` stopped the app connected over station Wi-Fi and worked; the owner believes Bluetooth only serves first-time Wi-Fi pairing. Not decided whether to keep it off.)
+**Why.** on fw 4.27 a central connected without pairing and `air_ble`'s own app-level check refused ordinary methods (fw 7.x not tested; `superpowers/specs/2026-12-21-wifi-ble-open-stack-design.md` 2.2); replacing or filtering the Bluetooth bridge is stage 6 work (2026-12-23: with `air_ble` stopped the app connected over station Wi-Fi and worked; the owner believes Bluetooth only serves first-time Wi-Fi pairing. Decided 2026-12-23: leave it running as stock.)
 
 **Picked up in.** stage 6 (radio), or sooner by stopping `air_ble` under Freestar if the owner does not use Bluetooth
 
