@@ -425,6 +425,9 @@ impl Guider {
                 }
                 if let Ok(s) = mount.status() {
                     if level && (w.done)(&s) {
+                        // what the mount said when the movement was called done: flags and the state code only, never the digits (D80)
+                        let flags: String = s.chars().filter(char::is_ascii_alphabetic).chain(s.trim_end_matches('#').chars().last()).collect();
+                        eprintln!("freestar-guider: {} done after {} ms, status {flags}", w.name, t0.elapsed().as_millis());
                         state = "complete";
                         break;
                     }
