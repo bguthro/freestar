@@ -800,13 +800,18 @@ impl StackService {
             return vec![];
         }
         let worker = self.worker.lock().unwrap().take();
-        if let Some((flag, _handle)) = worker {
-            // Not joined: the camera connection is cut so the exposure in flight is given up, and the worker sees the flag and drops it.
+        if let Some((flag, handle)) = worker {
+            // Not joined while it stacks: the camera connection is cut so the exposure in flight is given up, and the worker sees the flag and drops it.
             flag.store(true, Ordering::SeqCst);
             if let Some(cancel) = &self.camera_cancel {
                 cancel();
             }
             drop(self.busy.lock().unwrap_or_else(|e| e.into_inner()));
+            // A stack that ended by itself (the camera died, or the last frame of a continuous capture) may still be saving, and the
+            // process may be about to exit: that save is waited for.
+            if !self.shared.lock().unwrap().working {
+                let _ = handle.join();
+            }
         }
         let was_working = {
             let mut s = self.shared.lock().unwrap();

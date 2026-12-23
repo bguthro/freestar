@@ -959,16 +959,3 @@ Tags: indoors. Status: open.
 **Why.** the Moon recovery now asks for 2 s; the cause in the sensor driver (frame blanking changed while streaming) is not known
 
 **Picked up in.** `daemons/camera/src/v4l2.rs` (`set_controls`): try restarting the stream on a large exposure change; a failed view should also say so
-
-## D82 · A camerad crash can lose the .jpg and _thn.jpg of the stack it cuts off
-
-Tags: indoors. Status: open.
-
-**Item.** When `freestar-camerad` dies mid stack, `stackd` saves what it has; systemd restarts `stackd` with the camera about 1 s later, so the `.fit` was written whole and the `.jpg` and `_thn.jpg` were not (release 854, `validation/night-2026-12-22.md`).
-
-**Deferred.** 2026-12-22
-
-**Why.** the FIT is kept, and camerad was killed by hand
-
-**Picked up in.** the unit files under `os/overlay` (why `stackd` is stopped with camerad), or finishing the save on SIGTERM in `daemons/imaging`
-

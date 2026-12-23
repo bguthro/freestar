@@ -1621,3 +1621,32 @@ fn frames_exposed_while_the_mount_moves_are_neither_stacked_nor_dropped() {
     svc.call("iscope_stop_stack", &json!({}), 5);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_shutdown_waits_for_the_save_of_a_stack_whose_camera_died() {
+    // seen on the unit: camerad was killed, systemd stopped stackd with it, and the stack had its .fit but no .jpg or _thn.jpg
+    let dir = album("died");
+    let opener: Opener = Box::new(|_, _| {
+        let mut inner = camera()(1, 1)?;
+        let mut n = 0;
+        let source: Source = Box::new(move || {
+            n += 1;
+            if n > 2 {
+                return Err(freestar_camera::error::CaptureError::BadExposure);
+            }
+            inner()
+        });
+        Ok(source)
+    });
+    let svc = StackService::new(dir.clone(), opener, solved());
+    svc.call("iscope_start_stack", &json!({"target_name": "D", "exposure_ms": 10}), 1);
+    let t = Instant::now();
+    while svc.call("get_stack_state", &json!({}), 2)["result"]["state"] != "fail" {
+        assert!(t.elapsed() < Duration::from_secs(60));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    svc.shutdown();
+    let files = names(&dir.join("MyWorks/D"));
+    assert!(files.iter().any(|f| f.ends_with("_thn.jpg")), "{files:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
