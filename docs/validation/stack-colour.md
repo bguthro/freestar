@@ -103,6 +103,26 @@ On the 580 frames (noise is the spread of 5 x 5 sums over masked sky; stars foun
 (The widths in this table are of stars found in each picture itself, ranked 20th to 120th by flux; the 2.52 and 2.59 above are at
 the places of stock's stars. Stock is narrower by either measure.) Star color in cores and wings is what it was before this step.
 
+## The dark ring inside a star's halo
+
+A real star has a faint halo wider than the sharpening's kernel reaches. The deconvolution emptied the ring it could reach and
+left the halo beyond it. Median brightness above the sky by distance from the star's center, 11 middling stars on the 580 frames:
+
+| distance, px | 0-1 | 1-2 | 2-3 | 3-4 | 4-5 | 5-6 | 6-7 | 7-8 |
+|---|---|---|---|---|---|---|---|---|
+| stock | 2805 | 648 | 118 | 27.9 | 9.7 | 4.7 | 3.3 | 2.2 |
+| ours, not sharpened | 1110 | 800 | 289 | 82.1 | 22.7 | 10.0 | 5.4 | 3.3 |
+| ours, sharpened, before | 2196 | 868 | 135 | 18.1 | 2.8 | 3.8 | 5.6 | 4.0 |
+| ours, sharpened, wings kept | 2089 | 864 | 135 | 32.5 | 8.7 | 4.4 | 5.7 | 4.0 |
+
+Before, the light fell to 2.8 at 4 to 5 px (an eighth of what was there) and rose to 5.6 beyond: the ring. Now no pixel is left
+with less than four tenths of its light above the sky (stock leaves a third to four tenths there), and what that puts back is
+taken off what the deconvolution added to the core, summed over the star, so its light stays what it was. The 21 bright stars
+fall steadily (545, 145, 39, 17, 17, 13). A rise of about one count is left at 6 to 7 px on the middling ones.
+
+The whole stack after it: star flux 1.03 of stock's, sky noise 0.99, 1021 stars found (stock 1002), half-flux diameter 2.67 px
+by the per-picture measure (2.55 before the step; stock 2.22). The step costs nothing measurable: 49.6 s for the 580 frames.
+
 ## Gradient removal and the nebula
 
 The model of the sky was the 64 px block medians themselves, joined bilinearly, with blocks that stood above their neighbors

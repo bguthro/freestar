@@ -45,6 +45,7 @@ fn sharpen_on(img: &mut Rgb, threads: usize) {
     // only around light: a pixel takes the change when something within `REACH` of it stands `RATIO_FULL` spreads above the sky. The
     // sky away from every star is left exactly as it was (deconvolving noise only makes more of it: a fifth more, on a real stack)
     let near = near_light(&luma, sky + full, w, h);
+    keep_the_wings(&mut sharp, &luma, &near, sky, w, h);
     for plane in img.planes.iter_mut() {
         let own = sky_of(plane).map_or(sky, |(s, _)| s);
         in_bands(plane, w, threads, |first, band| {
@@ -65,6 +66,66 @@ fn sharpen_on(img: &mut Rgb, threads: usize) {
             }
         });
     }
+}
+
+/// The least share of its light above the sky a pixel is left with (stock's stack leaves a third to four tenths, 3 to 5 px out).
+const WING_SHARE: f32 = 0.4;
+
+/// Stops the deconvolution from emptying a star's wings. A real star has a faint halo wider than the kernel reaches: the ring
+/// within reach was emptied (to an eighth of its light, 4 to 5 px out, on a real stack) and the halo beyond it left, a dark ring
+/// inside a glow. No pixel is now left with less than `WING_SHARE` of its light above the sky. What that puts back is taken off
+/// what the deconvolution added to the cores nearby, so a star's light stays what it was.
+fn keep_the_wings(sharp: &mut [f32], luma: &[f32], near: &[bool], sky: f32, w: usize, h: usize) {
+    let n = w * h;
+    // per pixel: what the floor puts back, and what the deconvolution added
+    let (mut back, mut added) = (vec![0f32; n], vec![0f32; n]);
+    for i in 0..n {
+        if !near[i] || luma[i].is_nan() {
+            continue;
+        }
+        let above = luma[i] - sky;
+        if sharp[i] < luma[i] {
+            let floor = sky + WING_SHARE * above;
+            if above > 0.0 && sharp[i] < floor {
+                back[i] = floor - sharp[i];
+                sharp[i] = floor;
+            }
+        } else {
+            added[i] = sharp[i] - luma[i];
+        }
+    }
+    // the two summed over each star: the square of `REACH` around a core holds its wings
+    let (back, total) = (box_sums(&back, w, h), box_sums(&added, w, h));
+    for i in 0..n {
+        if added[i] > 0.0 && total[i] > 0.0 {
+            sharp[i] = luma[i] + added[i] * (1.0 - back[i] / total[i]).max(0.0);
+        }
+    }
+}
+
+/// The sum of `v` over the square of `REACH` each side of every pixel (cut off at the picture's edges).
+fn box_sums(v: &[f32], w: usize, h: usize) -> Vec<f32> {
+    // running sums along each row, then down each column; f64 so a long row of large values loses nothing
+    let mut rows = vec![0f32; w * h];
+    let mut run = vec![0f64; w.max(h) + 1];
+    for y in 0..h {
+        for x in 0..w {
+            run[x + 1] = run[x] + f64::from(v[y * w + x]);
+        }
+        for x in 0..w {
+            rows[y * w + x] = (run[(x + REACH + 1).min(w)] - run[x.saturating_sub(REACH)]) as f32;
+        }
+    }
+    let mut out = vec![0f32; w * h];
+    for x in 0..w {
+        for y in 0..h {
+            run[y + 1] = run[y] + f64::from(rows[y * w + x]);
+        }
+        for y in 0..h {
+            out[y * w + x] = (run[(y + REACH + 1).min(h)] - run[y.saturating_sub(REACH)]) as f32;
+        }
+    }
+    out
 }
 
 /// How far from a lit pixel the sharpening still applies, pixels: twice the kernel's reach, which is as far as it moves light.
@@ -450,6 +511,34 @@ mod tests {
             sum
         };
         assert!((light(&img) - light(&before)).abs() < 0.02 * light(&before), "{} then {}", light(&before), light(&img));
+    }
+
+    /// Seen on real stacks (2026-12-24): a real star has a faint halo wider than the kernel reaches. The deconvolution emptied the
+    /// ring it could reach (to an eighth of what was there, 4 to 5 px out) and left the halo beyond it, so every brighter star had
+    /// a dark ring inside a faint glow. A star's light must not rise again on the way out, as it does not in stock's stack.
+    #[test]
+    fn a_star_with_a_halo_has_no_dark_ring_inside_it() {
+        let (cx, cy) = (30.0f32, 30.0f32);
+        let mut img = plane(61, 61, |x, y| {
+            let r2 = (x as f32 - cx).powi(2) + (y as f32 - cy).powi(2);
+            100.0 + 4000.0 * (-r2 / (2.0 * 1.5 * 1.5)).exp() + 60.0 * (-r2 / (2.0 * 4.5 * 4.5)).exp()
+        });
+        let before = img.clone();
+        sharpen(&mut img);
+        let row = |i: &Rgb| -> Vec<f32> { (30..48).map(|x| i.planes[1][30 * 61 + x] - 100.0).collect() };
+        let (was, is) = (row(&before), row(&img));
+        assert!(is[0] > was[0] * 1.3, "still sharpened: {} then {}", was[0], is[0]);
+        // on the way out the light never rises by more than a tenth again (the ring was a rise of four tenths, from 15 to 21)
+        for k in 1..is.len() {
+            assert!(is[k] <= is[k - 1] * 1.1 + 0.05, "{k} px out the light rises again: {:?}", is);
+        }
+        // and no pixel has less than the share of its light it is promised
+        for k in 0..is.len() {
+            assert!(is[k] >= was[k] * 0.39, "{k} px out: {} of {}", is[k], was[k]);
+        }
+        // the star's light is still all there
+        let sum = |i: &Rgb| i.planes[1].iter().map(|v| v - 100.0).sum::<f32>();
+        assert!((sum(&img) - sum(&before)).abs() < 0.01 * sum(&before), "{} then {}", sum(&before), sum(&img));
     }
 
     #[test]
