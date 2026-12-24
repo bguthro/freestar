@@ -17,7 +17,7 @@ back up their scope, put the kernel into their own stock `boot.img`, and run `os
 **Known limit:** the image trusts the owner's release key, so a tryer cannot make signed updates of their own; they update by running the install
 script again. Signed update packages from CI are deferred (the private key would have to be a GitHub secret).
 
-**Source:** the release notes name the commit; every input of that commit is public and pinned (Debian snapshot, kernel tag and patches, Wi-Fi and
-exFAT commits).
+**Source:** the release notes name the commit; the patched kernel, Wi-Fi and exFAT sources are attached to the release; the other inputs are
+public and pinned (Debian snapshot, Cargo locks, MPP).
 
 **Proof:** a labeled pull request builds; its files match their checksums. Installing a CI build on the unit comes before the README recommends it.

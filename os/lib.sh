@@ -18,7 +18,7 @@ size_gate() {
 install_modules() {
   m="$2/lib/modules/$3"
   mkdir -p "$m"
-  cp -a "$1/modules/lib/modules/$3/." "$m/"
+  cp -R "$1/modules/lib/modules/$3/." "$m/"
   rm -f "$m/build" "$m/source"
   # In-tree modules that must not autoload ahead of the unit's own bcmdhd
   # (loaded from stock p6) or our open drivers:

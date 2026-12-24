@@ -55,3 +55,23 @@ def test_only_the_publish_job_can_write_and_only_from_main_by_hand():
     assert "contents: write" in publish and "--prerelease" in publish
     assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" in publish
     assert "actions/checkout" not in publish
+
+
+def test_nothing_copied_from_the_host_keeps_its_owner():
+    """A native Linux host shows the checkout as the building user; in the image sudo would reject its own files."""
+    build, lib = (REPO / "os" / "build.sh").read_text(), (REPO / "os" / "lib.sh").read_text()
+    copies = re.findall(r"cp -a[^\n&|;]*", build + lib)
+    assert len(copies) == 2 and all("--no-preserve=ownership" in c for c in copies), copies
+    assert build.index("not owned by root") < build.index("\nmksquashfs ")
+
+
+def test_the_gpl_sources_are_published_beside_the_binaries():
+    text = script()
+    for name in ("kernel-source-", "bcmdhd-source-", "exfat-source-"):
+        assert name in text
+    assert "sha256sum root-*.sqfs zImage-* > SHA256SUMS" in text  # a tryer checks only what they download
+
+
+def test_readme_update_goes_back_to_stock_first():
+    section = (REPO / "README.md").read_text().split("### Try a prebuilt build", 1)[1].split("\n## ", 1)[0]
+    assert "sudo freestar stock" in section

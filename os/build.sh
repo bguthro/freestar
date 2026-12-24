@@ -128,7 +128,7 @@ mark base
 # The release pass: the base, then what changes from release to release (the overlay, the kernel modules, our binaries). No packages are installed.
 mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
   --setup-hook="tar-in $base /" \
-  --customize-hook='cp -a /os/overlay/. "$1"/ && chmod 0440 "$1"/etc/sudoers.d/010_pi-nopasswd' \
+  --customize-hook='cp -a --no-preserve=ownership /os/overlay/. "$1"/ && chmod 0440 "$1"/etc/sudoers.d/010_pi-nopasswd' \
   --customize-hook='mkdir -p "$1"/home/pi "$1"/boot/Image "$1"/vendor/etc
       ln -s /run/freestar/wifi-firmware "$1"/vendor/etc/firmware' \
   --customize-hook=". /os/lib.sh; install_modules $kout \"\$1\" $krel
@@ -209,7 +209,7 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
       install -D -m 0644 /daemons/front/stack-routes.json \
         "$1"/usr/share/freestar/stack-routes.json
       mkdir -p "$1"/usr/lib/freestar/python
-      cp -a /os/update/freestar_update "$1"/usr/lib/freestar/python/
+      cp -a --no-preserve=ownership /os/update/freestar_update "$1"/usr/lib/freestar/python/
       find "$1"/usr/lib/freestar/python -name __pycache__ -prune -exec rm -rf {} +
       chroot "$1" systemctl unmask hostapd.service
       chroot "$1" systemctl disable hostapd.service
@@ -221,6 +221,11 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
   "$SUITE" "$root"
 
 mark mmdebstrap
+
+# A native Linux host presents the checkout as the building user. None of that may reach the image: sudo and tmpfiles reject such files.
+stray=$({ (cd /os/overlay && find .); (cd "$root" && find ./usr/lib/modules ./usr/lib/freestar); } |
+  (cd "$root" && xargs -d '\n' stat -c '%u:%g %n') | grep -v '^0:0 ' || true)
+[ -z "$stray" ] || { echo "ERROR: not owned by root in the image:" >&2; echo "$stray" | head -20 >&2; exit 1; }
 
 img=$out/root-$VERSION.sqfs
 rm -f "$img"

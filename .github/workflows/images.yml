@@ -54,6 +54,8 @@ jobs:
           [Try a prebuilt build](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#try-a-prebuilt-build).
           Updates signed with your own key are not possible with these images.
 
-          Source: that commit. Its inputs are public and pinned there (os/build.conf, tools/kernel/), under the licenses in LICENSES/.
+          Source: that commit (the source archive below), and the patched kernel, Wi-Fi (bcmdhd) and exFAT sources attached here.
+          The Debian packages are those of snapshot.debian.org at the date in os/build.conf. Other inputs are pinned in os/mpp/pin.env and
+          the Cargo.lock files. Licenses: LICENSE (GPL-3.0), LICENSES/, and /usr/share/doc in the root image.
           NOTES
           gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "Freestar $version (prebuilt)" --notes-file notes.md dist/*

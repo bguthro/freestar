@@ -102,13 +102,13 @@ from the repository root. `HOST` is the scope's address (for example
 
 **Not yet tried on a scope:** nobody has installed one of these downloads so far.
 
-A [release named `build-…`](https://github.com/bguthro/freestar/releases) holds the root image, the kernel and their checksums. You need no
+A [release named `build-…`](https://github.com/bguthro/freestar/releases) holds the root image, the kernel and their checksums (and source archives you don't need). You need no
 Docker and build nothing. You still need everything a scope needs: the [backup](docs/guides/backup.md) with its rehearsed recovery, SSH access as
 `pi`, and Python 3.11 or newer.
 
 1. Clone this repository and check out the commit the release names (the scripts below come from it).
-2. Download the release's three files into one folder and check them there: `shasum -a 256 -c SHA256SUMS`.
-3. Unpack your own scope's boot image from the backup (step 1 above), then put the downloaded kernel into it:
+2. Download the root image, the kernel and `SHA256SUMS` into one folder and check them there: `shasum -a 256 -c SHA256SUMS`.
+3. Below, `DOWNLOADS` is that folder's full path. Unpack your own scope's boot image from the backup (step 1 above), then put the downloaded kernel into it:
    ```sh
    (cd tools && python3 -m freestar_recovery.bootimage replace ../out/stock/boot.img \
      ../out/boot-freestar.img --image kernel --data DOWNLOADS/zImage-<version>)
@@ -118,7 +118,10 @@ Docker and build nothing. You still need everything a scope needs: the [backup](
    os/dev/install-dev.sh HOST DOWNLOADS/root-<version>.sqfs --flash-boot out/boot-freestar.img
    ```
 
-These images accept signed updates only from this repository's owner, so you cannot sign your own: to move to a newer build, run step 4 again.
+These images accept signed updates only from this repository's owner, so you cannot sign your own. **To move to a newer build, go back to stock
+first:** run `sudo freestar stock` on the scope, wait for stock to boot, then do steps 1 to 4 again with the new release, and steps 7 and 8
+above. `install-dev.sh` is only for a scope running stock software; under Freestar it reports success and installs nothing. There is no
+rollback to the previous build this way, only the fall back to stock.
 
 ## Principles
 

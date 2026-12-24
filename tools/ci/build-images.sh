@@ -45,5 +45,10 @@ in_kernel rw -v "$ci/initramfs":/initramfs:ro -v "$ci/kernel":/out -e INITRAMFS_
 
 cp "$root" "$ci/dist/"
 cp "$ci/kernel/zImage" "$ci/dist/zImage-$version"
+# the GPL sources that are not in this repository, published beside the binaries
+docker run --rm -v seestar-kernel-src:/src:ro seestar-kernel-build:modern \
+  git -c safe.directory='*' -C /src/v2.2.5e archive --format=tar.gz HEAD > "$ci/dist/kernel-source-$version.tar.gz"
+git -C "$ci/src/exfat-linux" archive --format=tar.gz HEAD > "$ci/dist/exfat-source-$version.tar.gz"
+tar -C "$ci/src" -czf "$ci/dist/bcmdhd-source-$version.tar.gz" bcmdhd
 (cd "$ci/dist" && sha256sum root-*.sqfs zImage-* > SHA256SUMS)
 echo "built $version: $ci/dist"
