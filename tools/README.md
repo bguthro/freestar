@@ -16,6 +16,15 @@ From the repo root:
 (Or run without installing from `tools/`: the package imports via `conftest.py`
 for tests; for real use, install it so the console commands are on your `PATH`.)
 
+## Calling the stock imager from the scope
+
+`unit/rpc.py` sends one method to the imager on the scope's `127.0.0.1:4700` and prints what comes back. From the repo root:
+
+    scp tools/unit/rpc.py pi@seestar.local:/home/pi/
+    ssh pi@seestar.local python3 rpc.py get_wheel_position
+
+Params are JSON (`set_wheel_position "[0]"`; quote them for the remote shell too). A third argument is how many seconds to listen (default 2).
+
 ## Backup
 
 > **Which backup method?**

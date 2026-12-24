@@ -63,7 +63,7 @@ Record the same run twice, with the hand-over off and on, then replay the off re
 ## Abort and roll back
 
 1. `ssh pi@UNIT sudo /usr/lib/freestar/handover.sh off`: stops the daemons and restarts the stock world with its camera.
-2. Wheel check: `get_wheel_position` through `/home/pi/rpc.py`; open it (`[1]`) if the run left it closed.
+2. Wheel check: `get_wheel_position` through `/home/pi/rpc.py` (if missing: `scp tools/unit/rpc.py pi@UNIT:/home/pi/`); open it (`[1]`) if the run left it closed.
 3. If the unit does not answer: power-cycle it. It boots with the flag file removed only if `off` ran; if not, the boot service (ordered after
    `freestar-confirm`) starts the hand-over again. To boot plain stock once, `sudo rm /home/pi/freestar/camera-handover` first, or `sudo freestar stock`.
 4. A failed release rolls back by itself after two unconfirmed boots (the confirm timeout).
