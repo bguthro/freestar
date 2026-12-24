@@ -79,8 +79,28 @@ The whole stack as it now comes (color scaled, sharpening that keeps color, grad
 (0.99) and color (1.74, 1.02), with stars 3.56 px wide.
 
 Still to be seen in the picture: a dark ring between the core and the halo of the brighter stars (the deconvolution's undershoot,
-now left at the sky's level; it was there before, as part of the colored ring), and the gradient removal takes much of the faint
-nebula with it (the same stack without it shows the haze stock's does).
+now left at the sky's level; it was there before, as part of the colored ring). The gradient removal took the faint nebula with
+it; that is the next section.
+
+## Gradient removal and the nebula
+
+The model of the sky was the 64 px block medians themselves, joined bilinearly, with blocks that stood above their neighbors
+left out. A nebula a few hundred pixels wide is not above its neighbors, so the model followed it and it was subtracted. Now the
+sky is a quadratic surface fitted to the block medians, and blocks above the surface are left out of the fit.
+
+On the 580 frames, per 64 px block, in counts (the stack's sky is 373; the pictures are whole counts, so these are coarse). The
+nebula's blocks are the 108 that stand above a first fit of the unremoved stack, the sky's the other 372:
+
+| | nebula above the sky, red | green | blue | spread of the sky's blocks, red | green | blue |
+|---|---|---|---|---|---|---|
+| stock | 6 | 2 | 1 | 1.91 | 0.86 | 0.81 |
+| ours, no removal | 6 | 2 | 2 | 1.89 | 0.89 | 0.80 |
+| ours, the old removal | 0 | 0 | 0 | 0.42 | 0.05 | 0.05 |
+| ours, the new removal | 5 | 2 | 1 | 1.06 | 0.59 | 0.62 |
+
+The old removal left no nebula at all. The new one keeps it and takes out about half of the sky's unevenness (the green cast
+down one side that stock's picture and our unremoved one show). It is less flat than the old one on purpose: a sky whose
+unevenness is not smooth across the picture (a local glow, a cloud's edge) is no longer followed. Seen on this one field only.
 
 ## Star width and what it costs (42 frames, measured against "both off")
 

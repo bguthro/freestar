@@ -1,9 +1,9 @@
 //! Background gradient subtraction and cropping of the stacked frame.
 //!
 //! Stock's stacks have a flat background; a stack of a sky with a gradient (light pollution, moonlight, the lens) does
-//! not. The gradient is estimated per channel from block medians, which stars barely move, and subtracted; the channel's
-//! overall median is kept, so the color balance stays what `balance_background` set. Blocks that stick up above their
-//! neighbors (a cluster, a nebula's core) are left out of the model.
+//! not. The gradient is estimated per channel as a smooth surface fitted to the block medians, which stars barely move, and
+//! subtracted; the channel's overall median is kept, so the color balance stays what `balance_background` set. Blocks that sit
+//! above the surface (a cluster, a nebula) are left out of the fit, so the object's own glow stays in the picture.
 
 use crate::debayer::Rgb;
 
@@ -41,117 +41,112 @@ fn block_medians(p: &[f32], w: usize, h: usize) -> (usize, usize, Vec<f32>) {
     (gw, gh, out)
 }
 
-/// Fills NaN blocks from their valid neighbors, repeating until none is left (or none can be).
-fn fill(grid: &mut [f32], gw: usize, gh: usize) {
-    for _ in 0..gw + gh {
-        let snap = grid.to_vec();
-        let mut changed = false;
-        for y in 0..gh {
-            for x in 0..gw {
-                if !snap[y * gw + x].is_nan() {
-                    continue;
-                }
-                let mut sum = 0.0;
-                let mut n = 0;
-                for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
-                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
-                    if nx >= 0 && ny >= 0 && (nx as usize) < gw && (ny as usize) < gh {
-                        let v = snap[ny as usize * gw + nx as usize];
-                        if !v.is_nan() {
-                            sum += v;
-                            n += 1;
-                        }
-                    }
-                }
-                if n > 0 {
-                    grid[y * gw + x] = sum / n as f32;
-                    changed = true;
+/// How many noise widths above the surface a block may sit and still count as sky, and how often the fit is repeated without the rest.
+const SKY_SIGMAS: f64 = 2.0;
+const FIT_ROUNDS: usize = 8;
+
+/// The terms of the surface at `(u, v)`, each from -1 to 1 across the picture: a constant, the two slopes and the three curvatures.
+fn terms(u: f64, v: f64) -> [f64; 6] {
+    [1.0, u, v, u * u, u * v, v * v]
+}
+
+/// Solves `a x = b` (`n` by `n`, by elimination with pivoting); `None` when the system has no single answer.
+fn solve(mut a: [[f64; 6]; 6], mut b: [f64; 6], n: usize) -> Option<[f64; 6]> {
+    for col in 0..n {
+        let pivot = (col..n).max_by(|&i, &j| a[i][col].abs().total_cmp(&a[j][col].abs()))?;
+        if a[pivot][col].abs() < 1e-9 {
+            return None;
+        }
+        a.swap(col, pivot);
+        b.swap(col, pivot);
+        let (top, pivot_b) = (a[col], b[col]);
+        for row in col + 1..n {
+            let f = a[row][col] / top[col];
+            a[row].iter_mut().zip(&top).skip(col).take(n - col).for_each(|(v, t)| *v -= f * t);
+            b[row] -= f * pivot_b;
+        }
+    }
+    let mut x = [0.0; 6];
+    for row in (0..n).rev() {
+        let rest: f64 = (row + 1..n).map(|k| a[row][k] * x[k]).sum();
+        x[row] = (b[row] - rest) / a[row][row];
+    }
+    Some(x)
+}
+
+/// The sky of one plane as a smooth surface over the picture, fitted to the block medians: a quadratic (a plane when there are few
+/// blocks). A block that sits above the surface by more than `SKY_SIGMAS` noise widths is not sky (a cluster, a nebula) and is left
+/// out of the next fit; only upward, since light is what gets added. The sky's own gradient (light pollution, moonlight, the lens)
+/// is this smooth; an object's glow is not, so it is kept. (Until 2026-12-24 the model was the block medians themselves, joined
+/// bilinearly, which followed a nebula a few hundred pixels wide and subtracted it: `docs/validation/stack-colour.md`.)
+fn fit_sky(points: &[(f64, f64, f64)]) -> Option<[f64; 6]> {
+    let n = if points.len() >= 12 {
+        6
+    } else if points.len() >= 4 {
+        3
+    } else {
+        return None;
+    };
+    let mut keep = vec![true; points.len()];
+    let mut coef = None;
+    for _ in 0..FIT_ROUNDS {
+        let (mut a, mut b) = ([[0.0; 6]; 6], [0.0; 6]);
+        for (&(u, v, z), _) in points.iter().zip(&keep).filter(|(_, k)| **k) {
+            let t = terms(u, v);
+            for i in 0..n {
+                b[i] += t[i] * z;
+                for j in 0..n {
+                    a[i][j] += t[i] * t[j];
                 }
             }
         }
-        if !changed {
+        let c = solve(a, b, n)?;
+        coef = Some(c);
+        let off: Vec<f64> = points.iter().map(|&(u, v, z)| z - terms(u, v).iter().zip(&c).map(|(t, c)| t * c).sum::<f64>()).collect();
+        let mut kept: Vec<f32> = off.iter().zip(&keep).filter(|(_, k)| **k).map(|(o, _)| o.abs() as f32).collect();
+        let limit = SKY_SIGMAS * 1.4826 * f64::from(median(&mut kept).unwrap_or(0.0));
+        let next: Vec<bool> = off.iter().map(|o| *o <= limit).collect();
+        // a fit needs blocks to stand on: when the rest are too few, the last one is the answer
+        if next == keep || next.iter().filter(|k| **k).count() < 2 * n {
             break;
         }
+        keep = next;
     }
+    coef
 }
 
-/// Neighborhood half-width, in blocks, a block is judged against, and how many noise widths above it make it a bump.
-const BUMP_RADIUS: isize = 2;
-const BUMP_SIGMAS: f32 = 3.0;
-
-/// The value `i` blocks along a line of `n`, carried past either end by turning the line about its end value, so a ramp stays a ramp.
-fn extended(i: isize, n: usize, at: &dyn Fn(usize) -> f32) -> f32 {
-    let last = n as isize - 1;
-    let end = i.clamp(0, last);
-    let v = at((2 * end - i).clamp(0, last) as usize);
-    if i == end {
-        v
-    } else {
-        2.0 * at(end as usize) - v
-    }
-}
-
-/// Lowers blocks that stick up above their neighborhood to its median: a cluster's stars or a nebula's core, not the sky. Left in
-/// the model they would be subtracted, and dig a dark ring around themselves. Only upward: light is what gets added.
-fn clip_bumps(grid: &mut [f32], gw: usize, gh: usize) {
-    let mut around = Vec::new();
-    let mut near = Vec::with_capacity(grid.len());
-    for y in 0..gh as isize {
-        for x in 0..gw as isize {
-            around.clear();
-            for dy in -BUMP_RADIUS..=BUMP_RADIUS {
-                for dx in -BUMP_RADIUS..=BUMP_RADIUS {
-                    around.push(extended(y + dy, gh, &|row| extended(x + dx, gw, &|col| grid[row * gw + col])));
-                }
-            }
-            near.push(median(&mut around).unwrap_or(f32::NAN));
-        }
-    }
-    let mut off: Vec<f32> = grid.iter().zip(&near).map(|(v, m)| (v - m).abs()).collect();
-    let limit = BUMP_SIGMAS * 1.4826 * median(&mut off).unwrap_or(0.0);
-    for (v, m) in grid.iter_mut().zip(&near) {
-        if *v - m > limit {
-            *v = *m;
-        }
-    }
-}
-
-/// The two block indices around pixel `i` of a row of `n` blocks, and the weight of the second (outside 0 to 1 past the outer centers).
-fn cell(i: usize, n: usize) -> (usize, usize, f32) {
-    let f = (i as f32 + 0.5) / BLOCK as f32 - 0.5;
-    if n < 2 {
-        return (0, 0, 0.0);
-    }
-    let a = (f.floor().max(0.0) as usize).min(n - 2);
-    (a, a + 1, f - a as f32)
-}
-
-/// Subtracts the background gradient from every channel, keeping each channel's median. A channel with no usable
-/// block, and pixels that are missing (NaN), are left alone.
+/// Subtracts the background gradient from every channel, keeping each channel's median. A channel with too few usable
+/// blocks, and pixels that are missing (NaN), are left alone.
 pub fn subtract_gradient(img: &mut Rgb) {
     let (w, h) = (img.width, img.height);
+    // a place in the picture as the surface's coordinates
+    let (u_of, v_of) = (|x: f64| x / w as f64 * 2.0 - 1.0, |y: f64| y / h as f64 * 2.0 - 1.0);
     for plane in img.planes.iter_mut() {
-        let (gw, gh, mut grid) = block_medians(plane, w, h);
+        let (gw, _, grid) = block_medians(plane, w, h);
         let mut valid: Vec<f32> = grid.iter().copied().filter(|v| !v.is_nan()).collect();
         let Some(level) = median(&mut valid) else { continue };
-        fill(&mut grid, gw, gh);
-        if grid.iter().any(|v| v.is_nan()) {
-            continue;
-        }
-        clip_bumps(&mut grid, gw, gh);
+        let points: Vec<(f64, f64, f64)> = grid
+            .iter()
+            .enumerate()
+            .filter(|(_, z)| !z.is_nan())
+            .map(|(i, z)| {
+                // a block's center (the last block of a row or column may be a part of one)
+                let (bx, by) = (i % gw, i / gw);
+                let cx = (bx * BLOCK + ((bx + 1) * BLOCK).min(w)) as f64 / 2.0;
+                let cy = (by * BLOCK + ((by + 1) * BLOCK).min(h)) as f64 / 2.0;
+                (u_of(cx), v_of(cy), f64::from(*z))
+            })
+            .collect();
+        let Some(c) = fit_sky(&points) else { continue };
         for y in 0..h {
-            // Block centers sit at (b + 0.5) * BLOCK; the model is bilinear between them and continues the outer slope
-            // over the half block beyond the last center.
-            let (y0, y1, ty) = cell(y, gh);
-            for x in 0..w {
-                let v = &mut plane[y * w + x];
-                if v.is_nan() {
-                    continue;
+            let v = v_of(y as f64 + 0.5);
+            // the surface along this row is a quadratic in u
+            let (c0, c1, c2) = (c[0] + c[2] * v + c[5] * v * v, c[1] + c[4] * v, c[3]);
+            for (x, px) in plane[y * w..(y + 1) * w].iter_mut().enumerate() {
+                if !px.is_nan() {
+                    let u = u_of(x as f64 + 0.5);
+                    *px -= (c0 + c1 * u + c2 * u * u) as f32 - level;
                 }
-                let (x0, x1, tx) = cell(x, gw);
-                let top = grid[y0 * gw + x0] * (1.0 - tx) + grid[y0 * gw + x1] * tx;
-                let bottom = grid[y1 * gw + x0] * (1.0 - tx) + grid[y1 * gw + x1] * tx;
-                *v -= top * (1.0 - ty) + bottom * ty - level;
             }
         }
     }
@@ -263,6 +258,36 @@ mod tests {
         }
         // and the cluster keeps its light
         assert!(img.planes[1][512 * w + 480] - clean.planes[1][512 * w + 480] > 110.0);
+    }
+
+    /// Seen on a real stack (2026-12-24, 580 frames of a nebula field under a bright sky): a model that follows the block medians
+    /// took the whole nebula with the sky (6 counts of it above a sky of 373, none left). The sky's own gradient is a smooth one
+    /// across the picture; a glow a few hundred pixels wide is the object.
+    #[test]
+    fn a_wide_faint_nebula_is_kept_while_the_skys_gradient_goes() {
+        let (w, h) = (1024, 1024);
+        let mut img = sloped(w, h);
+        let glow = |x: usize, y: usize| 20.0 * (-(((x as f32 - 520.0).powi(2) + (y as f32 - 500.0).powi(2)) / (2.0 * 130.0f32 * 130.0))).exp();
+        for y in 0..h {
+            for x in 0..w {
+                img.planes[1][y * w + x] += glow(x, y);
+            }
+        }
+        subtract_gradient(&mut img);
+        let mean_at = |x0: usize, y0: usize| {
+            let mut sum = 0.0;
+            for y in y0..y0 + 32 {
+                for x in x0..x0 + 32 {
+                    sum += img.planes[1][y * w + x];
+                }
+            }
+            sum / 1024.0
+        };
+        let corners = [mean_at(16, 16), mean_at(976, 16), mean_at(16, 976), mean_at(976, 976)];
+        let (lo, hi) = (corners.iter().cloned().fold(f32::MAX, f32::min), corners.iter().cloned().fold(f32::MIN, f32::max));
+        assert!(hi - lo < 4.0, "the sky's ramp (over 150 corner to corner) is gone: {corners:?}");
+        let over = mean_at(504, 484) - (lo + hi) / 2.0;
+        assert!(over > 15.0, "the glow of 20 is still there: {over}");
     }
 
     #[test]
