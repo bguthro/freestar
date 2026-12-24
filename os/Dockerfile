@@ -15,9 +15,14 @@ RUN sh /opt/mpp-src/build-mpp.sh /opt/mpp-armhf || { echo "mpp: NOT BUILT, the i
 # The updater daemon's toolchain, pinned: rustup 1.28.2 (sha256 checked) installs
 # Rust 1.94.1, the version in daemons/updater/rust-toolchain.toml, plus the armhf target.
 ENV RUSTUP_HOME=/opt/rustup CARGO_HOME=/opt/cargo PATH=/opt/cargo/bin:$PATH
-RUN curl -sSfL -o /tmp/rustup-init \
-      https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init \
- && echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  /tmp/rustup-init" | sha256sum -c - \
+RUN case "$(uname -m)" in \
+      x86_64) a=x86_64 h=20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c;; \
+      aarch64) a=aarch64 h=e3853c5a252fca15252d07cb23a1bdd9377a8c6f3efa01531109281ae47f841c;; \
+      *) echo "no pinned rustup-init for $(uname -m)" >&2; exit 1;; \
+    esac \
+ && curl -sSfL -o /tmp/rustup-init \
+      https://static.rust-lang.org/rustup/archive/1.28.2/$a-unknown-linux-gnu/rustup-init \
+ && echo "$h  /tmp/rustup-init" | sha256sum -c - \
  && chmod +x /tmp/rustup-init \
  && /tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain 1.94.1 \
       -t armv7-unknown-linux-gnueabihf \

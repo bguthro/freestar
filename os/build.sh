@@ -31,6 +31,13 @@ krel=4.19.111
 root=/build/root
 rm -rf /build && mkdir -p /build
 
+# An arm64 host with no 32-bit mode (Apple silicon) cannot run armhf, and Debian registers no qemu-arm there. Register it for this boot of the Docker host.
+if ! arch-test armhf >/dev/null 2>&1; then
+  mountpoint -q /proc/sys/fs/binfmt_misc || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
+  [ -e /proc/sys/fs/binfmt_misc/qemu-arm ] || printf "%s" ":qemu-arm:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x28\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-arm-static:F" > /proc/sys/fs/binfmt_misc/register
+  arch-test armhf >/dev/null
+fi
+
 # Elapsed time per stage, printed as it finishes (bash counts SECONDS from the start of the script).
 last=0
 mark() { echo "build-time: $1 $((SECONDS - last))s"; last=$SECONDS; }
