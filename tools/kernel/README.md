@@ -61,7 +61,7 @@ commits `patches/*.patch`:
 ```sh
 docker volume create seestar-kernel-obj-gcc6
 docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
-  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/out":/out seestar-kernel-build:gcc6 \
+  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/out/p2":/out seestar-kernel-build:gcc6 \
   /cfg/build.sh /src/v2.2.5e /cfg/seestar-s50.config /out
 ```
 
@@ -83,7 +83,7 @@ forces:
 
 Outputs in `/out`: `zImage`, `System.map`, `config`, `modules.builtin`,
 `kernel.release`, and `build-info.txt` (tree commit, compiler, date).
-`/out/modules/lib/modules/4.19.111/` holds the stripped in-tree modules
+That is `out/p2`, where `os/build.sh` looks. `/out/modules/lib/modules/4.19.111/` holds the stripped in-tree modules
 (`modules_install`), for the Freestar root image (`os/`).
 
 **Freestar initramfs.** With `-e INITRAMFS_CPIO=/path/initramfs.cpio` (a path
@@ -103,8 +103,8 @@ The S50 boots a FIT image from `boot` (p3). Start from the stock partition
 kernel payload. The DTB and resource stay ZWO's:
 
 ```sh
-cd tools && python -m freestar_recovery.bootimage replace stock/boot.img ../out/boot-ours.img \
-  --image kernel --data ../out/zImage
+cd tools && python -m freestar_recovery.bootimage replace ../out/stock/boot.img ../out/boot-ours.img \
+  --image kernel --data ../out/p2/zImage
 python -m freestar_recovery.bootimage verify ../out/boot-ours.img
 ```
 
@@ -125,7 +125,7 @@ symbols instead:
 ssh pi@seestar.local 'cat /lib/modules/4.19.111/modules.builtin' > stock/modules.builtin
 ssh pi@seestar.local 'sudo cat /proc/kallsyms' > stock/kallsyms
 cd tools && python -m freestar_kernel.configdiff --stock-builtin ../stock/modules.builtin \
-  --stock-kallsyms ../stock/kallsyms --ours-builtin ../out/modules.builtin --ours-map ../out/System.map
+  --stock-kallsyms ../stock/kallsyms --ours-builtin ../out/p2/modules.builtin --ours-map ../out/p2/System.map
 ```
 
 The target config is committed as `seestar-s50.config`. It started from
@@ -167,9 +167,9 @@ built in ZWO's tree. `rc.local` loads it; it mounts the `seestar` partition
 enabled as in stock. The result has the same 122 functions as stock's.
 
 ```sh
-git clone https://github.com/arter97/exfat-linux && git -C exfat-linux checkout 034f47d607
+git clone https://github.com/arter97/exfat-linux out/src/exfat-linux && git -C out/src/exfat-linux checkout 034f47d607
 docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj \
-  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/exfat-linux":/m:ro -v "$PWD/out":/out \
+  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/out/src/exfat-linux":/m:ro -v "$PWD/out/p2/extra":/out \
   seestar-kernel-build:gcc6 /cfg/build-exfat.sh /m /out
 ```
 
@@ -184,7 +184,7 @@ It builds all four open drivers: `pwrled_gpio`, `eaf`, `pwm_gpio` and
 
 ```sh
 docker run --rm -v seestar-kernel-src:/src:ro -v seestar-kernel-obj-gcc6:/obj:ro \
-  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/drivers/zwo":/m:ro -v "$PWD/out/zwo":/out \
+  -v "$PWD/tools/kernel":/cfg:ro -v "$PWD/drivers/zwo":/m:ro -v "$PWD/out/p2/extra":/out \
   seestar-kernel-build:gcc6 /cfg/build-zwo-drivers.sh /m /out
 ```
 

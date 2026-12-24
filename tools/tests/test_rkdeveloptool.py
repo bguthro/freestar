@@ -6,6 +6,7 @@ from freestar_recovery.discover import DeviceProfile, Partition
 from freestar_recovery.restore import RestoreAction, RestoreError
 from freestar_recovery.rkdeveloptool import RockusbTool, gpt_total_sectors, profile_from_gpt, restore_via_rockusb
 from freestar_recovery.ssh import RunResult
+from tests.gpt_s50 import GPT
 from tests.test_discover import FakeRunner
 
 LD = b"DevNo=1\tVid=0x2207,Pid=0x110b,LocationID=101\tMaskrom\n"  # RV1126: both modes are 0x110b
@@ -165,10 +166,8 @@ def test_unknown_partition_errors_before_writes():
     assert t.writes == []
 
 
-FIXTURES = Path(__file__).parent / "fixtures"
 
 
-GPT = (FIXTURES / "gpt_s50.img").read_bytes()
 
 
 def test_read_gpt_runs_rl_and_cleans_up():

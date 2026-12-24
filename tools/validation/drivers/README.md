@@ -71,12 +71,12 @@ works with macOS bsdtar or GNU tar on the host and GNU tar on the unit.
     COPYFILE_DISABLE=1 tar --no-xattrs -C tools/validation/drivers/device --exclude __pycache__ -cf - . \
       | ssh pi@seestar.local 'tar -xf - -C /tmp/seestar-validation'
 
-Then our module, built by `tools/kernel/build-zwo-drivers.sh` into `out/zwo/`
+Then our module, built by `tools/kernel/build-zwo-drivers.sh` into `out/p2/extra/`
 (one command per module):
 
-    scp out/zwo/pwrled_gpio.ko pi@seestar.local:/tmp/ours/   # pwrled_gpio
-    scp out/zwo/eaf.ko pi@seestar.local:/tmp/ours/           # eaf
-    scp out/zwo/pwm_gpio.ko pi@seestar.local:/tmp/ours/      # pwm_gpio
+    scp out/p2/extra/pwrled_gpio.ko pi@seestar.local:/tmp/ours/   # pwrled_gpio
+    scp out/p2/extra/eaf.ko pi@seestar.local:/tmp/ours/           # eaf
+    scp out/p2/extra/pwm_gpio.ko pi@seestar.local:/tmp/ours/      # pwm_gpio
 
 `/tmp/ours/<module>.ko` is the default `OURS_KO` of `swap.sh` and the default
 `--ko` of each `*_conf.py`.

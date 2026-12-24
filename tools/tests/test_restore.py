@@ -245,12 +245,10 @@ def test_restore_via_ssh_refuses_active_swap(tmp_path):
 # --- M0.5 Task 5: offline (GPT-derived) planning --------------------------------
 import struct as _struct  # noqa: E402
 import uuid as _uuid  # noqa: E402
-from pathlib import Path  # noqa: E402
 
 from freestar_recovery.rkdeveloptool import profile_from_gpt  # noqa: E402
+from tests.gpt_s50 import GPT as _GPT  # noqa: E402
 
-_FIXTURES = Path(__file__).parent / "fixtures"
-_GPT = (_FIXTURES / "gpt_s50.img").read_bytes()
 _PI_UUID = None
 
 

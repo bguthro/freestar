@@ -178,8 +178,8 @@ from pathlib import Path as _Path
 
 from freestar_recovery.backup import run_backup_usb
 from freestar_recovery.rkdeveloptool import profile_from_gpt
+from tests.gpt_s50 import GPT as _GPT
 
-_GPT = (_Path(__file__).parent / "fixtures" / "gpt_s50.img").read_bytes()
 _TOTAL = 122159104
 
 

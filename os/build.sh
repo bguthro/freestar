@@ -35,7 +35,7 @@ rm -rf /build && mkdir -p /build
 if ! arch-test armhf >/dev/null 2>&1; then
   mountpoint -q /proc/sys/fs/binfmt_misc || mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
   [ -e /proc/sys/fs/binfmt_misc/qemu-arm ] || printf "%s" ":qemu-arm:M::\x7fELF\x01\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02\x00\x28\x00:\xff\xff\xff\xff\xff\xff\xff\x00\xff\xff\xff\xff\xff\xff\xff\xff\xfe\xff\xff\xff:/usr/bin/qemu-arm-static:F" > /proc/sys/fs/binfmt_misc/register
-  arch-test armhf >/dev/null
+  arch-test armhf >/dev/null || { echo "ERROR: this Docker host cannot run armhf, even after registering qemu-arm" >&2; exit 1; }
 fi
 
 # Elapsed time per stage, printed as it finishes (bash counts SECONDS from the start of the script).
@@ -90,7 +90,8 @@ mark rust-solver
 # The camera capture command (daemons/camera): the same way.
 # With the encoder-only MPP library built (os/mpp), the camera crate links it for hardware H.264 encoding.
 mpp_features=""
-if [ -f /opt/mpp-armhf/lib/librockchip_mpp.so ]; then mpp_features="--features mpp"; export FREESTAR_MPP_DIR=/opt/mpp-armhf; fi
+if [ -f /opt/mpp-armhf/lib/librockchip_mpp.so ]; then mpp_features="--features mpp"; export FREESTAR_MPP_DIR=/opt/mpp-armhf
+else echo "mpp: NOT IN THE BUILD IMAGE, using x264 (docker build --no-cache os shows why)" >&2; fi
 (cd /daemons/camera && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked $mpp_features --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-camera)
 mark rust-camera
