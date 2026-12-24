@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Wiring of the prebuilt-image build (docs/superpowers/specs/2026-12-24-ci-images-design.md)."""
+import re
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -27,3 +28,30 @@ def test_build_script_leaves_the_release_build_trees_alone():
     text = script()
     assert "out/p2" not in text.replace("out/ci/p2", "")
     assert "seestar-kernel-obj-gcc6" not in text
+
+
+def workflow():
+    return (REPO / ".github" / "workflows" / "images.yml").read_text()
+
+
+def job(name):
+    """The text of one job: from its two-space key to the next one."""
+    body = workflow().split(f"\n  {name}:\n", 1)[1]
+    return re.split(r"\n  \w[\w-]*:\n", body)[0]
+
+
+def test_workflow_runs_only_by_hand_or_by_the_label():
+    text = workflow()
+    assert "workflow_dispatch:" in text and "types: [labeled]" in text
+    assert "pull_request_target" not in text and "secrets." not in text
+    assert "github.event.label.name == 'build'" in job("build")
+    assert "fetch-depth: 0" in job("build") and "tools/ci/build-images.sh" in job("build")
+
+
+def test_only_the_publish_job_can_write_and_only_from_main_by_hand():
+    assert workflow().count("contents: write") == 1
+    assert "\npermissions:\n  contents: read\n" in workflow()
+    publish = job("publish")
+    assert "contents: write" in publish and "--prerelease" in publish
+    assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'" in publish
+    assert "actions/checkout" not in publish

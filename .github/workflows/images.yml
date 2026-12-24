@@ -1,0 +1,59 @@
+# Prebuilt images for someone who wants to try Freestar without building it
+# (docs/superpowers/specs/2026-12-24-ci-images-design.md). Started by hand, or by the "build" label on a pull request.
+# A pull request's code runs here, so it gets a read-only token and nothing private.
+name: images
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'build'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the version is counted from the tags
+      - run: tools/ci/build-images.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: images
+          path: out/ci/dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: images
+          path: dist
+      - name: publish the pre-release
+        run: |
+          version=$(basename dist/root-*.sqfs .sqfs); version=${version#root-}
+          tag=build-$version  # not v*: the version is counted from those
+          if gh release view "$tag" >/dev/null 2>&1; then echo "$tag is already published"; exit 0; fi
+          cat > notes.md <<NOTES
+          Prebuilt images of commit $GITHUB_SHA, for trying Freestar on a ZWO Seestar S50 without building it.
+
+          **No warranty. A mistake can leave the scope unable to boot.** Read the
+          [disclaimer](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#disclaimer-and-warning), back up your scope, then follow
+          [Try a prebuilt build](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/README.md#try-a-prebuilt-build).
+          Updates signed with your own key are not possible with these images.
+
+          Source: that commit. Its inputs are public and pinned there (os/build.conf, tools/kernel/), under the licenses in LICENSES/.
+          NOTES
+          gh release create "$tag" --prerelease --target "$GITHUB_SHA" --title "Freestar $version (prebuilt)" --notes-file notes.md dist/*
