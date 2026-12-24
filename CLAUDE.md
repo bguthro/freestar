@@ -101,7 +101,7 @@ Sources, so you can read what a tool does or install it:
 
 ## Testing on the unit
 
-The stock imager owns the camera. To test a Freestar daemon: close the wheel (`set_wheel_position "[0]"` via `/home/pi/rpc.py`), stop
+The stock imager owns the camera. To test a Freestar daemon: close the wheel (`set_wheel_position "[0]"` via `/home/pi/rpc.py`, a copy of `tools/unit/rpc.py`), stop
 `freestar-stock-world`, start `freestar-camerad` and then the daemon under `sudo nohup`, drive its control socket, kill both by pid,
 start `freestar-stock-world`, wait for `test_connection` to answer, reopen the wheel (`[1]`), and remove the test files
 (they are root-owned, so use `sudo rm` on the exact test directory only). Record what you saw in the matching `docs/validation/*-on-unit.md`.
