@@ -57,6 +57,31 @@ Within 4% on the star fields; on the nebula field our red is 1.27 times stock's 
 Limits: a stack made with no dark keeps the sensor's pedestal in every channel, and the ratio is then nearer 1 than the sky's.
 The live stack was not run with this (host tests and saved frames only).
 
+## Sharpening and color
+
+The sharpening step added the luminance's change to every plane alike. In a star's wings that took more out than its weakest
+color had there, and that plane went under the sky: a colored ring around every star. Color in the core (inside 1.5 px) and in the
+wings (3 to 6 px) of 47 bright and 23 middling stars, on the 580 frames:
+
+| | core, red / green | wings, red / green | wings, blue / green |
+|---|---|---|---|
+| stock | 1.00 to 1.28 | 1.48 to 1.50 | 0.95 to 0.98 |
+| ours, not sharpened | 1.05 to 1.13 | 1.38 to 1.54 | 1.17 to 1.18 |
+| ours, sharpened, the old way (and shifted color) | 0.63 to 0.67 | 0.05 to 0.18 | 0.60 to 0.66 |
+| ours, sharpened, color kept | 1.03 to 1.12 | 1.39 to 1.43 | 1.17 to 1.18 |
+
+Now each plane's light above its sky is multiplied by what the deconvolution did to the luminance at that pixel (added as before
+only within a few spreads of the sky, where a ratio means nothing). The wings keep the color of the unsharpened stack.
+
+The whole stack as it now comes (color scaled, sharpening that keeps color, gradient removed), all 580 frames, on a workstation in
+49 s: star half-flux diameter 2.59 px against stock's 2.52; star flux 1.05 of stock's; star color 1.72 and 0.95 against 1.72 and
+1.02; signal to noise 0.89 of stock's in luminance and 1.05 in green. Unsharpened it is stock's picture in flux (0.98), noise
+(0.99) and color (1.74, 1.02), with stars 3.56 px wide.
+
+Still to be seen in the picture: a dark ring between the core and the halo of the brighter stars (the deconvolution's undershoot,
+now left at the sky's level; it was there before, as part of the colored ring), and the gradient removal takes much of the faint
+nebula with it (the same stack without it shows the haze stock's does).
+
 ## Star width and what it costs (42 frames, measured against "both off")
 
 | | half-flux diameter, px | signal to noise |

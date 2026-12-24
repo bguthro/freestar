@@ -9,8 +9,10 @@ const ITERATIONS: usize = 7;
 /// The pedestal under the signal, in background spreads.
 const PEDESTAL: f32 = 5.0;
 
-/// Sharpens the picture in place: the luminance (the mean of the three planes) is deconvolved, and what that changes is added to every
-/// plane, so a star keeps its color (sharpening each plane alone made bright cores magenta). A pixel missing (NaN) in any plane
+/// Sharpens the picture in place: the luminance (the mean of the three planes) is deconvolved, and every plane's light above its sky
+/// is multiplied by what that did to the luminance there, so a star keeps its color at every pixel (sharpening each plane alone made
+/// bright cores magenta; adding the same change to every plane took a star's weakest color under the sky in its wings, a colored
+/// ring). In the sky's own noise, where a ratio means nothing, the change is added as before. A pixel missing (NaN) in any plane
 /// stays as it is in all of them.
 pub fn sharpen(img: &mut Rgb) {
     // as many threads as the chip has cores: a faster scope needs no change here
@@ -36,29 +38,52 @@ fn sharpen_on(img: &mut Rgb, threads: usize) {
     });
     let mut sharp = luma.clone();
     sharpen_plane(&mut sharp, w, h, threads);
+    let Some((sky, spread)) = sky_of(&luma) else { return };
+    // under `RATIO_FROM` spreads above the sky the change is added, over `RATIO_FULL` it is a ratio, and in between a mix of the two
+    let (from, full) = (RATIO_FROM * spread, RATIO_FULL * spread);
     for plane in img.planes.iter_mut() {
+        let own = sky_of(plane).map_or(sky, |(s, _)| s);
         in_bands(plane, w, threads, |first, band| {
             for (i, v) in (first * w..).zip(band.iter_mut()) {
-                if !missing[i] {
-                    *v += sharp[i] - luma[i];
+                if missing[i] {
+                    continue;
+                }
+                let above = luma[i] - sky;
+                let added = *v + sharp[i] - luma[i];
+                let mix = if full > from { ((above - from) / (full - from)).clamp(0.0, 1.0) } else if above > 0.0 { 1.0 } else { 0.0 };
+                if mix > 0.0 {
+                    // never under the sky: a ring of deconvolution undershoot is left at the sky's level
+                    let scaled = own + (*v - own) * ((sharp[i] - sky) / above).max(0.0);
+                    *v = mix * scaled + (1.0 - mix) * added;
+                } else {
+                    *v = added;
                 }
             }
         });
     }
 }
 
-fn sharpen_plane(plane: &mut [f32], w: usize, h: usize, threads: usize) {
+/// How far above the sky, in spreads of the sky, the change starts to be applied as a ratio, and from where it is one fully.
+const RATIO_FROM: f32 = 2.0;
+const RATIO_FULL: f32 = 6.0;
+
+/// A plane's sky and its spread: the median and the median absolute deviation (as a sigma) of its pixels; `None` when it has none.
+fn sky_of(plane: &[f32]) -> Option<(f32, f32)> {
     let mut valid: Vec<f32> = plane.iter().copied().filter(|v| !v.is_nan()).collect();
     if valid.is_empty() {
-        return;
+        return None;
     }
     let mid = valid.len() / 2;
-    let bg = *valid.select_nth_unstable_by(mid, f32::total_cmp).1;
+    let sky = *valid.select_nth_unstable_by(mid, f32::total_cmp).1;
+    valid.iter_mut().for_each(|v| *v = (*v - sky).abs());
+    Some((sky, 1.4826 * *valid.select_nth_unstable_by(mid, f32::total_cmp).1))
+}
+
+fn sharpen_plane(plane: &mut [f32], w: usize, h: usize, threads: usize) {
     // The background's spread (median absolute deviation). The work is on the signal above the background plus a pedestal of
     // PEDESTAL spreads: the ratios stay finite, and the background noise below the median is kept instead of clipped (a clip
     // flattens the background and loses faint signal).
-    let mut dev: Vec<f32> = valid.iter().map(|v| (v - bg).abs()).collect();
-    let spread = 1.4826 * *dev.select_nth_unstable_by(mid, f32::total_cmp).1;
+    let Some((bg, spread)) = sky_of(plane) else { return };
     let ped = PEDESTAL * spread + 1.0;
     // a missing pixel counts as background
     let mut x = vec![0f32; w * h];
@@ -310,18 +335,49 @@ mod tests {
         assert!(after > before * 0.9 && after < before * 2.0, "{before} then {after}");
     }
 
-    #[test]
-    fn every_plane_gets_the_same_change_so_a_star_keeps_its_color() {
-        // the planes differ (a reddish star, wider in red): what sharpening adds must be the same in all three
+    /// A star whose three planes differ in strength and width, on a sky of 100.
+    fn colored_star(amps: [f32; 3], sigmas: [f32; 3]) -> Rgb {
         let (cx, cy) = (20.0f32, 20.0f32);
         let blob = |sigma: f32, amp: f32| move |x: usize, y: usize| 100.0 + amp * (-((x as f32 - cx).powi(2) + (y as f32 - cy).powi(2)) / (2.0 * sigma * sigma)).exp();
-        let (r, g, b) = (plane(41, 41, blob(2.2, 6000.0)), plane(41, 41, blob(1.6, 4000.0)), plane(41, 41, blob(1.8, 3000.0)));
-        let mut img = Rgb { width: 41, height: 41, planes: [r.planes[0].clone(), g.planes[0].clone(), b.planes[0].clone()] };
+        let p = |k: usize| plane(41, 41, blob(sigmas[k], amps[k])).planes[0].clone();
+        Rgb { width: 41, height: 41, planes: [p(0), p(1), p(2)] }
+    }
+
+    #[test]
+    fn a_star_keeps_its_color_at_every_pixel_above_the_sky() {
+        // a reddish star, wider in red: sharpening moves its light inward, and each pixel's color must stay what it was
+        let mut img = colored_star([6000.0, 4000.0, 3000.0], [2.2, 1.6, 1.8]);
         let before = img.clone();
         sharpen(&mut img);
+        let mut checked = 0;
         for i in 0..41 * 41 {
-            let (dr, dg, db) = (img.planes[0][i] - before.planes[0][i], img.planes[1][i] - before.planes[1][i], img.planes[2][i] - before.planes[2][i]);
-            assert!((dr - dg).abs() < 0.01 && (dr - db).abs() < 0.01, "pixel {i}: {dr} {dg} {db}");
+            let was: Vec<f32> = before.planes.iter().map(|p| p[i] - 100.0).collect();
+            let is: Vec<f32> = img.planes.iter().map(|p| p[i] - 100.0).collect();
+            if was[1] > 50.0 && is[1] > 5.0 {
+                checked += 1;
+                for c in [0, 2] {
+                    assert!((is[c] / is[1] - was[c] / was[1]).abs() < 0.01 * was[c] / was[1], "pixel {i} plane {c}: {} then {}", was[c] / was[1], is[c] / is[1]);
+                }
+            }
+        }
+        assert!(checked > 20, "{checked}");
+    }
+
+    /// Seen on real stacks (2026-12-24): the same change added to every plane took more out of a star's wings than its weakest
+    /// plane had there, and that plane went under the sky: a colored ring around every star (red over green -0.34 in the wings).
+    #[test]
+    fn no_plane_goes_under_the_sky_around_a_star() {
+        let mut img = colored_star([1000.0, 4000.0, 3000.0], [1.6, 1.6, 1.6]);
+        sharpen(&mut img);
+        for (c, p) in img.planes.iter().enumerate() {
+            let low = p.iter().cloned().fold(f32::MAX, f32::min);
+            assert!(low > 99.0, "plane {c} dips to {low}");
+        }
+        // and the star's light is still there in each plane
+        let sum = |p: &[f32]| p.iter().map(|v| v - 100.0).sum::<f32>();
+        let was = colored_star([1000.0, 4000.0, 3000.0], [1.6, 1.6, 1.6]);
+        for c in 0..3 {
+            assert!((sum(&img.planes[c]) - sum(&was.planes[c])).abs() < 0.02 * sum(&was.planes[c]), "plane {c}");
         }
     }
 
