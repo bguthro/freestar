@@ -129,3 +129,26 @@ fn a_blind_solve_without_astrometry_is_no_tile() {
     let blind = RunOptions { blind: true, ..opts(&d, (0.0, 60.0), None) };
     assert_eq!(s.solve_frame(&frame(), &blind).reason(), Some("no_tile"));
 }
+
+/// A unit that has no tiles at all (none were built for it) still solves, by astrometry.net alone.
+#[test]
+fn with_no_tile_index_at_all_every_frame_goes_to_astrometry() {
+    let d = dir("noindex");
+    let a = astrometry(&d);
+    assert!(Solver::new(&d).is_err(), "the strict constructor still wants an index");
+    let mut s = Solver::new_or_empty(&d).unwrap();
+    let SolveReport::Solved(got) = s.solve_frame(&frame(), &opts(&d, (200.0, -30.0), Some(a))) else { panic!("not solved") };
+    assert_eq!(got.tile, "astrometry.net");
+    assert_eq!(s.solve_frame(&frame(), &opts(&d, (200.0, -30.0), None)).reason(), Some("no_tile"), "and without astrometry.net it is no_tile");
+}
+
+/// An index that is there but cannot be read is still an error: only a missing one means "no tiles".
+#[test]
+fn a_broken_index_is_not_taken_for_no_tiles() {
+    let d = dir("brokenindex");
+    std::fs::write(d.join("tiles.json"), "not json").unwrap();
+    assert!(Solver::new_or_empty(&d).is_err());
+    tiles(&d);
+    assert!(Solver::new_or_empty(&d).is_ok(), "a good index is read as before");
+}
+
