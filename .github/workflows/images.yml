@@ -1,12 +1,13 @@
 # Prebuilt images for someone who wants to try Freestar without building it
-# (docs/superpowers/specs/2026-12-24-ci-images-design.md). Started by hand, or by the "build" label on a pull request.
+# (docs/superpowers/specs/2026-12-24-ci-images-design.md). Every pull request runs the checks. Images are built
+# only when started by hand, or by the "build" label on a pull request.
 # A pull request's code runs here, so it gets a read-only token and nothing private.
 name: images
 
 on:
   workflow_dispatch:
   pull_request:
-    types: [labeled]
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
@@ -27,8 +28,24 @@ jobs:
           path: out/ci/dist/
           if-no-files-found: error
 
+  check:
+    if: github.event.action != 'labeled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: tests and clippy
+        run: |
+          sudo apt-get update && sudo apt-get install -y libx264-dev  # the camera crate links it on Linux
+          pipx install uv
+          rustup toolchain install 1.94.1 --profile minimal --component clippy  # the version in os/Dockerfile
+          rustup default 1.94.1
+          make check
+
   publish:
-    needs: build
+    needs: [build, check]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

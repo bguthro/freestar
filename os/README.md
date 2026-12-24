@@ -22,7 +22,7 @@ from the unit's own stock root (p6).
 
 ## Build
 
-The repo-root `Makefile` wraps the steps below: `make root`, `make package`, `make verify`,
+The repo-root `Makefile` also has `make check` (`cargo test` and clippy for every daemon, then the Python tests; on Linux it needs `libx264-dev`). It wraps the steps below: `make root`, `make package`, `make verify`,
 `make install UNIT=<host>`, or `make release UNIT=<host>` for all four. Run `make -n <target>` to see the commands.
 
 1. **Kernel and modules** (`tools/kernel/README.md`): `build.sh` into

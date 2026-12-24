@@ -14,6 +14,9 @@ back up their scope, put the kernel into their own stock `boot.img`, and run `os
 
 **Safety:** `pull_request`, never `pull_request_target`; no secrets; only the publishing job can write, and it runs no code from the build.
 
+**Checks:** the Python tests, and `cargo test` and `clippy` for each daemon, run on every pull request (when opened and on each push) and on a manual
+start; nothing is published unless they pass (added 2026-12-24).
+
 **Known limit:** the image trusts the owner's release key, so a tryer cannot make signed updates of their own; they update by running the install
 script again. Signed update packages from CI are deferred (the private key would have to be a GitHub secret).
 

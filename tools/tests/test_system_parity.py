@@ -231,6 +231,10 @@ class Fake:
             pass
 
     def close(self):
+        try:
+            self.listener.shutdown(socket.SHUT_RDWR)  # on Linux, close alone leaves the thread in accept() serving
+        except OSError:
+            pass  # macOS refuses this on a listening socket, where close is enough
         self.listener.close()
         for c in self.conns:
             c.close()

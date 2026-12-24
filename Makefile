@@ -8,6 +8,7 @@
 #   make install UNIT=host     upload the newest package to a unit
 #   make release UNIT=host     root + package + verify + install
 #   make test                  Python wiring tests
+#   make check                 cargo test and clippy for every daemon, then those (what CI runs)
 #   make cold                  forget the build caches (next build is cold)
 #
 # UNIT is the unit's host name or address; it is not stored in the repo.
@@ -17,7 +18,7 @@ KERNEL ?= out/p3i/zImage
 PKG    := out/pkg
 NEWEST  = $$(ls -t $(PKG)/*.iscope.sign | head -1)
 
-.PHONY: root package verify install release test cold clean-tree
+.PHONY: root package verify install release test check cold clean-tree
 
 # A release comes from a clean tree (CLAUDE.md).
 clean-tree:
@@ -43,7 +44,12 @@ install:
 release: root package verify install
 
 test:
-	cd tools && uv run pytest -q
+	cd tools && uv run --extra dev pytest -q
+
+check:
+	@for m in daemons/*/Cargo.toml; do c=$$(dirname $$m); echo "== $$c"; \
+	(cd $$c && cargo test --locked -q -- --test-threads=1 && cargo clippy --locked --all-targets -- -D warnings) || exit 1; done
+	$(MAKE) test
 
 cold:
 	docker volume rm freestar-rust-target freestar-base-root

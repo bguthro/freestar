@@ -40,9 +40,9 @@ def job(name):
     return re.split(r"\n  \w[\w-]*:\n", body)[0]
 
 
-def test_workflow_runs_only_by_hand_or_by_the_label():
+def test_images_are_built_only_by_hand_or_by_the_label():
     text = workflow()
-    assert "workflow_dispatch:" in text and "types: [labeled]" in text
+    assert "workflow_dispatch:" in text and "types: [opened, synchronize, reopened, labeled]" in text
     assert "pull_request_target" not in text and "secrets." not in text
     assert "github.event.label.name == 'build'" in job("build")
     assert "fetch-depth: 0" in job("build") and "tools/ci/build-images.sh" in job("build")
@@ -75,3 +75,28 @@ def test_the_gpl_sources_are_published_beside_the_binaries():
 def test_readme_update_goes_back_to_stock_first():
     section = (REPO / "README.md").read_text().split("### Try a prebuilt build", 1)[1].split("\n## ", 1)[0]
     assert "sudo freestar stock" in section
+
+
+def test_nothing_is_published_unless_the_checks_pass():
+    check = job("check")
+    assert "make check" in check
+    assert "libx264-dev" in check  # the camera crate links it on Linux
+    make = (REPO / "Makefile").read_text()
+    assert "uv run --extra dev pytest" in make  # a fresh clone has no pytest without the extra
+    recipe = make.split("\ncheck:\n", 1)[1].split("\n\n", 1)[0]
+    # some Python tests build a daemon offline, so cargo has to have fetched its crates first
+    assert recipe.index("cargo test") < recipe.index("$(MAKE) test")
+    for command in ("cargo test", "cargo clippy --locked --all-targets -- -D warnings", "daemons/*/Cargo.toml", "|| exit 1"):
+        assert command in recipe, command
+    assert "needs: [build, check]" in job("publish")
+
+
+def test_the_check_uses_the_rust_the_image_is_built_with():
+    pinned = re.search(r"--default-toolchain (\S+)", (REPO / "os" / "Dockerfile").read_text()).group(1)
+    assert f"rustup toolchain install {pinned} " in job("check")
+
+
+def test_every_pull_request_runs_the_checks():
+    check = job("check")
+    # every pull request and every push to one, not waiting for the label; adding a label does not run them again
+    assert "if: github.event.action != 'labeled'\n" in check
