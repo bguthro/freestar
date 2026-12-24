@@ -57,7 +57,9 @@ this unit the flat mostly corrects pixel-scale structure.
 - **No stacked picture with a flat.** With no tiles no frame solves, so the stack only showed that the flat is loaded and named.
 - **A stack start refused 207 three times** out of about fourteen starts that followed a flat run by a second or so (the camera
   open failed; the daemon does not log why). A calibration run in the same state opened the camera, and twelve further rounds did
-  not repeat it. Not explained.
+  not repeat it. Explained later the same day, and not this change's doing: the sensor refuses the first control write of a
+  stream that starts a moment after another has stopped, and the camera service gave up at once. A flat run that takes its trial
+  frame only happens to end at the right moment. The fix is in the camera service, in a change of its own.
 - **Through the front and the app:** not run (the hand-over needs the solver tiles this unit lacks). The 524 refusal in a view
   and the routing are host-tested only.
 - **`dark` `enable`:** this build answered `true` with no dark in use, where stock answers `false`; corrected after the run
