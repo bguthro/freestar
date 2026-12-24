@@ -1,0 +1,70 @@
+# Our stack against stock's on the same frames: color, depth, star width (2026-12-24)
+
+OBSERVED on sub-frames an S50 (not the maintainer's unit) saved under a heavily light-polluted sky, and stock's own stacks of
+them, which lie beside them in the album. Stock saves its sub-frames with the dark applied, so no dark was given. The frames stay
+outside git; only numbers are recorded. This is the D34 comparison on a second unit and sky.
+
+## The same 580 frames, stacked on the unit
+
+NGC 2264, 580 frames of 10 s through the LP filter, the ones in stock's `Stacked_580`. `freestar-stack` on the unit, once as it
+comes (gradient removal and sharpening on) and once with both off: 580 of 580 solved and stacked both times, 21.3 minutes for the
+first. Stars are measured at the same places in all three pictures (226 isolated ones); noise is the spread of 5 x 5 pixel sums
+over sky with every detected object masked.
+
+| | stock | ours, as it comes | ours, both off |
+|---|---|---|---|
+| star half-flux diameter, px | 2.52 | 2.45 | 3.50 |
+| green plane: star flux / stock's | 1 | 1.02 | 0.97 |
+| green plane: noise / stock's | 1 | 0.97 | 0.99 |
+| green plane: signal to noise / stock's | 1 | 1.05 | 0.98 |
+| luminance: star flux / stock's | 1 | 0.70 | 0.66 |
+| luminance: signal to noise / stock's | 1 | 0.91 | 1.02 |
+| star color, red / green | 1.72 | 0.81 | 0.79 |
+| star color, blue / green | 1.02 | 0.75 | 0.72 |
+| background, largest difference between sixteenths of the picture (red, green, blue) | 3.2%, 1.3%, 1.3% | 0.3% each | 1.3%, 1.3%, 1.1% |
+
+In green the two stacks are the same picture: flux and noise within 3%. The luminance flux at 0.7 of stock's is color and
+nothing else: stock's red is 2.2 times ours and its blue 1.4 times, at every brightness from 100 to over 10000 counts.
+
+## What stock's color is
+
+The ratio of the green sky to the red and blue sky in the sub-frames, against the gain stock's stars show over ours:
+
+| field | sky in the sub-frames (red, green, blue) | green / red, green / blue | stock's gain on red, on blue |
+|---|---|---|---|
+| NGC 2264, LP | 173, 373, 269 | 2.15, 1.39 | 2.16, 1.43 |
+| M 44, IR-cut | 1416, 2454, 1786 | 1.73, 1.37 | 1.70, 1.34 |
+| M 42, LP | 234, 466, 336 | 1.99, 1.39 | 1.62, 1.61 |
+
+For the two star fields stock scales red and blue so the sky is neutral; we shifted them, which gives the same sky and leaves the
+stars at the sensor's raw color. With the measured gains applied to our stack (both off), luminance flux is 0.99 of stock's, noise
+0.98, signal to noise 1.00, and star color 1.70 and 1.01 against 1.72 and 1.02. M 42 does not fit: the nebula fills the field, the
+picture's median is not sky, and stock's own planes there are not equal (403, 457, 464).
+
+## The change
+
+`balance_background` scales red and blue to green's median (a channel with no positive median, or a ratio past 5 either way, is
+shifted as before). Restacked with that build, star color against stock's:
+
+| field | red / green: ours, stock | blue / green: ours, stock |
+|---|---|---|
+| NGC 2264 (42 of the frames) | 1.41, 1.45 | 1.00, 1.04 |
+| M 44 (22 frames) | 1.36, 1.32 | 0.89, 0.86 |
+| M 42 (34 frames) | 1.55, 1.21 | 1.03, 1.19 |
+
+Within 4% on the star fields; on the nebula field our red is 1.27 times stock's and our blue 0.85.
+
+Limits: a stack made with no dark keeps the sensor's pedestal in every channel, and the ratio is then nearer 1 than the sky's.
+The live stack was not run with this (host tests and saved frames only).
+
+## Star width and what it costs (42 frames, measured against "both off")
+
+| | half-flux diameter, px | signal to noise |
+|---|---|---|
+| bilinear debayer, no sharpening | 3.63 | 1 |
+| `--debayer mhc` | 3.05 | 0.92 |
+| sharpening (the default) | 2.63 | 0.84 |
+| both | 2.17 | 0.73 |
+
+Stock's stars are 2.52 px wide at a signal to noise equal to our unsharpened stack, so its width does not come from sharpening
+after the fact. Where it does come from (its debayer, its resampling, a finer registration) is not known.
