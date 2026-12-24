@@ -31,6 +31,8 @@ scope's boot image. Stock stays bootable, and you can switch back at any time.
 > (`freestar` switches back at any time) and update there. See
 > [`os/README.md`](os/README.md).
 
+Rather not build it? See [Try a prebuilt build](#try-a-prebuilt-build).
+
 **You need:** a Seestar S50; a Mac or Linux computer with Docker running; SSH
 access to the scope as `pi`; and about 10 GB free on the computer (kernel
 source and build trees). Commands run
@@ -95,6 +97,28 @@ from the repository root. `HOST` is the scope's address (for example
   falls back after two failed boots (to the previous release, or to stock),
   so power-cycle it twice more if needed. If it still won't, use the USB
   recovery you rehearsed in the backup guide.
+
+### Try a prebuilt build
+
+**Not yet tried on a scope:** nobody has installed one of these downloads so far.
+
+A [release named `build-…`](https://github.com/bguthro/freestar/releases) holds the root image, the kernel and their checksums. You need no
+Docker and build nothing. You still need everything a scope needs: the [backup](docs/guides/backup.md) with its rehearsed recovery, SSH access as
+`pi`, and Python 3.11 or newer.
+
+1. Clone this repository and check out the commit the release names (the scripts below come from it).
+2. Download the release's three files into one folder and check them there: `shasum -a 256 -c SHA256SUMS`.
+3. Unpack your own scope's boot image from the backup (step 1 above), then put the downloaded kernel into it:
+   ```sh
+   (cd tools && python3 -m freestar_recovery.bootimage replace ../out/stock/boot.img \
+     ../out/boot-freestar.img --image kernel --data DOWNLOADS/zImage-<version>)
+   ```
+4. Install, then follow steps 7 and 8 above:
+   ```sh
+   os/dev/install-dev.sh HOST DOWNLOADS/root-<version>.sqfs --flash-boot out/boot-freestar.img
+   ```
+
+These images accept signed updates only from this repository's owner, so you cannot sign your own: to move to a newer build, run step 4 again.
 
 ## Principles
 

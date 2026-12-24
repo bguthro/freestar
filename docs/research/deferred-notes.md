@@ -863,3 +863,15 @@ Again the same night: M81 0 to 1 pixel per 10 s over three minutes; M35 2 to 5 p
 **Picked up in.** a night with a stock boot: the same field, the drift between sub-frames compared
 
 Measured 2026-12-23 (`docs/validation/night-2026-12-22.md`): on M35 a smooth swing of period 12 to 14 minutes, on M81 a steady 0.2 px/s. Next: the same field twice an hour apart, and the stock imager on the same field, to tell the drive from ours.
+
+## D86 · Signed update packages from the prebuilt-image build
+
+Tags: host, owner. Status: open.
+
+**Item.** The prebuilt images cannot be updated with `freestar install` by the person who downloads them.
+
+**Deferred.** 2026-12-24
+
+**Why.** a tryer's image trusts only the owner's release key, so they cannot sign updates; CI could publish signed packages, but the private key would have to be a GitHub secret
+
+**Picked up in.** `.github/workflows/images.yml`, once someone besides the owner runs a prebuilt build (design `superpowers/specs/2026-12-24-ci-images-design.md`)

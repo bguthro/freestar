@@ -91,6 +91,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
+| D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
 
 ## Done
 

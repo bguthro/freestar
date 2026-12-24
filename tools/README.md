@@ -5,6 +5,8 @@ system partitions to your machine; `freestar-restore` writes them back, over SSH
 (`dd`) or over the USB-C Rockchip download channel (`rkdeveloptool`). Python
 ≥3.11, standard library only (plus `rkdeveloptool` on `PATH` for USB restore).
 
+`ci/build-images.sh` builds the root image and kernel that `.github/workflows/images.yml` hands out (needs Docker; output in `out/ci/dist`).
+
 ## Install
 
 From the repo root:
