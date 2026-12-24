@@ -100,7 +100,7 @@ from the repository root. `HOST` is the scope's address (for example
 
 ### Try a prebuilt build
 
-**Not yet tried on a scope:** nobody has installed one of these downloads so far.
+**Tried on one scope** that already ran Freestar ([what was seen](docs/validation/prebuilt-image-on-unit.md)), not yet as a first install.
 
 A [release named `build-…`](https://github.com/bguthro/freestar/releases) holds the root image, the kernel and their checksums (and source archives you don't need). You need no
 Docker and build nothing. You still need everything a scope needs: the [backup](docs/guides/backup.md) with its rehearsed recovery, SSH access as
