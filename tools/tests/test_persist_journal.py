@@ -32,9 +32,9 @@ def run(tmp_path, mounted=False, kept_before=None, old_ids=(), machine_id=None):
         (kept / name / "system.journal").write_text(f"boot {name}")
         os.utime(kept / name, (1000 + i, 1000 + i))
     env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "LIVE": str(live), "KEPT": str(kept), "JOURNAL_GROUP": ""}
+    env["MACHINE_ID_FILE"] = str(tmp_path / "machine-id")  # never the host's own: a Linux machine has one
     if machine_id is not None:
         (tmp_path / "machine-id").write_text(machine_id + "\n")
-        env["MACHINE_ID_FILE"] = str(tmp_path / "machine-id")
     r = subprocess.run(["sh", str(SCRIPT)], env=env, capture_output=True, text=True, timeout=20)
     return r, live, kept, (calls.read_text().splitlines() if calls.exists() else [])
 
