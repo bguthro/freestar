@@ -434,7 +434,12 @@ fn park_with_the_other_mode_changes_the_mount_mode_once_home() {
         let ev = event_lines(c, 3);
         assert!(ev[1].contains("\"Event\":\"MountMode\"") && ev[1].contains(&format!("\"equ_mode\":{asked}")), "{}", ev[1]);
         assert!(ev[2].contains("\"Event\":\"ScopeHome\"") && ev[2].contains("\"state\":\"complete\""), "{}", ev[2]);
-        assert!(log.lock().unwrap().iter().any(|l| l == command), "{command}");
+        // sent without a reply to wait for, so the fake mount may not have read it yet
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while !log.lock().unwrap().iter().any(|l| l == command) {
+            assert!(std::time::Instant::now() < until, "{command} never reached the mount");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 }
 
