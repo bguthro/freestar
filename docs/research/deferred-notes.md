@@ -880,11 +880,11 @@ Tags: host, owner. Status: open.
 
 **Picked up in.** `.github/workflows/images.yml`, once someone besides the owner runs a prebuilt build (design `superpowers/specs/2026-12-24-ci-images-design.md`)
 
-## D87 · Calibration frames: the automatic run as a wheel sequence, `freestar-stack --flat`, the hot-pixel map
+## D87 · Calibration frames: the automatic run as a wheel sequence, the hot-pixel map
 
-Tags: host, indoors. Status: open.
+Tags: host, indoors. Status: partly done.
 
-**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) `freestar-stack` takes no `--flat`, so saved sub-frames are stacked without one; (3) the hot-pixel map (`start_create_hpc`, event `CreateHPC`).
+**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) DONE 2026-12-24: `freestar-stack --flat FILE [--bias FILE]`, run on 42 saved sub-frames (`validation/calib-frames-on-unit.md`); (3) the hot-pixel map (`start_create_hpc`, event `CreateHPC`).
 
 **Deferred.** 2026-12-24
 

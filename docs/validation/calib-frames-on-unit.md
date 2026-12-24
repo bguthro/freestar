@@ -52,9 +52,27 @@ The two masters, read on a workstation (never committed; their headers carry no 
 The two green sites agree to 0.5%, which is what GRBG after the rotation predicts. The field is flat to about half a percent, so on
 this unit the flat mostly corrects pixel-scale structure.
 
+## Saved sub-frames stacked with the flat
+
+`freestar-stack --flat ... --bias ...`, built for a workstation, on 42 of the unit's saved 10 s sub-frames of one field (every
+fourteenth of a night's 1740, taken through the LP filter), against the tile built for that field. No gradient removal, no sharpening.
+
+| run | seen |
+|---|---|
+| without the flat | 42 of 42 solved and stacked, 4.2 s |
+| with the flat and the bias | 42 of 42, 4.3 s |
+| the two pictures | flat over plain, pixel by pixel: 0.995 to 1.005 (1st to 99th percentile), at a background of 374 where one count is 0.27%; pixel noise the same (3.15, 4.19, 3.15 in red, green, blue); the background's fall from centre to edge the same (0.5% in red) |
+
+So on this unit the flat changes a stack by about half a percent at most, as its own evenness predicted: nothing to see in a
+picture. Two limits of this run: the flat was made through the IR-cut filter and the frames through the LP filter, and the saved
+sub-frames are not raw. Their background (median 304) is below the sensor's own pedestal (469 in the bias, 489 in stock's 10 s
+master dark), so stock had subtracted a dark before it saved them; a first run that also gave `--dark` stock's master came out
+black, every background pixel clamped at 0.
+
 ## Not seen, and open
 
-- **No stacked picture with a flat.** With no tiles no frame solves, so the stack only showed that the flat is loaded and named.
+- **No live stack with a flat.** With no tiles no frame solved, so the stack daemon only showed that the flat is loaded and named;
+  saved frames were stacked with it afterwards (above). A unit whose flat is less even, where the change can be seen, is not seen.
 - **A stack start refused 207 three times** out of about fourteen starts that followed a flat run by a second or so (the camera
   open failed; the daemon does not log why). A calibration run in the same state opened the camera, and twelve further rounds did
   not repeat it. Explained later the same day, and not this change's doing: the sensor refuses the first control write of a

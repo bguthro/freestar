@@ -46,6 +46,8 @@ methods went to the stock imager, which has no camera under the hand-over.
 - A stack start loads the flat for its filter, if `flat` is enabled and the file reads, with the bias if `bias` is enabled and
   there is one; `get_stack_state` carries `flat` beside `dark`. A disabled `dark` starts the stack without one.
 
+**`freestar-stack`.** `--flat FILE [--bias FILE]` divides saved sub-frames by a master flat, as the live stack does.
+
 **`freestar-front`.** The four methods join `stack-routes.json`; `stop_func` named `CreateCalibFrame` goes to the stack daemon;
 `start_create_calib_frame` is refused 524 while a view works and takes the camera from an idle view, both as a dark run does.
 
@@ -60,7 +62,7 @@ methods went to the stock imager, which has no camera under the hand-over.
 ## Not built (deferred)
 
 - The automatic kind as a sequence run by the front (close the wheel, bias, open it, flat). Here the wheel is the caller's.
-- `freestar-stack --flat` for saved frames; the hot-pixel map (`start_create_hpc`); `start_exposure` frame types.
+- The hot-pixel map (`start_create_hpc`); `start_exposure` frame types.
 
 ## Proof
 

@@ -35,13 +35,16 @@ pub fn stack_with(
     solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
     kappa: f32,
 ) -> Result<Stacked, StackError> {
-    stack_with_cover(inputs, dark, solve, kappa, 0.0, Method::Bilinear, true)
+    stack_with_cover(inputs, dark, None, solve, kappa, 0.0, Method::Bilinear, true)
 }
 
-/// As `stack_with`; a pixel seen in fewer than `min_cover` of the stacked frames is left missing (NaN).
+/// As `stack_with`; a pixel seen in fewer than `min_cover` of the stacked frames is left missing (NaN). Every frame is divided by
+/// `flat`, if there is one, after its dark; a flat of another size refuses the run.
+#[allow(clippy::too_many_arguments)]
 pub fn stack_with_cover(
     inputs: impl Iterator<Item = (String, Result<Frame, &'static str>)>,
     dark: Option<&Mosaic>,
+    flat: Option<crate::calibrate::Flat>,
     mut solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
     kappa: f32,
     min_cover: f32,
@@ -51,6 +54,7 @@ pub fn stack_with_cover(
     let mut skipped = Vec::new();
     let mut live = LiveStack::new(kappa, method, dark.cloned());
     live.set_sharpen(sharpen);
+    live.set_flat(flat);
     for (name, frame) in inputs {
         let frame = match frame {
             Ok(f) => f,
@@ -101,7 +105,7 @@ mod tests {
             f.pixels[y * W + x] = 3000;
         }
         let peak = |sharpen| {
-            let s = stack_with_cover(named(vec![f.clone()]), None, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, sharpen).unwrap();
+            let s = stack_with_cover(named(vec![f.clone()]), None, None, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, sharpen).unwrap();
             s.image.planes[1].iter().cloned().fold(f32::MIN, f32::max)
         };
         assert!(peak(true) > peak(false) * 1.05, "{} against {}", peak(true), peak(false));
@@ -163,6 +167,30 @@ mod tests {
         let dark = Mosaic { width: W, height: H, data: vec![300; W * H] };
         let out = stack_with(named(vec![frame(1000, 80), frame(1000, 80)]), Some(&dark), |_| Ok(pose()), 3.0).unwrap();
         assert!(out.image.planes[0].iter().all(|&v| (v - 700.0).abs() < 1e-3));
+    }
+
+    #[test]
+    fn a_flat_is_divided_out_of_every_frame_and_one_of_another_size_refuses_the_run() {
+        // the left half of the field passes half the light, in the frames and in the flat
+        let shadowed = |level: u16| {
+            let mut f = frame(0, 80);
+            for (i, p) in f.pixels.iter_mut().enumerate() {
+                *p = if i % W < W / 2 { level / 2 } else { level };
+            }
+            f
+        };
+        let s = shadowed(20000);
+        let flat = crate::calibrate::flat_gain(&Mosaic { width: W, height: H, data: s.pixels }, None).unwrap();
+        let spread = |flat: Option<crate::calibrate::Flat>| {
+            let out = stack_with_cover(named(vec![shadowed(4000), shadowed(4000)]), None, flat, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false).unwrap();
+            let p = &out.image.planes[1];
+            p.iter().cloned().fold(f32::MIN, f32::max) - p.iter().cloned().fold(f32::MAX, f32::min)
+        };
+        assert!(spread(None) > 1500.0);
+        assert!(spread(Some(flat)) < 2.0);
+        let small = crate::calibrate::Flat { width: 4, height: 4, gain: vec![1.0; 16] };
+        let r = stack_with_cover(named(vec![frame(1000, 80)]), None, Some(small), |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false);
+        assert_eq!(r.err(), Some(StackError::SizeMismatch));
     }
 
     #[test]

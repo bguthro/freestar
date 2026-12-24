@@ -8,10 +8,10 @@ This crate has three binaries: the command `freestar-stack` (below), the live st
 Stage 4a of the imaging takeover (`docs/superpowers/plans/2026-12-11-imaging-stage4.md`): stack saved Seestar sub-frames into
 stock's file shape. A command, not a service; nothing starts it.
 
-    freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] [--debayer bilinear|mhc] FRAME...
+    freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] [--debayer bilinear|mhc] FRAME...
 
 For each frame: read it (16-bit, `BZERO` 32768, Bayer `GRBG`), solve it with `freestar-solve`'s library (the tiles in
-`/boot/Image/freestar/solver/` by default), subtract the dark if one is given, debayer (bilinear), warp it onto the first
+`/boot/Image/freestar/solver/` by default), subtract the dark if one is given, divide by the flat if one is given (`--flat`, a master flat made into a gain map with the `--bias` master subtracted first; a flat of another size refuses the run, and `--bias` without `--flat` is a usage error), debayer (bilinear), warp it onto the first
 solved frame from the two solutions (center, roll, scale; no separate star matcher), and add it to a running mean with
 per-pixel sigma clipping (`--kappa`, default 3.5; from the fourth sample of a pixel on, with the spread never below the frame noise measured from the first two frames; at the fourth sample the brightest of the four is taken out again if the other three disown it, so a satellite or plane in the first frames does not stay), then makes the three channel medians equal, as stock's stacks are, and subtracts the background gradient (block medians of 64 px, bilinear, each channel's median kept; blocks that stick up above their neighbors, a cluster or a nebula's core, are left out of the model; `--no-gradient` leaves it).
 
