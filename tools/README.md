@@ -384,3 +384,5 @@ hardware-facing: `validation/drivers/host/{long_exposure,focuser_move}.py`, the 
 ## Event crate tests
 
 `uv run pytest tests/test_events_crate.py` checks `daemons/events`: its registry covers the vendored spec, its samples match the spec schemas, and no daemon builds an event by hand outside the crate (see `daemons/events/README.md`). Needs cargo.
+
+Throwaway line to test the image build; this pull request will be closed unmerged.
