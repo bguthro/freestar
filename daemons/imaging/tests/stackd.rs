@@ -1714,6 +1714,7 @@ fn a_bias_run_writes_the_master_and_get_calib_frame_reports_it() {
         assert_eq!((none[kind]["frame_name"].clone(), none[kind]["frame_size"].clone()), (json!(""), json!([0, 0])), "{kind}");
     }
     assert_eq!((none["bias"]["enable"].clone(), none["flat"]["enable"].clone()), (json!(false), json!(false)), "nothing to enable yet");
+    assert_eq!(none["dark"]["enable"], false, "as stock answers with no dark in use (seen on the unit, 2026-12-24)");
     let r = svc.call("start_create_calib_frame", &json!({"type": "bias", "customer_library": true}), 2);
     assert_eq!(r["code"], 0, "{r}");
     let first = &r["events"][0];

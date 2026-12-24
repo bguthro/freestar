@@ -1289,7 +1289,8 @@ impl StackService {
             match name {
                 "dark" => {
                     let s = self.shared.lock().unwrap();
-                    Some(entry(s.dark_name.clone().unwrap_or_default(), enabled.dark, s.dark_name.as_ref().and(s.live.size())))
+                    // with no dark in use stock answers `enable` false (seen on the unit)
+                    Some(entry(s.dark_name.clone().unwrap_or_default(), enabled.dark && s.dark_name.is_some(), s.dark_name.as_ref().and(s.live.size())))
                 }
                 "bias" => Some(of(Kind::Bias, enabled.bias)),
                 "flat" => Some(of(Kind::flat(self.lp_filter.as_ref().is_some_and(|f| f())), enabled.flat)),

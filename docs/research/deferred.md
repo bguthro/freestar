@@ -56,7 +56,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |
 | D37 | night | Live stack gaps (4d) | open | 2026-12-12 |
 | D38 | night | Stack dither (works on the sky; what stock syncs to and waits is open) | partly done | 2026-12-22 |
-| D39 | indoors | Dark library gaps (4e): bias and flats built, to be run on the unit | partly done | 2026-12-12 |
+| D39 | indoors, night | Dark library gaps (4e): bias and flats made on a unit; the app run and a stacked picture left | partly done | 2026-12-12 |
 | D40 | host | Telemetry beyond metrics | partly done | 2026-12-12 |
 | D41 | host, owner | Log export to VictoriaLogs | partly done | 2026-12-12 |
 | D42 | host | Whole-sky solver tiles, finer drop reasons, 2 s standalone solves (superseded for tiles) | partly done | 2026-12-13 |
