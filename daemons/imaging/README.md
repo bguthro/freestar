@@ -8,7 +8,7 @@ This crate has three binaries: the command `freestar-stack` (below), the live st
 Stage 4a of the imaging takeover (`docs/superpowers/plans/2026-12-11-imaging-stage4.md`): stack saved Seestar sub-frames into
 stock's file shape. A command, not a service; nothing starts it.
 
-    freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] [--debayer bilinear|mhc] FRAME...
+    freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] [--progress] [--debayer bilinear|mhc] FRAME...
 
 For each frame: read it (16-bit, `BZERO` 32768, Bayer `GRBG`), solve it with `freestar-solve`'s library (the tiles in
 `/boot/Image/freestar/solver/` by default), subtract the dark if one is given, divide by the flat if one is given (`--flat`, a master flat made into a gain map with the `--bias` master subtracted first; a flat of another size refuses the run, and `--bias` without `--flat` is a usage error), debayer (bilinear), warp it onto the first
@@ -26,7 +26,7 @@ Output: `DIR/Stacked_<n>_<first frame's name>.fit`, 1080 x 1920 x 3 planes, 16-b
 
 A frame that cannot be read (`bad_fits`), is not GRBG (`not_grbg`) or does not solve (the solver's reason) is skipped and
 named, never stacked unregistered. Frames of a different size, exposure or gain, or a dark of another size, refuse the run
-(`size_mismatch`). Failures print `{"ok":false,"reason":...}` and exit 1; a usage error or an unreadable tile index exits 2.
+(`size_mismatch`). With `--progress` a line per frame goes to stderr as the run reads it (`freestar-stack: frame 37 of 580, 36 solved`: a 580-frame stack takes about half an hour on the unit); stdout stays the one JSON line. Failures print `{"ok":false,"reason":...}` and exit 1; a usage error or an unreadable tile index exits 2.
 An existing output file is never overwritten (`exists`). It never writes under `/boot/Image/MyWorks`.
 
 Memory: a mean, a squared-deviation sum and a count for each of three planes (about 62 MB at 1080 x 1920; 12 MB more until the eighth frame, for the early peaks) plus the frame in
