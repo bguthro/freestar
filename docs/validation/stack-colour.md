@@ -28,31 +28,42 @@ nothing else: stock's red is 2.2 times ours and its blue 1.4 times, at every bri
 
 ## What stock's color is
 
-The ratio of the green sky to the red and blue sky in the sub-frames, against the gain stock's stars show over ours:
+Stock multiplies red and blue by the ratio of the green plane's mean to theirs, over the whole picture, and adds nothing. The
+ratios in the sub-frames (raw color sites, averaged over a tenth of the frames) against what stock's stack shows:
 
-| field | sky in the sub-frames (red, green, blue) | green / red, green / blue | stock's gain on red, on blue |
+| field | green / red and green / blue, by medians | by means | stock's gain on red, on blue |
 |---|---|---|---|
-| NGC 2264, LP | 173, 373, 269 | 2.15, 1.39 | 2.16, 1.43 |
-| M 44, IR-cut | 1416, 2454, 1786 | 1.73, 1.37 | 1.70, 1.34 |
-| M 42, LP | 234, 466, 336 | 1.99, 1.39 | 1.62, 1.61 |
+| NGC 2264, LP | 2.13, 1.38 | 2.12, 1.38 | 2.16, 1.43 (from its stars against ours) |
+| M 44, IR-cut | 1.73, 1.37 | 1.72, 1.37 | 1.70, 1.34 (from its stars) |
+| M 42, LP | 2.00, 1.37 | 1.79, 1.40 | 1.80, 1.40 (from its sky: 385, 445, 452 where the sub-frames have 214, 443, 322) |
 
-For the two star fields stock scales red and blue so the sky is neutral; we shifted them, which gives the same sky and leaves the
-stars at the sensor's raw color. With the measured gains applied to our stack (both off), luminance flux is 0.99 of stock's, noise
-0.98, signal to noise 1.00, and star color 1.70 and 1.01 against 1.72 and 1.02. M 42 does not fit: the nebula fills the field, the
-picture's median is not sky, and stock's own planes there are not equal (403, 457, 464).
+On a star field the mean and the median are the same number and stock's sky comes out neutral. On M 42 the bright nebula, which
+is redder than the sky, pulls the mean: stock's red gain is 1.80 where the sky needs 2.00, and its sky comes out short of red
+(385 against 445 and 452), a blue-green cast over the whole picture. (An earlier reading here, that the nebula fills the field
+and the median is not sky, was wrong: nine tenths of the M 42 frame is sky, and its color is the same in the darkest tenth of the
+blocks as at the median, 2.07 and 1.38.)
+
+We shifted the channels, which gives a neutral sky and leaves the stars at the sensor's raw color. With the gains applied to our
+stack (both off), luminance flux is 0.99 of stock's, noise 0.98, signal to noise 1.00, and star color 1.70 and 1.01 against 1.72
+and 1.02.
 
 ## The change
 
 `balance_background` scales red and blue to green's median (a channel with no positive median, or a ratio past 5 either way, is
-shifted as before). Restacked with that build, star color against stock's:
+shifted as before). That is stock's color on a star field, and a neutral sky where stock's is not. Restacked with that build:
 
-| field | red / green: ours, stock | blue / green: ours, stock |
-|---|---|---|
-| NGC 2264 (42 of the frames) | 1.41, 1.45 | 1.00, 1.04 |
-| M 44 (22 frames) | 1.36, 1.32 | 0.89, 0.86 |
-| M 42 (34 frames) | 1.55, 1.21 | 1.03, 1.19 |
+| field | star red / green: ours, stock | star blue / green: ours, stock | sky (red, green, blue): ours, stock |
+|---|---|---|---|
+| NGC 2264 (42 of the frames) | 1.41, 1.45 | 1.00, 1.04 | 374, 374, 374; 375, 377, 376 |
+| M 44 (22 frames) | 1.36, 1.32 | 0.89, 0.86 | 2462 each; 2430, 2444, 2439 |
+| M 42 (34 frames) | 1.05, 0.93 | 1.08, 1.29 | 447, 451, 450; 385, 445, 452 |
 
-Within 4% on the star fields; on the nebula field our red is 1.27 times stock's and our blue 0.85.
+Within 4% of stock's on the star fields. On M 42 ours differs from stock's on purpose: the sky is neutral and the nebula's core
+is redder (red over green 2.39 above the sky, against stock's 2.10). A build that scales by the means instead reproduces stock's
+M 42 (sky 394, 451, 457; core 2.11; star color 0.92 against 0.93) with its cast; it was tried and not kept. Which of the two is
+wanted is a matter of the look, and the owner's to say: the median is one word away from the mean in `balance_background`.
+
+The gradient removal keeps M 42's nebula (core above the sky in red: 836 with it, 852 without).
 
 Limits: a stack made with no dark keeps the sensor's pedestal in every channel, and the ratio is then nearer 1 than the sky's.
 The live stack was not run with this (host tests and saved frames only).
