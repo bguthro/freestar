@@ -7,6 +7,7 @@ pub mod text {
     pub const SERVER_CONNECTED: &str = "server connected!";
     pub const FILE_NOT_EXIST: &str = "file not exist";
     pub const OPEN_FILE_FAILED: &str = "open file failed";
+    pub const FIT_FAILED: &str = "fit operation failed";
     pub const INVALID_PARAMS: &str = "invalid params";
     pub const EXPECTED_STRING: &str = "expected string param";
     pub const EXPECTED_INT: &str = "expected int param";
@@ -158,6 +159,8 @@ pub enum ReplyKind {
     TextError,
     File { compressed: bool },
     Jpeg,
+    /// The raw pixels of a FITS file, one plane or three.
+    Pixels { color: bool },
 }
 
 /// The 80-byte reply header (image-sockets "Reply framing"), with the values observed on the stock imager:
@@ -176,6 +179,7 @@ pub fn encode_header(
         ReplyKind::TextError => (0, 1, 0, 0),
         ReplyKind::File { compressed } => (6, if compressed { 3 } else { 2 }, 1000, -1),
         ReplyKind::Jpeg => (4, 2, 1000, 1),
+        ReplyKind::Pixels { color } => (if color { 5 } else { 1 }, 2, 1000, 1),
     };
     let (first, last) = if payload_len == 0 { (0, 0) } else { (first, last) };
     let mut h = [0u8; 80];

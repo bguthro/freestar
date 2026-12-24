@@ -21,7 +21,7 @@ payload) and the stock error texts as observed on the unit:
 |---|---|
 | `test_connection` | text `server connected!` |
 | `get_img_thumbnail` | the stored `_thn.jpg` of a file, or of a folder |
-| `get_img_file` | the file from `offset`, as JPEG (`.jpg`) or raw |
+| `get_img_file` | the file from `offset`, as JPEG (`.jpg`) or raw; a FITS file as its pixels (`u16`, little-endian, three planes interleaved, not demosaiced), matched against the stock imager 3.5.0 in the emulator, not on a unit |
 | `get_fits_file` | the file, raw or as a one-entry ZIP (`compress`, default true) |
 | `get_img_file_in_jpg` | a FITS file, or the first frame of an uncompressed 8-bit AVI, converted to JPEG |
 | `get_server_log`, `get_user_log` | a ZIP of the logs (see below) |

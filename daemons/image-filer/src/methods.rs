@@ -102,9 +102,43 @@ fn thumbnail(env: &Env, id: i64, name: &Option<String>) -> Response {
     file_reply(env, ReplyKind::Jpeg, id, &thn, 0).unwrap_or_else(|| err(id, protocol::text::FILE_NOT_EXIST))
 }
 
+fn is_fits(path: &Path) -> bool {
+    is_ext(path, &["fit", "fits", "fts"])
+}
+
+/// `get_img_file` of a FITS file: stock sends the pixels from `offset`, not the file.
+fn fits_pixels(env: &Env, id: i64, path: &Path, offset: u64) -> Response {
+    let _guard = imaging::convert_lock();
+    let Ok((file, len)) = env.store.open_range(path, 0) else { return err(id, protocol::text::FILE_NOT_EXIST) };
+    if len > imaging::MAX_INPUT as u64 {
+        return err(id, protocol::text::FIT_FAILED);
+    }
+    let mut p = match fits::pixels(&mut file.take(len), len) {
+        Ok(p) => p,
+        Err(fits::PixelError::Open) => return err(id, protocol::text::OPEN_FILE_FAILED),
+        Err(fits::PixelError::Read) => return err(id, protocol::text::FIT_FAILED),
+    };
+    // shortcut: the file is decoded again for every offset; cache the pixels if a client is seen reading in pieces.
+    p.data.drain(..offset.min(p.data.len() as u64) as usize);
+    let mut header = protocol::encode_header(
+        ReplyKind::Pixels { color: p.color },
+        p.data.len() as u32,
+        p.data.first().copied().unwrap_or(0),
+        p.data.last().copied().unwrap_or(0),
+        id,
+        p.width as u16,
+        p.height as u16,
+    );
+    header[27] = p.bayer as u8;
+    Response { header, body: Body::Bytes(p.data) }
+}
+
 fn img_file(env: &Env, id: i64, name: &Option<String>, offset: i64) -> Response {
     let Some(name) = name else { return err(id, protocol::text::EXPECTED_STRING) };
     let Ok(path) = env.store.resolve(name) else { return err(id, protocol::text::FILE_NOT_EXIST) };
+    if is_fits(&path) {
+        return fits_pixels(env, id, &path, offset.max(0) as u64);
+    }
     let kind = if is_ext(&path, &["jpg", "jpeg"]) { ReplyKind::Jpeg } else { ReplyKind::File { compressed: false } };
     file_reply(env, kind, id, &path, offset.max(0) as u64).unwrap_or_else(|| err(id, protocol::text::FILE_NOT_EXIST))
 }
@@ -132,7 +166,7 @@ fn fits_file(env: &Env, id: i64, name: &Option<String>, compress: bool) -> Respo
 fn jpg_of(env: &Env, id: i64, name: &Option<String>) -> Response {
     let Some(name) = name else { return err(id, protocol::text::EXPECTED_STRING) };
     let Ok(path) = env.store.resolve(name) else { return err(id, protocol::text::FILE_NOT_EXIST) };
-    let is_fits = is_ext(&path, &["fit", "fits", "fts"]);
+    let is_fits = is_fits(&path);
     if !is_fits && !is_ext(&path, &["avi"]) {
         return err(id, protocol::text::INVALID_PARAMS);
     }
@@ -140,6 +174,10 @@ fn jpg_of(env: &Env, id: i64, name: &Option<String>) -> Response {
     let _guard = imaging::convert_lock();
     let Ok((file, len)) = env.store.open_range(&path, 0) else { return err(id, protocol::text::FILE_NOT_EXIST) };
     if len > imaging::MAX_INPUT as u64 {
+        return fail();
+    }
+    let bayer = is_fits && fits::has_bayer(&mut &file, len);
+    if (&file).rewind().is_err() {
         return fail();
     }
     let image = if is_fits {
@@ -162,7 +200,9 @@ fn jpg_of(env: &Env, id: i64, name: &Option<String>) -> Response {
             }
         }
     }
-    bytes(ReplyKind::Jpeg, id, jpeg)
+    let mut reply = bytes(ReplyKind::Jpeg, id, jpeg);
+    reply.header[27] = bayer as u8;
+    reply
 }
 
 /// Answer one parsed request. Never panics on any input.

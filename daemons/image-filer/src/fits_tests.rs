@@ -217,3 +217,57 @@ fn a_streamed_read_of_a_truncated_file_is_malformed_and_a_huge_length_is_refused
     let mut never = std::io::empty();
     assert_eq!(read_from(&mut never, (MAX_INPUT as u64) + 1), Err(ImageError::TooLarge));
 }
+
+// The raw pixels stock sends for `get_img_file` of a FITS file (probed against the stock imager 3.5.0).
+fn px(f: &[u8]) -> Result<Pixels, PixelError> {
+    pixels(&mut &f[..], f.len() as u64)
+}
+
+fn u16s(p: &Pixels) -> Vec<u16> {
+    p.data.chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect()
+}
+
+fn small(bitpix: &str, extra: &[(&str, &str)], data: &[u8]) -> Vec<u8> {
+    let mut cards = vec![("BITPIX", bitpix), ("NAXIS", "2"), ("NAXIS1", "4"), ("NAXIS2", "1")];
+    cards.extend_from_slice(extra);
+    fits(&cards, data)
+}
+
+#[test]
+fn pixels_are_little_endian_u16_and_a_bayer_frame_is_not_demosaiced() {
+    let stored = be16(&[-32768, -32767, 0, 32767]);
+    let p = px(&small("16", &[("BZERO", "32768"), ("BAYERPAT", "'XXXX'")], &stored)).unwrap();
+    assert_eq!((p.width, p.height, p.color, p.bayer), (4, 1, false, true), "any BAYERPAT card counts");
+    assert_eq!(u16s(&p), [0, 1, 32768, 65535]);
+    let p = px(&small("8", &[], &[0, 1, 254, 255])).unwrap();
+    assert_eq!((p.bayer, u16s(&p)), (false, vec![0, 1, 254, 255]));
+}
+
+#[test]
+fn pixels_of_three_planes_are_interleaved_and_other_counts_give_the_first() {
+    let cube = |n: &str| fits(&[("BITPIX", "8"), ("NAXIS", "3"), ("NAXIS1", "2"), ("NAXIS2", "1"), ("NAXIS3", n)], &[1, 2, 11, 12, 21, 22]);
+    let p = px(&cube("3")).unwrap();
+    assert_eq!((p.color, u16s(&p)), (true, vec![1, 11, 21, 2, 12, 22]));
+    let p = px(&cube("2")).unwrap();
+    assert_eq!((p.color, u16s(&p)), (false, vec![1, 2]));
+}
+
+#[test]
+fn pixel_values_truncate_and_must_fit_u16() {
+    let float = |v: [f32; 4]| px(&small("-32", &[], &v.iter().flat_map(|x| x.to_be_bytes()).collect::<Vec<_>>()));
+    assert_eq!(u16s(&float([0.6, 2.5, 65535.4, -0.4]).unwrap()), [0, 2, 65535, 0]);
+    for bad in [65536.0, -1.0, f32::NAN] {
+        assert_eq!(float([bad, 0.0, 0.0, 0.0]).unwrap_err(), PixelError::Read, "{bad}");
+    }
+}
+
+#[test]
+fn pixel_errors_tell_a_bad_header_from_bad_data() {
+    let good = small("16", &[("BZERO", "32768")], &be16(&[0; 4]));
+    for f in [&b""[..], b"not a fits file", &good[..1000]] {
+        assert_eq!(px(f).unwrap_err(), PixelError::Open);
+    }
+    assert_eq!(px(&good[..2880]).unwrap_err(), PixelError::Read, "header without data");
+    assert_eq!(px(&good[..2883]).unwrap_err(), PixelError::Read, "data cut short");
+    assert_eq!(px(&fits(&[("BITPIX", "8"), ("NAXIS", "1"), ("NAXIS1", "4")], &[0; 4])).unwrap_err(), PixelError::Read);
+}

@@ -26,6 +26,7 @@ struct Reply {
     plen: u32,
     b10: u8,
     b11: u8,
+    h: [u8; 80],
     body: Vec<u8>,
 }
 
@@ -42,7 +43,7 @@ fn ask(e: &Env, line: &str) -> Reply {
     let h = r.header;
     let body = r.body.read_all().unwrap();
     assert_eq!(u32::from_be_bytes([h[6], h[7], h[8], h[9]]) as usize, body.len(), "header length matches the body");
-    Reply { img: h[13], data: h[14], id: h[15], plen: body.len() as u32, b10: h[10], b11: h[11], body }
+    Reply { img: h[13], data: h[14], id: h[15], plen: body.len() as u32, b10: h[10], b11: h[11], h, body }
 }
 
 fn store_with_media() -> TempDir {
@@ -157,6 +158,72 @@ fn get_fits_file_plain_and_compressed() {
     assert_eq!(r.text(), text::OPEN_FILE_FAILED);
     let r = ask(&e, r#"{"id":20,"method":"get_fits_file","params":{}}"#);
     assert_eq!(r.text(), text::EXPECTED_STRING);
+}
+
+#[test]
+fn get_img_file_of_fits_sends_the_pixels() {
+    let d = TempDir::new();
+    // fits16 stores f(x, y) with BZERO 32768, so pixel (x, y) reads x + 10*y
+    let file = fits16(4, 2, |x, y| (x + 10 * y) as i16 + i16::MIN);
+    for name in ["a.fit", "b.FITS", "c.fts"] {
+        d.write(&format!("MyWorks/M31/{name}"), &file);
+    }
+    let e = env(&d);
+    let get = |name: &str, offset: i64| ask(&e, &format!(r#"{{"id":5,"method":"get_img_file","params":{{"name":"MyWorks/M31/{name}","offset":{offset}}}}}"#));
+    let want: Vec<u8> = [0u16, 1, 2, 3, 10, 11, 12, 13].iter().flat_map(|v| v.to_le_bytes()).collect();
+    for name in ["a.fit", "b.FITS", "c.fts"] {
+        let r = get(name, 0);
+        assert_eq!((r.img, r.data, &r.body), (1, 2, &want), "{name}");
+        // width, height, hfd, image id, no BAYERPAT
+        assert_eq!((&r.h[16..20], &r.h[24..26], &r.h[28..30], r.h[27]), (&[0u8, 4, 0, 2][..], &[3u8, 232][..], &[0u8, 1][..], 0));
+    }
+    let r = get("a.fit", 13);
+    assert_eq!((r.img, r.body.as_slice(), &r.h[16..20]), (1, &want[13..], &[0u8, 4, 0, 2][..]));
+    let r = get("a.fit", 1000);
+    assert_eq!((r.img, r.plen, r.b10, r.b11), (1, 0, 0, 0));
+    assert!(!d.path().join("MyWorks/M31/a_thn.jpg").exists(), "stock writes no thumbnail here");
+}
+
+#[test]
+fn get_img_file_of_a_broken_or_color_fits() {
+    let d = TempDir::new();
+    let good = fits16(4, 2, |_, _| 0);
+    d.write("MyWorks/M31/text.fit", b"not a fits file");
+    d.write("MyWorks/M31/cut.fit", &good[..2883]);
+    let mut color = good.clone();
+    let at = |c: &[u8], k: &str| c.windows(k.len()).position(|w| w == k.as_bytes()).unwrap();
+    // NAXIS 2 -> 3 and NAXIS2 -> 1 plane of 4x1, three times
+    let naxis = at(&color, "NAXIS   =");
+    color[naxis + 29] = b'3';
+    let h = at(&color, "NAXIS2  =");
+    color[h + 29] = b'1';
+    let end = at(&color, "END     ");
+    color[end..end + 80].copy_from_slice(format!("{:<8}= {:>20}{:50}", "NAXIS3", "3", "").as_bytes());
+    color[end + 80..end + 83].copy_from_slice(b"END");
+    d.write("MyWorks/M31/color.fit", &color);
+    let e = env(&d);
+    let get = |name: &str| ask(&e, &format!(r#"{{"id":5,"method":"get_img_file","params":{{"name":"MyWorks/M31/{name}"}}}}"#));
+    assert_eq!(get("text.fit").text(), text::OPEN_FILE_FAILED);
+    assert_eq!(get("cut.fit").text(), text::FIT_FAILED);
+    assert_eq!(get("nope.fit").text(), text::FILE_NOT_EXIST);
+    let r = get("color.fit");
+    assert_eq!((r.img, r.data, r.plen, &r.h[16..20]), (5, 2, 24, &[0u8, 4, 0, 1][..]));
+}
+
+#[test]
+fn a_jpeg_of_a_bayer_fits_sets_byte_27() {
+    let d = TempDir::new();
+    let mut f = fits16(64, 48, |x, _| x as i16);
+    d.write("MyWorks/M31/mono.fit", &f);
+    let end = f.windows(8).position(|w| w == b"END     ").unwrap();
+    f[end..end + 80].copy_from_slice(format!("{:<8}= {:<70}", "BAYERPAT", "'GRBG    '").as_bytes());
+    f[end + 80..end + 83].copy_from_slice(b"END");
+    d.write("MyWorks/M31/bayer.fit", &f);
+    let e = env(&d);
+    assert_eq!(ask(&e, &jpg_request("MyWorks/M31/mono.fit")).h[27], 0);
+    assert_eq!(ask(&e, &jpg_request("MyWorks/M31/bayer.fit")).h[27], 1);
+    let r = ask(&e, r#"{"id":5,"method":"get_img_file","params":{"name":"MyWorks/M31/bayer.fit"}}"#);
+    assert_eq!((r.img, r.h[27], r.plen), (1, 1, 64 * 48 * 2));
 }
 
 fn jpg_request(name: &str) -> String {
