@@ -121,6 +121,11 @@ pub fn handle<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, line
 
 /// Streams frames to `out` until it fails or `stop()`: a header line, then each frame as 16-bit little-endian words. The first
 /// frame the device gives is dropped. A failure before the header is a named reply; one after it closes the connection.
+/// How often a stream start writes the controls before it gives up, and how long it waits between tries: for a moment after another
+/// stream has stopped the sensor refuses the write (EIO on the unit), and a start that gave up at once failed about one time in four.
+const CONTROL_TRIES: u32 = 5;
+const CONTROL_RETRY: Duration = Duration::from_millis(200);
+
 fn run_stream<D: Device>(
     open: &mut dyn FnMut() -> Result<D, CaptureError>,
     out: &mut UnixStream,
@@ -133,7 +138,15 @@ fn run_stream<D: Device>(
     let mut frames_out = 0u64;
     let begin = |dev: &mut D| -> Result<(), CaptureError> {
         dev.set_black_offset(black_offset_for_gain(gain));
-        dev.set_controls(exposure_lines(exposure_us)?, gain)?;
+        let lines = exposure_lines(exposure_us)?;
+        let mut tries = 1;
+        while let Err(e) = dev.set_controls(lines, gain) {
+            if tries >= CONTROL_TRIES {
+                return Err(e);
+            }
+            tries += 1;
+            std::thread::sleep(CONTROL_RETRY);
+        }
         dev.start()?;
         dev.next_frame().map(|_| ())
     };
@@ -750,6 +763,57 @@ mod tests {
             Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
         }
         fn stop(&mut self) {}
+    }
+
+    /// A device whose first `refusals` control writes fail, as the sensor's do for a moment after another stream has stopped.
+    struct Refusing {
+        refusals: u32,
+        writes: std::sync::Arc<std::sync::Mutex<u32>>,
+    }
+    impl Device for Refusing {
+        fn set_controls(&mut self, _: u32, _: u32) -> Result<(), CaptureError> {
+            let mut n = self.writes.lock().unwrap();
+            *n += 1;
+            if *n <= self.refusals { Err(CaptureError::CaptureFailed) } else { Ok(()) }
+        }
+        fn start(&mut self) -> Result<(), CaptureError> {
+            Ok(())
+        }
+        fn next_frame(&mut self) -> Result<RawFrame, CaptureError> {
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![0; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
+        }
+        fn stop(&mut self) {}
+    }
+
+    /// The header a stream request gets from a device that refuses its first `refusals` control writes, and how many it was sent.
+    fn start_against(refusals: u32) -> (Value, u32) {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let writes: std::sync::Arc<std::sync::Mutex<u32>> = Default::default();
+        let seen = writes.clone();
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(Refusing { refusals, writes: writes.clone() }), server, &|| false, None, None));
+        writeln!(client, r#"{{"cmd":"stream","exposure_us":10000,"gain":0}}"#).unwrap();
+        let mut head = String::new();
+        BufReader::new(client.try_clone().unwrap()).read_line(&mut head).unwrap();
+        drop(client);
+        service.join().unwrap();
+        let n = *seen.lock().unwrap();
+        (serde_json::from_str(head.trim()).unwrap(), n)
+    }
+
+    /// Seen on a unit (2026-12-24): a stream that starts a second or two after another has stopped has its first control write refused
+    /// (`VIDIOC_S_CTRL`, EIO), and the client was answered `capture_failed` at once; the next try, a moment later, worked.
+    #[test]
+    fn a_stream_start_writes_the_controls_again_when_the_sensor_refuses_them() {
+        let (head, writes) = start_against(2);
+        assert_eq!(head["ok"], true, "{head}");
+        assert_eq!(writes, 3);
+    }
+
+    #[test]
+    fn a_sensor_that_keeps_refusing_the_controls_still_fails_the_start() {
+        let (head, writes) = start_against(u32::MAX);
+        assert_eq!((head["ok"].clone(), head["reason"].clone()), (json!(false), json!("capture_failed")));
+        assert_eq!(writes, CONTROL_TRIES);
     }
 
     #[test]
