@@ -12,8 +12,9 @@ const PEDESTAL: f32 = 5.0;
 /// Sharpens the picture in place: the luminance (the mean of the three planes) is deconvolved, and every plane's light above its sky
 /// is multiplied by what that did to the luminance there, so a star keeps its color at every pixel (sharpening each plane alone made
 /// bright cores magenta; adding the same change to every plane took a star's weakest color under the sky in its wings, a colored
-/// ring). In the sky's own noise, where a ratio means nothing, the change is added as before. A pixel missing (NaN) in any plane
-/// stays as it is in all of them.
+/// ring). In the sky's own noise next to a star, where a ratio means nothing, the change is added as before; the sky away from
+/// every star is not touched, so its noise stays what the stack made it. A pixel missing (NaN) in any plane stays as it is in all
+/// of them.
 pub fn sharpen(img: &mut Rgb) {
     // as many threads as the chip has cores: a faster scope needs no change here
     sharpen_on(img, std::thread::available_parallelism().map_or(1, |n| n.get()));
@@ -41,11 +42,14 @@ fn sharpen_on(img: &mut Rgb, threads: usize) {
     let Some((sky, spread)) = sky_of(&luma) else { return };
     // under `RATIO_FROM` spreads above the sky the change is added, over `RATIO_FULL` it is a ratio, and in between a mix of the two
     let (from, full) = (RATIO_FROM * spread, RATIO_FULL * spread);
+    // only around light: a pixel takes the change when something within `REACH` of it stands `RATIO_FULL` spreads above the sky. The
+    // sky away from every star is left exactly as it was (deconvolving noise only makes more of it: a fifth more, on a real stack)
+    let near = near_light(&luma, sky + full, w, h);
     for plane in img.planes.iter_mut() {
         let own = sky_of(plane).map_or(sky, |(s, _)| s);
         in_bands(plane, w, threads, |first, band| {
             for (i, v) in (first * w..).zip(band.iter_mut()) {
-                if missing[i] {
+                if missing[i] || !near[i] {
                     continue;
                 }
                 let above = luma[i] - sky;
@@ -61,6 +65,34 @@ fn sharpen_on(img: &mut Rgb, threads: usize) {
             }
         });
     }
+}
+
+/// How far from a lit pixel the sharpening still applies, pixels: twice the kernel's reach, which is as far as it moves light.
+const REACH: usize = 2 * RADIUS;
+
+/// Which pixels have one above `level` within `REACH` of them along both axes (a square around it; missing pixels are not above).
+fn near_light(luma: &[f32], level: f32, w: usize, h: usize) -> Vec<bool> {
+    let lit: Vec<bool> = luma.iter().map(|v| *v > level).collect();
+    // along the rows, then down the columns
+    let mut rows = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            if lit[y * w + x] {
+                rows[y * w + x.saturating_sub(REACH)..y * w + (x + REACH + 1).min(w)].fill(true);
+            }
+        }
+    }
+    let mut out = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            if rows[y * w + x] {
+                for yy in y.saturating_sub(REACH)..(y + REACH + 1).min(h) {
+                    out[yy * w + x] = true;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// How far above the sky, in spreads of the sky, the change starts to be applied as a ratio, and from where it is one fully.
@@ -379,6 +411,45 @@ mod tests {
         for c in 0..3 {
             assert!((sum(&img.planes[c]) - sum(&was.planes[c])).abs() < 0.02 * sum(&was.planes[c]), "plane {c}");
         }
+    }
+
+    /// Stock's stack has stars as narrow as our sharpened ones over a sky as quiet as our unsharpened one (2026-12-24, 580 frames:
+    /// sharpening everywhere raised the sky's noise by a fifth and lost a sixth of the faint stars found). The sky, away from any
+    /// star, is not touched at all; a star in the same picture is still narrowed, and keeps its light.
+    #[test]
+    fn the_sky_away_from_a_star_is_left_exactly_as_it_was() {
+        let mut seed = 99u64;
+        let mut noise = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((seed >> 33) as f32 / (1u64 << 31) as f32 - 0.5) * 12.0
+        };
+        let (w, h) = (96usize, 96usize);
+        let mut img = plane(w, h, |x, y| 700.0 + noise() + 4000.0 * (-(((x as f32 - 30.0).powi(2) + (y as f32 - 30.0).powi(2)) / (2.0 * 1.6 * 1.6))).exp());
+        let before = img.clone();
+        sharpen(&mut img);
+        // far from the star (more than 20 px): bit for bit what it was
+        let mut far = 0;
+        for y in 0..h {
+            for x in 0..w {
+                if (x as f32 - 30.0).hypot(y as f32 - 30.0) > 20.0 {
+                    far += 1;
+                    assert_eq!(img.planes[1][y * w + x].to_bits(), before.planes[1][y * w + x].to_bits(), "at {x},{y}");
+                }
+            }
+        }
+        assert!(far > 5000);
+        // the star is narrower (its peak is higher) and has the light it had, inside 12 px
+        assert!(img.planes[1][30 * w + 30] > before.planes[1][30 * w + 30] * 1.3);
+        let light = |i: &Rgb| {
+            let mut sum = 0.0;
+            for y in 18..43 {
+                for x in 18..43 {
+                    sum += i.planes[1][y * w + x] - 700.0;
+                }
+            }
+            sum
+        };
+        assert!((light(&img) - light(&before)).abs() < 0.02 * light(&before), "{} then {}", light(&before), light(&img));
     }
 
     #[test]

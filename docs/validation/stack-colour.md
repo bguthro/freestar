@@ -82,6 +82,27 @@ Still to be seen in the picture: a dark ring between the core and the halo of th
 now left at the sky's level; it was there before, as part of the colored ring). The gradient removal took the faint nebula with
 it; that is the next section.
 
+## Sharpening only around light
+
+Stock's stars are as narrow as our sharpened ones over a sky as quiet as our unsharpened one. The maintainer's earlier work rules
+out the debayer, the warp and drizzle as the reason, and here one frame stacked alone has stars as wide as the 580 (3.5 to 3.7 px
+against 3.65), so the stack adds no blur either. What was left is where the sharpening is applied: ours deconvolved the whole
+picture, the sky's noise with it. Now a pixel takes the change only when something within 8 px of it stands 6 spreads above the
+sky; the sky away from every star is left bit for bit as the stack made it.
+
+On the 580 frames (noise is the spread of 5 x 5 sums over masked sky; stars found at 6 times each picture's own noise):
+
+| | stock | ours, not sharpened | sharpened everywhere | sharpened around light |
+|---|---|---|---|---|
+| star half-flux diameter, px | 2.22 | 3.65 | 2.57 | 2.55 |
+| star flux / stock's | 1 | 0.98 | 1.05 | 1.04 |
+| sky noise / stock's | 1 | 0.99 | 1.20 | 0.99 |
+| signal to noise / stock's | 1 | 1.00 | 0.88 | 1.05 |
+| stars found | 1002 | 880 | 847 | 1049 |
+
+(The widths in this table are of stars found in each picture itself, ranked 20th to 120th by flux; the 2.52 and 2.59 above are at
+the places of stock's stars. Stock is narrower by either measure.) Star color in cores and wings is what it was before this step.
+
 ## Gradient removal and the nebula
 
 The model of the sky was the 64 px block medians themselves, joined bilinearly, with blocks that stood above their neighbors
