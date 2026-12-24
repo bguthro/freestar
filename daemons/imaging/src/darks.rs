@@ -94,6 +94,11 @@ fn ordered(album: &Path, exposure_s: f64, temp_c: Option<f64>, gain: u32) -> Vec
 
 /// The FITS bytes of a master dark mosaic, stock orientation: `FILTER` `dark`, the count, exposure, gain and sensor temperature.
 pub fn to_bytes(m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: f64) -> Vec<u8> {
+    master_bytes(m, count, exposure_s, gain, Some(temp_c), "Freestar darks", "dark")
+}
+
+/// The FITS bytes of any master mosaic (a dark, a bias, a flat): `filter` is its `FILTER` card, and the temperature card is left out when unknown.
+pub fn master_bytes(m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: Option<f64>, creator: &str, filter: &str) -> Vec<u8> {
     let card = |s: String| format!("{s:<80}");
     let int = |k: &str, v: i64, c: &str| card(format!("{k:<8}= {v:>20} / {c}"));
     let flt = |k: &str, v: f64, c: &str| {
@@ -104,7 +109,7 @@ pub fn to_bytes(m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: f64)
         card(format!("{k:<8}= {t:>20} / {c}"))
     };
     let st = |k: &str, v: &str, c: &str| card(format!("{k:<8}= {:<20} / {c}", format!("'{v:<8}'")));
-    let cards = [
+    let mut cards = vec![
         card(format!("{:<8}= {:>20} / {}", "SIMPLE", "T", "file does conform to FITS standard")),
         int("BITPIX", 16, "number of bits per data pixel"),
         int("NAXIS", 2, "number of data axes"),
@@ -112,17 +117,19 @@ pub fn to_bytes(m: &Mosaic, count: u32, exposure_s: f64, gain: u32, temp_c: f64)
         int("NAXIS2", m.height as i64, "length of data axis 2"),
         int("BZERO", 32768, "offset data range to that of unsigned short"),
         int("BSCALE", 1, "default scaling factor"),
-        st("CREATOR", "Freestar darks", "Capture software"),
+        st("CREATOR", creator, "Capture software"),
         int("XBINNING", 1, "Camera X Bin"),
         int("YBINNING", 1, "Camera Y Bin"),
         int("STACKCNT", count as i64, "Stack frames"),
         flt("EXPOSURE", exposure_s, "Exposure time in seconds"),
         flt("EXPTIME", exposure_s, "Exposure time in seconds"),
-        flt("CCD-TEMP", temp_c, "sensor temperature in C"),
-        st("FILTER", "dark", "Filter used when taking image"),
+        st("FILTER", filter, "Filter used when taking image"),
         st("BAYERPAT", "GRBG", "Bayer pattern"),
         int("GAIN", gain as i64, "Gain Value"),
     ];
+    if let Some(t) = temp_c {
+        cards.push(flt("CCD-TEMP", t, "sensor temperature in C"));
+    }
     let mut out = Vec::new();
     for c in &cards {
         out.extend_from_slice(c.as_bytes());

@@ -436,6 +436,8 @@ Tags: indoors. Status: partly done. Was row 58 of the old table.
 
 **Why.** The sensor temperature: stock's `get_sensor_temperature` reads the MPU-6500 IMU (`iio:device1`). Confirmed 2026-12-12: with stock stopped and the IIO buffer switched off, `in_temp_raw` read 1175, and `(raw + 7011) x 2.995178 / 1000` is 24.52 C, between stock's own readings of 24.50 C (before) and 24.57 C (after, warming). The SoC thermal zone reads about 15 C higher and does not track it; the TMP102 at I2C 5/0x48 is not the source. `in_temp_raw` returns EBUSY while `buffer/enable` is 1, and stock leaves it at 1 even with the stock world stopped and no process holding the device, so a reader has to switch the buffer off (and back on for stock) or be the one that owns the IMU. BUILT 2026-12-13 (host-tested; seen on the unit 2026-12-14, release 369: IMU 25.8 C against SoC 40.5 C, read only while stackd stacks): `freestar-stackd` reads the IMU while the stock imager is not running (it switches the IIO buffer off, reads, puts it back) and names and picks darks by that, and serves it as `freestar_sensor_temperature_celsius`; with stock running it reads nothing. The 41.4 C master of 2026-12-13 was named by the SoC zone, so its real sensor temperature was about 15 C lower. (2026-12-23: moved off the unit's library, to `darklibrary-mislabeled-aside`. The other masters predate high conversion gain and still fit: see `validation/stack-on-unit.md`.) The wheel is not moved by `start_create_dark` (the caller closes it; the front does at 4z). Master is a median, stock's looks like a mean. Bias and flat frames, `set_calib_frame`/`get_calib_frame`, `start_create_calib_frame`, `restore_factory_calib_frame`, and the stock `start_exposure` semantics beyond a single saved frame are not done.
 
+**2026-12-24.** Bias and flat frames are built and host-tested (`superpowers/specs/2026-12-24-calib-frames-design.md`): `start_create_calib_frame`, `get_calib_frame`, `set_calib_frame`, `restore_factory_calib_frame`, the `CreateCalibFrame` event, and the flat applied in the live stack. Not yet run on the unit (a bias with the wheel closed, a flat against a light panel, a stack that names the flat). What is left of this row after that is in D87, and the stock `start_exposure` frame types.
+
 **Picked up in.** phase 4e
 
 ## D40 · Telemetry beyond metrics
@@ -515,6 +517,8 @@ Tags: owner. Status: partly done. Was row 68 of the old table.
 Tags: host, day. Status: open. Was row 69 of the old table.
 
 **Item.** Spec events for imager functions we do not have: `AutoExp`, `BatchStack`, `PlanetStack`, `FindStar`, `CreateHPC`, `CreateCalibFrame`, `Annotate`, `ScanSun`, `ObjectTrack`, `CheckPhotoMetry`, `ExportImage`, `GoPixel`, `Sleep` (registry rows `to-build`, `daemons/events/registry.json`)
+
+**2026-12-24.** `CreateCalibFrame` is built (registry row `ours`, owner imaging).
 
 **Deferred.** 2026-12-21
 
@@ -875,3 +879,15 @@ Tags: host, owner. Status: open.
 **Why.** a tryer's image trusts only the owner's release key, so they cannot sign updates; CI could publish signed packages, but the private key would have to be a GitHub secret
 
 **Picked up in.** `.github/workflows/images.yml`, once someone besides the owner runs a prebuilt build (design `superpowers/specs/2026-12-24-ci-images-design.md`)
+
+## D87 · Calibration frames: the automatic run as a wheel sequence, `freestar-stack --flat`, the hot-pixel map
+
+Tags: host, indoors. Status: open.
+
+**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) `freestar-stack` takes no `--flat`, so saved sub-frames are stacked without one; (3) the hot-pixel map (`start_create_hpc`, event `CreateHPC`).
+
+**Deferred.** 2026-12-24
+
+**Why.** the stack daemon does not move the wheel (the front does, as for a dark), and what the app shows during an automatic run has not been recorded; the live stack is where the flat is needed first
+
+**Picked up in.** after the bias and flat run on the unit; (1) needs an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`)

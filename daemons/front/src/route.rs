@@ -146,6 +146,10 @@ impl Routes {
         if plan_stop || matches!(method, "set_view_plan" | "clear_view_plan") {
             return Some(Backend::View);
         }
+        // a bias or flat run has no stop method of its own: its `stop_func` goes where its start went
+        if method == "stop_func" && req.get("params").and_then(|p| p.get("name")).is_some_and(|n| n == "CreateCalibFrame") {
+            return self.stack.get("start_create_calib_frame").copied();
+        }
         self.stack.get(method).copied()
     }
 

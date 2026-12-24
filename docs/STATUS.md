@@ -1,6 +1,6 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-23.** It is kept current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-24.** It is kept current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
 
 ## What Freestar is
 
@@ -35,7 +35,7 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | 4b camera owner (`freestar-camerad`) | done, proven on the unit |
 | 4c live view (`freestar-viewd`, the 4800 frame protocol and the video stream) | done, the app has run it; the scenery and Moon views are hardware-encoded 1080 x 1920 video ([`validation/hardware-encoder-on-unit.md`](validation/hardware-encoder-on-unit.md)); the Moon view has held a real disc (centered by hand in the app); the Moon button (the front computes the Moon, slews and centers the disc) has done so on the real sky ([`validation/night-2026-12-22.md`](validation/night-2026-12-22.md)) |
 | 4d live stack (`freestar-stackd`) | done, proven on the sky: a 75-minute stack through the front with no drops ([`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)); a field with no solver tile is solved with stock's astrometry.net. Its stars are sharpened to about stock's width. The plate solution in the stack header and the `.jpg` beside a stack are host-tested only. A frame quality gate (poor frames kept out of the stack; the app's save flags decide whether they are kept in the album) is proven on the sky with a defocused field; its trailing threshold is not |
-| 4e dark library, single exposures | built, proven on the unit; bias, flats and calibration-frame methods deferred |
+| 4e dark library, single exposures, bias and flat frames | darks and single exposures built, proven on the unit; bias and flat frames (made, applied in the stack, the four calibration-frame methods) built and host-tested, not yet run on the unit ([`design`](superpowers/specs/2026-12-24-calib-frames-design.md)); the hot-pixel map deferred |
 | 4f recording and streams | the scenery view streams over RTSP and records mp4, seen on the unit; AVI and planet recording are left out |
 | 4g auto-focus | done, run on the sky in a star-rich field ([`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)); a focus in a sparse patch completed ([`validation/night-2026-12-20.md`](validation/night-2026-12-20.md)) |
 | 4h polar alignment | designed; the geometry and the three-point sequence are host-tested and not yet wired to the app, which waits for a recording of a stock alignment: with the hand-over on, its methods still go to the stock imager, which has no camera ([`design`](superpowers/specs/2026-12-23-polar-alignment-design.md)) |

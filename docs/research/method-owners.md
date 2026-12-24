@@ -6,17 +6,17 @@ Who answers each method in the seestar-spec catalog. `stack` and `view` answer o
 
 | owner | methods |
 |---|---:|
-| stack | 12 |
+| stack | 16 |
 | view | 7 |
 | system | 5 |
 | refuse | 9 |
-| stock | 371 |
+| stock | 367 |
 
 Catalog methods: 404.
 
 ## stack
 
-`clear_stack`, `get_dark_files`, `get_stack_info`, `iscope_start_stack`, `save_stack`, `start_auto_focuse`, `start_create_dark`, `start_exposure`, `start_single_expose`, `stop_auto_focuse`, `stop_create_dark`, `stop_exposure`
+`clear_stack`, `get_calib_frame`, `get_dark_files`, `get_stack_info`, `iscope_start_stack`, `restore_factory_calib_frame`, `save_stack`, `set_calib_frame`, `start_auto_focuse`, `start_create_calib_frame`, `start_create_dark`, `start_exposure`, `start_single_expose`, `stop_auto_focuse`, `stop_create_dark`, `stop_exposure`
 
 ## view
 
@@ -32,7 +32,7 @@ Catalog methods: 404.
 
 ## Group of each stock-answered method
 
-- **control** (252)
+- **control** (248)
 - **discovery** (1)
 - **files** (15)
 - **guider** (93)

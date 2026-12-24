@@ -141,7 +141,8 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   the camera and the front answers the camera methods itself, from `freestar-camerad`, `freestar-stackd` and `freestar-viewd`: it sends the
   stack methods to stackd and the view methods to viewd, merges their state into `get_view_state`, and passes their events to every client
   (an event pump). With the flag off it is the relay described above. A `start_create_dark` while the view daemon reports a working view is refused with
-  524 `function conflict`, as stock does (`initialize::dark_in_view`, seen on the unit); a stack start is not, since stock's stack runs inside the view.
+  524 `function conflict`, as stock does (`initialize::dark_in_view`, seen on the unit), and so is a `start_create_calib_frame` (a bias or flat run; the spec's
+  refusal, not seen on a unit). The four calibration-frame methods go to the stack daemon, and so does a `stop_func` named `CreateCalibFrame`; a stack start is not, since stock's stack runs inside the view.
 - **The app's goto** (`src/goto.rs`; `docs/validation/goto-on-unit.md`): slew, measure on a 2 s frame (as stock does), correct, and, when
   the hinted solve fails or lands far away, one whole-sky solve and a sync to it. It refuses a target near the Sun.
 - **View plans** (`src/plan.rs`; `docs/validation/view-plan-on-unit.md`): `set_view_plan` runs the items' windows, goto, stack and LP filter, opens the

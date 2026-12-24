@@ -1249,7 +1249,7 @@ fn a_batch_to_a_daemon_that_never_answers_ends_by_one_deadline_and_long_batches_
 #[test]
 fn a_request_that_takes_the_camera_stops_the_live_view_first() {
     // Seen on the unit (release 401): the view holds the camera, so a stack start queued behind it and stackd stopped answering.
-    for method in ["iscope_start_stack", "start_create_dark", "start_single_expose", "start_exposure", "start_auto_focuse"] {
+    for method in ["iscope_start_stack", "start_create_dark", "start_single_expose", "start_exposure", "start_auto_focuse", "start_create_calib_frame"] {
         let up = FakeUpstream::start();
         let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
         let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));

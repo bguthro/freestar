@@ -23,6 +23,7 @@ pub struct LiveStack {
     kappa: f32,
     method: Method,
     dark: Option<Mosaic>,
+    flat: Option<calibrate::Flat>,
     sharpen: bool,
     /// Width, height, gain and exposure of the first frame offered; later frames must match.
     shape: Option<(usize, usize, Option<u32>, Option<f64>)>,
@@ -37,12 +38,17 @@ pub struct LiveStack {
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, sharpen: true, shape: None, reference: None, reference_stars: Vec::new(), stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
+        LiveStack { kappa, method, dark, flat: None, sharpen: true, shape: None, reference: None, reference_stars: Vec::new(), stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
     pub fn set_dark(&mut self, dark: Option<Mosaic>) {
         self.dark = dark;
+    }
+
+    /// Sets the flat every frame stacked from now on is divided by, after its dark.
+    pub fn set_flat(&mut self, flat: Option<calibrate::Flat>) {
+        self.flat = flat;
     }
 
     /// Whether the picture is sharpened (the default) as it is made.
@@ -109,6 +115,9 @@ impl LiveStack {
                 return Err(StackError::SizeMismatch);
             }
         }
+        if self.flat.as_ref().is_some_and(|f| f.width != frame.width || f.height != frame.height) {
+            return Err(StackError::SizeMismatch);
+        }
         let pose = match solve(&frame) {
             Ok(p) => p,
             Err(reason) => {
@@ -121,6 +130,9 @@ impl LiveStack {
         let mut mosaic = Mosaic { width: w, height: h, data: frame.pixels };
         if let Some(d) = &self.dark {
             calibrate::subtract(&mut mosaic, d)?;
+        }
+        if let Some(f) = &self.flat {
+            calibrate::divide(&mut mosaic, f)?;
         }
         let mut rgb = debayer(self.method, &mosaic.data, w, h);
         drop(mosaic);
@@ -219,6 +231,41 @@ mod tests {
 
     fn pose() -> Pose {
         Pose { ra_deg: 10.0, dec_deg: 20.0, roll_deg: 0.0, scale_arcsec_per_px: 3.0 }
+    }
+
+    #[test]
+    fn a_flat_takes_a_shadow_out_of_the_stack_after_the_dark() {
+        // an even sky of 4000 over a pedestal of 300, the left half of the field passing half the light
+        let shadowed = || {
+            let mut f = frame(0, 80);
+            for (i, p) in f.pixels.iter_mut().enumerate() {
+                *p = 300 + if i % W < W / 2 { 2000 } else { 4000 };
+            }
+            f
+        };
+        let dark = Mosaic { width: W, height: H, data: vec![300; W * H] };
+        let master = Mosaic { width: W, height: H, data: (0..W * H).map(|i| if i % W < W / 2 { 10000 } else { 20000 }).collect() };
+        let spread = |flat: Option<calibrate::Flat>| {
+            let mut s = LiveStack::new(3.5, Method::Bilinear, Some(dark.clone()));
+            s.set_sharpen(false);
+            s.set_flat(flat);
+            for _ in 0..2 {
+                assert_eq!(s.add(shadowed(), |_| Ok(pose())), Ok(Outcome::Stacked));
+            }
+            let (image, _, _) = s.snapshot(0.0, false).unwrap();
+            let seen: Vec<f32> = image.planes[1].iter().copied().filter(|v| v.is_finite()).collect();
+            seen.iter().cloned().fold(f32::MIN, f32::max) - seen.iter().cloned().fold(f32::MAX, f32::min)
+        };
+        assert!(spread(None) > 1500.0, "the shadow shows without a flat: {}", spread(None));
+        let flat = calibrate::flat_gain(&master, None).unwrap();
+        assert!(spread(Some(flat)) < 2.0, "and is gone with one");
+    }
+
+    #[test]
+    fn a_flat_of_another_size_refuses_the_frame() {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        s.set_flat(Some(calibrate::Flat { width: 4, height: 4, gain: vec![1.0; 16] }));
+        assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Err(StackError::SizeMismatch));
     }
 
     #[test]

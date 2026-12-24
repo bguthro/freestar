@@ -1691,3 +1691,176 @@ fn a_dark_run_that_sees_light_fails_and_writes_no_master() {
     assert!(!dir.join("darklibrary").exists(), "nothing to pick later");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// A camera that sees an even light: every pixel reads a pedestal of 500 and `per_us` for each microsecond of exposure, up to full scale.
+fn lit_camera(per_us: f64) -> Opener {
+    Box::new(move |exposure_us, _| {
+        let v = (500.0 + per_us * exposure_us as f64).min(65535.0) as u16;
+        let source: Source = Box::new(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![v; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
+        });
+        Ok(source)
+    })
+}
+
+#[test]
+fn a_bias_run_writes_the_master_and_get_calib_frame_reports_it() {
+    let dir = album("bias");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    let none = svc.call("get_calib_frame", &json!(null), 1)["result"].clone();
+    assert_eq!(none["simulate"], false);
+    for kind in ["dark", "bias", "flat"] {
+        assert_eq!((none[kind]["frame_name"].clone(), none[kind]["frame_size"].clone()), (json!(""), json!([0, 0])), "{kind}");
+    }
+    assert_eq!((none["bias"]["enable"].clone(), none["flat"]["enable"].clone()), (json!(false), json!(false)), "nothing to enable yet");
+    let r = svc.call("start_create_calib_frame", &json!({"type": "bias", "customer_library": true}), 2);
+    assert_eq!(r["code"], 0, "{r}");
+    let first = &r["events"][0];
+    assert_eq!((first["Event"].clone(), first["state"].clone(), first["type"].clone(), first["exp_us"].clone()), (json!("CreateCalibFrame"), json!("working"), json!("bias"), json!(1000)));
+    // a second run is stock's 268; another job that wants the camera is refused as for a dark run
+    assert_eq!(svc.call("start_create_calib_frame", &json!({"type": "bias"}), 3)["code"], 268);
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "X"}), 4)["code"], 203);
+    let done = wait_event(&svc, "CreateCalibFrame", "complete");
+    assert_eq!((done["type"].clone(), done["exp_us"].clone()), (json!("bias"), json!(1000)));
+    let adu = done["adu"].as_u64().unwrap();
+    assert!((480..512).contains(&adu), "the master's mean: {adu}");
+    assert!(dir.join("calibration/bias.fit").exists());
+    let all = svc.call("get_calib_frame", &json!(null), 5)["result"].clone();
+    assert_eq!(all["bias"], json!({"frame_name": "calibration/bias.fit", "enable": true, "frame_size": [1080, 1920]}));
+    // one type by a selector, a string or the first of an array: its members directly in the result
+    for selector in [json!("bias"), json!(["bias"])] {
+        assert_eq!(svc.call("get_calib_frame", &selector, 6)["result"], json!({"simulate": false, "frame_name": "calibration/bias.fit", "enable": true, "frame_size": [1080, 1920]}));
+    }
+    assert_eq!(svc.call("get_calib_frame", &json!([]), 7)["result"]["bias"]["enable"], true, "an empty array selects all");
+    let r = svc.call("get_calib_frame", &json!({"type": "bias"}), 8);
+    assert_eq!((r["code"].clone(), r["error"].clone()), (json!(105), json!("expected string param")), "there is no object form");
+    let r = svc.call("get_calib_frame", &json!("light"), 9);
+    assert_eq!((r["code"].clone(), r["error"].clone()), (json!(209), json!("invalid value")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_automatic_flat_finds_its_exposure_and_is_named_by_the_filter() {
+    let dir = album("flat-auto");
+    // 10 ms would read far past full scale; an eighth of it reads 25500, inside the window
+    let svc = StackService::new(dir.clone(), lit_camera(20.0), solved()).with_lp_filter(|| true);
+    let r = svc.call("start_create_calib_frame", &json!({"customer_library": true}), 1);
+    assert_eq!(r["code"], 0, "{r}");
+    assert!(r["events"][0].get("type").is_none() && r["events"][0].get("exp_us").is_none(), "the automatic kind carries no custom members: {}", r["events"][0]);
+    let done = wait_event(&svc, "CreateCalibFrame", "complete");
+    assert!(done.get("adu").is_none(), "{done}");
+    let flat = std::fs::read(dir.join("calibration/flat_LP.fit")).unwrap();
+    let head = String::from_utf8_lossy(&flat[..2880]).to_string();
+    assert!(head.contains("EXPTIME =              0.00125"), "the exposure that was found: {head}");
+    assert!(!dir.join("calibration/flat_IR.fit").exists());
+    assert_eq!(svc.call("get_calib_frame", &json!("flat"), 2)["result"]["frame_name"], "calibration/flat_LP.fit");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_automatic_flat_with_too_little_light_fails_with_out_of_limit() {
+    let dir = album("flat-dim");
+    let svc = StackService::new(dir.clone(), lit_camera(0.0001), solved());
+    assert_eq!(svc.call("start_create_calib_frame", &json!({}), 1)["code"], 0);
+    let fail = wait_event(&svc, "CreateCalibFrame", "fail");
+    assert_eq!((fail["code"].clone(), fail["error"].clone()), (json!(204), json!("out of limit")));
+    assert!(!dir.join("calibration").join("flat_IR.fit").exists());
+    // the camera is free again
+    assert_eq!(svc.call("get_job_state", &json!({}), 2)["result"]["working"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_custom_flat_outside_its_window_fails_and_bad_requests_are_refused() {
+    let dir = album("flat-window");
+    let svc = StackService::new(dir.clone(), lit_camera(20.0), solved());
+    let code = |params: serde_json::Value| svc.call("start_create_calib_frame", &params, 1)["code"].clone();
+    assert_eq!(code(json!({"type": "flat", "adu_min": 5, "adu_max": 70000})), 204, "a window past 60000");
+    assert_eq!(code(json!({"type": "flat", "adu_min": 30000, "adu_max": 20000})), 204, "a window upside down");
+    assert_eq!(code(json!({"wide_cam": true})), 210, "no wide camera");
+    assert_eq!(code(json!({"customer_library": "yes"})), 106);
+    assert_eq!(svc.call("start_create_calib_frame", &json!({"customer_library": "yes"}), 1)["error"], "expected bool param");
+    assert_eq!(svc.call("get_job_state", &json!({}), 2)["result"]["working"], false, "a refused request starts nothing");
+    // 100 us reads 2500: under the window, and a given exposure is not changed
+    assert_eq!(code(json!({"type": "flat", "exp_us": 100, "adu_min": 10000, "adu_max": 40000})), 0);
+    let fail = wait_event(&svc, "CreateCalibFrame", "fail");
+    assert_eq!((fail["code"].clone(), fail["error"].clone(), fail["adu"].clone(), fail["type"].clone(), fail["exp_us"].clone()), (json!(204), json!("out of limit"), json!(2500), json!("flat_IR"), json!(100)));
+    assert!(!dir.join("calibration/flat_IR.fit").exists());
+    // inside a window of its own it is made
+    assert_eq!(code(json!({"type": "flat", "exp_us": 100, "adu_min": 2000, "adu_max": 3000})), 0);
+    let done = wait_event(&svc, "CreateCalibFrame", "complete");
+    assert_eq!(done["adu"], 2500);
+    assert!(dir.join("calibration/flat_IR.fit").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn stop_func_cancels_a_calibration_run_and_no_other() {
+    let dir = album("calib-stop");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    assert_eq!(svc.call("start_create_calib_frame", &json!({"type": "bias"}), 1)["code"], 0);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(svc.call("stop_func", &json!({"name": "ViewPlan"}), 2)["code"], 103, "only its own stop");
+    assert_eq!(svc.call("stop_func", &json!({"name": "CreateCalibFrame"}), 3)["code"], 0);
+    let cancel = wait_event(&svc, "CreateCalibFrame", "cancel");
+    assert!(cancel.get("code").is_none(), "a cancel carries no code: {cancel}");
+    assert!(!dir.join("calibration/bias.fit").exists(), "a stopped run writes no master");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_stack_uses_the_flat_until_it_is_switched_off_or_removed() {
+    let dir = album("flat-use");
+    let svc = StackService::new(dir.clone(), lit_camera(2.0), solved());
+    let flat_of = |svc: &StackService, id: u64| {
+        assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10}), id)["code"], 0);
+        let state = svc.call("get_stack_state", &json!({}), id)["result"].clone();
+        svc.call("iscope_stop_stack", &json!({}), id);
+        state["flat"].clone()
+    };
+    assert!(flat_of(&svc, 1).is_null(), "no flat yet");
+    let r = svc.call("set_calib_frame", &json!({"type": "flat", "name": "flat_IR.fit", "enable": true}), 2);
+    assert_eq!(r["code"], 207, "there is no flat to enable: {r}");
+    assert_eq!(svc.call("start_create_calib_frame", &json!({}), 3)["code"], 0);
+    wait_event(&svc, "CreateCalibFrame", "complete");
+    assert_eq!(flat_of(&svc, 4), "flat_IR.fit", "a flat that exists is used");
+    // switched off, in the object form and the array form
+    assert_eq!(svc.call("set_calib_frame", &json!({"type": "flat", "name": "", "enable": false}), 5)["code"], 0);
+    assert!(flat_of(&svc, 6).is_null());
+    assert_eq!(svc.call("get_calib_frame", &json!("flat"), 7)["result"]["enable"], false);
+    assert_eq!(svc.call("set_calib_frame", &json!(["flat", "flat_IR.fit", 1]), 8)["code"], 0);
+    assert_eq!(flat_of(&svc, 9), "flat_IR.fit");
+    // the refusals of the spec
+    let code = |params: serde_json::Value| svc.call("set_calib_frame", &params, 10)["code"].clone();
+    assert_eq!(code(json!({"type": 5, "name": "x", "enable": true})), 105);
+    assert_eq!(code(json!({"type": "flat", "name": 5, "enable": true})), 105);
+    assert_eq!(code(json!({"type": "flat", "name": "x", "enable": "no"})), 106);
+    assert_eq!(code(json!({"type": "light", "name": "x", "enable": true})), 209);
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10}), 11)["code"], 0);
+    assert_eq!(code(json!({"type": "flat", "name": "x", "enable": false})), 259, "not under a working stack");
+    assert_eq!(svc.call("restore_factory_calib_frame", &json!(null), 12)["code"], 524, "nor is the library removed under one");
+    svc.call("iscope_stop_stack", &json!({}), 13);
+    // there are no factory frames: a restore removes ours and says no flat is left
+    assert_eq!(svc.call("restore_factory_calib_frame", &json!(null), 14)["result"], json!({"value": 1}));
+    assert!(!dir.join("calibration/flat_IR.fit").exists());
+    assert!(flat_of(&svc, 15).is_null());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_dark_switched_off_is_not_used_and_is_not_asked_for() {
+    let dir = album("dark-off");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 2}), 1)["code"], 0);
+    wait_event(&svc, "DarkLibrary", "complete");
+    assert_eq!(svc.call("set_calib_frame", &json!({"type": "dark", "name": "", "enable": false}), 2)["code"], 0);
+    svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10}), 3);
+    assert!(svc.call("get_stack_state", &json!({}), 4)["result"]["dark"].is_null());
+    svc.call("iscope_stop_stack", &json!({}), 5);
+    // the front makes a dark before a stack that has none: with darks off it is told there is nothing to make
+    assert_eq!(svc.call("prepare_stack", &json!({"exposure_ms": 20}), 6)["result"]["dark"], true);
+    assert_eq!(svc.call("get_calib_frame", &json!("dark"), 7)["result"]["enable"], false);
+    svc.shutdown();
+    std::fs::remove_dir_all(&dir).unwrap();
+}
