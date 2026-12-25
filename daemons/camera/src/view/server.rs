@@ -115,7 +115,13 @@ fn connection(stream: TcpStream, hub: Arc<Hub>, stop: Arc<AtomicBool>, picture: 
                 }
                 send(&out, &reply(Code::Ok, req.id, "done"))
             }
-            "get_stacked_img" => send_stacked(&out, req.id, &picture).unwrap_or_else(|| send(&out, &reply(Code::Ok, req.id, "there is no image now"))),
+            // with nothing to send stock answers an error text (data type 1), and the app tells an error from a picture by that
+            "get_stacked_img" => send_stacked(&out, req.id, &picture).unwrap_or_else(|| send(&out, &reply(Code::Error, req.id, "there is no image now"))),
+            // the app asks for the current preview frame when a view opens: the frame last sent to the stream, under this request's id
+            "get_current_img" => match hub.latest() {
+                Some(f) => send(&out, &image(req.id, f.width, f.height, &f.words)),
+                None => send(&out, &reply(Code::Error, req.id, "there is no image now")),
+            },
             _ => send(&out, &reply(Code::Error, req.id, "unknown mothod")),
         };
         if !ok {

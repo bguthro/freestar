@@ -14,6 +14,8 @@ pub struct Frame {
 #[derive(Default)]
 pub struct Hub {
     clients: Mutex<Vec<SyncSender<Arc<Frame>>>>,
+    /// The frame last sent, for a client that asks for the current picture (`get_current_img`).
+    latest: Mutex<Option<Arc<Frame>>>,
 }
 
 impl Hub {
@@ -26,7 +28,13 @@ impl Hub {
 
     /// Sends `frame` to every client; a client whose queue is full misses it, one that has gone is dropped.
     pub fn broadcast(&self, frame: Arc<Frame>) {
+        *self.latest.lock().unwrap() = Some(frame.clone());
         self.clients.lock().unwrap().retain(|tx| !matches!(tx.try_send(frame.clone()), Err(TrySendError::Disconnected(_))));
+    }
+
+    /// The frame last sent, if any has been.
+    pub fn latest(&self) -> Option<Arc<Frame>> {
+        self.latest.lock().unwrap().clone()
     }
 
     pub fn clients(&self) -> usize {

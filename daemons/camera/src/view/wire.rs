@@ -1,10 +1,11 @@
 //! The 4800 framing as the stock imager speaks it, from the frames observed on the unit and the open ALP client's reader.
 //!
-//! Every message from the server is an 80-byte header and a payload. Header, big-endian: `03c3` (magic), `0002`, `0050`
-//! (header length), size (u32), the payload's first byte and its last byte, `s6` (1 on a frame, else 0), code (0 ok reply,
-//! 1 error reply, 2 image), the request id's low byte, width, height, then zeros to byte 24 and three more words
-//! (`03e8`, `0001`, `ffff`, as stock's live frames carry; a small count was seen on some stock images, meaning unknown). Requests are
-//! JSON lines ending in CR LF.
+//! Every message from the server is an 80-byte header and a payload. Header, big-endian (names from the seestar-spec, image sockets,
+//! reply framing): `03c3` (magic), `0002`, `0050` (header length), size (u32), the payload's first byte and its last byte, a zero,
+//! the image type at byte 13 (1 for two bytes a pixel, 5 for six), the data type at byte 14 (0 text, 1 error text, 2 plain
+//! binary, 3 a zip), the request id's low byte, width, height, then zeros to byte 24 and three more words: `03e8` (a star size
+//! times 100), whether to debayer (1 on a live frame, 0 on a color picture) and an image id (`ffff` when unset, as stock's live
+//! frames carry on about every second frame; the others count up). Requests are JSON lines ending in CR LF.
 
 use serde_json::Value;
 
@@ -18,6 +19,11 @@ pub enum Code {
     Error = 1,
     Image = 2,
 }
+
+/// Byte 13 of a header for a picture of three 16-bit colors a pixel, and byte 14 for a payload that is a zip (seestar-spec: imgType 5,
+/// dataType 3). A live frame is imgType 1 (two bytes a pixel) and dataType 2 (plain), which `header` writes for `Code::Image`.
+const IMG_TYPE_RGB16: u8 = 5;
+const DATA_TYPE_ZIP: u8 = 3;
 
 fn header(size: usize, first: u8, last: u8, code: Code, id: u8, (width, height): (u16, u16)) -> [u8; HEADER_LEN] {
     let mut h = [0u8; HEADER_LEN];
@@ -92,6 +98,12 @@ pub fn stacked(id: u8, width: u16, height: u16, raw: &[u8]) -> (Vec<u8>, Vec<u8>
     tail.extend_from_slice(&[0, 0]);
     let total = directory + tail.len();
     let mut head = header(total, b'P', tail[tail.len() - 1], Code::Image, id, (width, height)).to_vec();
+    // what the app reads the payload by (seestar-spec, image sockets, reply framing): six bytes a pixel, in a zip to inflate first,
+    // and no mosaic to debayer. With a live frame's types (two bytes a pixel, plain) the app drew the zip's first third as a grey
+    // picture three times too large.
+    head[13] = IMG_TYPE_RGB16;
+    head[14] = DATA_TYPE_ZIP;
+    head[26..28].copy_from_slice(&0u16.to_be_bytes());
     head.extend_from_slice(&local);
     (head, tail)
 }
