@@ -4,6 +4,7 @@
 //! Resident state is a mean, a sum of squared deviations and a count per pixel and channel (about 62 MB for a
 //! 1080 x 1920 frame; the early peaks add 12 MB until the eighth frame), plus the frame being added. Missing (NaN) pixels are not counted.
 
+use crate::sharpen::sky_of;
 use crate::debayer::Rgb;
 
 /// What a stack run did.
@@ -161,24 +162,26 @@ fn frame_noise(a: &Rgb, b: &Rgb) -> [f32; 3] {
     out
 }
 
-/// Shifts each channel so its median equals the green channel's, which is what stock's stacks show (equal medians).
-/// Missing pixels are left missing.
+/// Scales red and blue so their medians (the sky) equal green's, which is what stock's stacks do: the sky comes out neutral and a
+/// star's red and blue light is multiplied with it. (Until 2026-12-24 the channels were shifted: equal medians, but the stars kept
+/// the sensor's raw color, red at half of stock's.) A sky within the noise of zero has no ratio worth scaling by and is shifted
+/// instead, with a mix of the two in between; the scale is held within `MAX_BALANCE` either way and a shift makes up the rest, so
+/// the color never jumps from one snapshot to the next. Missing pixels are left missing.
 pub fn balance_background(img: &mut Rgb) {
-    let median = |p: &[f32]| {
-        let mut v: Vec<f32> = p.iter().copied().filter(|x| !x.is_nan()).collect();
-        if v.is_empty() {
-            return None;
-        }
-        let mid = v.len() / 2;
-        Some(*v.select_nth_unstable_by(mid, |a, b| a.total_cmp(b)).1)
-    };
-    let Some(g) = median(&img.planes[1]) else { return };
+    /// The most a channel is scaled by, either way (the skies measured needed 1.4 to 2.2).
+    const MAX_BALANCE: f32 = 5.0;
+    /// How far above zero, in noise widths, a median starts to count for the scale, and from where it counts fully.
+    const FROM: f32 = 2.0;
+    const FULL: f32 = 6.0;
+    let Some((g, g_noise)) = sky_of(&img.planes[1]) else { return };
     for c in [0, 2] {
-        if let Some(m) = median(&img.planes[c]) {
-            for v in img.planes[c].iter_mut() {
-                *v += g - m;
-            }
-        }
+        let Some((m, noise)) = sky_of(&img.planes[c]) else { continue };
+        // the trust in the ratio: 0 for a median at or near zero, 1 for one far above its noise
+        let trust = |m: f32, noise: f32| if m <= 0.0 { 0.0 } else { ((m / noise.max(1e-6) - FROM) / (FULL - FROM)).clamp(0.0, 1.0) };
+        let w = trust(m, noise).min(trust(g, g_noise));
+        let scale = if w > 0.0 { 1.0 + w * ((g / m).clamp(1.0 / MAX_BALANCE, MAX_BALANCE) - 1.0) } else { 1.0 };
+        let shift = g - m * scale;
+        img.planes[c].iter_mut().for_each(|v| *v = *v * scale + shift);
     }
 }
 
@@ -307,13 +310,48 @@ mod tests {
     }
 
     #[test]
-    fn balance_matches_channel_medians_to_green_and_leaves_missing_alone() {
-        let mut img = Rgb { width: 3, height: 1, planes: [vec![100.0, 110.0, f32::NAN], vec![200.0, 210.0, 220.0], vec![50.0, 60.0, 70.0]] };
+    fn balance_scales_each_channel_to_greens_sky_and_leaves_missing_alone() {
+        // a sky of 100, 200 and 50 in red, green and blue, with one star 200 above it in each, and a missing pixel in red
+        let mut img = Rgb { width: 4, height: 1, planes: [vec![100.0, 100.0, 300.0, f32::NAN], vec![200.0, 200.0, 400.0, 200.0], vec![50.0, 50.0, 250.0, 50.0]] };
         balance_background(&mut img);
-        assert_eq!(img.planes[0][..2], [200.0, 210.0]);
-        assert!(img.planes[0][2].is_nan());
-        assert_eq!(img.planes[1], vec![200.0, 210.0, 220.0]);
-        assert_eq!(img.planes[2], vec![200.0, 210.0, 220.0]);
+        // the sky is neutral, and the star's light is scaled with its channel: stock's stacks do this (red and blue stars come out
+        // 2.2 and 1.4 times ours on the same frames, the ratio of the green sky to theirs; `stack-color.md`)
+        assert_eq!(img.planes[0][..3], [200.0, 200.0, 600.0]);
+        assert!(img.planes[0][3].is_nan());
+        assert_eq!(img.planes[1], vec![200.0, 200.0, 400.0, 200.0]);
+        assert_eq!(img.planes[2], vec![200.0, 200.0, 1000.0, 200.0]);
+    }
+
+    #[test]
+    fn a_channel_with_no_sky_to_scale_by_is_shifted_as_before() {
+        // a sky at or under zero (a dark over-subtracted) or far from green's has no ratio worth trusting
+        let mut img = Rgb { width: 2, height: 1, planes: [vec![0.0, 10.0], vec![200.0, 210.0], vec![1.0, 2.0]] };
+        balance_background(&mut img);
+        assert_eq!(img.planes[0], vec![200.0, 210.0]);
+        assert_eq!(img.planes[2], vec![209.0, 210.0]);
+    }
+
+    /// A dim sky read a hair to either side of the largest scale must not change a star's color.
+    #[test]
+    fn the_balance_does_not_jump_at_the_largest_scale() {
+        let star_red = |sky: f32| {
+            let mut img = Rgb { width: 3, height: 1, planes: [vec![sky, sky, 100.0], vec![5.0, 5.0, 100.0], vec![5.0, 5.0, 100.0]] };
+            balance_background(&mut img);
+            assert!((img.planes[0][0] - 5.0).abs() < 1e-3, "the sky is neutral");
+            img.planes[0][2]
+        };
+        let (under, over) = (star_red(1.01), star_red(0.99));
+        assert!((under - over).abs() < 0.05 * under, "{under} and {over}");
+    }
+
+    /// A median within the noise of zero says nothing about a ratio: the channel is shifted, not multiplied.
+    #[test]
+    fn a_sky_within_the_noise_of_zero_is_shifted_not_scaled() {
+        let red = vec![-2.0, 0.0, 1.0, 2.0, 4.0];
+        let green = vec![3.0, 4.0, 5.0, 6.0, 7.0];
+        let mut img = Rgb { width: 5, height: 1, planes: [red, green.clone(), green] };
+        balance_background(&mut img);
+        assert_eq!(img.planes[0], vec![2.0, 4.0, 5.0, 6.0, 8.0]);
     }
 
     #[test]

@@ -70,7 +70,7 @@ fn thumbnail_long_edge_is_264_like_zwos_and_small_images_are_not_upscaled() {
 }
 
 #[test]
-fn stretch_puts_the_sky_median_at_ten_percent_and_a_hot_pixel_does_not_move_it() {
+fn stretch_puts_the_sky_median_at_fifteen_percent_and_a_hot_pixel_does_not_move_it() {
     // A real frame has millions of samples, so one hot pixel sits above the 99.999th percentile.
     let mut vals: Vec<f32> = (0..200_000).map(|v| 1000.0 + (v % 100) as f32).collect();
     vals.push(1.0e9);
@@ -81,7 +81,7 @@ fn stretch_puts_the_sky_median_at_ten_percent_and_a_hot_pixel_does_not_move_it()
     let mut sorted = s.clone();
     sorted.sort_unstable();
     let median = sorted[sorted.len() / 2];
-    assert!((24..=28).contains(&median), "the sky median maps to 10% of 255, got {median}");
+    assert!((36..=40).contains(&median), "the sky median maps to 15% of 255, got {median}");
 }
 
 #[test]
@@ -183,6 +183,43 @@ fn stretch_balances_the_sky_of_each_color_plane() {
     };
     let (r, g, b) = (med(0), med(1), med(2));
     assert!((r - g).abs() <= 1 && (b - g).abs() <= 1, "skies should match, got {r} {g} {b}");
+}
+
+/// Seen on real stacks (2026-12-24): each plane had its own curve, set by its own noise and its own brightest pixels, and the red
+/// plane of a stack is the noisiest (it is scaled up the most), so red was stretched least: white stars and a red nebula came out
+/// green. Stock's JPEGs use one curve for the three planes, measured from each plane's own sky (six stacks, fitted per plane: the
+/// same black offset and the same half-grey point in all three).
+#[test]
+fn light_the_same_height_above_the_sky_comes_out_the_same_in_every_plane() {
+    let (w, h) = (300usize, 200usize);
+    let n = w * h;
+    let mut data = Vec::new();
+    // red: a brighter sky, half as much noise again, and far brighter stars; a white patch stands 150 above each plane's sky
+    for (sky, noise, star) in [(1200.0f32, 1.5f32, 60_000.0f32), (1000.0, 1.0, 20_000.0), (1100.0, 1.0, 25_000.0)] {
+        data.extend((0..n).map(|i| {
+            let (x, y) = (i % w, i / w);
+            let grain = (((i * 7919) % 101) as f32 - 50.0) * noise;
+            if x % 50 == 25 && y % 50 == 25 {
+                star
+            } else if (100..140).contains(&x) && (80..120).contains(&y) {
+                sky + 150.0
+            } else {
+                sky + grain
+            }
+        }));
+    }
+    let s = stretch(&Image { width: w as u32, height: h as u32, planes: 3, data }).unwrap();
+    let at = |p: usize, x: usize, y: usize| s[p * n + y * w + x] as i32;
+    let (r, g, b) = (at(0, 120, 100), at(1, 120, 100), at(2, 120, 100));
+    assert!((r - g).abs() <= 1 && (b - g).abs() <= 1, "a white patch must stay white, got {r} {g} {b}");
+    assert!(g > 60, "and it stands well clear of the sky (38): {g}");
+    // the three skies are still equally bright
+    let med = |p: usize| {
+        let mut v = s[p * n..(p + 1) * n].to_vec();
+        v.sort_unstable();
+        v[n / 2] as i32
+    };
+    assert!((med(0) - med(1)).abs() <= 1 && (med(2) - med(1)).abs() <= 1, "{} {} {}", med(0), med(1), med(2));
 }
 
 #[test]

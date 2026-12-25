@@ -372,6 +372,8 @@ Tags: host. Status: open. Was row 53 of the old table.
 
 **Why.** traced in `stack-on-unit.md`; signal-to-noise on mid stars is already 0.92 of stock's. 2026-12-17: found to be mostly sharpening, not a tone curve: stock's stars are about 30% narrower (half-flux diameter 2.63 px against our 3.82) at the same flux, plus a further lift above flux 5000 and clipped cores. 2026-12-17: the owner chose stock's look; a luminance Richardson-Lucy step is built and checked on the unit (star width 2.67 px against stock's 2.63). Still open: stock's peaks are 1.8 to 2 times ours at the same flux, its flux above 5000 is 1.3 times ours, and our background is a little grainier
 
+**2026-12-24, a second unit and sky** (`validation/stack-color.md`): on the 580 frames of one of stock's own stacks, ours and stock's are the same picture in green (flux and noise within 3%). Stock's red is 2.2 times ours and its blue 1.4 times, because stock scales red and blue to make the sky neutral where we shifted them; `balance_background` now scales, and star color is within 4% of stock's on two star fields. Stock's gains are the ratio of the planes' means; on M 42 the nebula pulls the mean and stock's sky has a blue-green cast, which ours, scaled by the medians, does not (a difference from stock, kept on purpose; the owner's to overrule). Still open: stock's stars are as narrow as our sharpened ones at the signal to noise of our unsharpened stack.
+
 **Picked up in.** phase 4d (live stack), when the owner has seen both stacks side by side
 
 ## D35 · Live view gaps (failure shape, modes other than star, ffff images)

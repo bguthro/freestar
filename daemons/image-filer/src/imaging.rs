@@ -13,23 +13,29 @@ pub const THUMB_LONG_EDGE: u32 = 264;
 pub const QUALITY_FULL: u8 = 85;
 pub const QUALITY_THUMB: u8 = 80;
 
-/// Not optimal. A second version; can be better.
+/// A third version; can still be better.
 ///
-/// The spec does not define a stretch (files-and-album R4a: "converted whole"), so this is ours, an automatic
-/// midtone stretch fitted to ZWO's own JPEGs, applied to each color plane separately. Black is `median - black_sigmas * sigma`, where sigma is the median
-/// minus the 15.87th percentile (one standard deviation of the sky, read from the lower half so stars do not
-/// inflate it); white is the `white_percentile`; the curve is a midtone transfer function chosen so the sky median
-/// lands at `median_target` of full scale. Fitted by grid search on 14 real stacks (3 planes, 16-bit) it leaves a
-/// mean error of about 6 of 255 against ZWO's JPEGs (the first version, a 1st to 99.5th percentile clip with a
-/// 0.6 power, was off by about 75, and a fixed power curve by about 24). Not understood: ZWO's residual, which
-/// may be color balance or local processing. Raw Bayer frames are demosaiced in `fits` (bilinear); the per-plane stretch balances their sky.
+/// The spec does not define a stretch (files-and-album R4a: "converted whole"), so this is ours: an automatic midtone stretch
+/// fitted to ZWO's own JPEGs. One curve serves the three color planes, measured from each plane's own sky (its median): black is
+/// `black_sigmas * sigma` under the sky, where sigma is the green plane's (the median minus the 15.87th percentile: one standard
+/// deviation of the sky, read from the lower half so stars do not inflate it); white is the largest of the planes'
+/// `white_percentile` above its sky; the curve is a midtone transfer function chosen so the sky lands at `median_target` of full
+/// scale. Each plane's sky comes out equally bright, and light the same height above the sky comes out the same in every plane,
+/// so a white star stays white.
+///
+/// Measured on six of ZWO's stacks and their JPEGs (2026-12-24, `docs/validation/jpg-stretch.md`): fitted plane by plane, ZWO's
+/// curve has the same black offset in all three (2.7 to 3.1 of green's sigma), the same half-grey point, and the sky at 37 to 41
+/// of 255. The second version gave each plane its own curve from its own sigma and its own brightest pixels (black 4 sigma, sky
+/// at 10%, fitted by grid search on 14 other stacks to a mean error of about 6 of 255): the red plane of a stack is the noisiest,
+/// so it was stretched least and stars and nebulae came out green, and the whole picture was darker than ZWO's. Raw Bayer frames
+/// are demosaiced in `fits` (bilinear); the per-plane sky balances them.
 pub struct Stretch {
     pub black_sigmas: f64,
     pub white_percentile: f64,
     pub median_target: f64,
 }
 
-pub const STRETCH: Stretch = Stretch { black_sigmas: 4.0, white_percentile: 0.99999, median_target: 0.10 };
+pub const STRETCH: Stretch = Stretch { black_sigmas: 2.9, white_percentile: 0.99999, median_target: 0.15 };
 
 #[derive(Debug, PartialEq)]
 pub enum ImageError {
@@ -113,39 +119,41 @@ pub fn percentile(values: &[f32], p: f64) -> Option<f32> {
 /// become 0; an image with no finite sample is `Malformed`; a flat image is all 0.
 pub fn stretch(img: &Image) -> Result<Vec<u8>, ImageError> {
     let plane_len = img.width as usize * img.height as usize;
+    let planes: Vec<&[f32]> = img.data.chunks(plane_len.max(1)).collect();
+    // each plane's sky, its spread and how far its brightest pixels stand above the sky
+    let mut skies = Vec::with_capacity(planes.len());
+    for plane in &planes {
+        let med = percentile(plane, 0.5).ok_or(ImageError::Malformed)? as f64;
+        let low = percentile(plane, 0.1587).ok_or(ImageError::Malformed)? as f64;
+        let white = percentile(plane, STRETCH.white_percentile).ok_or(ImageError::Malformed)? as f64;
+        skies.push((med, (med - low).max(0.0), white - med));
+    }
+    // one curve for every plane: black from the green plane's spread (the reference; a single plane is its own), white from the
+    // plane whose brightest pixels stand highest
+    let sigma = if skies.len() == 3 { skies[1].1 } else { skies.first().map_or(0.0, |s| s.1) };
+    let under = STRETCH.black_sigmas * sigma;
+    let span = under + skies.iter().map(|s| s.2).fold(f64::MIN, f64::max);
     let mut out = Vec::with_capacity(img.data.len());
-    // Each plane has its own black point, white point and midtone, so the sky of every color comes out equally
-    // bright (ZWO's JPEGs do the same) and a raw sub shows no color cast.
-    for plane in img.data.chunks(plane_len.max(1)) {
-        out.extend(stretch_plane(plane)?);
-    }
-    Ok(out)
-}
-
-fn stretch_plane(data: &[f32]) -> Result<Vec<u8>, ImageError> {
-    let med = percentile(data, 0.5).ok_or(ImageError::Malformed)? as f64;
-    let low = percentile(data, 0.1587).ok_or(ImageError::Malformed)? as f64;
-    let white = percentile(data, STRETCH.white_percentile).ok_or(ImageError::Malformed)? as f64;
-    let black = med - STRETCH.black_sigmas * (med - low).max(0.0);
-    let span = white - black;
     if span.is_nan() || span <= 0.0 {
-        return Ok(vec![0; data.len()]);
+        out.resize(img.data.len(), 0);
+        return Ok(out);
     }
-    // Midtone m with mtf(t_med, m) = target, where mtf(t, m) = (m - 1) t / ((2m - 1) t - m).
-    let t_med = ((med - black) / span).clamp(1e-6, 1.0 - 1e-6);
+    // Midtone m with mtf(t_sky, m) = target, where mtf(t, m) = (m - 1) t / ((2m - 1) t - m).
+    let t_sky = (under / span).clamp(1e-6, 1.0 - 1e-6);
     let y = STRETCH.median_target;
-    let m = t_med * (y - 1.0) / (2.0 * t_med * y - t_med - y);
-    Ok(data
-        .iter()
-        .map(|&x| {
+    let m = t_sky * (y - 1.0) / (2.0 * t_sky * y - t_sky - y);
+    for (plane, (med, _, _)) in planes.iter().zip(&skies) {
+        let black = med - under;
+        out.extend(plane.iter().map(|&x| {
             if !x.is_finite() {
                 return 0;
             }
             let t = ((x as f64 - black) / span).clamp(0.0, 1.0);
             let v = (m - 1.0) * t / ((2.0 * m - 1.0) * t - m);
             (255.0 * v).round().clamp(0.0, 255.0) as u8
-        })
-        .collect())
+        }));
+    }
+    Ok(out)
 }
 
 /// Shrink one plane with a box filter.

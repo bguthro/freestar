@@ -43,14 +43,20 @@ kernel and `dhcpcd` logs carry it.
 
 ## The FITS to JPEG stretch (not optimal)
 
-The conversion is a third version and can be better. It is an automatic midtone stretch: black is the sky
-median minus 4 sigma, white is the 99.999th percentile, and the curve puts the sky median at 10% of full scale.
-JPEG quality is 85 (thumbnails: long edge 264 px like ZWO's (148 x 264 for a 1080 x 1920 frame), quality 80). The spec does not define a stretch, so this is ours,
-fitted on 14 real stacks against ZWO's own JPEGs. On 12 stacks it was not fitted on, the mean difference from
-ZWO's JPEG is 4.6 of 255 levels and the sky median is within about two levels. Raw 2-axis frames with a `BAYERPAT`
-header (the scope's subs) are demosaiced with plain bilinear interpolation first; each color plane is stretched on its
-own (black, white and midtone per plane, as ZWO's JPEGs behave), which removes the green cast raw subs otherwise show.
-A better demosaic is future work. The per-plane stretch costs about 0.1 level against ZWO's JPEGs on stacks (4.7).
+The conversion is a third version and can be better. It is an automatic midtone stretch with one curve for the three color
+planes, measured from each plane's own sky: black is 2.9 sigma (the green plane's) under the sky median, white is the highest of
+the planes' 99.999th percentiles above its sky, and the curve puts the sky at 15% of full scale. Each plane's sky comes out
+equally bright (which removes the green cast raw subs otherwise show), and light the same height above the sky comes out the
+same in every plane, so a white star stays white.
+JPEG quality is 85 (thumbnails: long edge 264 px like ZWO's (148 x 264 for a 1080 x 1920 frame), quality 80). The spec does not
+define a stretch, so this is ours, fitted to ZWO's own JPEGs: on six stacks of one unit (2026-12-24,
+`docs/validation/jpg-stretch.md`) ZWO's curve, fitted plane by plane, has the same black offset (2.7 to 3.1 of green's sigma)
+and the same half-grey point in all three planes, and the sky at 37 to 41 of 255. The version before gave each plane a curve
+of its own (black 4 sigma, sky at 10%; fitted on 14 other stacks, 4.6 levels from ZWO's on 12 more): the red plane of a stack
+is the noisiest, so it was stretched least, stars and nebulae came out green, and the picture was darker than ZWO's. The two
+sets of stacks disagree about where ZWO puts the sky (10% there, 15% here); why is not known.
+Raw 2-axis frames with a `BAYERPAT` header (the scope's subs) are demosaiced with plain bilinear interpolation first.
+A better demosaic is future work.
 
 ## Thumbnails and FITS-only users
 
