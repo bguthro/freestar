@@ -6,7 +6,7 @@
 //! 16-bit words in the sensor's orientation (RGGB, 12-bit data as the sensor gives it). The camera is opened for a capture
 //! and released after it, so a client that stops the daemon, or a stock start after it, finds the sensor free.
 
-use crate::capture::capture;
+use crate::capture::{capture, set_controls_retrying};
 use crate::device::Device;
 use crate::error::CaptureError;
 use crate::frame::{SENSOR_HEIGHT, SENSOR_WIDTH};
@@ -121,11 +121,6 @@ pub fn handle<D: Device>(open: &mut dyn FnMut() -> Result<D, CaptureError>, line
 
 /// Streams frames to `out` until it fails or `stop()`: a header line, then each frame as 16-bit little-endian words. The first
 /// frame the device gives is dropped. A failure before the header is a named reply; one after it closes the connection.
-/// How often a stream start writes the controls before it gives up, and how long it waits between tries: for a moment after another
-/// stream has stopped the sensor refuses the write (EIO on the unit), and a start that gave up at once failed about one time in four.
-const CONTROL_TRIES: u32 = 5;
-const CONTROL_RETRY: Duration = Duration::from_millis(200);
-
 fn run_stream<D: Device>(
     open: &mut dyn FnMut() -> Result<D, CaptureError>,
     out: &mut UnixStream,
@@ -139,14 +134,7 @@ fn run_stream<D: Device>(
     let begin = |dev: &mut D| -> Result<(), CaptureError> {
         dev.set_black_offset(black_offset_for_gain(gain));
         let lines = exposure_lines(exposure_us)?;
-        let mut tries = 1;
-        while let Err(e) = dev.set_controls(lines, gain) {
-            if tries >= CONTROL_TRIES {
-                return Err(e);
-            }
-            tries += 1;
-            std::thread::sleep(CONTROL_RETRY);
-        }
+        set_controls_retrying(dev, lines, gain)?;
         dev.start()?;
         dev.next_frame().map(|_| ())
     };
@@ -391,7 +379,9 @@ fn apply_settings<D: Device>(dev: &mut D, from: &mut UnixStream, pending: &mut V
             if restart {
                 dev.stop();
             }
-            if dev.set_controls(wanted, gain).is_ok() {
+            // a running stream is not held up by retries; one just stopped can be refused the write
+            let written = if restart { set_controls_retrying(dev, wanted, gain) } else { dev.set_controls(wanted, gain) };
+            if written.is_ok() {
                 *lines = wanted;
             }
             if restart {
@@ -499,6 +489,7 @@ fn serve_inner<D: Device>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::capture::CONTROL_TRIES;
     use crate::frame::RawFrame;
 
     struct Fake {
@@ -814,6 +805,19 @@ mod tests {
         let (head, writes) = start_against(u32::MAX);
         assert_eq!((head["ok"].clone(), head["reason"].clone()), (json!(false), json!("capture_failed")));
         assert_eq!(writes, CONTROL_TRIES);
+    }
+
+    /// A live change into the long exposures stops the stream first, so the sensor can refuse the write there too.
+    #[test]
+    fn a_live_change_into_long_exposures_writes_the_controls_again() {
+        let (mut client, mut server) = UnixStream::pair().unwrap();
+        let writes: std::sync::Arc<std::sync::Mutex<u32>> = Default::default();
+        let mut dev = Refusing { refusals: 2, writes: writes.clone() };
+        writeln!(client, r#"{{"cmd":"set","exposure_us":10000000,"gain":0}}"#).unwrap();
+        let (mut lines, mut period) = (exposure_lines(10_000).unwrap(), Duration::ZERO);
+        apply_settings(&mut dev, &mut server, &mut Vec::new(), &mut period, &mut Vec::new(), &mut lines);
+        assert_eq!(*writes.lock().unwrap(), 3);
+        assert_eq!(lines, exposure_lines(10_000_000).unwrap());
     }
 
     #[test]

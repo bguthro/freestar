@@ -891,3 +891,27 @@ Tags: host, indoors. Status: partly done.
 **Why.** the stack daemon does not move the wheel (the front does, as for a dark), and what the app shows during an automatic run has not been recorded; the live stack is where the flat is needed first
 
 **Picked up in.** after the bias and flat run on the unit; (1) needs an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`)
+
+## D88 · A sky frame solved by astrometry.net on a unit with no solver tiles
+
+Tags: night. Status: open.
+
+**Item.** The stack daemon starts on a unit with no `tiles.json`, but no frame has been seen to solve through astrometry.net there.
+
+**Deferred.** 2026-12-25
+
+**Why.** the unit was parked indoors
+
+**Picked up in.** a clear night on a unit with no tiles; evidence so far in `docs/validation/stream-start-on-unit.md`
+
+## D89 · The scenery autofocus host test in freestar-camera fails now and then
+
+Tags: host. Status: open.
+
+**Item.** `view::control::tests::autofocus_in_scenery_finds_the_sharpest_position_and_reports_as_stock_does` fails in some runs.
+
+**Deferred.** 2026-12-25
+
+**Why.** found while fixing the review of pull request 13; the test uses its own fake frames and none of the code changed then
+
+**Picked up in.** `daemons/camera/src/view/control.rs`. Seen 3 times in about 22 runs on an Apple host (the sweep's points disagree at one position); 10 runs of the commit before the change passed.

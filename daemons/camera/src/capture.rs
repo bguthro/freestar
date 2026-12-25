@@ -4,9 +4,26 @@ use crate::device::Device;
 use crate::error::CaptureError;
 use crate::frame::{RawFrame, SENSOR_HEIGHT, SENSOR_WIDTH};
 use crate::sensor::{black_offset_for_gain, check_gain, exposure_lines};
+use std::time::Duration;
 
 /// The most frames one call takes.
 pub const MAX_COUNT: u32 = 64;
+
+/// How often the controls are written before giving up, and how long between tries: for a moment after another stream has stopped
+/// the sensor refuses the write (EIO on the unit), and a start that gave up at once failed about one time in four.
+pub(crate) const CONTROL_TRIES: u32 = 5;
+const CONTROL_RETRY: Duration = Duration::from_millis(200);
+
+/// `set_controls` on a stopped stream, tried again while the sensor refuses it.
+pub(crate) fn set_controls_retrying<D: Device + ?Sized>(dev: &mut D, lines: u32, gain: u32) -> Result<(), CaptureError> {
+    for _ in 1..CONTROL_TRIES {
+        if dev.set_controls(lines, gain).is_ok() {
+            return Ok(());
+        }
+        std::thread::sleep(CONTROL_RETRY);
+    }
+    dev.set_controls(lines, gain)
+}
 
 /// Takes `count` frames at `exposure_us` and `gain`. Nothing touches the device until the arguments are valid.
 pub fn capture(
@@ -27,7 +44,7 @@ pub fn capture(
 
 fn stream(dev: &mut dyn Device, lines: u32, gain: u32, count: u32) -> Result<Vec<RawFrame>, CaptureError> {
     dev.set_black_offset(black_offset_for_gain(gain));
-    dev.set_controls(lines, gain)?;
+    set_controls_retrying(dev, lines, gain)?;
     dev.start()?;
     // The first buffer may hold the exposure from before the controls took effect.
     dev.next_frame()?;
@@ -57,6 +74,7 @@ mod tests {
         stops: u32,
         served: u32,
         fail_at: Option<u32>,
+        refusals: usize,
         size: Option<(u32, u32)>,
     }
 
@@ -66,6 +84,9 @@ mod tests {
         }
         fn set_controls(&mut self, lines: u32, gain: u32) -> Result<(), CaptureError> {
             self.controls.push((lines, gain));
+            if self.controls.len() <= self.refusals {
+                return Err(CaptureError::CaptureFailed);
+            }
             Ok(())
         }
         fn start(&mut self) -> Result<(), CaptureError> {
@@ -136,6 +157,14 @@ mod tests {
         let mut dev = Fake { size: Some((640, 480)), ..Default::default() };
         assert_eq!(capture(&mut dev, 10_000, 0, 1).unwrap_err(), CaptureError::BadFormat);
         assert_eq!(dev.stops, 1);
+    }
+
+    /// The sensor refuses the control write for a moment after another stream has stopped.
+    #[test]
+    fn a_capture_writes_the_controls_again_when_the_sensor_refuses_them() {
+        let mut dev = Fake { refusals: 2, ..Default::default() };
+        capture(&mut dev, 10_000, 0, 1).unwrap();
+        assert_eq!(dev.controls.len(), 3);
     }
 
     #[test]

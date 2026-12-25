@@ -169,8 +169,10 @@ impl Solver {
     /// As `new`, for a unit that may have no tiles at all: a missing `tiles.json` is an index with no tiles (every frame is then
     /// `no_tile`, or goes to astrometry.net where that is on). An index that is there but cannot be read is still an error.
     pub fn new_or_empty(tiles_dir: &Path) -> Result<Solver, TileError> {
-        if tiles_dir.join("tiles.json").exists() {
-            return Solver::new(tiles_dir);
+        // only "not found" means no tiles: `exists()` is also false for a permission or I/O error and a dangling link
+        match std::fs::symlink_metadata(tiles_dir.join("tiles.json")) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Solver::new(tiles_dir),
         }
         let index = crate::tiles::TileIndex { version: crate::tiles::INDEX_VERSION, catalog: String::new(), mag_limit: 0.0, fov_min_deg: 0.0, fov_max_deg: 0.0, tiles: Vec::new() };
         Ok(Solver { tiles_dir: tiles_dir.to_path_buf(), index, loaded: None })
@@ -608,6 +610,15 @@ mod tests {
         assert!(Solver::new(&dir.join("absent")).is_err());
         std::fs::write(dir.join("tiles.json"), "not json").unwrap();
         assert!(Solver::new(&dir).is_err());
+    }
+
+    /// Only a missing index is "no tiles"; one that is there and cannot be read is an error.
+    #[test]
+    fn an_unreadable_index_is_not_an_empty_one() {
+        let dir = tmp_dir("unreadable");
+        assert!(Solver::new_or_empty(&dir).is_ok());
+        std::os::unix::fs::symlink(dir.join("gone"), dir.join("tiles.json")).unwrap();
+        assert!(Solver::new_or_empty(&dir).is_err());
     }
 
     #[test]
