@@ -49,8 +49,8 @@ and 1.02.
 
 ## The change
 
-`balance_background` scales red and blue to green's median (a channel with no positive median, or a ratio past 5 either way, is
-shifted as before). That is stock's color on a star field, and a neutral sky where stock's is not. Restacked with that build:
+`balance_background` scales red and blue to green's median (since the review: a sky within 2 noise widths of zero is shifted, mixing
+into the scale up to 6, and the scale is held to 5 with a shift making up the rest; host-tested, the figures below are from before). That is stock's color on a star field, and a neutral sky where stock's is not. Restacked with that build:
 
 | field | star red / green: ours, stock | star blue / green: ours, stock | sky (red, green, blue): ours, stock |
 |---|---|---|---|
@@ -128,7 +128,9 @@ left the halo beyond it. Median brightness above the sky by distance from the st
 
 Before, the light fell to 2.8 at 4 to 5 px (an eighth of what was there) and rose to 5.6 beyond: the ring. Now no pixel is left
 with less than four tenths of its light above the sky (stock leaves a third to four tenths there), and what that puts back is
-taken off what the deconvolution added to the core, summed over the star, so its light stays what it was. The 21 bright stars
+taken off what the deconvolution added to the cores within 8 px, so the light stays what it was (since the review each
+pixel put back is charged to the cores near it in proportion to their gain, so a faint star beside a bright one is not charged
+for the bright one's ring; host-tested, the figures here are from before). The 21 bright stars
 fall steadily (545, 145, 39, 17, 17, 13). A rise of about one count is left at 6 to 7 px on the middling ones.
 
 The whole stack after it: star flux 1.03 of stock's, sky noise 0.99, 1021 stars found (stock 1002), half-flux diameter 2.67 px

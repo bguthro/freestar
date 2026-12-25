@@ -588,8 +588,8 @@ mod tests {
         let shown = freestar_image_filer::imaging::stretch(&picture(Rgb { width: canvas.width, height: canvas.height, planes: canvas.planes.clone() })).unwrap();
         let mut sky: Vec<u8> = (0..n).filter(|&i| canvas.planes[0][i] != 0.0).map(|i| shown[i]).collect();
         sky.sort_unstable();
-        // the stretch puts the sky median at a tenth of full scale; counting the margin as sky would turn the picture white or black
-        assert!((15..=45).contains(&sky[sky.len() / 2]), "median {}", sky[sky.len() / 2]);
+        // the stretch puts the sky median at 15% of full scale; counting the margin as sky would turn the picture white or black
+        assert!((25..=55).contains(&sky[sky.len() / 2]), "median {}", sky[sky.len() / 2]);
         assert!((0..n).filter(|&i| canvas.planes[0][i] == 0.0).all(|i| shown[i] == 0), "the margin stays black");
     }
 

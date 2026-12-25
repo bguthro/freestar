@@ -94,11 +94,16 @@ fn keep_the_wings(sharp: &mut [f32], luma: &[f32], near: &[bool], sky: f32, w: u
             added[i] = sharp[i] - luma[i];
         }
     }
-    // the two summed over each star: the square of `REACH` around a core holds its wings
-    let (back, total) = (box_sums(&back, w, h), box_sums(&added, w, h));
+    // each pixel put back is charged to the cores within `REACH` of it, each in proportion to what it was given: a bright star's
+    // ring is paid for by the bright star, not by a faint one that only has the ring near it
+    let total = box_sums(&added, w, h);
+    for (b, t) in back.iter_mut().zip(&total) {
+        *b = if *t > 0.0 { *b / t } else { 0.0 };
+    }
+    let share = box_sums(&back, w, h);
     for i in 0..n {
-        if added[i] > 0.0 && total[i] > 0.0 {
-            sharp[i] = luma[i] + added[i] * (1.0 - back[i] / total[i]).max(0.0);
+        if added[i] > 0.0 {
+            sharp[i] = luma[i] + added[i] * (1.0 - share[i]).max(0.0);
         }
     }
 }
@@ -161,7 +166,7 @@ const RATIO_FROM: f32 = 2.0;
 const RATIO_FULL: f32 = 6.0;
 
 /// A plane's sky and its spread: the median and the median absolute deviation (as a sigma) of its pixels; `None` when it has none.
-fn sky_of(plane: &[f32]) -> Option<(f32, f32)> {
+pub(crate) fn sky_of(plane: &[f32]) -> Option<(f32, f32)> {
     let mut valid: Vec<f32> = plane.iter().copied().filter(|v| !v.is_nan()).collect();
     if valid.is_empty() {
         return None;
@@ -539,6 +544,20 @@ mod tests {
         // the star's light is still all there
         let sum = |i: &Rgb| i.planes[1].iter().map(|v| v - 100.0).sum::<f32>();
         assert!((sum(&img) - sum(&before)).abs() < 0.01 * sum(&before), "{} then {}", sum(&before), sum(&img));
+    }
+
+    /// A faint star 12 px from a bright one has the bright star's floored ring in its box but not the bright core: that ring's
+    /// put-back light must not be charged to the faint star.
+    #[test]
+    fn a_faint_star_beside_a_bright_one_is_still_sharpened() {
+        let blob = |x: usize, y: usize, cx: f32, amp: f32| amp * (-((x as f32 - cx).powi(2) + (y as f32 - 30.0).powi(2)) / (2.0 * 1.6 * 1.6)).exp();
+        let mut img = plane(61, 61, |x, y| 100.0 + blob(x, y, 22.0, 20000.0) + blob(x, y, 34.0, 500.0));
+        sharpen(&mut img);
+        let peak = img.planes[1][30 * 61 + 34] - 100.0;
+        assert!(peak > 500.0 * 1.2, "the faint star's peak was 500 and is {peak}");
+        let sum = img.planes[1].iter().map(|v| v - 100.0).sum::<f32>();
+        let was = plane(61, 61, |x, y| blob(x, y, 22.0, 20000.0) + blob(x, y, 34.0, 500.0)).planes[1].iter().sum::<f32>();
+        assert!((sum - was).abs() < 0.01 * was, "{was} then {sum}");
     }
 
     #[test]

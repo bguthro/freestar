@@ -78,9 +78,9 @@ fn solve(mut a: [[f64; 6]; 6], mut b: [f64; 6], n: usize) -> Option<[f64; 6]> {
 /// blocks). A block that sits above the surface by more than `SKY_SIGMAS` noise widths is not sky (a cluster, a nebula) and is left
 /// out of the next fit; only upward, since light is what gets added. The sky's own gradient (light pollution, moonlight, the lens)
 /// is this smooth; an object's glow is not, so it is kept. (Until 2026-12-24 the model was the block medians themselves, joined
-/// bilinearly, which followed a nebula a few hundred pixels wide and subtracted it: `docs/validation/stack-colour.md`.)
+/// bilinearly, which followed a nebula a few hundred pixels wide and subtracted it: `docs/validation/stack-color.md`.)
 fn fit_sky(points: &[(f64, f64, f64)]) -> Option<[f64; 6]> {
-    let n = if points.len() >= 12 {
+    let mut n = if points.len() >= 12 {
         6
     } else if points.len() >= 4 {
         3
@@ -100,7 +100,15 @@ fn fit_sky(points: &[(f64, f64, f64)]) -> Option<[f64; 6]> {
                 }
             }
         }
-        let c = solve(a, b, n)?;
+        let Some(c) = solve(a, b, n) else {
+            // blocks that cannot carry a quadratic (only two rows of them) may still carry a plane; a later round that cannot be
+            // solved leaves the last fit as the answer
+            if coef.is_none() && n == 6 {
+                n = 3;
+                continue;
+            }
+            break;
+        };
         coef = Some(c);
         let off: Vec<f64> = points.iter().map(|&(u, v, z)| z - terms(u, v).iter().zip(&c).map(|(t, c)| t * c).sum::<f64>()).collect();
         let mut kept: Vec<f32> = off.iter().zip(&keep).filter(|(_, k)| **k).map(|(o, _)| o.abs() as f32).collect();
@@ -216,6 +224,16 @@ mod tests {
         let mut img = sloped(w, h);
         let before = spread(&img.planes[0], w, h);
         assert!(before > 30.0, "{before}");
+        subtract_gradient(&mut img);
+        let after = spread(&img.planes[0], w, h);
+        assert!(after < 2.0, "after {after}");
+    }
+
+    /// Two rows of blocks cannot carry a quadratic down the picture: the plane is fitted instead of nothing.
+    #[test]
+    fn a_picture_two_blocks_high_is_still_flattened() {
+        let (w, h) = (640, 128);
+        let mut img = sloped(w, h);
         subtract_gradient(&mut img);
         let after = spread(&img.planes[0], w, h);
         assert!(after < 2.0, "after {after}");
