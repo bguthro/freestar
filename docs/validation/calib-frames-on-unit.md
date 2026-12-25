@@ -61,7 +61,7 @@ fourteenth of a night's 1740, taken through the LP filter), against the tile bui
 |---|---|
 | without the flat | 42 of 42 solved and stacked, 4.2 s |
 | with the flat and the bias | 42 of 42, 4.3 s |
-| the two pictures | flat over plain, pixel by pixel: 0.995 to 1.005 (1st to 99th percentile), at a background of 374 where one count is 0.27%; pixel noise the same (3.15, 4.19, 3.15 in red, green, blue); the background's fall from centre to edge the same (0.5% in red) |
+| the two pictures | flat over plain, pixel by pixel: 0.995 to 1.005 (1st to 99th percentile), at a background of 374 where one count is 0.27%; pixel noise the same (3.15, 4.19, 3.15 in red, green, blue); the background's fall from center to edge the same (0.5% in red) |
 
 So on this unit the flat changes a stack by about half a percent at most, as its own evenness predicted: nothing to see in a
 picture. Two limits of this run: the flat was made through the IR-cut filter and the frames through the LP filter, and the saved
@@ -84,6 +84,11 @@ black, every background pixel clamped at 0.
   (host-tested).
 - **`flat_LP`**, a flat that needs its exposure changed (the panel was inside the window at the first trial), and
   `restore_factory_calib_frame` were not run on the unit.
+- **Changes made after this run, in review, host-tested only:** the flat is used only with a bias or a dark (the pedestal comes off
+  the flat by the bias, else the dark, and off the frame by the dark, else the bias); a stack start reads the calibration again on
+  a resume; a bias that has seen light and a flat no gain map can be made of are refused with 204; a new master is switched on;
+  the calibration stop cancels no other job. The stack of the run above had the flat and no dark, which is the case the review
+  found wrong (the pedestal was divided too); with the change the bias comes off those frames first. That was not run again on a unit.
 
 After the run the stock world was started again, `test_connection` answered, the wheel read 1, and the test stack folder
 (59 sub-frames of the panel) was removed. The bias and the flat were left in `calibration/`.

@@ -442,7 +442,10 @@ impl StackService {
             "get_dark_files" => Ok((self.dark_files(), vec![])),
             "start_create_calib_frame" => self.start_calib(params).map(|e| (json!(0), e)),
             // a bias or flat run has no stop method of its own
-            "stop_func" if params.get("name").is_some_and(|n| n == "CreateCalibFrame") => Ok((json!(0), self.stop_job())),
+            "stop_func" if params.get("name").is_some_and(|n| n == "CreateCalibFrame") => {
+                let running = self.shared.lock().unwrap().job == "calib";
+                Ok((json!(0), if running { self.stop_job() } else { vec![] }))
+            }
             "get_calib_frame" => self.calib_frames(params).map(|v| (v, vec![])),
             "set_calib_frame" => self.set_calib_frame(params).map(|()| (json!(0), vec![])),
             "restore_factory_calib_frame" => self.restore_calib().map(|v| (v, vec![])),
@@ -562,7 +565,8 @@ impl StackService {
                 s.live.clear();
                 s.first_stamp.clear();
             }
-            if restart || other_exposure || s.live.stacked() == 0 {
+            // loaded on every start, a resumed one too: the filter or the library may have changed since the stop
+            {
                 let enabled = Enabled::load(&self.album);
                 let dark = if enabled.dark && params.get("use_dark").and_then(Value::as_bool).unwrap_or(true) {
                     darks::pick_readable(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), gain)
@@ -570,14 +574,20 @@ impl StackService {
                     None
                 };
                 s.dark_name = dark.as_ref().map(|(e, _)| e.path.file_name().unwrap_or_default().to_string_lossy().to_string());
-                s.live.set_dark(dark.map(|(_, m)| m));
-                // the flat of the filter in place, made into a gain map with the bias if there is one; a flat that cannot be used is left out
+                let dark = dark.map(|(_, m)| m);
+                // the flat of the filter in place
                 let kind = Kind::flat(filter == filter_name(true));
-                let flat = enabled.flat.then(|| calib::read(&self.album, kind)).flatten().and_then(|m| {
-                    let bias = enabled.bias.then(|| calib::read(&self.album, Kind::Bias)).flatten().filter(|b| b.width == m.width && b.height == m.height);
-                    flat_gain(&m, bias.as_ref()).ok()
+                let master = enabled.flat.then(|| calib::read(&self.album, kind)).flatten();
+                let bias = master.as_ref().and_then(|m| {
+                    enabled.bias.then(|| calib::read(&self.album, Kind::Bias)).flatten().filter(|b| b.width == m.width && b.height == m.height)
+                });
+                // the pedestal comes off the flat (by the bias, else the dark) and off the frame (by the dark, else the bias); with
+                // neither master it cannot, and dividing it would brighten the corners, so the flat is left out
+                let flat = master.filter(|_| bias.is_some() || dark.is_some()).and_then(|m| {
+                    flat_gain(&m, bias.as_ref().or(dark.as_ref())).map_err(|e| eprintln!("freestar-stackd: flat not used: {}", e.reason())).ok()
                 });
                 s.flat_name = flat.as_ref().map(|_| format!("{}.fit", kind.name()));
+                s.live.set_dark(dark.or(bias.filter(|_| flat.is_some())));
                 s.live.set_flat(flat);
                 s.filter = filter;
             }
@@ -1250,7 +1260,19 @@ impl StackService {
                 }
                 let m = master(&frames).map_err(|_| Some((207, "fail to operate")))?;
                 adu = m.data.iter().map(|&v| v as u64).sum::<u64>() / m.data.len().max(1) as u64;
+                // a lit scene is no bias, and a flat that no gain map can be made of is no flat
+                if (bias && darks::has_light(&m)) || (!bias && flat_gain(&m, None).is_err()) {
+                    return Err(Some((204, "out of limit")));
+                }
                 calib::write(&album, kind, &m, CALIB_FRAMES as u32, exposure_us as f64 / 1e6, STOCK_GAIN).map_err(|_| Some((207, "fail to operate")))?;
+                // a master just made is one to use, whatever was switched off before it
+                let mut enabled = Enabled::load(&album);
+                if bias {
+                    enabled.bias = true;
+                } else {
+                    enabled.flat = true;
+                }
+                enabled.save(&album).map_err(|_| Some((207, "fail to operate")))?;
                 Ok(())
             })();
             let state = match made {

@@ -1825,6 +1825,9 @@ fn a_stack_uses_the_flat_until_it_is_switched_off_or_removed() {
     assert_eq!(r["code"], 207, "there is no flat to enable: {r}");
     assert_eq!(svc.call("start_create_calib_frame", &json!({}), 3)["code"], 0);
     wait_event(&svc, "CreateCalibFrame", "complete");
+    assert!(flat_of(&svc, 31).is_null(), "with no bias and no dark the pedestal cannot be taken off");
+    let bias = freestar_imaging::calibrate::Mosaic { width: 1080, height: 1920, data: vec![100; 1080 * 1920] };
+    freestar_imaging::calib::write(&dir, freestar_imaging::calib::Kind::Bias, &bias, 9, 0.001, 80).unwrap();
     assert_eq!(flat_of(&svc, 4), "flat_IR.fit", "a flat that exists is used");
     // switched off, in the object form and the array form
     assert_eq!(svc.call("set_calib_frame", &json!({"type": "flat", "name": "", "enable": false}), 5)["code"], 0);
@@ -1864,4 +1867,63 @@ fn a_dark_switched_off_is_not_used_and_is_not_asked_for() {
     assert_eq!(svc.call("get_calib_frame", &json!("dark"), 7)["result"]["enable"], false);
     svc.shutdown();
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A camera looking at a lit panel: the green sites read higher than the red and blue ones, all well inside a bias run's window.
+fn panel_camera() -> Opener {
+    Box::new(|_, _| {
+        let source: Source = Box::new(|| {
+            std::thread::sleep(Duration::from_millis(20));
+            let data = (0..SENSOR_WIDTH * SENSOR_HEIGHT).map(|i| if (i % SENSOR_WIDTH + i / SENSOR_WIDTH) % 2 == 1 { 1630 } else { 1200 }).collect::<Vec<u16>>().into();
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data })
+        });
+        Ok(source)
+    })
+}
+
+#[test]
+fn a_bias_run_under_a_lit_panel_is_refused_and_writes_no_master() {
+    // review of PR 12: a lit panel at 1 ms (about 1630) is inside the bias window and was saved as the bias master
+    let dir = album("bias-lit");
+    let svc = StackService::new(dir.clone(), panel_camera(), solved());
+    assert_eq!(svc.call("start_create_calib_frame", &json!({"type": "bias"}), 1)["code"], 0);
+    let fail = wait_event(&svc, "CreateCalibFrame", "fail");
+    assert_eq!(fail["code"], 204, "{fail}");
+    assert!(!dir.join("calibration/bias.fit").exists(), "a lit scene is no bias");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_calibration_stop_leaves_a_dark_run_alone() {
+    // review of PR 12: a late or stray stop of a calibration run cancelled whatever other job was running
+    let dir = album("calib-stop-dark");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    assert_eq!(svc.call("start_create_dark", &json!({"exposure_ms": 10, "count": 5}), 1)["code"], 0);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(svc.call("stop_func", &json!({"name": "CreateCalibFrame"}), 2)["code"], 0);
+    wait_event(&svc, "DarkLibrary", "complete");
+    assert!(dir.join("darklibrary").exists(), "the dark run went on and wrote its master");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_resumed_stack_reads_the_calibration_again_and_a_new_master_is_switched_on() {
+    // review of PR 12: a resumed stack kept the flat it began with after it was switched off, and a flat made after a disable stayed off
+    let dir = album("flat-resume");
+    let svc = StackService::new(dir.clone(), lit_camera(2.0), solved());
+    let bias = freestar_imaging::calibrate::Mosaic { width: 1080, height: 1920, data: vec![100; 1080 * 1920] };
+    freestar_imaging::calib::write(&dir, freestar_imaging::calib::Kind::Bias, &bias, 9, 0.001, 80).unwrap();
+    assert_eq!(svc.call("set_calib_frame", &json!({"type": "flat", "name": "", "enable": false}), 1)["code"], 0);
+    assert_eq!(svc.call("start_create_calib_frame", &json!({}), 2)["code"], 0);
+    wait_event(&svc, "CreateCalibFrame", "complete");
+    assert_eq!(svc.call("get_calib_frame", &json!("flat"), 3)["result"]["enable"], true, "a master just made is one to use");
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10}), 4)["code"], 0);
+    wait_for(&svc, 1);
+    assert_eq!(svc.call("get_stack_state", &json!({}), 5)["result"]["flat"], "flat_IR.fit");
+    svc.call("iscope_stop_stack", &json!({}), 6);
+    assert_eq!(svc.call("set_calib_frame", &json!({"type": "flat", "name": "", "enable": false}), 7)["code"], 0);
+    assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10, "restart": false}), 8)["code"], 0);
+    assert!(svc.call("get_stack_state", &json!({}), 9)["result"]["flat"].is_null(), "the flat was switched off between the stop and the resume");
+    svc.call("iscope_stop_stack", &json!({}), 10);
+    let _ = std::fs::remove_dir_all(&dir);
 }
