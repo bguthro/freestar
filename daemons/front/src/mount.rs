@@ -122,6 +122,11 @@ impl Mount {
 
     /// Waits for the mount to stop moving, asking `canceled` between looks.
     pub(crate) fn wait_idle(&self, limit: Duration, canceled: &dyn Fn() -> bool) -> Slew {
+        self.wait_idle_watched(limit, canceled, &|| {})
+    }
+
+    /// As `wait_idle`; `moving` is called at each look that finds the mount still moving.
+    pub(crate) fn wait_idle_watched(&self, limit: Duration, canceled: &dyn Fn() -> bool, moving: &dyn Fn()) -> Slew {
         let end = Instant::now() + limit;
         loop {
             if canceled() {
@@ -130,6 +135,7 @@ impl Mount {
             if self.call("scope_is_moving", json!({})).is_ok_and(|v| v == "none") {
                 return Slew::Done;
             }
+            moving();
             if Instant::now() >= end {
                 return Slew::TooLong;
             }

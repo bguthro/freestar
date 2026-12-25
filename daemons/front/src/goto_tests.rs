@@ -48,6 +48,8 @@ pub(crate) struct World {
     pub(crate) view_starts: Arc<Mutex<Vec<Value>>>,
     /// The params of each `save_frame` the view daemon was sent.
     pub(crate) frame_asks: Arc<Mutex<Vec<Value>>>,
+    /// How many looks find the mount still slewing after a goto is sent (0: it is there at once).
+    pub(crate) slewing: Arc<AtomicUsize>,
 }
 
 /// Opposite the Sun, so it is never near it whenever the tests run.
@@ -117,7 +119,7 @@ impl World {
                 BufReader::new(&c).read_line(&mut line).unwrap();
                 let q: Value = serde_json::from_str(line.trim()).unwrap();
                 let m = q["method"].as_str().unwrap().to_string();
-                if m != "scope_is_moving" {
+                if m != "scope_is_moving" && m != "scope_get_ra_dec" {
                     w.log.lock().unwrap().push(m.clone());
                 }
                 let (code, result) = match m.as_str() {
@@ -129,8 +131,11 @@ impl World {
                     }
                     "scope_is_moving" => {
                         let settling = w.settling.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
-                        (0, json!(if settling || (w.hangs.load(Ordering::SeqCst) && w.count("scope_goto") > 0) { "ScopeGoto" } else { "none" }))
+                        let slewing = w.count("scope_goto") > 0 && w.slewing.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok();
+                        (0, json!(if settling || slewing || (w.hangs.load(Ordering::SeqCst) && w.count("scope_goto") > 0) { "ScopeGoto" } else { "none" }))
                     }
+                    // on the way: two degrees of declination short of the target of `far()`
+                    "scope_get_ra_dec" => (0, json!([far().0, far().1 - 2.0, 0.0])),
                     "scope_park" if w.park_refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() => (203, json!(0)),
                     "scope_abort_slew" if w.abort_refusals.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() => (207, json!(0)),
                     "scope_abort_slew" => {
@@ -232,6 +237,55 @@ fn a_goto_slews_then_centers() {
     assert_eq!(r.world.log(), ["iscope_start_view", "scope_goto", "save_frame", "solve_frame", "scope_sync", "scope_goto", "save_frame", "solve_frame"]);
     let end = r.end();
     assert_eq!((end["state"].clone(), end["count"].clone()), (json!("complete"), json!(2)), "{end}");
+}
+
+/// Stock sends `ScopeGoto working` about once a second through a slew, with where the mount is (`cur_ra_dec`) and how far it has to go
+/// (`dist_deg`); the app draws the pointing from them (seen missing on a unit, 2026-12-24: nothing moved on the app's chart).
+#[test]
+fn a_slew_reports_where_the_mount_is_about_once_a_second() {
+    // 12 looks 200 ms apart: the slew takes about 2.4 s
+    let w = World { slewing: Arc::new(AtomicUsize::new(12)), ..World::solving(&[Some(0.02)]) };
+    let r = rig(w, "slewreport");
+    assert_eq!(r.go()["code"], 0);
+    r.settle();
+    let lines = r.lines.0.lock().unwrap().clone();
+    let events: Vec<Value> = lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).filter(|e| e["Event"] == "ScopeGoto").collect();
+    let working: Vec<&Value> = events.iter().filter(|e| e["state"] == "working" && !e["cur_ra_dec"].is_null()).collect();
+    assert!((1..=3).contains(&working.len()), "about one a second over 2.4 s: {events:?}");
+    let (ra, dec) = far();
+    let e = working[0];
+    assert_eq!(e["route"], json!(["View", "AutoGoto"]));
+    // (the fake's place follows the Sun's, which moves a little between the two readings of it)
+    assert!((e["cur_ra_dec"][0].as_f64().unwrap() - ra).abs() < 1e-3 && (e["cur_ra_dec"][1].as_f64().unwrap() - (dec - 2.0)).abs() < 1e-3, "{e}");
+    assert!((e["dist_deg"].as_f64().unwrap() - 2.0).abs() < 1e-3, "two degrees to go: {e}");
+    // the one that ends the slew comes after them
+    let last = events.iter().rposition(|e| e["state"] == "complete").unwrap();
+    assert!(events.iter().position(|e| e["state"] == "working" && !e["cur_ra_dec"].is_null()).unwrap() < last);
+}
+
+/// A slew that is over at the first look says nothing on the way, and the mount is not asked where it is.
+#[test]
+fn a_slew_that_ends_at_once_sends_no_progress() {
+    let r = rig(World::solving(&[Some(0.02)]), "noslewreport");
+    assert_eq!(r.go()["code"], 0);
+    r.settle();
+    let lines = r.lines.0.lock().unwrap().clone();
+    assert!(!lines.iter().any(|l| l.contains("\"working\"") && l.contains("ScopeGoto") && l.contains("cur_ra_dec")), "{lines:?}");
+}
+
+/// The app asks `iscope_match_target_name` (no params) just before it starts a stack and titles the picture from the answer
+/// (seen on a unit, 2026-12-24: answered 103, the title read "Unknown Target"). We match nothing: both names are the target's.
+#[test]
+fn the_target_name_asked_before_a_stack_is_the_one_the_view_was_started_with() {
+    let hub = Hub::default();
+    let ask = json!({"id": 31, "method": "iscope_match_target_name"});
+    let reply = |hub: &Hub| -> Value { serde_json::from_str(&match_target_name(&ask, hub).unwrap()[0]).unwrap() };
+    let none = reply(&hub);
+    assert_eq!((none["code"].clone(), none["id"].clone()), (json!(0), json!(31)));
+    assert_eq!(none["result"], json!({"original_name": "Unknown", "matched_name": "Unknown", "changed": false}), "no target yet: stock's literal");
+    hub.remember_target(&json!({"method": "iscope_start_view", "params": {"mode": "star", "target_name": "M 37", "target_ra_dec": [5.87, 32.5]}}));
+    assert_eq!(reply(&hub)["result"], json!({"original_name": "M 37", "matched_name": "M 37", "changed": false}));
+    assert!(match_target_name(&json!({"id": 1, "method": "iscope_start_stack"}), &hub).is_none(), "nothing else is answered here");
 }
 
 #[test]

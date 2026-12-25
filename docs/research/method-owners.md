@@ -7,10 +7,10 @@ Who answers each method in the seestar-spec catalog. `stack` and `view` answer o
 | owner | methods |
 |---|---:|
 | stack | 16 |
-| view | 7 |
+| view | 8 |
 | system | 5 |
 | refuse | 9 |
-| stock | 367 |
+| stock | 366 |
 
 Catalog methods: 404.
 
@@ -20,7 +20,7 @@ Catalog methods: 404.
 
 ## view
 
-`get_control_value`, `iscope_start_view`, `iscope_stop_view`, `save_image`, `set_setting`, `start_record_avi`, `stop_record_avi`
+`get_control_value`, `iscope_match_target_name`, `iscope_start_view`, `iscope_stop_view`, `save_image`, `set_setting`, `start_record_avi`, `stop_record_avi`
 
 ## system
 
@@ -32,7 +32,7 @@ Catalog methods: 404.
 
 ## Group of each stock-answered method
 
-- **control** (248)
+- **control** (247)
 - **discovery** (1)
 - **files** (15)
 - **guider** (93)
