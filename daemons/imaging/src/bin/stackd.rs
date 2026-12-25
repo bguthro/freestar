@@ -191,19 +191,24 @@ fn main() -> ExitCode {
         eprintln!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    let mut solver = match Solver::new(&tiles) {
+    // a unit with no tiles at all still stacks: its frames are solved by stock's astrometry.net (without this the service exited at
+    // once and systemd started it again for ever, seen on a unit 2026-12-24)
+    let mut solver = match Solver::new_or_empty(&tiles) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("freestar-stackd: {}: {e}", tiles.display());
             return ExitCode::from(2);
         }
     };
+    if !tiles.join("tiles.json").exists() {
+        eprintln!("freestar-stackd: no tile index in {}: frames are solved by astrometry.net alone", tiles.display());
+    }
     let opts_tiles = tiles.clone();
     // stock's astrometry.net, read in place, for the sky our tiles do not cover (present when the stock world is mounted)
     let astrometry = Path::new(STOCK_ROOT).join("usr/bin/solve-field").exists().then(|| Astrometry::stock(Path::new(STOCK_ROOT)));
     // a second solver for a goto whose mount does not know where it points: astrometry.net over the whole sky, no tile
     let wide: Option<Solve> = astrometry.clone().and_then(|a| {
-        let (mut solver, tiles) = (Solver::new(&tiles).ok()?, opts_tiles.clone());
+        let (mut solver, tiles) = (Solver::new_or_empty(&tiles).ok()?, opts_tiles.clone());
         Some(Box::new(move |frame: &_, det: &_, hint| {
             let opts = RunOptions { tiles_dir: tiles.clone(), hint, astrometry: Some(a.clone()), blind: true, ..RunOptions::default() };
             match solver.solve_detected(frame, det, &opts) {
@@ -225,7 +230,9 @@ fn main() -> ExitCode {
     let open: Opener = Box::new(move |exposure_us, stock_gain| {
         let gain = sensor_gain_for_stock(stock_gain)?;
         let wait = Duration::from_micros(exposure_us * 2) + Duration::from_secs(20);
-        let mut s = Stream::open(&camera, exposure_us, gain, wait)?;
+        // the service turns every failure here into 207: the reason is only in this line (a start refused three times on a unit,
+        // 2026-12-24, could not be explained without it)
+        let mut s = Stream::open(&camera, exposure_us, gain, wait).inspect_err(|e| eprintln!("freestar-stackd: camera open failed at {exposure_us} us: {}", e.reason()))?;
         *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(s.control());
         let source: Source = Box::new(move || s.next_frame());
         Ok(source)

@@ -82,6 +82,9 @@ points (proved on the sky 2026-12-18: a mount synced 6 hours wrong was recovered
 the opening step. A failure names its reason (`too_few_stars`, `too_few_matches`, `improbable`, `mirrored`, ...), which the daemons use as metric
 and trace labels. Evidence: `docs/validation/solver-on-unit.md`, `docs/validation/night-2026-12-18.md`.
 
+`Solver::new_or_empty` is for a unit with no tiles at all: a missing `tiles.json` is an index with no tiles, so every frame is `no_tile` or goes to
+astrometry.net; `freestar-stackd` starts with it. `freestar-solve` and `freestar-solved` still want an index.
+
 ## Tiles
 
 The star tiles are not in the image. They live on the unit in `/boot/Image/freestar/solver/`: `tiles.json` (the

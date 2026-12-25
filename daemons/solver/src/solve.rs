@@ -166,6 +166,16 @@ impl Solver {
         Ok(Solver { tiles_dir: tiles_dir.to_path_buf(), index, loaded: None })
     }
 
+    /// As `new`, for a unit that may have no tiles at all: a missing `tiles.json` is an index with no tiles (every frame is then
+    /// `no_tile`, or goes to astrometry.net where that is on). An index that is there but cannot be read is still an error.
+    pub fn new_or_empty(tiles_dir: &Path) -> Result<Solver, TileError> {
+        if tiles_dir.join("tiles.json").exists() {
+            return Solver::new(tiles_dir);
+        }
+        let index = crate::tiles::TileIndex { version: crate::tiles::INDEX_VERSION, catalog: String::new(), mag_limit: 0.0, fov_min_deg: 0.0, fov_max_deg: 0.0, tiles: Vec::new() };
+        Ok(Solver { tiles_dir: tiles_dir.to_path_buf(), index, loaded: None })
+    }
+
     /// The id of the tile loaded now, if any.
     pub fn loaded_tile(&self) -> Option<&str> {
         self.loaded.as_ref().map(|(t, _)| t.id.as_str())
