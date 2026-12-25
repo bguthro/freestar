@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--no-sharpen] [--crop] [--debayer bilinear|mhc] FRAME...`
+//! `freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--no-sharpen] [--crop] [--progress] [--debayer bilinear|mhc] FRAME...`
 //!
 //! Stacks saved Seestar sub-frames into stock's file shape and prints one JSON line. Exit 0 on a written stack, 1 when
 //! nothing could be stacked or the run was refused, 2 on a usage error or an unreadable tile index.
@@ -18,7 +18,7 @@ use freestar_imaging::register::Pose;
 use freestar_solver::fits::read_frame;
 use freestar_solver::solve::{RunOptions, SolveReport, Solver};
 
-const USAGE: &str = "usage: freestar-stack --out DIR [--dark FILE] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--no-sharpen] [--crop] [--debayer bilinear|mhc] FRAME...";
+const USAGE: &str = "usage: freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--no-sharpen] [--crop] [--progress] [--debayer bilinear|mhc] FRAME...";
 const DEFAULT_KAPPA: f32 = 3.5;
 /// With `--crop`: a pixel must be in at least half the frames, and an edge row or column at least 98% such pixels.
 const CROP_COVER: f32 = 0.5;
@@ -28,11 +28,16 @@ const CROP_EDGE: f32 = 0.98;
 struct Args {
     out: PathBuf,
     dark: Option<PathBuf>,
+    /// A master flat every frame is divided by, and the master bias subtracted from it first.
+    flat: Option<PathBuf>,
+    bias: Option<PathBuf>,
     opts: RunOptions,
     kappa: f32,
     gradient: bool,
     sharpen: bool,
     crop: bool,
+    /// A line per frame on stderr as the run goes.
+    progress: bool,
     method: Method,
     frames: Vec<PathBuf>,
 }
@@ -40,12 +45,13 @@ struct Args {
 #[derive(Debug, PartialEq)]
 enum Command {
     Help,
-    Run(Args),
+    Run(Box<Args>),
 }
 
 fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String> {
     let mut opts = RunOptions::default();
     let (mut out, mut dark, mut kappa, mut frames) = (None, None, DEFAULT_KAPPA, Vec::new());
+    let (mut flat, mut bias, mut progress) = (None, None, false);
     let (mut gradient, mut sharpen, mut crop, mut method) = (true, true, false, Method::Bilinear);
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -54,11 +60,14 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
             "-h" | "--help" => return Ok(Command::Help),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--dark" => dark = Some(PathBuf::from(value("--dark")?)),
+            "--flat" => flat = Some(PathBuf::from(value("--flat")?)),
+            "--bias" => bias = Some(PathBuf::from(value("--bias")?)),
             "--tiles" => opts.tiles_dir = PathBuf::from(value("--tiles")?),
             "--hint" => opts.hint = Some(parse_hint(&value("--hint")?)?),
             "--no-gradient" => gradient = false,
             "--no-sharpen" => sharpen = false,
             "--crop" => crop = true,
+            "--progress" => progress = true,
             "--debayer" => {
                 method = match value("--debayer")?.as_str() {
                     "bilinear" => Method::Bilinear,
@@ -81,7 +90,10 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
     if frames.is_empty() {
         return Err("no frames given".into());
     }
-    Ok(Command::Run(Args { out, dark, opts, kappa, gradient, sharpen, crop, method, frames }))
+    if bias.is_some() && flat.is_none() {
+        return Err("--bias needs --flat".into());
+    }
+    Ok(Command::Run(Box::new(Args { out, dark, flat, bias, opts, kappa, gradient, sharpen, crop, progress, method, frames })))
 }
 
 fn parse_hint(s: &str) -> Result<(f64, f64), String> {
@@ -126,15 +138,38 @@ fn main() -> ExitCode {
             Err(_) => return fail(StackError::BadFits.reason()),
         },
     };
+    let mosaic = |p: &PathBuf| read_frame(p).map(|f| Mosaic { width: f.width, height: f.height, data: f.pixels }).map_err(|_| StackError::BadFits);
+    let flat = match &args.flat {
+        None => None,
+        Some(p) => {
+            let gain = mosaic(p).and_then(|flat| {
+                let bias = args.bias.as_ref().map(mosaic).transpose()?;
+                freestar_imaging::calibrate::flat_gain(&flat, bias.as_ref())
+            });
+            match gain {
+                Ok(g) => Some(g),
+                Err(e) => return fail(e.reason()),
+            }
+        }
+    };
     let started = Instant::now();
-    let inputs = args.frames.iter().map(|p| {
+    // how many frames have solved so far, for the progress line (the solver's closure counts, the reader's prints)
+    let solved = std::cell::Cell::new(0u32);
+    let inputs = args.frames.iter().enumerate().map(|(i, p)| {
+        if args.progress {
+            eprintln!("freestar-stack: frame {} of {}, {} solved", i + 1, args.frames.len(), solved.get());
+        }
         (p.display().to_string(), read_frame(p).map_err(|_| StackError::BadFits.reason()))
     });
     let result = stack_with_cover(
         inputs,
         dark.as_ref(),
+        flat,
         |frame| match solver.solve_frame(frame, &args.opts) {
-            SolveReport::Solved(s) => Ok(Pose::from(&s)),
+            SolveReport::Solved(s) => {
+                solved.set(solved.get() + 1);
+                Ok(Pose::from(&s))
+            }
             SolveReport::Failed(f) => Err(f.reason),
         },
         args.kappa,
@@ -214,6 +249,15 @@ mod tests {
     fn parse_sharp(a: &[&str]) -> bool {
         let Ok(Command::Run(r)) = parse(a) else { panic!() };
         r.sharpen
+    }
+
+    #[test]
+    fn a_flat_and_its_bias_parse_and_a_bias_alone_is_a_usage_error() {
+        let Ok(Command::Run(a)) = parse(&["--out", "o", "--flat", "f.fit", "--bias", "b.fit", "a.fit"]) else { panic!("did not parse") };
+        assert_eq!((a.flat, a.bias), (Some(PathBuf::from("f.fit")), Some(PathBuf::from("b.fit"))));
+        let Ok(Command::Run(a)) = parse(&["--out", "o", "a.fit"]) else { panic!() };
+        assert_eq!((a.flat, a.bias), (None, None));
+        assert!(parse(&["--out", "o", "--bias", "b.fit", "a.fit"]).is_err(), "the bias is only used to make the flat's gain map");
     }
 
     #[test]

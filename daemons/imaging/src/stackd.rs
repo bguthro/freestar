@@ -4,7 +4,8 @@
 //! `get_stack_info`, `get_stack_state` (the `Stack` object of the view state), `save_stack`, `compose_mosaic`, `clear_stack`, and `poll_events`
 //! (the events since the last poll). The front maps stock's names onto these at the switch-over.
 
-use crate::calibrate::{master, Mosaic};
+use crate::calib::{self, Enabled, Kind};
+use crate::calibrate::{flat_gain, master, Mosaic};
 use crate::darks;
 use crate::debayer::Method;
 use crate::error::StackError;
@@ -53,6 +54,18 @@ fn filter_name(lp: bool) -> &'static str {
 }
 const KAPPA: f32 = 3.5;
 
+/// A bias or flat master is the median of this many frames.
+const CALIB_FRAMES: usize = 9;
+/// The exposure of a bias when the request gives none, and the first trial of a flat's.
+const BIAS_EXPOSURE_US: u64 = 1_000;
+const FLAT_FIRST_US: u64 = 10_000;
+/// The exposures a flat's trials may reach, and how many trials there are.
+const FLAT_EXPOSURE_US: (u64, u64) = (200, 5_000_000);
+const FLAT_TRIES: usize = 6;
+/// The mean ADU a frame must have when the request gives no window (the flat's is the spec's).
+const FLAT_WINDOW: (u64, u64) = (10_000, 40_000);
+const BIAS_WINDOW: (u64, u64) = (0, 4_096);
+
 /// How long a frame may take to arrive after its exposure ends.
 const READOUT: Duration = Duration::from_millis(500);
 const STEP_LIMIT: Duration = Duration::from_secs(30);
@@ -76,6 +89,8 @@ struct Shared {
     failed: bool,
     /// The master dark in use by the stack: its name relative to the album.
     dark_name: Option<String>,
+    /// The flat in use by the stack: its file name.
+    flat_name: Option<String>,
     /// The filter the stack began under, for its file name.
     filter: &'static str,
     /// The exposure the stack in `live` was taken at: frames of another exposure cannot join it.
@@ -124,7 +139,7 @@ type MountHint = Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>;
 
 pub struct StackService {
     album: PathBuf,
-    open: Opener,
+    open: Arc<Opener>,
     solve: Arc<Mutex<Solve>>,
     /// Searches the whole sky, for a goto whose mount does not know where it points (`solve_frame` with `wide`).
     wide: Option<Arc<Mutex<Solve>>>,
@@ -394,17 +409,18 @@ impl StackService {
             release: None,
             failed: false,
             dark_name: None,
+            flat_name: None,
             filter: "",
             exposure_ms: 0,
         };
-        StackService { album, open, solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), dbe: None, lp_filter: None, stack_exposure: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open: Arc::new(open), solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), dbe: None, lp_filter: None, stack_exposure: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(&self, s: &Shared) -> Value {
         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
         json!({"state": if s.working { "working" } else if s.failed { "fail" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
                "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
-               "dark": s.dark_name, "stacking": s.working && s.job == "stack"})
+               "dark": s.dark_name, "flat": s.flat_name, "stacking": s.working && s.job == "stack"})
     }
 
     /// Events a poll took that could not be delivered go back before any that came since.
@@ -424,11 +440,21 @@ impl StackService {
             "start_auto_focuse" => self.start_focus(params).map(|e| (json!(0), e)),
             "stop_auto_focuse" => Ok((json!(0), self.stop_job())),
             "get_dark_files" => Ok((self.dark_files(), vec![])),
+            "start_create_calib_frame" => self.start_calib(params).map(|e| (json!(0), e)),
+            // a bias or flat run has no stop method of its own
+            "stop_func" if params.get("name").is_some_and(|n| n == "CreateCalibFrame") => {
+                let running = self.shared.lock().unwrap().job == "calib";
+                Ok((json!(0), if running { self.stop_job() } else { vec![] }))
+            }
+            "get_calib_frame" => self.calib_frames(params).map(|v| (v, vec![])),
+            "set_calib_frame" => self.set_calib_frame(params).map(|()| (json!(0), vec![])),
+            "restore_factory_calib_frame" => self.restore_calib().map(|v| (v, vec![])),
             // for the front's Initialise step: is this a continuous capture, and does the library hold a master for it
             "prepare_stack" => {
                 let exposure_ms = self.exposure_of(params);
                 let continuous = self.capture_mode.as_ref().and_then(|f| f()).is_some_and(|n| n > 0);
-                let dark = darks::pick_readable(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), STOCK_GAIN).is_some();
+                // with darks switched off (`set_calib_frame`) there is none to make either
+                let dark = !Enabled::load(&self.album).dark || darks::pick_readable(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), STOCK_GAIN).is_some();
                 Ok((json!({"continuous": continuous, "dark": dark, "exposure_ms": exposure_ms}), vec![]))
             }
             "get_job_state" => Ok((json!({"working": self.shared.lock().unwrap().working}), vec![])),
@@ -472,6 +498,12 @@ impl StackService {
                 r["code"] = json!(code);
                 r["error"] = json!(match code {
                     103 => "method not found",
+                    105 => "expected string param",
+                    106 => "expected bool param",
+                    204 => "out of limit",
+                    209 => "invalid value",
+                    210 => "not supported",
+                    524 => "function conflict",
                     203 => "equipment is moving",
                     259 => "stack is already running",
                     268 => "operation is in progress",
@@ -533,14 +565,30 @@ impl StackService {
                 s.live.clear();
                 s.first_stamp.clear();
             }
-            if restart || other_exposure || s.live.stacked() == 0 {
-                let dark = if params.get("use_dark").and_then(Value::as_bool).unwrap_or(true) {
+            // loaded on every start, a resumed one too: the filter or the library may have changed since the stop
+            {
+                let enabled = Enabled::load(&self.album);
+                let dark = if enabled.dark && params.get("use_dark").and_then(Value::as_bool).unwrap_or(true) {
                     darks::pick_readable(&self.album, exposure_ms as f64 / 1000.0, (self.temperature)(), gain)
                 } else {
                     None
                 };
                 s.dark_name = dark.as_ref().map(|(e, _)| e.path.file_name().unwrap_or_default().to_string_lossy().to_string());
-                s.live.set_dark(dark.map(|(_, m)| m));
+                let dark = dark.map(|(_, m)| m);
+                // the flat of the filter in place
+                let kind = Kind::flat(filter == filter_name(true));
+                let master = enabled.flat.then(|| calib::read(&self.album, kind)).flatten();
+                let bias = master.as_ref().and_then(|m| {
+                    enabled.bias.then(|| calib::read(&self.album, Kind::Bias)).flatten().filter(|b| b.width == m.width && b.height == m.height)
+                });
+                // the pedestal comes off the flat (by the bias, else the dark) and off the frame (by the dark, else the bias); with
+                // neither master it cannot, and dividing it would brighten the corners, so the flat is left out
+                let flat = master.filter(|_| bias.is_some() || dark.is_some()).and_then(|m| {
+                    flat_gain(&m, bias.as_ref().or(dark.as_ref())).map_err(|e| eprintln!("freestar-stackd: flat not used: {}", e.reason())).ok()
+                });
+                s.flat_name = flat.as_ref().map(|_| format!("{}.fit", kind.name()));
+                s.live.set_dark(dark.or(bias.filter(|_| flat.is_some())));
+                s.live.set_flat(flat);
                 s.filter = filter;
             }
             s.job = "stack";
@@ -1125,6 +1173,198 @@ impl StackService {
             }
         });
         Ok(vec![ev::dark_library_working(count, 0, 0.0, 0)])
+    }
+
+    /// `start_create_calib_frame`: a bias (`type` `"bias"`; the camera must be dark) or a flat for the filter in place (any other `type`,
+    /// or none: the automatic kind; the camera must see an even light). `CALIB_FRAMES` frames, each with its mean inside the ADU window,
+    /// and their median as the master, in place of the one before. Without an `exp_us` above 0 the exposure is chosen: `BIAS_EXPOSURE_US`,
+    /// or for a flat by trial frames until the mean is inside the window.
+    fn start_calib(&self, params: &Value) -> Result<Vec<Value>, i64> {
+        let truthy = |v: &Value| v.as_bool().unwrap_or_else(|| v.as_i64().is_some_and(|n| n != 0));
+        if params.get("wide_cam").is_some_and(truthy) {
+            return Err(210);
+        }
+        if params.get("customer_library").is_some_and(|c| !(c.is_boolean() || c.is_i64() || c.is_u64())) {
+            return Err(106);
+        }
+        // the exposure and the window are read only with a type (the spec); without one the run is the automatic kind
+        let custom = params.get("type").and_then(Value::as_str).is_some();
+        let bias = params.get("type").and_then(Value::as_str) == Some("bias");
+        let kind = if bias { Kind::Bias } else { Kind::flat(self.lp_filter.as_ref().is_some_and(|f| f())) };
+        let given = |k: &str| params.get(k).and_then(Value::as_i64).filter(|_| custom);
+        let (low, high) = match (given("adu_min"), given("adu_max")) {
+            (Some(a), Some(b)) if 0 <= a && a <= b && b <= 60000 => (a as u64, b as u64),
+            (Some(_), Some(_)) => return Err(204),
+            _ if bias => BIAS_WINDOW,
+            _ => FLAT_WINDOW,
+        };
+        let fixed = given("exp_us").filter(|e| *e > 0).map(|e| e as u64);
+        if fixed.is_some_and(|e| e > 600_000_000) {
+            return Err(204);
+        }
+        let first_us = fixed.unwrap_or(if bias { BIAS_EXPOSURE_US } else { FLAT_FIRST_US });
+        self.begin_job("calib")?;
+        let source = match (self.open)(first_us, STOCK_GAIN) {
+            Ok(s) => s,
+            Err(_) => {
+                self.shared.lock().unwrap().working = false;
+                return Err(207);
+            }
+        };
+        let (shared, album, open) = (self.shared.clone(), self.album.clone(), self.open.clone());
+        let release = self.shared.lock().unwrap().release.clone();
+        let members = move |exposure_us: u64, adu: u64| custom.then_some((exposure_us, adu, kind.name()));
+        self.spawn_job(move |stop| {
+            let (mut source, mut exposure_us, mut adu) = (source, first_us, 0u64);
+            // a frame and its mean, or how the run ends: a stop is a cancel, a camera that fails otherwise is 207
+            let take = |source: &mut Source| -> Result<(Mosaic, u64), Option<(i64, &'static str)>> {
+                let raw = source().map_err(|_| (!stop.load(Ordering::SeqCst)).then_some((207, "fail to operate")))?;
+                if stop.load(Ordering::SeqCst) {
+                    return Err(None);
+                }
+                let t = rotate_cw(&raw);
+                let m = Mosaic { width: t.width as usize, height: t.height as usize, data: t.data.into_vec() };
+                let mean = m.data.iter().map(|&v| v as u64).sum::<u64>() / m.data.len().max(1) as u64;
+                Ok((m, mean))
+            };
+            let made = (|| {
+                if fixed.is_none() && !bias {
+                    for attempt in 0.. {
+                        adu = take(&mut source)?.1;
+                        if (low..=high).contains(&adu) {
+                            break;
+                        }
+                        // past full scale the mean says nothing of how far past: a large step down; otherwise in proportion
+                        let next = if adu >= 55000 { exposure_us / 8 } else { (exposure_us as f64 * ((low + high) / 2) as f64 / adu.max(1) as f64) as u64 };
+                        let next = next.clamp(FLAT_EXPOSURE_US.0, FLAT_EXPOSURE_US.1);
+                        if attempt + 1 == FLAT_TRIES || next == exposure_us {
+                            return Err(Some((204, "out of limit")));
+                        }
+                        exposure_us = next;
+                        // the stream at the old exposure is cut before the next is opened: the camera serves one at a time
+                        if let Some(release) = &release {
+                            release();
+                        }
+                        source = open(exposure_us, STOCK_GAIN).map_err(|_| Some((207, "fail to operate")))?;
+                    }
+                }
+                let mut frames = Vec::new();
+                while frames.len() < CALIB_FRAMES {
+                    let (m, mean) = take(&mut source)?;
+                    adu = mean;
+                    if !(low..=high).contains(&adu) {
+                        return Err(Some((204, "out of limit")));
+                    }
+                    frames.push(m);
+                    Self::event(&shared, |lapse| ev::create_calib_frame("working", lapse, members(exposure_us, adu), None));
+                }
+                let m = master(&frames).map_err(|_| Some((207, "fail to operate")))?;
+                adu = m.data.iter().map(|&v| v as u64).sum::<u64>() / m.data.len().max(1) as u64;
+                // a lit scene is no bias, and a flat that no gain map can be made of is no flat
+                if (bias && darks::has_light(&m)) || (!bias && flat_gain(&m, None).is_err()) {
+                    return Err(Some((204, "out of limit")));
+                }
+                calib::write(&album, kind, &m, CALIB_FRAMES as u32, exposure_us as f64 / 1e6, STOCK_GAIN).map_err(|_| Some((207, "fail to operate")))?;
+                // a master just made is one to use, whatever was switched off before it
+                let mut enabled = Enabled::load(&album);
+                if bias {
+                    enabled.bias = true;
+                } else {
+                    enabled.flat = true;
+                }
+                enabled.save(&album).map_err(|_| Some((207, "fail to operate")))?;
+                Ok(())
+            })();
+            let state = match made {
+                Ok(()) => "complete",
+                Err(Some(_)) => "fail",
+                Err(None) => "cancel",
+            };
+            Self::finish(&shared, |lapse| ev::create_calib_frame(state, lapse, members(exposure_us, adu), made.err().flatten()));
+        });
+        Ok(vec![ev::create_calib_frame("working", 0, members(first_us, 0), None)])
+    }
+
+    /// `get_calib_frame`: the three calibration frames, or one by a selector (a string, or the first of an array), its members then
+    /// directly in the result. Bias and flat are our fixed files (the flat of the filter in place); the dark is the last stack's.
+    fn calib_frames(&self, params: &Value) -> Result<Value, i64> {
+        let selector = match params {
+            Value::Null => None,
+            Value::String(s) => Some(s.as_str()),
+            Value::Array(a) => match a.first() {
+                None => None,
+                Some(Value::String(s)) => Some(s.as_str()),
+                Some(_) => return Err(105),
+            },
+            _ => return Err(105),
+        };
+        let enabled = Enabled::load(&self.album);
+        let entry = |name: String, enable: bool, size: Option<(usize, usize)>| {
+            let (w, h) = size.unwrap_or((0, 0));
+            json!({"frame_name": name, "enable": enable, "frame_size": [w, h]})
+        };
+        let of = |kind: Kind, on: bool| {
+            let size = calib::read(&self.album, kind).map(|m| (m.width, m.height));
+            entry(if size.is_some() { kind.file() } else { String::new() }, on && size.is_some(), size)
+        };
+        let frame = |name: &str| -> Option<Value> {
+            match name {
+                "dark" => {
+                    let s = self.shared.lock().unwrap();
+                    // with no dark in use stock answers `enable` false (seen on the unit)
+                    Some(entry(s.dark_name.clone().unwrap_or_default(), enabled.dark && s.dark_name.is_some(), s.dark_name.as_ref().and(s.live.size())))
+                }
+                "bias" => Some(of(Kind::Bias, enabled.bias)),
+                "flat" => Some(of(Kind::flat(self.lp_filter.as_ref().is_some_and(|f| f())), enabled.flat)),
+                _ => None,
+            }
+        };
+        let mut result = match selector {
+            Some(name) => frame(name).ok_or(209i64)?,
+            None => json!({"dark": frame("dark"), "bias": frame("bias"), "flat": frame("flat")}),
+        };
+        result["simulate"] = json!(false);
+        Ok(result)
+    }
+
+    /// `set_calib_frame {type, name, enable}` (or `[type, name, enable]`): switches the dark, the bias or the flat on or off for the
+    /// stacks to come. The name is checked but not used: our files have fixed names.
+    fn set_calib_frame(&self, params: &Value) -> Result<(), i64> {
+        let part = |key: &str, at: usize| params.get(key).or_else(|| params.get(at));
+        let kind = part("type", 0).and_then(Value::as_str).ok_or(105i64)?;
+        part("name", 1).and_then(Value::as_str).ok_or(105i64)?;
+        let enable = match part("enable", 2) {
+            Some(Value::Bool(b)) => *b,
+            Some(v) if v.is_i64() || v.is_u64() => v.as_i64() != Some(0),
+            _ => return Err(106),
+        };
+        let mut enabled = Enabled::load(&self.album);
+        let (flag, file) = match kind {
+            "dark" => (&mut enabled.dark, None),
+            "bias" => (&mut enabled.bias, Some(Kind::Bias)),
+            "flat" => (&mut enabled.flat, Some(Kind::flat(self.lp_filter.as_ref().is_some_and(|f| f())))),
+            _ => return Err(209),
+        };
+        let s = self.shared.lock().unwrap();
+        if s.working && s.job == "stack" {
+            return Err(259);
+        }
+        if enable && file.is_some_and(|k| calib::read(&self.album, k).is_none()) {
+            return Err(207);
+        }
+        *flag = enable;
+        enabled.save(&self.album).map_err(|_| 207)
+    }
+
+    /// `restore_factory_calib_frame`: stock removes the user's bias and flats and loads its factory ones. We have no factory frames, so
+    /// ours are removed and the answer is stock's for "no flat left".
+    fn restore_calib(&self) -> Result<Value, i64> {
+        let s = self.shared.lock().unwrap();
+        if s.working {
+            return Err(524);
+        }
+        calib::remove_all(&self.album).map_err(|_| 207)?;
+        Ok(json!({"value": 1}))
     }
 
     /// `start_single_expose {exposure_ms (10000)}`: one frame into `MyWorks/SingleExposure`.

@@ -399,6 +399,18 @@ fn a_dark_run_is_refused_with_524_while_a_view_works() {
     assert!(dark_in_view(&dark, &idle).is_none(), "no view, no conflict");
 }
 
+/// The spec gives a bias or flat run the same refusal: 524 first if a View function is active.
+#[test]
+fn a_calibration_frame_run_is_refused_with_524_while_a_view_works() {
+    let calib = json!({"id": 9, "method": "start_create_calib_frame", "params": {"customer_library": true}});
+    let w = World { scenery: true, ..World::new() };
+    let (sock, _) = w.start("calib-in-view");
+    let r: Value = serde_json::from_str(&dark_in_view(&calib, &sock).expect("refused")[0]).unwrap();
+    assert_eq!((r["code"].clone(), r["id"].clone()), (json!(524), json!(9)));
+    let (idle, _) = World::new().start("calib-no-view");
+    assert!(dark_in_view(&calib, &idle).is_none(), "no view, no conflict");
+}
+
 fn scenery() -> Value {
     json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "scenery"}})
 }

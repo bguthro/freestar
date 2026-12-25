@@ -56,7 +56,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |
 | D37 | night | Live stack gaps (4d) | open | 2026-12-12 |
 | D38 | night | Stack dither (works on the sky; what stock syncs to and waits is open) | partly done | 2026-12-22 |
-| D39 | indoors | Dark library gaps (4e) | partly done | 2026-12-12 |
+| D39 | indoors, night | Dark library gaps (4e): bias and flats made on a unit; the app run and a stacked picture left | partly done | 2026-12-12 |
 | D40 | host | Telemetry beyond metrics | partly done | 2026-12-12 |
 | D41 | host, owner | Log export to VictoriaLogs | partly done | 2026-12-12 |
 | D42 | host | Whole-sky solver tiles, finer drop reasons, 2 s standalone solves (superseded for tiles) | partly done | 2026-12-13 |
@@ -92,6 +92,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
 | D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
+| D87 | host, indoors | Calibration frames: the automatic run as a wheel sequence, the hot-pixel map | partly done | 2026-12-24 |
 
 ## Done
 

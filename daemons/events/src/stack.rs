@@ -176,6 +176,22 @@ pub fn dark_library_fail(lapse_ms: u64, error: &str) -> Value {
     json!({"Event": "DarkLibrary", "state": "fail", "error": error, "lapse_ms": lapse_ms, "route": ["View"]})
 }
 
+/// `CreateCalibFrame`: a bias or flat run. `custom` is the exposure in microseconds, the mean ADU and the type (`bias`, `flat_IR`,
+/// `flat_LP`), sent only for a run whose request named a type; `failure` is the code and message of a `fail`.
+pub fn create_calib_frame(state: &str, lapse_ms: u64, custom: Option<(u64, u64, &str)>, failure: Option<(i64, &str)>) -> Value {
+    let mut v = json!({"Event": "CreateCalibFrame", "state": state, "lapse_ms": lapse_ms});
+    if let Some((exp_us, adu, kind)) = custom {
+        v["exp_us"] = json!(exp_us);
+        v["adu"] = json!(adu);
+        v["type"] = json!(kind);
+    }
+    if let Some((code, error)) = failure {
+        v["code"] = json!(code);
+        v["error"] = json!(error);
+    }
+    v
+}
+
 /// `DarkLibrary working` as the front reports it while the camera's initialize sequence makes its dark.
 pub fn dark_library_progress(lapse_ms: u64, percent: f64) -> Value {
     json!({"Event": "DarkLibrary", "state": "working", "lapse_ms": lapse_ms, "percent": percent, "route": ["View"]})

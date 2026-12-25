@@ -14,6 +14,8 @@ pub enum StackError {
     WriteFailed,
     /// A dark run whose frames show the color pattern of light.
     LightInDark,
+    /// A flat with no light on one of its color sites: nothing to divide by.
+    FlatTooDark,
 }
 
 impl StackError {
@@ -25,6 +27,7 @@ impl StackError {
             StackError::Exists => "exists",
             StackError::WriteFailed => "write_failed",
             StackError::LightInDark => "light_in_dark",
+            StackError::FlatTooDark => "flat_too_dark",
         }
     }
 }

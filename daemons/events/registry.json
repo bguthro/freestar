@@ -92,8 +92,8 @@
   ]
  },
  "control/CreateCalibFrame": {
-  "status": "to-build",
-  "reason": "we do not have bias and flat frames yet"
+  "status": "ours",
+  "owner": "imaging"
  },
  "control/CreateHPC": {
   "status": "to-build",
