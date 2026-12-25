@@ -128,10 +128,24 @@ const MERGE_TIMEOUT: Duration = Duration::from_secs(1);
 /// Stock's `View` member while a stack runs: the stack inside it, as seen on a stock boot (2026-12-16).
 fn stacking_view(stack: &Value) -> Value {
     let lapse = stack["lapse_ms"].clone();
-    json!({"state": "working", "lapse_ms": lapse, "mode": "star", "cam_id": 0, "lp_filter": false, "gain": 80,
-        "Stack": {"state": "working", "lapse_ms": lapse, "frame_errcode": stack["frame_errcode"], "stacked_frame": stack["stacked_frame"],
-            "dropped_frame": stack["dropped_frame"], "can_annotate": stack["can_annotate"]},
-        "stage": "Stack"})
+    let mut view = serde_json::Map::new();
+    view.insert("state".into(), json!("working"));
+    view.insert("lapse_ms".into(), lapse.clone());
+    view.insert("mode".into(), json!("star"));
+    view.insert("cam_id".into(), json!(0));
+    // the app's title during a stack; without it the app shows "Unknown Target"
+    if let Some(name) = stack["target_name"].as_str().filter(|n| !n.is_empty()) {
+        view.insert("target_name".into(), json!(name));
+    }
+    view.insert("lp_filter".into(), json!(false));
+    view.insert("gain".into(), json!(80));
+    view.insert(
+        "Stack".into(),
+        json!({"state": "working", "lapse_ms": lapse, "frame_errcode": stack["frame_errcode"], "stacked_frame": stack["stacked_frame"],
+            "dropped_frame": stack["dropped_frame"], "can_annotate": stack["can_annotate"]}),
+    );
+    view.insert("stage".into(), json!("Stack"));
+    Value::Object(view)
 }
 
 /// Stock's `get_view_state` or `iscope_get_app_state` reply with its `result.View` replaced by ours: the stack daemon's while a

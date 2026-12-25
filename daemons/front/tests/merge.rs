@@ -121,3 +121,14 @@ fn get_device_state_gets_the_same_center_in_its_setting_block() {
     let ok = json!({"method": "get_device_state", "result": {"setting": {"center_xy": [540, 960]}}, "code": 0, "id": 7}).to_string();
     assert_eq!(fill_camera_settings_line(&ok), None);
 }
+
+#[test]
+fn a_stack_with_a_target_names_it_where_stock_does() {
+    let mut stack = stacking();
+    stack["target_name"] = json!("M 42");
+    let m = merge_view_state(stock(), Some(stack), Some(viewing()));
+    let view = m["result"]["View"].as_object().unwrap();
+    assert_eq!(view["target_name"], "M 42");
+    let keys: Vec<&str> = view.keys().map(String::as_str).collect();
+    assert_eq!(keys, ["state", "lapse_ms", "mode", "cam_id", "target_name", "lp_filter", "gain", "Stack", "stage"], "after cam_id, as in stock's reply");
+}
