@@ -34,6 +34,8 @@ pub(crate) struct Hub {
     wishes: AtomicU64,
     /// The target name of the latest `iscope_start_view` a client sent: a stack that comes without a name takes it, as stock's does from its view.
     target_name: std::sync::Mutex<Option<String>>,
+    /// The `target_ra_dec` of the view start that gave the name, as the app sent it.
+    target_ra_dec: std::sync::Mutex<Value>,
     /// A continuous capture's initialize sequence is under way (one at a time).
     pub(crate) initializing: AtomicBool,
     /// A goto is under way; how many times one has been told to give up; held while one of its slews is sent.
@@ -119,7 +121,13 @@ impl Hub {
         }
         if let Some(name) = request["params"]["target_name"].as_str().filter(|n| !n.is_empty()) {
             *self.target_name.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.to_owned());
+            *self.target_ra_dec.lock().unwrap_or_else(|e| e.into_inner()) = request["params"]["target_ra_dec"].clone();
         }
+    }
+
+    /// The `target_ra_dec` that came with the name (null when none did).
+    pub(crate) fn target_ra_dec(&self) -> Value {
+        self.target_ra_dec.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// The name a stack without one is given.

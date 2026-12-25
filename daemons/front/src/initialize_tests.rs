@@ -510,6 +510,24 @@ fn start_view_of(name: &str) -> Value {
     json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [5.5, -5.4], "target_name": name}})
 }
 
+#[test]
+fn a_stack_after_a_goto_names_its_target_in_the_view_event() {
+    // Seen on the unit (2026-12-24): the app takes its title from this event, and without the target it reads "Unknown Target".
+    let w = World { dark: true, ..World::new() };
+    let (sock, addr) = w.start("named");
+    let (hub, lines) = hub();
+    hub.remember_target(&json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [5.5, -5.4], "target_name": "M 42"}}));
+    begin(&json!({"id": 5, "method": "iscope_start_stack", "params": {"restart": true}}), &sock, &[], addr, &hub, None).expect("handled");
+    settle(&hub);
+    let mut view: Value = lines.0.lock().unwrap().iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "View").unwrap();
+    view.as_object_mut().unwrap().remove("Timestamp");
+    assert_eq!(
+        view,
+        json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "target_ra_dec": [5.5, -5.4], "target_name": "M 42",
+               "lp_filter": false, "gain": 80, "route": []})
+    );
+}
+
 fn started_with(w: &World, name: &str, view: Option<Value>, ask: Value) -> Vec<Value> {
     let (sock, addr) = w.start(name);
     let (hub, _lines) = hub();

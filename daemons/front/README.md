@@ -139,7 +139,7 @@ To roll back only `freestar-system` (the front then sends every method to stock,
 
 - **The camera hand-over** (`handover.sh on`; `docs/validation/handover-on-unit.md`). While the flag is set the stock imager runs without
   the camera and the front answers the camera methods itself, from `freestar-camerad`, `freestar-stackd` and `freestar-viewd`: it sends the
-  stack methods to stackd and the view methods to viewd, merges their state into `get_view_state` (with the stack's `target_name`, which the app shows as its title), and passes their events to every client
+  stack methods to stackd and the view methods to viewd, merges their state into `get_view_state` (with the stack's `target_name`), names the target of the view in the `View` event that opens a stack (the app takes its title from it), and passes their events to every client
   (an event pump). With the flag off it is the relay described above. A `start_create_dark` while the view daemon reports a working view is refused with
   524 `function conflict`, as stock does (`initialize::dark_in_view`, seen on the unit), and so is a `start_create_calib_frame` (a bias or flat run; the spec's
   refusal, not seen on a unit); a stack start is not, since stock's stack runs inside the view. The four calibration-frame methods go to the stack daemon, and so does a `stop_func` named `CreateCalibFrame`.

@@ -158,7 +158,11 @@ impl Sequence {
         self.event(view_ev::continuous_exposure("cancel", 0, 0.0));
         // asked before the wheel moves: stock reports the filter from where the wheel is, so once it is closed it says the filter is off
         let open_at = open_position(self.stock);
-        self.event(view_ev::star("working", 0, "star", 80, open_at == 2));
+        // with the target of the view it follows: the app takes its title from this event ("Unknown Target" without one)
+        match self.hub.target_name() {
+            Some(name) => self.event(view_ev::star_target("star", &self.hub.target_ra_dec(), &Value::String(name), open_at == 2, false)),
+            None => self.event(view_ev::star("working", 0, "star", 80, open_at == 2)),
+        }
         // the record button's stack with a master goes straight on, as stock does once it has initialized
         if !continuous && !dark_needed {
             if self.canceled() {
