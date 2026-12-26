@@ -192,6 +192,8 @@ impl Runner {
                 continue;
             }
             self.send(target("working", 0, None));
+            // the item is now the target the app is told of, at its stack and when it asks to match one
+            self.hub.set_target(Some(&item.name), &item.params["target_ra_dec"]);
             let (hub, cancels) = (self.hub.clone(), self.cancels);
             let outside = Box::new(move || hub.plan_cancels.load(Ordering::SeqCst) != cancels);
             match goto::go(&item.params, &self.env.view, &self.env.stack, self.env.mount, &self.hub, outside) {
@@ -262,6 +264,7 @@ impl Runner {
         // told to stop in the moment since the check above: the arm stays where it is
         if self.plan.go_home && !self.canceled() {
             self.env.mount.park();
+            self.hub.set_target(None, &Value::Null);
         }
     }
 }

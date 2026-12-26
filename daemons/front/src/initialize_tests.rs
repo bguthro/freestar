@@ -510,6 +510,81 @@ fn start_view_of(name: &str) -> Value {
     json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [5.5, -5.4], "target_name": name}})
 }
 
+#[test]
+fn a_stack_after_a_goto_names_its_target_in_the_view_event() {
+    // Seen on the unit (2026-12-24): the app takes its title from this event, and without the target it reads "Unknown Target".
+    let w = World { dark: true, ..World::new() };
+    let (sock, addr) = w.start("named");
+    let (hub, lines) = hub();
+    hub.remember_target(&json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [5.5, -5.4], "target_name": "M 42"}}));
+    begin(&json!({"id": 5, "method": "iscope_start_stack", "params": {"restart": true}}), &sock, &[], addr, &hub, None).expect("handled");
+    settle(&hub);
+    let mut view: Value = lines.0.lock().unwrap().iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "View").unwrap();
+    view.as_object_mut().unwrap().remove("Timestamp");
+    assert_eq!(
+        view,
+        json!({"Event": "View", "state": "working", "lapse_ms": 0, "mode": "star", "cam_id": 0, "target_ra_dec": [5.5, -5.4], "target_name": "M 42",
+               "lp_filter": false, "gain": 80, "route": []})
+    );
+}
+
+fn view_of_a_stack(name: &str, view: Value, ask: Value) -> Value {
+    let w = World { dark: true, ..World::new() };
+    let (sock, addr) = w.start(name);
+    let (hub, lines) = hub();
+    hub.remember_target(&view);
+    begin(&ask, &sock, &[], addr, &hub, None).expect("handled");
+    settle(&hub);
+    let lines = lines.0.lock().unwrap();
+    lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "View").unwrap()
+}
+
+#[test]
+fn the_view_event_names_the_stacks_own_target_not_an_earlier_views_place() {
+    let ask = json!({"id": 7, "method": "iscope_start_stack", "params": {"restart": true, "target_name": "M 31"}});
+    let view = view_of_a_stack("own-name", start_view_of("M 42"), ask);
+    assert_eq!(view["target_name"], "M 31", "{view}");
+    assert!(view.get("target_ra_dec").is_none(), "{view}");
+}
+
+#[test]
+fn a_stack_that_repeats_the_views_name_keeps_the_views_place() {
+    // a plan item's stack names itself
+    let ask = json!({"id": 7, "method": "iscope_start_stack", "params": {"restart": true, "target_name": "M 42"}});
+    assert_eq!(view_of_a_stack("same-name", start_view_of("M 42"), ask)["target_ra_dec"], json!([5.5, -5.4]));
+}
+
+#[test]
+fn a_target_without_coordinates_is_named_with_no_null_member() {
+    let start = json!({"id": 3, "method": "iscope_start_view", "params": {"mode": "star", "target_name": "X"}});
+    let view = view_of_a_stack("no-radec", start, request());
+    assert_eq!(view["target_name"], "X", "{view}");
+    assert!(view.get("target_ra_dec").is_none(), "{view}");
+}
+
+#[test]
+fn a_view_start_without_a_name_or_a_move_elsewhere_forgets_the_target() {
+    for gone in [
+        json!({"method": "iscope_start_view", "params": {"mode": "scenery"}}),
+        json!({"method": "iscope_start_view"}),
+        json!({"method": "scope_park"}),
+        json!({"method": "scope_goto"}),
+        json!({"method": "scope_move_to_horizon"}),
+    ] {
+        let (hub, _lines) = hub();
+        hub.remember_target(&start_view_of("M 42"));
+        hub.remember_target(&gone);
+        assert_eq!((hub.target_name(), hub.target_ra_dec()), (None, Value::Null), "{gone}");
+    }
+    // a nudge to reframe, or a question, is the same target
+    for kept in ["scope_speed_move", "get_view_state"] {
+        let (hub, _lines) = hub();
+        hub.remember_target(&start_view_of("M 42"));
+        hub.remember_target(&json!({"method": kept}));
+        assert_eq!(hub.target_name().as_deref(), Some("M 42"), "{kept}");
+    }
+}
+
 fn started_with(w: &World, name: &str, view: Option<Value>, ask: Value) -> Vec<Value> {
     let (sock, addr) = w.start(name);
     let (hub, _lines) = hub();

@@ -21,6 +21,7 @@
     "restore_factory_calib_frame": "stack",
     "iscope_start_view": "view",
     "iscope_stop_view": "view",
+    "iscope_match_target_name": "view",
     "save_image": "view",
     "start_record_avi": "view",
     "stop_record_avi": "view",

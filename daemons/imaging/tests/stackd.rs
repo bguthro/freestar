@@ -92,6 +92,7 @@ fn a_stack_grows_saves_its_sub_frames_and_is_saved_when_stopped() {
     assert!(subs.len() >= 3 && subs.iter().all(|n| n.starts_with("Light_TestField_") && n.ends_with(".fit")), "{subs:?}");
     assert_eq!(svc.call("get_stack_info", &json!({}), 5)["result"], json!({"width": 1080, "height": 1920}));
     assert_eq!(svc.call("get_stack_state", &json!({}), 6)["result"]["state"], "cancel");
+    assert_eq!(svc.call("get_stack_state", &json!({}), 6)["result"]["target_name"], "TestField", "the state names the target, for the app's title");
     let polled = svc.call("poll_events", &json!({}), 7)["result"].as_array().unwrap().len();
     assert!(polled >= 4, "start, frames, stop: {polled}");
     assert_eq!(svc.call("poll_events", &json!({}), 8)["result"], json!([]), "events are drained once");

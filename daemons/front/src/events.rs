@@ -34,6 +34,8 @@ pub(crate) struct Hub {
     wishes: AtomicU64,
     /// The target name of the latest `iscope_start_view` a client sent: a stack that comes without a name takes it, as stock's does from its view.
     target_name: std::sync::Mutex<Option<String>>,
+    /// The `target_ra_dec` of the view start that gave the name, as the app sent it.
+    target_ra_dec: std::sync::Mutex<Value>,
     /// A continuous capture's initialize sequence is under way (one at a time).
     pub(crate) initializing: AtomicBool,
     /// A goto is under way; how many times one has been told to give up; held while one of its slews is sent.
@@ -112,14 +114,27 @@ impl Hub {
         self.want_view();
     }
 
-    /// Notes the name of a view start (any other request is ignored).
+    /// Notes the target of a view start; a view start without a name, or a move of the arm elsewhere, forgets it.
+    /// The joystick (`scope_speed_move`) keeps it: it is used to reframe the same target.
     pub(crate) fn remember_target(&self, request: &Value) {
-        if request["method"] != "iscope_start_view" {
-            return;
+        match request["method"].as_str() {
+            Some("iscope_start_view") => {
+                let name = request["params"]["target_name"].as_str().filter(|n| !n.is_empty());
+                self.set_target(name, &request["params"]["target_ra_dec"]);
+            }
+            Some("scope_park" | "scope_goto" | "scope_move_to_horizon") => self.set_target(None, &Value::Null),
+            _ => {}
         }
-        if let Some(name) = request["params"]["target_name"].as_str().filter(|n| !n.is_empty()) {
-            *self.target_name.lock().unwrap_or_else(|e| e.into_inner()) = Some(name.to_owned());
-        }
+    }
+
+    pub(crate) fn set_target(&self, name: Option<&str>, ra_dec: &Value) {
+        *self.target_name.lock().unwrap_or_else(|e| e.into_inner()) = name.map(str::to_owned);
+        *self.target_ra_dec.lock().unwrap_or_else(|e| e.into_inner()) = name.map_or(Value::Null, |_| ra_dec.clone());
+    }
+
+    /// The `target_ra_dec` that came with the name (null when none did).
+    pub(crate) fn target_ra_dec(&self) -> Value {
+        self.target_ra_dec.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// The name a stack without one is given.

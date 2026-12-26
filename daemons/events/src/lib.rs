@@ -82,6 +82,7 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         ("goto::plate_solve", goto::plate_solve("working", None)),
         ("goto::plate_solve", goto::plate_solve("fail", Some((251, "solve failed")))),
         ("goto::plate_solve_page", goto::plate_solve_page("start", 1, None)),
+        ("goto::scope_goto_working", goto::scope_goto_working(4200, 5.5, 31.0, 1.5)),
         ("goto::scope_goto_complete", goto::scope_goto_complete(8000, 10.5, 20.5)),
         ("goto::initialise", goto::initialise("working", Some(0))),
         ("goto::initialise", goto::initialise("complete", None)),

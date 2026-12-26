@@ -23,6 +23,8 @@ const CENTERED_DEG: f64 = 0.1;
 /// A solve further than this from the target is not believed: the mount is never synced to it.
 const WRONG_SOLVE_DEG: f64 = 5.0;
 const CORRECTIONS: u64 = 3;
+/// How often a slew under way reports where the mount is (stock: about once a second).
+const SLEW_REPORT: Duration = Duration::from_secs(1);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 /// The exposure (ms) a solve's frame is taken at: stock's `Exposure-AutoGoto` is 2 s at gain 80 (1700 stars in a clear frame; the star view's 0.5 s
 /// frame showed 5 to 18 in haze and moonlight, too few to solve).
@@ -218,7 +220,18 @@ impl Goto {
                 return Err(End::Failed(code, "fail to operate"));
             }
         }
-        match self.mount.wait_idle(self.mount.1, &|| self.canceled()) {
+        // on the way the app is told where the mount is, about once a second, as stock tells it: it draws the pointing from these
+        let told = std::cell::Cell::new(Instant::now());
+        let report = || {
+            if told.get().elapsed() < SLEW_REPORT {
+                return;
+            }
+            told.set(Instant::now());
+            if let Some((now_ra, now_dec)) = self.mount.position() {
+                self.event(ev::scope_goto_working(self.lapse(), now_ra, now_dec, separation((now_ra * 15.0, now_dec), (ra * 15.0, dec))));
+            }
+        };
+        match self.mount.wait_idle_watched(self.mount.1, &|| self.canceled(), &report) {
             Slew::Done => Ok(()),
             Slew::Canceled => {
                 // a park or abort from the app has the mount (and counts as a cancel); a stop of the view does not move it
@@ -505,6 +518,17 @@ impl Goto {
             }
         }
     }
+}
+
+/// The answer to `iscope_match_target_name`, which the app asks before a stack and titles the picture from: stock matches the
+/// pointing against its catalogue and gives the name it had and the name it found. We match nothing: both are the name the view
+/// was started with (`Unknown`, stock's own word, when there is none). `None` for any other request.
+pub(crate) fn match_target_name(request: &Value, hub: &Hub) -> Option<Vec<String>> {
+    if request["method"] != "iscope_match_target_name" {
+        return None;
+    }
+    let name = hub.target_name().unwrap_or_else(|| "Unknown".to_owned());
+    answer(request, json!({"code": 0, "result": {"original_name": name, "matched_name": name, "changed": false}}))
 }
 
 pub(crate) fn answer(request: &Value, reply: Value) -> Option<Vec<String>> {

@@ -340,6 +340,20 @@ fn the_arm_is_parked_at_the_end_only_when_asked() {
 }
 
 #[test]
+fn a_plan_item_is_the_current_target_until_the_arm_is_parked() {
+    let p = prig(World::solving(&[Some(0.0)]), "title", EIGHT_PM);
+    p.r.hub.remember_target(&json!({"method": "iscope_start_view", "params": {"target_name": "M 42", "target_ra_dec": [5.5, -5.4]}}));
+    let a = tonight("A", false);
+    let ra_dec = a["target_ra_dec"].clone();
+    p.start(vec![a], true);
+    p.until("a stack", |p| !p.stacked.lock().unwrap().is_empty());
+    assert_eq!((p.r.hub.target_name().as_deref(), p.r.hub.target_ra_dec()), (Some("A"), ra_dec));
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+    assert_eq!(p.r.hub.target_name(), None);
+}
+
+#[test]
 fn a_bad_plan_is_refused_207_and_starts_nothing() {
     let p = prig(World::solving(&[Some(0.0)]), "bad", EIGHT_PM);
     assert_eq!(p.start(vec![], false)["code"], 207);

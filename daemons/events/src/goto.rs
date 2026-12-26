@@ -36,6 +36,12 @@ pub fn plate_solve_page(state: &str, ac_count: u64, failure: Option<(i64, &str)>
     failed(json!({"Event": "PlateSolve", "page": "preview", "tag": "Exposure-AutoGoto", "ac_count": ac_count, "state": state}), failure)
 }
 
+/// `ScopeGoto working` through a slew: where the mount is now (`cur_ra_dec`, as in `complete`) and how far it has to go. Stock
+/// sends one about once a second, and the app draws the pointing from them.
+pub fn scope_goto_working(lapse_ms: u64, ra: f64, dec: f64, dist_deg: f64) -> Value {
+    json!({"Event": "ScopeGoto", "state": "working", "lapse_ms": lapse_ms, "cur_ra_dec": [ra, dec], "dist_deg": dist_deg, "route": ["View", "AutoGoto"]})
+}
+
 /// `ScopeGoto complete`: the mount is where the goto asked (`cur_ra_dec` in degrees of date, as stock reports it).
 pub fn scope_goto_complete(lapse_ms: u64, ra: f64, dec: f64) -> Value {
     json!({"Event": "ScopeGoto", "state": "complete", "lapse_ms": lapse_ms, "cur_ra_dec": [ra, dec], "dist_deg": 0.0, "route": ["View", "AutoGoto"]})

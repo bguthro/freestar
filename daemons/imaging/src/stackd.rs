@@ -1,7 +1,7 @@
 //! The live stack service: starts a stack from the camera's frames, grows it, saves the sub-frames and the stack in the album.
 //!
 //! Methods (`call`): `iscope_start_stack {restart, target_name, exposure_ms, ra_dec (of date, as stock gives it; the solver gets it as J2000), register}`, `iscope_stop_stack`,
-//! `get_stack_info`, `get_stack_state` (the `Stack` object of the view state), `save_stack`, `compose_mosaic`, `clear_stack`, and `poll_events`
+//! `get_stack_info`, `get_stack_state` (the `Stack` object of the view state, and the `target_name`), `save_stack`, `compose_mosaic`, `clear_stack`, and `poll_events`
 //! (the events since the last poll). The front maps stock's names onto these at the switch-over.
 
 use crate::calib::{self, Enabled, Kind};
@@ -420,7 +420,7 @@ impl StackService {
         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
         json!({"state": if s.working { "working" } else if s.failed { "fail" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
                "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
-               "dark": s.dark_name, "flat": s.flat_name, "stacking": s.working && s.job == "stack"})
+               "dark": s.dark_name, "flat": s.flat_name, "stacking": s.working && s.job == "stack", "target_name": s.target})
     }
 
     /// Events a poll took that could not be delivered go back before any that came since.
