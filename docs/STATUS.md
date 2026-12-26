@@ -76,7 +76,7 @@ picked up. The ones that matter most now:
 ## What is blocked on what
 
 - **A wedge and a clear night:** EQ mode on the sky (stars staying put, a stack, tracking well past the meridian). The arm, goto, joystick, park and an 11-minute meridian crossing ran indoors.
-- **The app and a clear night:** the stacked picture and its sliders, photo, recording and zoom on the newer video path, the focus box, smart track, goto and mosaic.
+- **The app and a clear night:** the stacked picture's sliders (the picture itself was seen in the app 2026-12-24), photo, recording and zoom on the newer video path, the focus box, smart track, goto and mosaic.
 - **A clear night on a unit with no solver tiles:** a sky frame solved by astrometry.net alone ([`validation/stream-start-on-unit.md`](validation/stream-start-on-unit.md)).
 - **Recordings of stock:** mosaic panel steps, the Moon and planet modes, and the private camera call ([`validation/night-tests.md`](validation/night-tests.md)).
 

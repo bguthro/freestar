@@ -109,13 +109,19 @@ fn the_stacked_picture_is_sent_as_a_zip_when_there_is_one() {
     let server = std::thread::spawn(move || server::serve(&listener, Arc::new(Hub::default()), s2, f2));
     let mut c = TcpStream::connect(addr).unwrap();
     c.write_all(b"{\"id\":23,\"method\":\"get_stacked_img\"}\r\n").unwrap();
-    assert_eq!(reply(&mut c).1, b"there is no image now");
+    let (h, d) = reply(&mut c);
+    assert_eq!((h[14], &d[..]), (0, &b"there is no image now"[..]), "an ok text, as stock was recorded answering with no stack");
     // two pixels, one row
     let rgb = [1u8, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0];
     std::fs::write(&file, [&[2u8, 0, 1, 0][..], &rgb].concat()).unwrap();
     c.write_all(b"{\"id\":23,\"method\":\"get_stacked_img\"}\r\n").unwrap();
     let (h, d) = reply(&mut c);
-    assert_eq!((h[14], h[15], &h[16..20]), (2, 23, &[0u8, 2, 0, 1][..]), "an image, the request's id, width and height");
+    // The app shows the stack from this header (seestar-spec, image sockets, reply framing): byte 14 is the data type, 3 for a
+    // zip that it must inflate first; byte 13 the pixel type, 5 for six bytes a pixel (RGB, 16 bits each); bytes 26 to 27 say
+    // whether to debayer, which a color picture must not ask for. Sent as a plain two-byte frame (types 2 and 1, as it was until
+    // 2026-12-24) the app drew the first third of the zip as a grey picture three times too large (seen on a unit).
+    assert_eq!((h[13], h[14], h[15], &h[16..20]), (5, 3, 23, &[0u8, 2, 0, 1][..]), "a zip of 6-byte pixels, the request's id, width and height");
+    assert_eq!(&h[26..28], &[0u8, 0], "nothing to debayer");
     assert_eq!(&d[..4], b"PK\x03\x04");
     assert_eq!(&d[30..38], b"raw_data");
     assert_eq!(&d[38..38 + rgb.len()], rgb);
@@ -127,6 +133,32 @@ fn the_stacked_picture_is_sent_as_a_zip_when_there_is_one() {
     stop.store(true, Ordering::SeqCst);
     server.join().unwrap();
     std::fs::remove_file(&file).unwrap();
+}
+
+/// The app asks `get_current_img` when a view opens (seen on a unit through a pass-through on stock's socket, 2026-12-24: four
+/// times in a preview); stock answers with the current preview frame. Unanswered (`unknown mothod`) the app had no picture to
+/// start from. The answer is the frame last sent to the stream, as a plain frame under the request's own id.
+#[test]
+fn get_current_img_answers_with_the_last_live_frame() {
+    let hub = Arc::new(Hub::default());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (h2, s2) = (hub.clone(), stop.clone());
+    let server = std::thread::spawn(move || server::serve(&listener, h2, s2, Default::default()));
+    let mut c = TcpStream::connect(addr).unwrap();
+    c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    c.write_all(b"{  \"id\" : 20,  \"method\" : \"get_current_img\"}\r\n").unwrap();
+    let (h, d) = reply(&mut c);
+    assert_eq!((h[14], h[15], &d[..]), (1, 20, &b"there is no image now"[..]), "no frame yet: stock's error text");
+    hub.broadcast(Arc::new(freestar_camera::view::hub::Frame { width: 2, height: 1, words: vec![0x0102, 0x0304] }));
+    c.write_all(b"{  \"id\" : 20,  \"method\" : \"get_current_img\"}\r\n").unwrap();
+    let (h, d) = reply(&mut c);
+    assert_eq!((h[13], h[14], h[15], &h[16..20]), (1, 2, 20, &[0u8, 2, 0, 1][..]), "a plain frame of 2-byte pixels, the request's id");
+    assert_eq!(&h[26..28], &[0u8, 1], "a mosaic to debayer");
+    assert_eq!(d, [0x02, 0x01, 0x04, 0x03]);
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
 }
 
 #[test]
