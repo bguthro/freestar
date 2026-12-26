@@ -7,7 +7,7 @@ project, a public third-party project). Only the framing and the reply texts wer
 ## Requests
 
 JSON lines ending in CR LF: `{"id":N,"method":"..."}`. Methods seen answered: `test_connection`, `begin_streaming`, `stop_streaming`,
-`get_stacked_img`. Anything else is answered `unknown mothod` (stock's spelling).
+`get_stacked_img` (and `get_current_img`, seen 2026-12-24, below). Anything else is answered `unknown mothod` (stock's spelling).
 
 | request | reply (code, text) |
 |---|---|
@@ -31,12 +31,12 @@ An 80-byte header, then the payload. Header, big-endian:
 | 6-9 | payload size |
 | 10 | the payload's first byte |
 | 11 | the payload's last byte (so `done` gives `6465`, `server connected!` gives `7321`) |
-| 12-13 | `0001` on an image, else `0000` |
-| 14 | code: 0 reply, 1 error reply, 2 image |
+| 12-13 | byte 12 zero; byte 13 the image type: 1 two bytes a pixel (a live frame), 5 six (a color picture); `00` on a text reply |
+| 14 | data type: 0 text, 1 error text, 2 plain binary (a live frame), 3 a zip (the stacked picture) |
 | 15 | the request id's low byte (an image carries the id of the `begin_streaming` that started the stream) |
 | 16-19 | width, height (images only; 1080 and 1920) |
 | 20-23 | zero |
-| 24-29 | on an image: `03e8`, `0001`, then a word that was `ffff` or a small number (`00ac`, `00ad`, `00af`); **meaning not known** |
+| 24-29 | on an image: `03e8` (a star size times 100), the debayer flag (1 live, 0 color), an image id (`ffff` unset, else counting up) |
 | 30-79 | zero |
 
 An image payload is 1080 x 1920 16-bit little-endian words, the Bayer mosaic in stock's orientation (GRBG), 4,147,200 bytes; the values look
@@ -76,8 +76,12 @@ at bytes 26 to 27, an image id at 28 to 29), which this note had not been read a
   types (image type 1, two bytes a pixel; data type 2, plain). The app read the first third of the zip as a grey 1080 x 1920
   frame: the top third of the picture, three times too large each way, the three colors as fine columns. It is now image type 5,
   data type 3, the debayer flag 0. `get_current_img` was answered `unknown mothod`; it is now the frame last sent to the stream,
-  as a plain frame (data type 2) under the request's id, which is what an older stock firmware sends. With nothing to send both
-  are an error text (data type 1), not an ok one. Host-tested; **not yet seen in the app**.
+  as a plain frame (data type 2) under the request's id, which is what an older stock firmware sends. With no stack
+  `get_stacked_img` stays the ok text stock was recorded sending; `get_current_img` with no frame (a view stopped or failed
+  drops its last one) is an error text, which has not been observed on stock.
+- **Seen in the app (2026-12-24, hand-over on, the same unit; reported in pull request 15):** the live stack shows at normal
+  scale and in color on M 37 (7 of 7 frames) and M 42 (14 of 14), and the live preview comes up. The clearing of the last
+  frame was added after that run: host-tested only.
 
 ## Freestar's side, on the unit (2026-12-12, stage 4c)
 

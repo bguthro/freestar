@@ -110,7 +110,7 @@ fn the_stacked_picture_is_sent_as_a_zip_when_there_is_one() {
     let mut c = TcpStream::connect(addr).unwrap();
     c.write_all(b"{\"id\":23,\"method\":\"get_stacked_img\"}\r\n").unwrap();
     let (h, d) = reply(&mut c);
-    assert_eq!((h[14], &d[..]), (1, &b"there is no image now"[..]), "an error text (dataType 1), as stock answers with nothing stacked");
+    assert_eq!((h[14], &d[..]), (0, &b"there is no image now"[..]), "an ok text, as stock was recorded answering with no stack");
     // two pixels, one row
     let rgb = [1u8, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0];
     std::fs::write(&file, [&[2u8, 0, 1, 0][..], &rgb].concat()).unwrap();

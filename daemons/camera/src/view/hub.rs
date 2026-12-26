@@ -32,7 +32,12 @@ impl Hub {
         self.clients.lock().unwrap().retain(|tx| !matches!(tx.try_send(frame.clone()), Err(TrySendError::Disconnected(_))));
     }
 
-    /// The frame last sent, if any has been.
+    /// Drops the current picture: a stopped or failed view's last frame is not one.
+    pub fn clear(&self) {
+        *self.latest.lock().unwrap() = None;
+    }
+
+    /// The frame last sent, if any has been since the last `clear`.
     pub fn latest(&self) -> Option<Arc<Frame>> {
         self.latest.lock().unwrap().clone()
     }

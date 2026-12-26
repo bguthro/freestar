@@ -454,6 +454,7 @@ impl ViewService {
             let _ = handle.join();
         }
         self.video.clear();
+        self.hub.clear();
         self.view.lock().unwrap().stop(self.now_ms())
     }
 
@@ -530,7 +531,10 @@ impl Worker {
                 let mut c = self.controls.lock().unwrap();
                 std::mem::take(&mut c.change).then_some(c.now)
             });
-            let Ok(raw) = source(change) else { return self.failed() };
+            let Ok(raw) = source(change) else {
+                hub.clear();
+                return self.failed();
+            };
             self.hand_over(&raw);
             let turned = rotate_cw(&raw);
             hub.broadcast(Arc::new(Frame { width: turned.width as u16, height: turned.height as u16, words: turned.data.into_vec() }));
@@ -1557,6 +1561,7 @@ mod tests {
         let _ = rx.try_iter().count(); // frames queued before the stop
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(rx.try_iter().count(), 0, "no frames after the stop");
+        assert!(hub.latest().is_none(), "a stopped view has no current picture for get_current_img");
     }
 
     #[test]
@@ -1708,7 +1713,8 @@ mod tests {
                 Ok(RawFrame { width: 1920, height: 1080, data: vec![500; 1920 * 1080].into() })
             }))
         });
-        let svc = service(Arc::new(Hub::default()), open);
+        let hub = Arc::new(Hub::default());
+        let svc = service(hub.clone(), open);
         assert_eq!(svc.call("iscope_start_view", &json!({}), 1)["code"], 0);
         let t = Instant::now();
         while svc.call("get_view_state", &json!({}), 2)["result"]["View"]["state"] != "fail" {
@@ -1723,6 +1729,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert_eq!(ev.as_array().unwrap().iter().map(|e| e["state"].clone()).collect::<Vec<_>>(), vec![json!("fail"), json!("fail")]);
+        assert!(hub.latest().is_none(), "a failed view has no current picture either");
         assert_eq!(svc.call("poll_events", &json!({}), 4)["result"], json!([]));
         assert_eq!(svc.call("iscope_start_view", &json!({}), 5)["code"], 0, "a failed view can be started again");
         svc.shutdown();
