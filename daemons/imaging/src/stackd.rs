@@ -97,6 +97,15 @@ struct Shared {
     exposure_ms: u64,
 }
 
+/// Runs `add` with the state locked, leaving a copy of the state for the readers meanwhile.
+fn while_adding<T>(shared: &Mutex<Shared>, seen: &Mutex<Option<Value>>, add: impl FnOnce(&mut Shared) -> T) -> T {
+    let mut s = shared.lock().unwrap();
+    *seen.lock().unwrap() = Some(StackService::stack_json(&s));
+    let out = add(&mut s);
+    *seen.lock().unwrap() = None;
+    out
+}
+
 /// Bytes free on the partition holding a directory, or `None` when unknown.
 type FreeSpace = Arc<dyn Fn(&Path) -> Option<u64> + Send + Sync>;
 
@@ -144,6 +153,8 @@ pub struct StackService {
     /// Searches the whole sky, for a goto whose mount does not know where it points (`solve_frame` with `wide`).
     wide: Option<Arc<Mutex<Solve>>>,
     shared: Arc<Mutex<Shared>>,
+    /// The stack state as it was before the frame now being added: the state is locked for the seconds that takes.
+    seen: Arc<Mutex<Option<Value>>>,
     worker: Mutex<Option<(Arc<AtomicBool>, std::thread::JoinHandle<()>)>>,
     /// Held by a stack worker while it processes a frame: a stop waits for that, never for the exposure in flight.
     busy: Arc<Mutex<()>>,
@@ -418,10 +429,10 @@ impl StackService {
             filter: "",
             exposure_ms: 0,
         };
-        StackService { album, open: Arc::new(open), solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), dbe: None, lp_filter: None, stack_exposure: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open: Arc::new(open), solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), seen: Arc::default(), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), dbe: None, lp_filter: None, stack_exposure: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
-    fn stack_json(&self, s: &Shared) -> Value {
+    fn stack_json(s: &Shared) -> Value {
         let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
         json!({"state": if s.working { "working" } else if s.failed { "fail" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
                "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
@@ -472,7 +483,10 @@ impl StackService {
                     _ => (json!({"width": 0, "height": 0}), vec![]),
                 })
             }
-            "get_stack_state" => Ok((self.stack_json(&self.shared.lock().unwrap()), vec![])),
+            "get_stack_state" => {
+                let seen = self.seen.lock().unwrap().clone();
+                Ok((seen.unwrap_or_else(|| StackService::stack_json(&self.shared.lock().unwrap())), vec![]))
+            }
             "save_stack" => self.save().map(|name| (json!({"file": name}), vec![])),
             // the front asks when a mosaic plan ends; the picture takes seconds, so it is made on a thread and the control loop stays free
             "compose_mosaic" => self.compose_mosaic(params).map(|()| (json!(0), vec![])),
@@ -489,6 +503,8 @@ impl StackService {
                 self.shared.lock().unwrap().still_since = Some(if params["moving"] == true { now + STEP_LIMIT } else { now });
                 Ok((json!(0), vec![]))
             }
+            // (the control loop is serial: a poll that waited for the frame being added would hold up the state read behind it)
+            "poll_events" if self.seen.lock().unwrap().is_some() => Ok((json!([]), vec![])),
             "poll_events" => Ok((json!(std::mem::take(&mut self.shared.lock().unwrap().events)), vec![])),
             _ => Err(103),
         };
@@ -603,7 +619,7 @@ impl StackService {
             s.started = Some(Instant::now());
         }
         let sub_dir = self.album.join("MyWorks").join(format!("{target}_sub"));
-        let (shared, solve, album) = (self.shared.clone(), self.solve.clone(), self.album.clone());
+        let (shared, seen, solve, album) = (self.shared.clone(), self.seen.clone(), self.solve.clone(), self.album.clone());
         let (metrics, temperature, tracer, free_space) = (self.metrics.clone(), self.temperature.clone(), self.tracer.clone(), self.free_space.clone());
         let mut soc_read: Option<Instant> = None;
         let stop = Arc::new(AtomicBool::new(false));
@@ -733,7 +749,7 @@ impl StackService {
                     };
                     let outcome = match (screened, solved) {
                         (Some(poor), _) => Ok(poor),
-                        (None, solved) => shared.lock().unwrap().live.add_detected(frame, &det, |_| solved.expect("solved unless screened out")),
+                        (None, solved) => while_adding(&shared, &seen, |s| s.live.add_detected(frame, &det, |_| solved.expect("solved unless screened out"))),
                     };
                     (outcome, began.elapsed())
                 };
@@ -1560,3 +1576,37 @@ mod preview_tests {
     }
 }
 
+
+#[cfg(test)]
+mod busy_state_tests {
+    use super::*;
+    use std::sync::mpsc::channel;
+
+    /// Seen on the unit (2026-12-27): adding a frame held the state for 2 s, the front gave up on `get_stack_state` after 1 s and told
+    /// the app no stack was running.
+    #[test]
+    fn the_state_and_the_events_are_answered_while_a_frame_is_added() {
+        let svc = Arc::new(StackService::new(std::env::temp_dir(), Box::new(|_, _| unreachable!("nothing is captured")), Box::new(|_, _, _| Err("no solver"))));
+        let (inside, is_inside) = channel::<()>();
+        let (done, is_done) = channel::<()>();
+        let (shared, seen) = (svc.shared.clone(), svc.seen.clone());
+        let add = std::thread::spawn(move || {
+            while_adding(&shared, &seen, |_| {
+                inside.send(()).unwrap();
+                let _ = is_done.recv_timeout(Duration::from_secs(10));
+            })
+        });
+        is_inside.recv().unwrap();
+        let (reply, got) = channel();
+        let asked = svc.clone();
+        std::thread::spawn(move || {
+            let _ = reply.send((asked.call("get_stack_state", &json!({}), 1), asked.call("poll_events", &json!({}), 2)));
+        });
+        let (state, events) = got.recv_timeout(Duration::from_secs(2)).expect("answered while the frame is added");
+        assert_eq!((state["result"]["state"].clone(), state["result"]["stacked_frame"].clone()), (json!("cancel"), json!(0)));
+        assert_eq!(events["result"], json!([]));
+        done.send(()).unwrap();
+        add.join().unwrap();
+        assert!(svc.seen.lock().unwrap().is_none(), "and afterwards from the state itself");
+    }
+}
