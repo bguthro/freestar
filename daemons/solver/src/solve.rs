@@ -12,7 +12,7 @@ use tetra3::{SolveOptions, SolveStatus, Solver as Db};
 
 use crate::annotate::{catalog, near, place, Object, Placed};
 use crate::astrometry::{self, Astrometry};
-use crate::extract::Detections;
+use crate::extract::{Detections, Star};
 use crate::fits::{read_frame, Frame};
 use crate::tiles::{angular_sep_deg, field_width_deg, load_index, Tile, TileError, TileIndex};
 
@@ -364,15 +364,26 @@ fn by_astrometry(a: &Astrometry, frame: &Frame, det: Option<&Detections>, max_st
             &owned
         }
     };
-    let stars = det.stars_at_least(max_stars, MIN_STARS);
+    let mut stars = det.stars_at_least(max_stars, MIN_STARS);
     times.extract = ms(t0);
     if stars.len() < MIN_STARS {
         return failed("too_few_stars", stars.len(), None, times);
     }
     let scale = width_deg * 3600.0 / frame.width as f64;
-    let points: Vec<(f64, f64)> = stars.iter().map(|s| (s.x, s.y)).collect();
+    let solve = |stars: &[Star]| {
+        let points: Vec<(f64, f64)> = stars.iter().map(|s| (s.x, s.y)).collect();
+        astrometry::solve(a, &points, (frame.width as u32, frame.height as u32), hint, scale)
+    };
     let t0 = Instant::now();
-    let solved = astrometry::solve(a, &points, (frame.width as u32, frame.height as u32), hint, scale);
+    let mut solved = solve(&stars);
+    if solved == Err("no_match") {
+        // the opening step also drops sharp faint stars, and a sparse list may not match (seen 2026-12-27: 15 stars of some 60)
+        let more = det.stars_at_least(max_stars, stars.len() + 1);
+        if more.len() > stars.len() {
+            stars = more;
+            solved = solve(&stars);
+        }
+    }
     times.solve = ms(t0);
     match solved {
         Ok((ra, dec, roll, scale)) => SolveReport::Solved(Solved {

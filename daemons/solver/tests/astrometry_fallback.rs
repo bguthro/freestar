@@ -152,3 +152,33 @@ fn a_broken_index_is_not_taken_for_no_tiles() {
     assert!(Solver::new_or_empty(&d).is_ok(), "a good index is read as before");
 }
 
+
+/// Seen on the unit (2026-12-27): sharp stars are lost to the extractor's opening step, the 15 that were left did not match, and the 55
+/// there to be had would have.
+#[test]
+fn a_list_astrometry_cannot_match_is_tried_again_with_the_stars_the_opening_step_drops() {
+    let d = dir("retry");
+    tiles(&d);
+    let a = astrometry(&d);
+    std::fs::write(
+        a.root.join("usr/bin/solve-field"),
+        "#!/bin/sh\nfor a; do last=$a; done\nn=$(tr -s ' ' < \"$last\" | grep -a -o 'NAXIS2 = [0-9]*' | tail -1 | cut -d' ' -f3)\n[ \"$n\" -gt 40 ] || exit 0\necho 'Field center: (RA,Dec) = (200.5, -30.25) deg.'\n",
+    )
+    .unwrap();
+    let mut f = frame();
+    // the big stars turned down (bright ones raise the threshold over everything else), and sharp faint ones between them
+    for p in f.pixels.iter_mut().filter(|p| **p > 406) {
+        *p = 400 + (*p - 400) / 45;
+    }
+    for i in 0..25usize {
+        let (x, y) = (135 + (i % 5) * 150, 105 + (i / 5) * 90);
+        for dy in -5i32..=5 {
+            for dx in -5i32..=5 {
+                f.pixels[(y as i32 + dy) as usize * f.width + (x as i32 + dx) as usize] += (25.0 * (-f64::from(dx * dx + dy * dy) / (2.0 * 1.4 * 1.4)).exp()) as u16;
+            }
+        }
+    }
+    let mut s = Solver::new(&d).unwrap();
+    let SolveReport::Solved(got) = s.solve_frame(&f, &opts(&d, (200.0, -30.0), Some(a))) else { panic!("not solved") };
+    assert!(got.stars > 40, "{}", got.stars);
+}
