@@ -762,6 +762,8 @@ Tags: night. Status: open. Was row 91 of the old table.
 
 **Item.** EQ mode: no meridian flip under the hand-over. 2026-12-20: 11 minutes of tracking across the meridian indoors showed nothing (no flags, no events); a flip, if the mount does one, is further out, and an EQ goto from home turned the RA axle 270 degrees the long way (a later goto went the short way), the reason unknown. The flip is the stock imager's (`MeridianFlip`, settings `merid_*`); with the hand-over on it does not stack, and Freestar has nothing for it
 
+2026-12-26 on the sky (`validation/eq-night-2026-12-26.md`): M45 was tracked and stacked from before the meridian to about 3 hours past it in EQ with no flip, no limit and no events, so west-of-meridian tracking needs none that far.
+
 **Deferred.** 2026-12-20
 
 **Why.** what the mount does at the meridian (stops tracking, raises a flag, or runs on into the wedge) is unknown, and the recalibration after a flip needs a solve. Until then: keep EQ stacks clear of the meridian, or watch one crossing with the owner present
@@ -947,6 +949,8 @@ Tags: host, indoors. Status: open.
 Tags: night. Status: open.
 
 **Item.** On the wedge, the first dither step of a stack asked `scope_fine_move` for speed -7.29, 8.20 (1 s); Dec moved 135" as asked, RA 15930". The later steps and direct calls after another goto were normal. A guess, not shown: the `:Rvr` rate did not take and the timed move ran at the last slew's speed.
+
+Later that night: 16 goto-then-move trials and a 45-minute dithered stack on build 965, which ends the dithering on a stray, showed no repeat.
 
 **Deferred.** 2026-12-26
 
