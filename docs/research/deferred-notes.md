@@ -920,6 +920,8 @@ Tags: host. Status: open.
 
 **Picked up in.** `daemons/camera/src/view/control.rs`. Seen 3 times in about 22 runs on an Apple host (the sweep's points disagree at one position); 10 runs of the commit before the change passed.
 
+On 2026-12-27: 60 runs on the development host, no failure.
+
 ## D90 · A stack outlives the front's plan: the stack daemon is given an end time and stops itself
 
 Tags: host, indoors. Status: open.
@@ -957,3 +959,15 @@ Later that night: 16 goto-then-move trials and a 45-minute dithered stack on bui
 **Why.** seen once; not reproduced that night
 
 **Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`) with a serial trace of a stack's first step on the unit; the front could also stop dithering when a step moves far more than asked. Evidence: `docs/validation/eq-night-2026-12-26.md`.
+
+## D94 · Star autofocus gives up on sparse fields (NGC 2903, M 97)
+
+Tags: night, host. Status: open.
+
+**Item.** In a view plan with autofocus on, the sweep ended `no star is detected` on NGC 2903 and on M97: fewer than 3 positions had the 5 measurable stars `focus::measure` asks for. The focus stayed where it was, and NGC 2903 then stacked 157 frames with none dropped.
+
+**Deferred.** 2026-12-27
+
+**Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
+
+**Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
