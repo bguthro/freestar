@@ -545,7 +545,7 @@ pub(crate) fn maybe_stacking(stack: &Path) -> bool {
 }
 
 /// The refusals before a goto starts, and the claim on the camera and the mount that a running one holds. `Err` is the reply's code.
-fn claim(target: (f64, f64), stack: &Path, hub: &Hub) -> Result<(), i64> {
+pub(crate) fn claim(target: (f64, f64), stack: &Path, hub: &Hub) -> Result<(), i64> {
     if near_sun(target.0, target.1, unix_now()) {
         return Err(207);
     }
@@ -560,7 +560,7 @@ fn refusal(code: i64) -> Value {
     json!({"code": code, "error": if code == 207 { "too close to the sun" } else { "equipment is busy" }})
 }
 
-fn release(hub: &Hub) {
+pub(crate) fn release(hub: &Hub) {
     hub.goto_running.store(false, Ordering::SeqCst);
     hub.initializing.store(false, Ordering::SeqCst);
 }

@@ -38,6 +38,11 @@ pub(crate) struct Hub {
     target_ra_dec: std::sync::Mutex<Value>,
     /// A continuous capture's initialize sequence is under way (one at a time).
     pub(crate) initializing: AtomicBool,
+    /// The axis and the third frame of the last polar alignment, for the app's later re-check.
+    pub(crate) polar: Mutex<Option<(crate::polar_math::Dir, crate::polar_math::Frame)>>,
+    /// A polar alignment is under way; the app asked for its last reading.
+    pub(crate) polar_running: AtomicBool,
+    pub(crate) polar_finish: AtomicBool,
     /// A goto is under way; how many times one has been told to give up; held while one of its slews is sent.
     pub(crate) goto_running: AtomicBool,
     pub(crate) goto_cancels: AtomicU64,

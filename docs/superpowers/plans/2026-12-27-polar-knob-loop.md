@@ -15,4 +15,11 @@ the calculation. The app's side needs one stock alignment recorded from the app 
 - [x] README, STATUS, D09.
 - [x] Review fixes: the first frame after a move is checked; only a measurable frame is measured from; rules applied while tracking and along a move; a turn that does not fit, or over 10 degrees, gives no figure.
 
-Not here: the app's methods and events, stock's stage names, how a run finishes, the sky proof. The 5-degree, 5-failure and half-hour figures are choices, not measurements.
+## Then, the same day, from a recording of a stock run
+
+- [x] `solve_frame` answers the roll of date.
+- [x] The knobs measured from the frame's position and roll, tracking off; the measurable-spot search and the move checks removed (they replace the two tasks above them).
+- [x] `3PPA` and `EqModePA` builders; `polar_run.rs` wires `start_polar_align` and `stop_polar_align`.
+- [ ] The run on the sky.
+
+First written without the recording, when not in scope: the app's methods and events, stock's stage names, how a run finishes, the sky proof. The 5-degree, 5-failure and half-hour figures are choices, not measurements.

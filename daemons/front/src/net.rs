@@ -352,6 +352,10 @@ impl Shared {
                         None => crate::goto::begin(request, view, &c.stack, GUIDER, &self.hub).or_else(|| crate::initialize::start_view(request, &c.stack, view, stock, &self.hub)),
                     })
                 }
+                (false, [(view, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("start_polar_align") => {
+                    self.dispatch.handover().and_then(|c| crate::polar_run::begin(request, view, &c.stack, GUIDER, &self.hub))
+                }
+                (false, [(_, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("stop_polar_align") => Some(crate::polar_run::stop(request, GUIDER, &self.hub)),
                 (false, [(_, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("set_view_plan") => {
                     self.dispatch.handover().and_then(|c| crate::plan::begin(request, crate::plan::live_env(&c.view, &c.stack, GUIDER, stock, &self.hub), &self.hub))
                 }

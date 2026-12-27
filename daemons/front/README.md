@@ -133,7 +133,7 @@ To roll back only `freestar-system` (the front then sends every method to stock,
 
 ## What else the front does
 
-- **Polar alignment** (not wired, so the app's screen does not use it yet): `polar_math.rs` and `polar.rs` hold the three-point measurement and the knob adjustment that follows, host-tested only.
+- **Polar alignment** (EQ mode, under the hand-over; not yet seen on the sky): the front answers `start_polar_align` and `stop_polar_align` (`polar_run.rs`): a goto near the zenith, two turns of the RA axis, tracking off, then `EqModePA` with the error after every frame while the knobs are turned (`polar.rs`, `polar_math.rs`; it needs the roll `solve_frame` answers). `{restart: false}` gives one fresh reading and ends it; it ends by itself after 30 minutes. The one-star form is not done.
 - **Do not disturb.** With the flag on, stock's `dark_mode` true and a view running (live view, stack, goto, or the gap between them), the
   power lamp and the four battery lamps are switched off, and off again every 2 s (stock may light them); otherwise they are put back. What they
   were is kept in `/home/pi/freestar/lamps.json`, so a restarted front restores them (`src/lamps.rs`; `pwrled-misc` and `pwm-gpio-misc`).

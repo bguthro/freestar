@@ -15,6 +15,7 @@ mod mount;
 mod plan;
 mod polar;
 mod polar_math;
+mod polar_run;
 pub mod net;
 pub mod recorder;
 pub mod route;

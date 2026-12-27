@@ -1,7 +1,7 @@
 {
  "control/3PPA": {
-  "status": "stock",
-  "reason": "stock still runs this function under the hand-over and the front relays its event: polar alignment"
+  "status": "ours",
+  "owner": "front"
  },
  "control/AIProcess": {
   "status": "not-applicable",
@@ -127,8 +127,8 @@
   "reason": "stock still runs this function under the hand-over and the front relays its event: imager-side guiding"
  },
  "control/EqModePA": {
-  "status": "stock",
-  "reason": "stock still runs this function under the hand-over and the front relays its event: polar alignment"
+  "status": "ours",
+  "owner": "front"
  },
  "control/ExportImage": {
   "status": "to-build",

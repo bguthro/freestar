@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The geometry of polar alignment: where the mount's axis points, from plate solves, and how the wedge's knobs have moved it
 //! (design `2026-12-23-polar-alignment-design.md`). Pure functions; the site is an argument and is never kept or logged.
-#![allow(dead_code)] // wired to the app in part 2
 use freestar_sun::{horizontal, refraction};
 
 /// A direction as (east, north, up).

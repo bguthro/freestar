@@ -26,16 +26,12 @@ The owner sets the scope on a wedge, starts alignment in the app, turns the wedg
 2. Each solution (J2000) is precessed to the date and turned into azimuth and altitude at its own time, so the sky's own motion drops out. The
    three directions lie on a circle around the mount's axis; the circle's center is the axis.
 3. The error is the difference between that axis and the celestial pole as seen (refraction included), split into azimuth and altitude.
-4. While the knobs are turned: solve again and again with tracking on, take out the tracking turn about the known axis, and solve the rest for
-   the azimuth and altitude turns that moved the picture. The error is the old one plus those.
+4. While the knobs are turned, tracking is off (as stock has it), so the telescope is fixed to the ground. Each frame's position and roll say
+   how the camera is turned; the azimuth and height turns that take the third point's frame to this one are solved for, and applied to the
+   axis. Nothing is chained, and the knobs can be read wherever the telescope points, the zenith included. A frame that no turn of the two
+   knobs explains (a wrong solve, the mount moved) counts as a failed solve.
 
 Precession is not optional: between J2000 and 2026 the pole moved about 9 arcminutes, more than the accuracy wanted.
-
-The adjustment cannot be measured when the telescope points near due east or west, at any height: there both knobs move the picture along the
-same line (straight up is part of this). Within about 15 degrees of that plane no figure is updated. So the adjustment is done where the
-telescope points well to the north or south; if the third point is not there, the telescope is first turned (about the polar axis) to such a
-spot and solved once before the knobs are touched. The spot must stay measurable through half an hour of tracking: the nearest
-one that is merely measurable lies at the edge of that band and is lost within minutes.
 
 ## When a point does not solve
 
@@ -50,17 +46,21 @@ A run does not end because one picture fails (cloud, a tree, a roof, a lamp, a s
   and no error figure: two points are never turned into a guess.
 - The app is kept in the current point's stage, with `retry_cnt` counting the retries (the status producer carries it). How the app shows it is
   seen on the recording night, if a stock point fails then.
-- While the knobs are turned, a failed solve changes nothing: the last error stays and the next frame is tried. After 5 in a row the event
-  says the solve is failing, so that a stale figure is not taken for a live one.
-- A solve more than 5 degrees from where the last good one should be by now counts as failed, unless the next frame agrees with it (a large
-  turn of a knob, or a knock).
-- After a move to a measurable spot, the first frame must fit the three points (on their circle, and near where the move should have put
-  it). Until one does, the figure is marked stale; after 5 that do not, the run ends so that the points are taken again. Tracking is also
-  held to the Sun, meridian and horizon rules all through the adjustment.
+- While the knobs are turned, a failed solve changes nothing. After 5 in a row the app is told it is working, not given the old figure, so
+  that a stale figure is not taken for a live one.
 
 The adjustment assumes the azimuth knob turns about the true vertical. On a base that is not level it does not: after taking out a large
 azimuth error the figure can read zero with some arcminutes left (about 5' per degree of north-south tilt after 3 degrees of azimuth, in
 simulation). So after a large correction the three points are taken again before the alignment is called done.
+
+## What the recording showed (2026-12-27)
+
+The app uses `check_pa_alt` (left with stock: sensors only), `start_polar_align` and `stop_polar_align`; it polls nothing else.
+`{restart: true}` runs; `{restart: false}` asks for one fresh reading and ends the adjustment. Events: `3PPA` with the stages `start`, `move1`,
+`delay1`, `move2`, `delay2`, `calc3` (with `pa_error`), `calc4` on the re-check; `EqModePA` `working`, then `complete` with `total`, `x`, `y`
+repeated while the knobs are turned. `x` is the azimuth error with its sign reversed (not scaled by the latitude), `y` the height error,
+degrees. The run starts 15 degrees west of the meridian at the zenith's declination and turns the RA axis alone, eastward, twice.
+Run on the recorded solves, this geometry agreed with stock's result within 0.03 degrees.
 
 ## Pieces
 
@@ -73,15 +73,6 @@ simulation). So after a large correction the three points are taken again before
   `get_3p_pa_setting`, `set_3p_pa_setting`, `check_pa_alt`, and the three `polar_align_image` methods. Events `EqModePA` and `3PPA`.
   Shapes from `daemons/events/spec/catalog/control/`.
 - Refused (with stock's code, not guessed success): alt-azimuth mode and `is_one_star`, which stay with stock until decided.
-
-## Open until the recording night
-
-The recorder runs with the hand-over off, so a stock alignment from the app gives these. Nothing that depends on them is built before it.
-
-- Which events carry the progress and the error (`EqModePA`, `3PPA`, or both), their members and order, and which `get_*` the app polls.
-- The rotation between points (`rotate_angle`) and its direction, and what `dec_pos_index` picks.
-- How it ends: finish, cancel, pause and restart; what `check_pa_alt` answers; what the image methods are for.
-- Whether the app offers the one-star procedure or starts the alt-azimuth one.
 
 ## Proof
 

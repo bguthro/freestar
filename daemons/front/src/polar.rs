@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The three-point sequence of polar alignment, with its retries (design `2026-12-23-polar-alignment-design.md`). It drives the mount and
 //! camera through `Ops`, so it is tested without them; the app's side is part 2.
-#![allow(dead_code)] // wired to the app in part 2
 use crate::polar_math::{knobs, pole_error, Dir, Frame, PoleError, Site};
 
 /// What the sequence needs done. Offsets are degrees round the polar axis from the start, positive away from the meridian.

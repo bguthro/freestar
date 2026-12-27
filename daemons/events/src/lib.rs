@@ -6,6 +6,7 @@ use serde_json::Value;
 
 pub mod goto;
 pub mod guiding;
+pub mod polar;
 pub mod stack;
 pub mod system;
 pub mod updater;
@@ -89,6 +90,11 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         ("goto::target", goto::target("working", 0, None)),
         ("goto::target", goto::target("fail", 100, Some((207, "fail to operate")))),
         ("goto::view_plan", goto::view_plan("working", 0)),
+        ("polar::eq_mode_pa", polar::eq_mode_pa("working", 0, None, None)),
+        ("polar::eq_mode_pa", polar::eq_mode_pa("complete", 76983, Some((-0.25, 0.5)), None)),
+        ("polar::eq_mode_pa", polar::eq_mode_pa("fail", 9000, None, Some((251, "solve failed")))),
+        ("polar::pa_stage", polar::pa_stage("delay1", 6, 55148, 0, None)),
+        ("polar::pa_stage", polar::pa_stage("calc3", 14, 76172, 1, Some((-0.25, 0.5)))),
         ("system::alert_connection_limit", system::alert_connection_limit()),
         ("guiding::star_selected", guiding::star_selected(10.5, 20.5)),
         ("guiding::lock_position_set", guiding::lock_position_set(10.0, 20.0)),
@@ -140,6 +146,7 @@ mod tests {
         for (module, src) in [
             ("goto", include_str!("goto.rs")),
             ("guiding", include_str!("guiding.rs")),
+            ("polar", include_str!("polar.rs")),
             ("stack", include_str!("stack.rs")),
             ("system", include_str!("system.rs")),
             ("updater", include_str!("updater.rs")),

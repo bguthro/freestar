@@ -26,6 +26,8 @@
     "start_record_avi": "view",
     "stop_record_avi": "view",
     "set_setting": "view",
+    "start_polar_align": "view",
+    "stop_polar_align": "view",
     "get_control_value": "view"
   }
 }

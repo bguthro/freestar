@@ -72,6 +72,16 @@ impl Mount {
         self.call("scope_sync", json!({"ra": ra_hours, "dec": dec})).map(|_| ())
     }
 
+    /// A turn of the RA axis alone by about `degree` degrees (positive moves east), as the stock imager moves between the points of
+    /// polar alignment: no goto, so no flip at the meridian.
+    pub(crate) fn move_by_angle(&self, degree: i64) -> Result<(), i64> {
+        self.call("scope_move_left_by_angle", json!({"degree": degree})).map(|_| ())
+    }
+
+    pub(crate) fn tracking(&self, on: bool) -> Result<(), i64> {
+        self.call("scope_set_track_state", json!(on)).map(|_| ())
+    }
+
     /// A short timed step of the mount, the way the imager dithers: `speed` is the guider's x and y of `scope_fine_move`.
     pub(crate) fn fine_move(&self, speed: [f64; 2]) -> Result<(), i64> {
         self.call("scope_fine_move", json!({"speed": speed, "dur_sec": 1})).map(|_| ())

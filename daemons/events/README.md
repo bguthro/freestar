@@ -3,7 +3,7 @@
 A library, not a daemon. One constructor per event shape our daemons send, so every event comes from one place and is checked against the
 spec on the host. Design: `docs/superpowers/specs/2026-12-21-event-system-design.md`.
 
-- `src/<area>.rs`: constructors (`view`, `stack`, `goto`, `guiding`, `updater`, `system`). Each returns a `serde_json::Value` **without**
+- `src/<area>.rs`: constructors (`view`, `stack`, `goto`, `guiding`, `polar`, `updater`, `system`). Each returns a `serde_json::Value` **without**
   `Timestamp`; the sender adds it. One constructor per distinct shape (same members), not per call site. Members the spec requires are
   parameters.
 - `samples()` (`src/lib.rs`): one made-up event per constructor, named `module::function`. A unit test fails if a `pub fn` has no sample.
