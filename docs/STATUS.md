@@ -1,6 +1,6 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-25.** It is kept current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-26.** It is kept current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
 
 ## What Freestar is
 
@@ -75,7 +75,7 @@ picked up. The ones that matter most now:
 
 ## What is blocked on what
 
-- **A wedge and a clear night:** EQ mode on the sky (stars staying put, a stack, tracking well past the meridian). The arm, goto, joystick, park and an 11-minute meridian crossing ran indoors.
+- **A wedge and a clear night:** EQ mode on the sky. Gotos, a stack and tracking through the meridian ran on 2026-12-26 (`validation/eq-night-2026-12-26.md`); left: stars staying put with the wedge well aligned, a stack well past the meridian, and one unexplained 4.4 degree dither step (D92).
 - **The app and a clear night:** the stacked picture's sliders (the picture itself was seen in the app 2026-12-24), photo, recording and zoom on the newer video path, the focus box, smart track, goto and mosaic.
 - **A clear night on a unit with no solver tiles:** a sky frame solved by astrometry.net alone ([`validation/stream-start-on-unit.md`](validation/stream-start-on-unit.md)).
 - **Recordings of stock:** mosaic panel steps, the Moon and planet modes, and the private camera call ([`validation/night-tests.md`](validation/night-tests.md)).

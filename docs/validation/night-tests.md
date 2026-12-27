@@ -87,7 +87,8 @@ solve, and what the app shows during and at the end of it (stock's ends were not
 ## EQ mode on a wedge, under Freestar
 
 DONE 2026-12-20 indoors, release 676 (`goto-on-unit.md`, "EQ mode on a wedge"): items 1 to 4 below, and 11 minutes of tracking across the
-meridian. Still to do: stars staying put with the wedge aligned, tracking well past the meridian, and item 5.
+meridian. 2026-12-26 on the sky (`eq-night-2026-12-26.md`): gotos, a stack and tracking through the meridian work; the alignment was
+about 0.7 degrees out in azimuth. Still to do: stars staying put with the wedge well aligned, tracking well past the meridian, and item 5.
 
 Owner present for every first movement; keep gotos and stacks clear of the meridian
 (no flip is handled, `deferred.md`). Record status strings and times, never coordinates.

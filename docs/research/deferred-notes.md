@@ -941,3 +941,27 @@ Tags: host, indoors. Status: open.
 **Why.** found by reading, in the architectural review (A7); no code was changed in that review
 
 **Picked up in.** `os/overlay` (the confirm unit and its script) and `tools/tests`; then one install on the unit. Evidence: `docs/validation/architecture-review-2026-12-25.md` (A7).
+
+## D92 · A dither step once moved the mount 4.4 degrees in RA
+
+Tags: night. Status: open.
+
+**Item.** On the wedge, the first dither step of a stack asked `scope_fine_move` for speed -7.29, 8.20 (1 s); Dec moved 135" as asked, RA 15930". The later steps and direct calls after another goto were normal. A guess, not shown: the `:Rvr` rate did not take and the timed move ran at the last slew's speed.
+
+**Deferred.** 2026-12-26
+
+**Why.** seen once; not reproduced that night
+
+**Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`) with a serial trace of a stack's first step on the unit; the front could also stop dithering when a step moves far more than asked. Evidence: `docs/validation/eq-night-2026-12-26.md`.
+
+## D93 · EQ: every `scope_fine_move` runs out its 6 s wait
+
+Tags: host, indoors. Status: open.
+
+**Item.** The guider waits for the stop by looking for a `:GU#` status that ends in `0`; on the wedge the statuses end in `1`, so each step takes `dur_sec` plus 5 s.
+
+**Deferred.** 2026-12-26
+
+**Why.** found while looking into D92; it costs time, not correctness
+
+**Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`). Evidence: `docs/validation/eq-night-2026-12-26.md`.
