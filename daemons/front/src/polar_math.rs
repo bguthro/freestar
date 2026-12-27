@@ -46,13 +46,13 @@ fn unit(a: Dir) -> Dir {
     [a[0] / n, a[1] / n, a[2] / n]
 }
 
-fn angle(a: Dir, b: Dir) -> f64 {
+pub(crate) fn angle(a: Dir, b: Dir) -> f64 {
     let c = cross(a, b);
     dot(c, c).sqrt().atan2(dot(a, b)).to_degrees()
 }
 
 /// Right-handed turn of `v` about the unit vector `k`.
-fn rotate(v: Dir, k: Dir, deg: f64) -> Dir {
+pub(crate) fn rotate(v: Dir, k: Dir, deg: f64) -> Dir {
     let (s, c) = deg.to_radians().sin_cos();
     let (kv, along) = (cross(k, v), dot(k, v) * (1.0 - c));
     [0, 1, 2].map(|i| v[i] * c + kv[i] * s + k[i] * along)
@@ -101,12 +101,16 @@ pub(crate) fn pole_error(axis: Dir, site: Site) -> PoleError {
 /// Below this the two knobs move the picture too nearly the same way, or one hardly at all.
 const WEAKEST: f64 = 0.2;
 
+/// The turn about the axis that tracking makes in `secs`: the sky turns right-handed about the south pole and left-handed about the
+/// north one, and tracking turns the telescope with it.
+pub(crate) fn tracked(site: Site, secs: f64) -> f64 {
+    secs * if site.0 >= 0.0 { -SIDEREAL } else { SIDEREAL }
+}
+
 /// The axis after the knobs were turned, from one direction solved before and one after (each with its time). Tracking is on, so the
 /// picture has also turned about the axis since `before`.
 pub(crate) fn knob_turn(axis: Dir, before: (Dir, f64), after: (Dir, f64), site: Site) -> Option<Dir> {
-    // the sky turns right-handed about the south pole and left-handed about the north one, and tracking turns the telescope with it
-    let tracked = if site.0 >= 0.0 { -SIDEREAL } else { SIDEREAL } * (after.1 - before.1);
-    let (from, to) = (before.0, rotate(after.0, axis, -tracked));
+    let (from, to) = (before.0, rotate(after.0, axis, -tracked(site, after.1 - before.1)));
     let heading = alt_az(axis).1.to_radians();
     let level = [heading.cos(), -heading.sin(), 0.0];
     // the wedge tilts about a level line square to the axis, then the base turns in azimuth (positive toward the east)

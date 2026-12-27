@@ -2,7 +2,7 @@
 //! The three-point sequence of polar alignment, with its retries (design `2026-12-23-polar-alignment-design.md`). It drives the mount and
 //! camera through `Ops`, so it is tested without them; the app's side is part 2.
 #![allow(dead_code)] // wired to the app in part 2
-use crate::polar_math::Dir;
+use crate::polar_math::{angle, axis, knob_turn, rotate, tracked, Dir, Site};
 
 /// What the sequence needs done. Offsets are degrees round the polar axis from the start, positive away from the meridian.
 pub(crate) trait Ops {
@@ -36,6 +36,20 @@ pub(crate) fn next_spot(step: f64, tried: &[f64], good: &[f64], allowed: &dyn Fn
     let out = (1..).map(move |i| far + half * f64::from(i)).take_while(|&c| c <= 180.0);
     let back = (1..).map(move |i| near - half * f64::from(i)).take_while(|&c| c >= -180.0);
     out.chain(back).find(|&c| good.iter().all(|g| (c - g).abs() >= half) && allowed(c))
+}
+
+/// Where to do the knob adjustment: the offset nearest the third point where both knobs can be told apart, predicted from the points.
+pub(crate) fn measurable_spot(points: Points, offsets: [f64; 3], site: Site, allowed: &dyn Fn(f64) -> bool) -> Option<f64> {
+    let axis = axis(points.map(|p| p.0), site)?;
+    let [_, second, third] = points;
+    // which way round a rising offset turns, seen in the last move once tracking is taken out
+    let moved = rotate(third.0, axis, -tracked(site, third.1 - second.1));
+    let turned = |way: f64| rotate(second.0, axis, way * (offsets[2] - offsets[1]));
+    let way = if angle(turned(1.0), moved) <= angle(turned(-1.0), moved) { 1.0 } else { -1.0 };
+    (0..=36).flat_map(|i| [f64::from(i) * 5.0, f64::from(i) * -5.0]).map(|d| (offsets[2] + d, d)).find_map(|(spot, d)| {
+        let there = (rotate(third.0, axis, way * d), third.1);
+        (spot.abs() <= 180.0 && allowed(spot) && knob_turn(axis, there, there, site).is_some()).then_some(spot)
+    })
 }
 
 /// The three points and how far round each was taken.
@@ -90,6 +104,7 @@ pub(crate) fn measure(ops: &mut dyn Ops, step: f64) -> Result<(Points, [f64; 3])
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::polar_math::dir;
 
     /// A telescope whose takes fail as scripted: `bad` holds (offset, how many times its take fails).
     struct Fake {
@@ -135,6 +150,52 @@ mod tests {
         let (points, at) = r.unwrap();
         assert_eq!(points.map(|p| p.0[0]), at);
         at.to_vec()
+    }
+
+    const NORTH: Site = (45.0, 10.0);
+    const SOUTH: Site = (-35.0, 150.0);
+
+    /// Three points 30 degrees apart round the pole, the last one looking along `az`; `way` is which way round a rising offset turns.
+    fn around(site: Site, az: f64, way: f64) -> (Points, [f64; 3], Dir) {
+        let (pole_alt, pole_az) = (site.0.abs(), if site.0 >= 0.0 { 0.0 } else { 180.0 });
+        let axis = dir(pole_alt, pole_az);
+        let third = dir(40.0, az);
+        ([-60.0, -30.0, 0.0].map(|back| (rotate(third, axis, way * back), 0.0)), [0.0, 30.0, 60.0], axis)
+    }
+
+    fn usable(axis: Dir, v: Dir, site: Site) -> bool {
+        knob_turn(axis, (v, 0.0), (v, 0.0), site).is_some()
+    }
+
+    #[test]
+    fn a_usable_third_point_needs_no_move() {
+        // well away from the pole, where the three points are far enough apart for a circle
+        for (site, az) in [(NORTH, 150.0), (SOUTH, 30.0)] {
+            let (points, at, _) = around(site, az, 1.0);
+            assert_eq!(measurable_spot(points, at, site, &|_| true), Some(60.0));
+        }
+    }
+
+    #[test]
+    fn a_third_point_due_east_turns_to_the_nearest_usable_one() {
+        for (site, way) in [(NORTH, 1.0), (NORTH, -1.0), (SOUTH, 1.0), (SOUTH, -1.0)] {
+            let (points, at, axis) = around(site, 90.0, way);
+            assert!(!usable(axis, points[2].0, site));
+            let spot = measurable_spot(points, at, site, &|_| true).unwrap();
+            assert!(spot != 60.0 && (spot - 60.0).abs() <= 45.0, "{site:?} {way}: {spot}");
+            assert!(usable(axis, rotate(points[2].0, axis, way * (spot - 60.0)), site), "{site:?} {way}: {spot}");
+            // nothing nearer would have done
+            let nearer = (spot - 60.0).abs() - 5.0;
+            assert!([-nearer, nearer].iter().all(|d| *d == 0.0 || !usable(axis, rotate(points[2].0, axis, way * d), site)));
+        }
+    }
+
+    #[test]
+    fn a_limit_is_obeyed_and_no_allowed_spot_is_none() {
+        let (points, at, _) = around(NORTH, 90.0, 1.0);
+        let spot = measurable_spot(points, at, NORTH, &|o| o < 60.0).unwrap();
+        assert!(spot < 60.0);
+        assert_eq!(measurable_spot(points, at, NORTH, &|_| false), None);
     }
 
     #[test]
