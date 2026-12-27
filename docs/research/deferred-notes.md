@@ -917,3 +917,27 @@ Tags: host. Status: open.
 **Why.** found while fixing the review of pull request 13; the test uses its own fake frames and none of the code changed then
 
 **Picked up in.** `daemons/camera/src/view/control.rs`. Seen 3 times in about 22 runs on an Apple host (the sweep's points disagree at one position); 10 runs of the commit before the change passed.
+
+## D90 · A stack outlives the front's plan: the stack daemon is given an end time and stops itself
+
+Tags: host, indoors. Status: open.
+
+**Item.** A front restart (a crash, or `handover.sh record on|off`) ends a running plan without a word, and `freestar-stackd` stacks on past the item's window and past dawn. First step: the front gives the stack daemon an end time (the window's end or dawn) when it starts the stack, and the stack daemon stops itself. This does not park the arm; that waits on the sequencer moving out of the front.
+
+**Deferred.** 2026-12-26
+
+**Why.** found by reading, in the architectural review (A2); no code was changed in that review
+
+**Picked up in.** `daemons/front/src/plan.rs` and `daemons/imaging/src/stackd.rs`; host tests, then seen on the unit indoors. Evidence: `docs/validation/architecture-review-2026-12-25.md` (A2).
+
+## D91 · Confirming a release: wait, then check that the updater and the guider have not restarted
+
+Tags: host, indoors. Status: open.
+
+**Item.** `freestar-confirm.service` needs only the stock world and an IPv4 address, so a release whose updater or guider crash-loops is confirmed and rollback is then by SSH only. The check should also need the updater's port and the guider's READY, wait a while, and confirm only if neither has restarted since (a daemon can report READY and then crash).
+
+**Deferred.** 2026-12-26
+
+**Why.** found by reading, in the architectural review (A7); no code was changed in that review
+
+**Picked up in.** `os/overlay` (the confirm unit and its script) and `tools/tests`; then one install on the unit. Evidence: `docs/validation/architecture-review-2026-12-25.md` (A7).

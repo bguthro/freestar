@@ -4,8 +4,13 @@ A read-only review of how the parts fit together, asked for as a look at the who
 ([`rust-review-2026-12-22.md`](rust-review-2026-12-22.md)). It is **by reading only**: no test was run and no unit was touched, so
 each finding is "seen in the code" and none is proven by a failing test.
 
-Most of the earlier review's race findings (R04, R05, R06, R15, R16, R17) trace back to findings 1 to 4 below, which is why each
-fix added another counter or timeout.
+The earlier review's race findings (R04, R05, R06, R15, R16, R17) have since been fixed, all or in part; that file's status table
+says how. Most of them arose where findings A1 to A4 below meet, and some of the fixes are one more check of the same kind
+(`maybe_stacking` for R05, the plan's look at the stack's state for R17). R04 is not one of those: the stack daemon now puts back
+events it could not deliver.
+
+Revised on 2026-12-26 after the maintainer's review on pull request 17: the order, a first step for A2, the A7 suggestion, the
+coverage table and some wording.
 
 Paths are relative to the repo root.
 
@@ -14,6 +19,9 @@ Paths are relative to the repo root.
 | Area | Read | Depth |
 |---|---|---|
 | `daemons/front`: `dispatch.rs`, `route.rs`, `backend.rs`, `net.rs`, `events.rs`, `goto.rs`, `plan.rs`, `initialize.rs` | all | full |
+| `daemons/front`: `polar.rs` | all | full |
+| `daemons/front`: `mosaic.rs`, `moon.rs`, `dither.rs`, `mount.rs`, `session.rs`, `polar_math.rs` | the heads, the public functions, their use of `Hub` | outline |
+| `daemons/front`: `lamps.rs`, `recorder.rs`, `config.rs`, `main.rs` | not read | none |
 | `os/overlay`: `handover.sh`, `stock-world.sh`, `confirm-timeout.sh`, the front, stackd, viewd, camerad, stock-world, handover, guider, system, confirm and solved units | all | full |
 | `daemons/imaging/src/stackd.rs`, `daemons/imaging/src/bin/stackd.rs` | the control loop, `call`, the outline, the stock reads | part |
 | `daemons/camera`: `service.rs`, `bin/camerad.rs`, `view/control.rs` | the heads and the accept loops | part |
@@ -26,15 +34,20 @@ Paths are relative to the repo root.
 `Hub` (`daemons/front/src/events.rs:19-54`) holds about ten atomics: `stops`, `goto_cancels`, `plan_cancels`, `wishes`,
 `restart_since`, `dither_runs`, `mosaic_running`, `initializing`, `goto_running`, `plan_running`. Goto, plan, initialize, dither and
 the view restart each run on a thread of their own and cancel by comparing a counter captured at their start. Nothing states what
-the unit is doing now, or who holds the camera and the mount. `goto::busy` (`daemons/front/src/goto.rs:94-106`) is a hand-written
-conflict matrix. Each new activity multiplies the pairings, and polar alignment (4h) is next. Suggestion: one activity state machine
-with a single owner and a cancel token per activity, before 4h is wired in.
+the unit is doing now, or who holds the camera and the mount. `goto::busy` (`daemons/front/src/goto.rs:94-106`) is where the
+conflicts between them are decided by hand: about ten lines today, over three of the flags. Each new activity adds pairings, and
+polar alignment (4h) is next: `daemons/front/src/polar.rs` holds its three-point sequence behind an `Ops` trait with a `canceled()`
+of its own, not yet wired to the app, and wiring it adds one more activity that takes the mount and the camera. Suggestion: one
+activity state machine with a single owner and a cancel token per activity, before 4h is wired in.
 
 **A2. That sequencer lives in the wrong process.**
 It runs inside the LAN-facing daemon that terminates the sessions, and its state is in memory only. A front restart silently ends a
 running plan: a crash, or `handover.sh record on|off`, which restarts the front. `freestar-stackd` then stacks on with nothing to end
 the item at its window or at dawn, or to park (`daemons/front/src/plan.rs:231`, `265`). Suggestion: move the sequencing into a daemon
 of its own and leave the front as handshake and router. At the least, persist the plan.
+A first step that needs none of that, and not A4 either (D90): the plan ends an item on the clock, the Sun's altitude and
+`get_stack_state`, not on events, so the front can give `freestar-stackd` an end time (the window's end or dawn) when it starts the
+stack, and the stack daemon stops itself. That still does not park the arm.
 
 **A3. Camera ownership is arbitrated by the callers, not by the owner.**
 `freestar-camerad` serves one client at a time (`daemons/camera/src/service.rs:1`), so `freestar-viewd` and `freestar-stackd` contend
@@ -46,12 +59,13 @@ repeat all of it. Suggestion: `freestar-camerad` grants a named lease with a syn
 step and not a retry loop.
 
 **A4. Events between the daemons and the front have three paths and no sequence numbers.**
-The paths are a destructive `poll_events` (`daemons/imaging/src/stackd.rs:493`), events attached to the replies of calls, and events
+The paths are a destructive `poll_events` (`daemons/imaging/src/stackd.rs:487`), events attached to the replies of calls, and events
 the front makes itself. Their order is kept by a `relaying` mutex, by `hold_dark_complete` and by a `relay()` made by hand after each
 job (`daemons/front/src/events.rs:254`, `daemons/front/src/initialize.rs:145`). The control sockets are single-threaded with one
 request per connection (`daemons/imaging/src/stackd.rs:1000`), and long work runs on that thread, so a timeout has to be interpreted,
 as `maybe_stacking` does (`daemons/front/src/goto.rs:540`). Suggestion: one ordered log per daemon, read with a cursor
-(`poll_events {since}`), which survives a front restart and allows a second consumer. A2 depends on this.
+(`poll_events {since}`), which survives a front restart and allows a second consumer. Moving the sequencer out (A2) is
+easier with it; A2's first step does not need it.
 
 **A5. Stock is still the settings store, the wheel, the focuser and the mount-position source for every Freestar daemon.**
 `freestar-stackd` makes seven kinds of call to `127.0.0.1:4700` (`daemons/imaging/src/bin/stackd.rs:257-280`); the front and the view
@@ -72,7 +86,9 @@ that is worth writing down as a decision.
 **A7. Confirming a release proves too little.**
 `freestar-confirm.service` needs only the stock world and an IPv4 address, and `confirm` just clears `pending`
 (`os/update/freestar_update/cli.py:163`). A release whose updater, front or guider crash-loops is confirmed, and rollback is then by
-SSH only. Suggestion: also require the updater's port (the door to the next release) and the guider's READY.
+SSH only. Suggestion (D91): also require the updater's port (the door to the next release) and the guider's READY. A daemon can
+report READY and then crash, so one look is not enough: wait a while, then confirm only if neither has restarted since
+(systemd's `NRestarts` is 0 and both are still active).
 
 **A8. Method ownership is spread over five places, and the table cannot say "front".**
 The places are `daemons/system/classification.json`, `daemons/front/stack-routes.json`, the special cases in
@@ -89,11 +105,14 @@ there are four FITS modules (camera, imaging, solver, image-filer); R03 of the e
 
 ## Reviewer's suggested order
 
-1. A4, then A1 and A2 together: the ordered event log is what lets the sequencer move out of the front, and the state machine is
-   what it should be when it does.
-2. A3, which removes the retry loops A1's state machine would otherwise have to carry.
-3. A7 and A6: small changes to units, independent of the rest.
-4. A5 and A8 as stock's groups are retired; A9 when a second model or a second FITS bug appears.
+Revised: the first version put A4 first and so left A2's gap (a stack with nothing to stop it at dawn) behind a refactor.
+
+1. Now: A7, and A2's first step (the end time given to the stack daemon). Both are small and neither waits on anything.
+2. Before polar alignment (4h) is wired in: A1 and the rest of A2 together. The state machine is what the sequencer should be when
+   it moves out of the front.
+3. A6: small changes to units, independent of the rest.
+4. When something forces them: A4 (the sequencer moving out, or a second consumer of the events), A3 (a second caller of the
+   camera), A5 and A8 (a stock method group being retired), A9 (a second model or a second FITS bug).
 
 ## Found sound
 
@@ -110,11 +129,11 @@ Nothing here is verified or fixed yet. Filled in as findings are taken up.
 | id | status |
 |---|---|
 | A1 | open |
-| A2 | open |
+| A2 | open; the first step is D90 in [`../research/deferred.md`](../research/deferred.md) |
 | A3 | open |
 | A4 | open |
 | A5 | open |
 | A6 | open |
-| A7 | open |
+| A7 | open; D91 |
 | A8 | open |
 | A9 | open |
