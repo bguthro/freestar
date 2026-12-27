@@ -1,11 +1,17 @@
 # The maintainer's unit
 
 What is installed on the maintainer's own S50 and what is still to be checked there. This is one scope's state, not the project's: the
-project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-23.**
+project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-27.**
 
 ## What is installed
 
-**Build 0.3.1-919-g4a0e663**, installed 2026-12-24 from the GitHub image workflow ([`validation/prebuilt-image-on-unit.md`](validation/prebuilt-image-on-unit.md)); it
+**Build 0.3.1-972-gae25851**, installed 2026-12-27 by the updater (965 and 968 before it the same night; `validation/eq-night-2026-12-26.md`). 965:
+frames of another field are dropped, dithering ends on a stray step, the image socket's picture types; 968: each frame's sky brought to the
+first frame's, and the guider's timed move waited out; 972: the astrometry.net fallback reports its measured scale. The mount was left in EQ
+mode. Open checks: the dither guard (no stray since); the time a `scope_fine_move` takes; stars stay put with the wedge aligned (its axis
+read about 0.7 degrees east and 0.8 degrees low).
+
+Before it: **build 0.3.1-919-g4a0e663**, installed 2026-12-24 from the GitHub image workflow ([`validation/prebuilt-image-on-unit.md`](validation/prebuilt-image-on-unit.md)); it
 has 901's code. It was installed by `install-dev.sh`, so it has no saved boot image of its own on the scope and `freestar rollback` has not been tried from it.
 
 Before it: **release 0.3.1-901-gebdc21a**, installed 2026-12-23 (901: do not disturb switches the lamps off under the hand-over; 897: a dark run that sees light fails; one dark named with the wrong temperature moved off the library; 890: the early-trail memory is freed after the eighth frame; 888: the stack takes a trail in its first frames back out, not yet seen on a real trail; 884: high conversion gain from gain 28, not yet seen on the sky; 883: odd request ids on 4800 answered as stock does, every stock gain mapped; 880: a jump into long exposures on a running stream delivers, and a 10 s `save_frame` works; 878: the D84 review fixes, smoke tested indoors; 871: mosaic tile order and repeated stars, a part Moon move, a refused park asked again; 860: continuous capture turns itself off; 863: a stack whose camera dies keeps its pictures; 868: mosaic tiles are fitted to each other). Before it 858, installed 2026-12-22 (`front.json` has `dither_speed_per_pixel` 0.15, so the app's dither setting moves the mount; 858 leaves out the frame a step trails). Before it 854 (851 to 854: the Moon button's recovery and centering; it centered the Moon on the sky). Before it 849 (a park is refused until the mount has stopped after an abort). Before it 846 (844: `:CE#` before a goto on charger; 846: a goto is done only when the mount reports no goto running). Before it 841 (839: a stack takes the app's exposure setting, seen at 20 s with a 20 s dark; 840: no dark ring around a cluster, and stock's unsigned sensor temperature is corrected; 841: live frames carry `ffff` in the header as stock's do). Before it 837: the autofocus sweep drops the frames queued before a move (on stars it completed at 1579 where 833 failed `no_minimum`). (previous 833, 829, 827, 821, 806, 802, 798, 795, 790, 787, 784, 780; after the reboot the hand-over was on, the wheel open at position 1, stock answering). Every earlier release is
