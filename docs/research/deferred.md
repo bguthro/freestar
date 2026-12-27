@@ -50,7 +50,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D29 | host | Stage 2 review minors (solver harness) | open | 2026-12-11 |
 | D30 | host | Stage 2 task-review minors, per module | open | 2026-12-11 |
 | D31 | host | Special stacking modes (comet, star trails, meteors, star removal, AVI) | open | 2026-12-11 |
-| D32 | night | freestar-stack: the turn-and-shift registration is not yet measured on the sky | partly done | 2026-12-11 |
 | D34 | host, owner | Stock's stacks are not linear on bright stars | open | 2026-12-12 |
 | D35 | indoors | Live view gaps (failure shape, modes other than star, ffff images) | open | 2026-12-12 |
 | D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |
@@ -103,6 +102,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D32 `freestar-stack` turn-and-shift registration on the sky | 2026-12-22 | measured: 36 real frames stacked on the host, stars as narrow as the median frame (0.70 binned px) and rounder (1.11 against 1.24), middle and edge alike | `validation/eq-night-2026-12-26.md` |
 | D93 EQ: every `scope_fine_move` ran out its 6 s wait | 2026-12-26 | fixed; on the unit a 1 s move answers in 1.5 s (build 974) | `validation/eq-night-2026-12-26.md` |
 | D07 iscope_stop_view with nothing running: the app screen not rechecked | 2026-12-20 | checked with the app: a view that died under it, then backed out, leaves nothing stuck and starts again | `validation/app-tour-on-unit.md` |
 | D62 Scenery view: get_device_state shows stock's brightness values | 2026-12-16 | after a change and a reopen, sliders and picture both came back at defaults and agreed | `validation/app-tour-on-unit.md` |
