@@ -98,12 +98,12 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | open | 2026-12-26 |
 | D91 | host, indoors | Confirming a release: wait, then check that the updater and the guider have not restarted | open | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
-| D93 | indoors | Every tracking `scope_fine_move` ran out its 6 s wait: fixed, to be seen on the unit | partly done | 2026-12-26 |
 
 ## Done
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D93 EQ: every `scope_fine_move` ran out its 6 s wait | 2026-12-26 | fixed; on the unit a 1 s move answers in 1.5 s (build 974) | `validation/eq-night-2026-12-26.md` |
 | D07 iscope_stop_view with nothing running: the app screen not rechecked | 2026-12-20 | checked with the app: a view that died under it, then backed out, leaves nothing stuck and starts again | `validation/app-tour-on-unit.md` |
 | D62 Scenery view: get_device_state shows stock's brightness values | 2026-12-16 | after a change and a reopen, sliders and picture both came back at defaults and agreed | `validation/app-tour-on-unit.md` |
 | D45 Battery: what is left after the kernel fix | 2026-12-13 | the charger status followed the chip through an unplug and replug on the unit (discharging, fast charging, full); `night_run.py`'s own low-battery stop is still not seen on the unit | `validation/power-status-on-unit.md` |

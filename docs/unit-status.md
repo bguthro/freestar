@@ -5,10 +5,10 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.3.1-972-gae25851**, installed 2026-12-27 by the updater (965 and 968 before it the same night; `validation/eq-night-2026-12-26.md`). 965:
+**Build 0.3.1-974-ga004f06**, installed 2026-12-27 by the updater (965, 968 and 972 before it the same night; `validation/eq-night-2026-12-26.md`). 965:
 frames of another field are dropped, dithering ends on a stray step, the image socket's picture types; 968: each frame's sky brought to the
-first frame's, and the guider's timed move waited out; 972: the astrometry.net fallback reports its measured scale. The mount was left in EQ
-mode. Open checks: the dither guard (no stray since); the time a `scope_fine_move` takes; stars stay put with the wedge aligned (its axis
+first frame's, and the guider's timed move waited out; 972: the astrometry.net fallback reports its measured scale; 974: `stackd` logs why a `solve_frame` failed. The mount was left in EQ
+mode. Open checks: the dither guard (no stray since); stars stay put with the wedge aligned (its axis
 read about 0.7 degrees east and 0.8 degrees low).
 
 Before it: **build 0.3.1-919-g4a0e663**, installed 2026-12-24 from the GitHub image workflow ([`validation/prebuilt-image-on-unit.md`](validation/prebuilt-image-on-unit.md)); it

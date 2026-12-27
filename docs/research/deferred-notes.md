@@ -967,17 +967,3 @@ Later that night: 16 goto-then-move trials and a 45-minute dithered stack on bui
 **Why.** seen once; not reproduced that night
 
 **Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`) with a serial trace of a stack's first step on the unit; the front could also stop dithering when a step moves far more than asked. Evidence: `docs/validation/eq-night-2026-12-26.md`.
-
-## D93 · EQ: every `scope_fine_move` runs out its 6 s wait
-
-Tags: host, indoors. Status: open.
-
-**Item.** The guider waits for the stop by looking for a `:GU#` status that ends in `0`; on the wedge the statuses end in `1`, so each step takes `dur_sec` plus 5 s.
-
-**Deferred.** 2026-12-26
-
-**Fixed 2026-12-26** (host-tested): the guider waits out `dur_sec`, then for a status with `N`. Seen the same night on the unit: no `N` while the move runs (about 1 s), then `N` with a last digit of `1`, in alt-az recordings too. Left: seen on the unit with the new build.
-
-**Why.** found while looking into D92; it costs time, not correctness
-
-**Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`). Evidence: `docs/validation/eq-night-2026-12-26.md`.
