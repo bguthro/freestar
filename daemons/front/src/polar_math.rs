@@ -100,6 +100,8 @@ pub(crate) fn pole_error(axis: Dir, site: Site) -> PoleError {
 
 /// Below this the two knobs move the picture too nearly the same way, or one hardly at all.
 const WEAKEST: f64 = 0.2;
+/// More than this on one knob between two frames is not believed, degrees.
+const MOST_DEG: f64 = 10.0;
 
 /// The turn about the axis that tracking makes in `secs`: the sky turns right-handed about the south pole and left-handed about the
 /// north one, and tracking turns the telescope with it.
@@ -139,7 +141,9 @@ pub(crate) fn knob_turn(axis: Dir, before: (Dir, f64), after: (Dir, f64), site: 
         };
         knobs = (knobs.0 + (d * x - b * y) / det, knobs.1 + (a * y - c * x) / det);
     }
-    Some(turn(axis, knobs))
+    // the steps may not have landed: then there is no answer, not a wrong one
+    let fits = angle(turn(from, knobs), to) < 0.01 && knobs.0.abs() <= MOST_DEG && knobs.1.abs() <= MOST_DEG;
+    fits.then(|| turn(axis, knobs))
 }
 
 #[cfg(test)]
@@ -266,6 +270,17 @@ pub(crate) mod tests {
         for (alt, az) in [(3.0, 90.0), (45.0, 270.0), (70.0, 92.0)] {
             let v = dir(alt, az);
             assert!(knob_turn(pole(NORTH), (v, NOW), (v, NOW), NORTH).is_none(), "{alt} {az}");
+        }
+    }
+
+    #[test]
+    fn a_turn_too_big_to_be_one_adjustment_gives_no_axis() {
+        for site in [NORTH, SOUTH] {
+            let a = mount_axis(0.8, -0.5, site);
+            let before = dir(40.0, 130.0);
+            for (az, alt) in [(-40.0, 0.0), (25.0, 0.0), (0.0, 20.0)] {
+                assert!(knob_turn(a, (before, NOW), (turned(before, a, az, alt), NOW), site).is_none(), "{site:?} {az} {alt}");
+            }
         }
     }
 }

@@ -13,5 +13,6 @@ the calculation. The app's side needs one stock alignment recorded from the app 
 - [x] `measurable_spot`: the offset nearest the third point where both knobs can be told apart, now and after half an hour of tracking.
 - [x] `adjust`: reports after every frame; chains the axis from good frame to good frame; 5 failures in a row mark the figure stale; a jump over 5 degrees needs a second frame; runs until stopped.
 - [x] README, STATUS, D09.
+- [x] Review fixes: the first frame after a move is checked; only a measurable frame is measured from; rules applied while tracking and along a move; a turn that does not fit, or over 10 degrees, gives no figure.
 
 Not here: the app's methods and events, stock's stage names, how a run finishes, the sky proof. The 5-degree, 5-failure and half-hour figures are choices, not measurements.

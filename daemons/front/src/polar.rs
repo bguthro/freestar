@@ -13,6 +13,8 @@ pub(crate) trait Ops {
     fn allowed(&self, offset_deg: f64) -> bool;
     fn canceled(&self) -> bool;
     fn retrying(&mut self, count: u32);
+    /// Whether the rules still hold where tracking has taken the telescope.
+    fn safe(&self) -> bool;
     /// The error left during the knob adjustment; `stale` when the last solves failed and the figure is an old one.
     fn report(&mut self, error: PoleError, stale: bool);
 }
@@ -24,6 +26,10 @@ pub(crate) enum Stop {
     Mount,
     /// The rules leave no spot where the knobs can be measured.
     NoSpot,
+    /// The first frame after the move does not fit the three points: a knob or the mount moved, so they must be taken again.
+    Moved,
+    /// Tracking reached a limit.
+    Limit,
 }
 
 const ALTERNATES: u32 = 4;
@@ -49,16 +55,29 @@ const STAY_S: f64 = 1800.0;
 /// of tracking, predicted from the points.
 pub(crate) fn measurable_spot(points: Points, offsets: [f64; 3], site: Site, allowed: &dyn Fn(f64) -> bool) -> Option<f64> {
     let axis = axis(points.map(|p| p.0), site)?;
+    let third = points[2];
+    let way = way_round(axis, points, offsets, site);
+    (0..=36).flat_map(|i| [(i, 5.0), (i, -5.0)]).find_map(|(i, step)| {
+        let (d, spot) = (f64::from(i) * step, offsets[2] + f64::from(i) * step);
+        let there = rotate(third.0, axis, way * d);
+        let later = tracked(site, STAY_S);
+        // the whole way there must be allowed, and where tracking takes it afterwards
+        let open = (1..=i).all(|j| allowed(offsets[2] + f64::from(j) * step)) && allowed(spot) && allowed(spot + way * later);
+        (spot.abs() <= 180.0 && open && measurable(axis, there, site) && measurable(axis, rotate(there, axis, later), site)).then_some(spot)
+    })
+}
+
+/// Which way round a rising offset turns (1 or -1), seen in the last move once tracking is taken out.
+fn way_round(axis: Dir, points: Points, offsets: [f64; 3], site: Site) -> f64 {
     let [_, second, third] = points;
-    // which way round a rising offset turns, seen in the last move once tracking is taken out
     let moved = rotate(third.0, axis, -tracked(site, third.1 - second.1));
     let turned = |way: f64| rotate(second.0, axis, way * (offsets[2] - offsets[1]));
-    let way = if angle(turned(1.0), moved) <= angle(turned(-1.0), moved) { 1.0 } else { -1.0 };
-    (0..=36).flat_map(|i| [f64::from(i) * 5.0, f64::from(i) * -5.0]).map(|d| (offsets[2] + d, d)).find_map(|(spot, d)| {
-        let there = rotate(third.0, axis, way * d);
-        let usable = |v: Dir| knob_turn(axis, (v, third.1), (v, third.1), site).is_some();
-        (spot.abs() <= 180.0 && allowed(spot) && usable(there) && usable(rotate(there, axis, tracked(site, STAY_S)))).then_some(spot)
-    })
+    if angle(turned(1.0), moved) <= angle(turned(-1.0), moved) { 1.0 } else { -1.0 }
+}
+
+/// Whether both knobs can be told apart where the telescope points.
+fn measurable(axis: Dir, v: Dir, site: Site) -> bool {
+    knob_turn(axis, (v, 0.0), (v, 0.0), site).is_some()
 }
 
 /// The three points and how far round each was taken.
@@ -113,6 +132,10 @@ pub(crate) fn measure(ops: &mut dyn Ops, step: f64) -> Result<(Points, [f64; 3])
 /// Farther than this between two frames is a wrong solve, or a large move that the next frame must confirm.
 const JUMP_DEG: f64 = 5.0;
 const FAILURES: u32 = 5;
+/// The first frame after a move must lie this near the circle of the three points (a mount's turn cannot leave it, a knob does),
+const OFF_CIRCLE_DEG: f64 = 0.05;
+/// and this near where the move should have put it along the circle.
+const ALONG_DEG: f64 = 0.5;
 
 /// After the three points: solve again and again with tracking on, and report the error as the wedge's knobs are turned. The axis is
 /// carried from one good frame to the next, so tracking about a wrong axis does not add up. Runs until stopped.
@@ -130,26 +153,45 @@ pub(crate) fn adjust(ops: &mut dyn Ops, points: Points, offsets: [f64; 3], site:
         // the picture moved with the mount: the knobs are measured from the next frame on
         last = None;
     }
-    let (mut jumped, mut failed) = (None::<(Dir, f64)>, 0);
+    // where the telescope should be after the move, before tracking is added
+    let third = points[2];
+    let expected = rotate(third.0, axis, way_round(axis, points, offsets, site) * (spot - offsets[2]));
+    let radius = angle(third.0, axis);
+    let (mut jumped, mut failed, mut misfits) = (None::<(Dir, f64)>, 0, 0);
     while !ops.canceled() {
+        if !ops.safe() {
+            return Stop::Limit;
+        }
         let mut good = false;
         if let Some(frame) = ops.take() {
             if let Some(before) = last {
                 let near = |from: (Dir, f64)| angle(rotate(from.0, axis, tracked(site, frame.1 - from.1)), frame.0) <= JUMP_DEG;
                 if !near(before) && !jumped.is_some_and(near) {
                     jumped = Some(frame);
-                } else if let Some(new) = knob_turn(axis, before, frame, site) {
-                    (axis, good) = (new, true);
+                } else if measurable(axis, frame.0, site) {
+                    // only such a frame may be the next one measured from, or the loop could never leave it
+                    if let Some(new) = knob_turn(axis, before, frame, site) {
+                        (axis, good) = (new, true);
+                    }
                 }
             } else {
-                good = true;
+                let there = rotate(expected, axis, tracked(site, frame.1 - third.1));
+                good = (angle(frame.0, axis) - radius).abs() <= OFF_CIRCLE_DEG && angle(frame.0, there) <= ALONG_DEG;
+                misfits += u32::from(!good);
+                if misfits == FAILURES {
+                    return Stop::Moved;
+                }
             }
             if good {
                 (last, jumped) = (Some(frame), None);
             }
+        } else {
+            // only the very next frame can confirm a jump
+            jumped = None;
         }
         failed = if good { 0 } else { failed + 1 };
-        ops.report(pole_error(axis, site), failed >= FAILURES);
+        // until a frame has confirmed the move, the figure is the old one
+        ops.report(pole_error(axis, site), last.is_none() || failed >= FAILURES);
     }
     Stop::Canceled
 }
@@ -197,6 +239,9 @@ mod tests {
             self.retries.push(count);
         }
         fn report(&mut self, _: PoleError, _: bool) {}
+        fn safe(&self) -> bool {
+            true
+        }
     }
 
     /// The offsets returned, which the fake also writes into each point's direction.
@@ -336,6 +381,13 @@ mod tests {
         wrong: Vec<u32>,
         reports: Vec<(PoleError, bool)>,
         stop_after: usize,
+        /// A knob turn (azimuth, altitude) made while the telescope moves, and how far the move misses, degrees.
+        on_move: (f64, f64),
+        slip: f64,
+        barred: (f64, f64),
+        unsafe_from: u32,
+        /// Every wrong solve lands the same way off.
+        same_wrong: bool,
     }
 
     fn sim(site: Site) -> Sim {
@@ -353,10 +405,28 @@ mod tests {
             wrong: vec![],
             reports: vec![],
             stop_after: 30,
+            on_move: (0.0, 0.0),
+            slip: 0.0,
+            barred: (999.0, 999.0),
+            unsafe_from: u32::MAX,
+            same_wrong: false,
         }
     }
 
     impl Sim {
+        fn knob(&mut self, az: f64, alt: f64) {
+            let was = self.axis;
+            self.pointing = turned(self.pointing, was, az, alt);
+            self.axis = turned(was, was, az, alt);
+        }
+        /// Three points already taken, the last one looking along `az`, and the adjustment run from there.
+        fn run_from(&mut self, az: f64) -> Stop {
+            let third = dir(40.0, az);
+            let points = [-60.0, -30.0, 0.0].map(|back| (rotate(third, self.axis, back), 0.0));
+            (self.pointing, self.at) = (third, 60.0);
+            let site = self.site;
+            adjust(self, points, [0.0, 30.0, 60.0], site)
+        }
         /// How far the axis is from the pole now, arcseconds.
         fn truth(&self) -> f64 {
             pole_error(self.axis, self.site).total_arcsec
@@ -379,7 +449,8 @@ mod tests {
 
     impl Ops for Sim {
         fn turn_to(&mut self, offset: f64) -> bool {
-            self.pointing = rotate(self.pointing, self.axis, offset - self.at);
+            self.pointing = rotate(self.pointing, self.axis, offset - self.at + self.slip);
+            self.knob(self.on_move.0, self.on_move.1);
             self.at = offset;
             self.turns += 1;
             true
@@ -388,19 +459,21 @@ mod tests {
             self.takes += 1;
             self.now += 10.0;
             self.pointing = rotate(self.pointing, self.axis, tracked(self.site, 10.0));
-            for &(_, az, alt) in self.knobs.iter().filter(|k| k.0 == self.takes) {
-                let was = self.axis;
-                self.pointing = turned(self.pointing, was, az, alt);
-                self.axis = turned(was, was, az, alt);
+            let takes = self.takes;
+            for (_, az, alt) in self.knobs.clone().into_iter().filter(|k| k.0 == takes) {
+                self.knob(az, alt);
             }
             if self.lost.contains(&self.takes) {
                 return None;
             }
             let off = if self.wrong.contains(&self.takes) { 20.0 } else { 0.0 };
-            Some((rotate(self.pointing, [0.0, 0.0, 1.0], off * f64::from(self.takes)), self.now))
+            Some((rotate(self.pointing, [0.0, 0.0, 1.0], off * if self.same_wrong { 0.5 } else { f64::from(self.takes) }), self.now))
         }
-        fn allowed(&self, _: f64) -> bool {
-            true
+        fn allowed(&self, offset: f64) -> bool {
+            offset < self.barred.0 || offset > self.barred.1
+        }
+        fn safe(&self) -> bool {
+            self.takes < self.unsafe_from
         }
         fn canceled(&self) -> bool {
             self.reports.len() >= self.stop_after
@@ -478,5 +551,79 @@ mod tests {
         f.limit = -200.0;
         assert_eq!(adjust(&mut f, points, at, NORTH), Stop::NoSpot);
         assert_eq!(f.turns, Vec::<f64>::new());
+    }
+
+    #[test]
+    fn a_knob_touched_during_the_move_is_not_read_as_aligned() {
+        for site in [NORTH, SOUTH] {
+            for on_move in [(2.0, 0.0), (-2.0, 0.0), (0.0, 2.0), (0.0, -2.0)] {
+                let mut s = sim(site);
+                s.on_move = on_move;
+                assert_eq!(s.run_from(90.0), Stop::Moved, "{site:?} {on_move:?}");
+                assert_eq!(s.turns, 1);
+                // the old figure may be shown, but never as a live one
+                assert!(s.figures().iter().all(|f| f.1), "{site:?} {on_move:?}: {:?}", s.figures());
+            }
+        }
+    }
+
+    #[test]
+    fn a_mount_that_moves_a_little_wrong_is_followed() {
+        for site in [NORTH, SOUTH] {
+            let mut s = sim(site);
+            s.slip = 0.4;
+            s.knobs = vec![(5, 0.3, -0.2)];
+            assert_eq!(s.run_from(90.0), Stop::Canceled);
+            assert_follows(&s);
+        }
+    }
+
+    #[test]
+    fn a_wrong_first_solve_after_the_move_is_passed_over() {
+        let mut s = sim(NORTH);
+        s.wrong = vec![1];
+        s.knobs = vec![(5, 0.3, -0.2)];
+        assert_eq!(s.run_from(90.0), Stop::Canceled);
+        assert_follows(&s);
+    }
+
+    #[test]
+    fn swinging_into_the_blind_band_and_back_recovers() {
+        let mut s = sim(NORTH);
+        // the altitude knob carries the telescope toward the plane where the knobs cannot be told apart
+        s.knobs = (3..13).map(|n| (n, 0.0, -1.0)).chain((20..30).map(|n| (n, 0.0, 1.0))).collect();
+        s.stop_after = 60;
+        assert_eq!(s.run_from(103.0), Stop::Canceled);
+        assert_follows(&s);
+    }
+
+    #[test]
+    fn the_rules_are_applied_while_it_tracks() {
+        let mut s = sim(NORTH);
+        s.unsafe_from = 3;
+        assert_eq!(s.run_from(150.0), Stop::Limit);
+        assert_eq!(s.takes, 3);
+    }
+
+    #[test]
+    fn a_move_does_not_cross_what_is_barred() {
+        let mut s = sim(NORTH);
+        s.run_from(90.0);
+        let free = s.at;
+        let (low, high) = if free > 60.0 { (62.0, 68.0) } else { (52.0, 58.0) };
+        let mut s = sim(NORTH);
+        s.barred = (low, high);
+        s.run_from(90.0);
+        assert!((s.at - 60.0).signum() != (free - 60.0).signum(), "{free} {}", s.at);
+    }
+
+    #[test]
+    fn a_wrong_solve_seen_again_only_after_a_lost_frame_is_not_believed() {
+        let mut s = sim(NORTH);
+        s.wrong = vec![4, 6];
+        s.lost = vec![5];
+        s.same_wrong = true;
+        s.run_from(150.0);
+        assert!(s.figures().iter().all(|(e, _)| (e - s.truth()).abs() < 30.0), "{:?}", s.figures());
     }
 }

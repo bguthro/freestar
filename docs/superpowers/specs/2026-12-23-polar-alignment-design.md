@@ -54,6 +54,13 @@ A run does not end because one picture fails (cloud, a tree, a roof, a lamp, a s
   says the solve is failing, so that a stale figure is not taken for a live one.
 - A solve more than 5 degrees from where the last good one should be by now counts as failed, unless the next frame agrees with it (a large
   turn of a knob, or a knock).
+- After a move to a measurable spot, the first frame must fit the three points (on their circle, and near where the move should have put
+  it). Until one does, the figure is marked stale; after 5 that do not, the run ends so that the points are taken again. Tracking is also
+  held to the Sun, meridian and horizon rules all through the adjustment.
+
+The adjustment assumes the azimuth knob turns about the true vertical. On a base that is not level it does not: after taking out a large
+azimuth error the figure can read zero with some arcminutes left (about 5' per degree of north-south tilt after 3 degrees of azimuth, in
+simulation). So after a large correction the three points are taken again before the alignment is called done.
 
 ## Pieces
 
