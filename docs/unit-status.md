@@ -5,7 +5,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.3.1-979-geeca85a**, installed 2026-12-27 by the updater (965, 968, 972, 974 and 977 before it the same night; `validation/eq-night-2026-12-26.md`). 965:
+**Build 0.3.1-991-gd5dafc5** (polar alignment from the app; parked outdoors, installed, confirmed; services active, the mount reports `eq`, `stop_polar_align` answered; **a run has not been seen on the sky**), installed 2026-12-27 by the updater. Before it 0.3.1-979-geeca85a (965, 968, 972, 974 and 977 before that the same day; `validation/eq-night-2026-12-26.md`). 965:
 frames of another field are dropped, dithering ends on a stray step, the image socket's picture types; 968: each frame's sky brought to the
 first frame's, and the guider's timed move waited out; 972: the astrometry.net fallback reports its measured scale; 974: `stackd` logs why a `solve_frame` failed; 977: the fallback retries with the faint stars; 979: the stack state is answered while a frame is added. The mount was left in EQ
 mode. Open checks: the dither guard (no stray since); stars stay put with the wedge aligned (its axis
