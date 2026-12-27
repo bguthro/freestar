@@ -265,7 +265,12 @@ impl StackService {
         let hint = Some(crate::epoch::to_j2000(ra * 15.0, dec, now));
         let frame = solver_frame(&raw, exposure_s, STOCK_GAIN, hint);
         let solver = if params.get("wide").and_then(Value::as_bool) == Some(true) { self.wide.as_ref().ok_or(251i64)? } else { &self.solve };
-        let pose = (solver.lock().unwrap())(&frame, &Detections::new(&frame, STACK_STARS), hint).map_err(|_| 251i64)?;
+        let det = Detections::new(&frame, STACK_STARS);
+        let pose = (solver.lock().unwrap())(&frame, &det, hint).map_err(|why| {
+            // the reason and the star count only (no position): a goto's `solve failed` says nothing about which it was
+            eprintln!("freestar-stackd: solve_frame failed: {why}, {} stars", det.stars(STACK_STARS).len());
+            251i64
+        })?;
         let (ra, dec) = crate::epoch::of_date(pose.ra_deg, pose.dec_deg, now);
         Ok(json!({"ra": ra / 15.0, "dec": dec}))
     }

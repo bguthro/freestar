@@ -858,6 +858,8 @@ A slew from the closed arm without a reboot (release 871) ran straight to the ta
 
 2026-12-26: the first goto after each of two reboots (the updater, mount at home, EQ) completed and was on target.
 
+2026-12-27, build 972, EQ: the first goto after a reboot slewed 43 s, its first solve failed, the second solved and synced, the small goto after it took 1.5 s, and the solve after that failed: the goto ended 251 (the first tile of an M38 mosaic; the other seven were fine). Two earlier first gotos that night were on target. `stackd` did not say why a `solve_frame` failed; it now logs the reason and the star count, so the next one can be read.
+
 **Deferred.** 2026-12-22
 
 **Why.** seen once; needs the mount's position logged through a first goto
