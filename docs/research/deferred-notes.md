@@ -971,3 +971,15 @@ Tags: night, host. Status: open.
 **Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
 
 **Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
+
+## D95 · `get_device_state` says `equ_mode: false` while the guider is in EQ
+
+Tags: host, indoors. Status: open.
+
+**Item.** Under the hand-over, after a night in EQ, `get_device_state`'s `mount.equ_mode` read `false` (parked) while `scope_get_mode` answered `eq`. The front does not rewrite that member, so it is the stock side's own value. What the app does with it was not checked.
+
+**Deferred.** 2026-12-27
+
+**Why.** seen at the end of the night, before shutdown
+
+**Picked up in.** `daemons/front/src/backend.rs` (where `get_device_state` replies are filled): take `mount` mode from the guider. Evidence: `docs/validation/eq-night-2026-12-26.md`.

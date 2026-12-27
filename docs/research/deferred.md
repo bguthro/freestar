@@ -98,6 +98,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D91 | host, indoors | Confirming a release: wait, then check that the updater and the guider have not restarted | open | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
+| D95 | host, indoors | `get_device_state` says `equ_mode: false` while the guider is in EQ | open | 2026-12-27 |
 
 ## Done
 
