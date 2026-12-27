@@ -283,7 +283,8 @@ impl StackService {
             251i64
         })?;
         let (ra, dec) = crate::epoch::of_date(pose.ra_deg, pose.dec_deg, now);
-        Ok(json!({"ra": ra / 15.0, "dec": dec}))
+        // the roll too: polar alignment needs how the frame is turned, not only where it points
+        Ok(json!({"ra": ra / 15.0, "dec": dec, "roll": crate::epoch::roll_of_date(pose.ra_deg, pose.dec_deg, pose.roll_deg, now)}))
     }
 
     /// Reads and removes the frame the view daemon left (width, height, then the pixels, all LE u16); `code` is the answer when there is none.

@@ -1282,6 +1282,8 @@ fn a_saved_frame_is_solved_from_the_hint_and_answered_in_the_coordinates_of_date
     assert!((hint.0 - ra).abs() < 1e-4 && (hint.1 - dec).abs() < 1e-4, "{hint:?} {ra} {dec}");
     let (ra, dec) = freestar_imaging::epoch::of_date(56.75, 24.12, now);
     assert!((r["result"]["ra"].as_f64().unwrap() - ra / 15.0).abs() < 0.001 && (r["result"]["dec"].as_f64().unwrap() - dec).abs() < 0.001, "{r}");
+    let roll = freestar_imaging::epoch::roll_of_date(56.75, 24.12, 0.0, now);
+    assert!((r["result"]["roll"].as_f64().unwrap() - roll).abs() < 0.001, "{r}");
     assert!(!file.exists(), "a frame is solved once");
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -1927,4 +1929,14 @@ fn a_resumed_stack_reads_the_calibration_again_and_a_new_master_is_switched_on()
     assert!(svc.call("get_stack_state", &json!({}), 9)["result"]["flat"].is_null(), "the flat was switched off between the stop and the resume");
     svc.call("iscope_stop_stack", &json!({}), 10);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_roll_is_turned_to_the_coordinates_of_date() {
+    use freestar_imaging::epoch::roll_of_date;
+    let (then, now) = (946_728_000.0, 946_728_000.0 + 27.0 * 365.25 * 86_400.0);
+    assert!((roll_of_date(90.0, 24.0, 30.0, then) - 30.0).abs() < 1e-6, "J2000 itself turns nothing");
+    // the pole has moved 0.15 degrees: square to it in RA the frame turns by that over cos(dec), along it not at all
+    assert!(((roll_of_date(90.0, 24.0, 30.0, now) - 30.0).abs() - 0.165).abs() < 0.01);
+    assert!((roll_of_date(0.0, 24.0, 30.0, now) - 30.0).abs() < 0.01);
 }

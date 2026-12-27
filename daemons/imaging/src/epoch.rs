@@ -19,6 +19,17 @@ pub fn of_date(ra: f64, dec: f64, unix_secs: f64) -> (f64, f64) {
     ((a.atan2(b) + z).to_degrees().rem_euclid(360.0), c.clamp(-1.0, 1.0).asin().to_degrees())
 }
 
+/// A frame's J2000 roll (degrees) as a roll of date: its pixel rows run toward -(cos r east + sin r north), and a point that way is
+/// precessed along with the center.
+pub fn roll_of_date(ra: f64, dec: f64, roll: f64, unix_secs: f64) -> f64 {
+    let (s, c) = roll.to_radians().sin_cos();
+    let step = 0.05;
+    let (ra1, dec1) = of_date(ra, dec, unix_secs);
+    let (ra2, dec2) = of_date(ra - c * step / dec.to_radians().cos().max(0.01), dec - s * step, unix_secs);
+    let east = ((ra2 - ra1 + 180.0).rem_euclid(360.0) - 180.0) * dec1.to_radians().cos();
+    (-(dec2 - dec1)).atan2(-east).to_degrees()
+}
+
 /// A position of date (degrees) as J2000, by inverting `of_date` (the shift is under a degree, so three passes settle it).
 pub fn to_j2000(ra: f64, dec: f64, unix_secs: f64) -> (f64, f64) {
     let (mut r, mut d) = (ra, dec);
