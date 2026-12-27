@@ -34,7 +34,8 @@ Precession is not optional: between J2000 and 2026 the pole moved about 9 arcmin
 The adjustment cannot be measured when the telescope points near due east or west, at any height: there both knobs move the picture along the
 same line (straight up is part of this). Within about 15 degrees of that plane no figure is updated. So the adjustment is done where the
 telescope points well to the north or south; if the third point is not there, the telescope is first turned (about the polar axis) to such a
-spot and solved once before the knobs are touched.
+spot and solved once before the knobs are touched. The spot must stay measurable through half an hour of tracking: the nearest
+one that is merely measurable lies at the edge of that band and is lost within minutes.
 
 ## When a point does not solve
 
@@ -51,6 +52,8 @@ A run does not end because one picture fails (cloud, a tree, a roof, a lamp, a s
   seen on the recording night, if a stock point fails then.
 - While the knobs are turned, a failed solve changes nothing: the last error stays and the next frame is tried. After 5 in a row the event
   says the solve is failing, so that a stale figure is not taken for a live one.
+- A solve more than 5 degrees from where the last good one should be by now counts as failed, unless the next frame agrees with it (a large
+  turn of a knob, or a knock).
 
 ## Pieces
 

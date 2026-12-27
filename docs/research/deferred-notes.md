@@ -86,7 +86,9 @@ Tags: night, owner. Status: open. Was row 27 of the old table.
 
 ## D09 · Polar alignment under the hand-over (stock has no camera then)
 
-Tags: night. Status: open. Was row 28 of the old table.
+Tags: night. Status: partly done. Was row 28 of the old table.
+
+**Done, host-tested only (2026-12-27).** The geometry, the three-point sequence and the knob adjustment (`daemons/front/src/polar_math.rs`, `polar.rs`). Nothing is wired to the app: its events and replies need a recording of a stock alignment (design, "Open until the recording night"). For the wiring: three points 30 degrees apart taken within about 10 degrees of the pole are too close for a circle, so where the run starts matters; `adjust` takes a frame as fast as `take` returns, so a dead camera must be paced or ended there.
 
 **Item.** Polar alignment under the hand-over (stage 4h, the 12 `*polar_align*`, `3p_pa` and `check_pa_alt` methods): with the hand-over on they go to the stock imager, which has no camera, so the app's Polar Align screen cannot work. Design notes 2026-12-20: three-point axis fit from solves at turned RA positions, error as azimuth and altitude arcseconds (stock's `pa_error`), live update by re-solving (stock reads the motion sensor, which the stock imager holds); the solver tiles stop at declination 54, so pole fields would use the astrometry.net fallback, not yet timed
 

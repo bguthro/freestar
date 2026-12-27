@@ -133,6 +133,7 @@ To roll back only `freestar-system` (the front then sends every method to stock,
 
 ## What else the front does
 
+- **Polar alignment** (not wired, so the app's screen does not use it yet): `polar_math.rs` and `polar.rs` hold the three-point measurement and the knob adjustment that follows, host-tested only.
 - **Do not disturb.** With the flag on, stock's `dark_mode` true and a view running (live view, stack, goto, or the gap between them), the
   power lamp and the four battery lamps are switched off, and off again every 2 s (stock may light them); otherwise they are put back. What they
   were is kept in `/home/pi/freestar/lamps.json`, so a restarted front restores them (`src/lamps.rs`; `pwrled-misc` and `pwm-gpio-misc`).
