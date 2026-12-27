@@ -71,21 +71,34 @@ fn numbers(text: &str) -> Vec<f64> {
 
 /// The field center and roll in what `solve-field` printed, from `Field center: (RA,Dec) = (x, y) deg.` and
 /// `Field rotation angle: up is r degrees E of N`; the roll is `180 - r`, the convention of `freestar-imaging`'s registration.
-fn read_output(text: &str) -> Option<(f64, f64, f64)> {
+fn read_output(text: &str, width_px: u32) -> Option<(f64, f64, f64, Option<f64>)> {
     let center = text.lines().find(|l| l.contains("(RA,Dec) = ("))?;
     let v = numbers(center.split("= (").nth(1)?.split(')').next()?);
     let up = text.lines().find_map(|l| l.split("up is ").nth(1)?.split_whitespace().next()?.parse::<f64>().ok());
     // the roll the registration uses is a half turn less what solve-field calls up, kept within half a turn (measured on real frames of one field, 2026-12-22)
     let roll = up.map_or(0.0, |u| (360.0 - u).rem_euclid(360.0) - 180.0);
     match v[..] {
-        [ra, dec] => Some((ra, dec, roll)),
+        [ra, dec] => Some((ra, dec, roll, measured_scale(text, width_px))),
         _ => None,
     }
 }
 
-/// `(ra_deg, dec_deg, roll_deg)` of the field center, J2000, or a failure reason (`no_tile`: not runnable here; `no_match`).
+/// Arcseconds a pixel from `Field size: W x H <unit>`.
+fn measured_scale(text: &str, width_px: u32) -> Option<f64> {
+    let mut words = text.lines().find_map(|l| l.split("Field size: ").nth(1))?.split_whitespace();
+    let (width, unit) = (words.next()?.parse::<f64>().ok()?, words.nth(2)?);
+    let arcsec = match unit {
+        "degrees" => 3600.0,
+        "arcminutes" => 60.0,
+        "arcseconds" => 1.0,
+        _ => return None,
+    };
+    Some(width * arcsec / f64::from(width_px))
+}
+
+/// `(ra_deg, dec_deg, roll_deg, scale_arcsec_px)` of the field center, J2000, or a failure reason (`no_tile`: not runnable here; `no_match`).
 /// `stars` are `(x, y)` in 0-based pixels, brightest first; `hint` is `(ra_deg, dec_deg)`, J2000.
-pub fn solve(a: &Astrometry, stars: &[(f64, f64)], size: (u32, u32), hint: (f64, f64), scale_arcsec_px: f64) -> Result<(f64, f64, f64), &'static str> {
+pub fn solve(a: &Astrometry, stars: &[(f64, f64)], size: (u32, u32), hint: (f64, f64), scale_arcsec_px: f64) -> Result<(f64, f64, f64, f64), &'static str> {
     static N: AtomicU32 = AtomicU32::new(0);
     let name = format!("freestar-astro-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed));
     let scratch = Scratch(a.root.join("tmp").join(&name));
@@ -124,7 +137,7 @@ pub fn solve(a: &Astrometry, stars: &[(f64, f64)], size: (u32, u32), hint: (f64,
             }
         }
     }
-    std::fs::read_to_string(scratch.0.join("out")).ok().and_then(|t| read_output(&t)).ok_or("no_match")
+    std::fs::read_to_string(scratch.0.join("out")).ok().and_then(|t| read_output(&t, size.0)).map(|(ra, dec, roll, scale)| (ra, dec, roll, scale.unwrap_or(scale_arcsec_px))).ok_or("no_match")
 }
 
 #[cfg(test)]
@@ -161,10 +174,22 @@ mod tests {
     }
 
     #[test]
+    fn the_scale_is_the_one_solve_field_measured() {
+        // a mosaic of tiles given the optics' nominal scale doubled its stars: seen on the sky 2026-12-27
+        for (size, scale) in [("0.71275 x 1.2671 degrees", 2.3758), ("42.765 x 76.027 arcminutes", 2.3758)] {
+            let a = root("size", &format!("{GOOD}\necho 'Field size: {size}'"));
+            let got = solve(&a, &stars(), (1080, 1920), (10.0, 41.0), 2.4).unwrap().3;
+            assert!((got - scale).abs() < 1e-3, "{size}: {got}");
+        }
+        let a = root("nosize", GOOD);
+        assert_eq!(solve(&a, &stars(), (1080, 1920), (10.0, 41.0), 2.4).unwrap().3, 2.4, "none printed: the nominal scale");
+    }
+
+    #[test]
     fn a_field_center_and_rotation_are_read_from_solve_fields_output() {
         let a = root("good", GOOD);
         let got = solve(&a, &stars(), (1080, 1920), (10.0, 41.0), 2.4).unwrap();
-        assert_eq!(got, (10.5, 41.25, 167.5), "up is 12.5 degrees E of N is a stack roll of 180 - 12.5");
+        assert_eq!(got, (10.5, 41.25, 167.5, 2.4), "up is 12.5 degrees E of N is a stack roll of 180 - 12.5");
         let seen = std::fs::read(a.root.join("usr/bin/seen.xyls")).unwrap();
         let text = String::from_utf8_lossy(&seen);
         assert!(text.contains("XTENSION= 'BINTABLE'") && text.contains("NAXIS2  =                   30"), "{}", &text[..text.len().min(600)]);

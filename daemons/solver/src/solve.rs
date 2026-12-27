@@ -375,13 +375,13 @@ fn by_astrometry(a: &Astrometry, frame: &Frame, det: Option<&Detections>, max_st
     let solved = astrometry::solve(a, &points, (frame.width as u32, frame.height as u32), hint, scale);
     times.solve = ms(t0);
     match solved {
-        Ok((ra, dec, roll)) => SolveReport::Solved(Solved {
+        Ok((ra, dec, roll, scale)) => SolveReport::Solved(Solved {
             ok: true,
             file: String::new(),
             ra_deg: ra,
             dec_deg: dec,
             roll_deg: roll,
-            fov_deg: width_deg,
+            fov_deg: scale * frame.width as f64 / 3600.0,
             scale_arcsec_per_px: scale,
             stars: stars.len(),
             matches: 0,
