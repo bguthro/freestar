@@ -237,11 +237,11 @@ fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 
 }
 
 /// The median of each plane over the pixels that hold data (every ninth, which is plenty for a median of millions).
-fn medians(rgb: &Rgb) -> [f32; 3] {
+pub(crate) fn medians(rgb: &Rgb) -> [f32; 3] {
     let n = rgb.width * rgb.height;
     let mut out = [0.0; 3];
     for (k, m) in out.iter_mut().enumerate() {
-        let mut v: Vec<f32> = (0..n).step_by(9).filter(|&i| rgb.planes.iter().any(|p| p[i] != 0.0)).map(|i| rgb.planes[k][i]).collect();
+        let mut v: Vec<f32> = (0..n).step_by(9).filter(|&i| rgb.planes[k][i].is_finite() && rgb.planes.iter().any(|p| p[i] != 0.0)).map(|i| rgb.planes[k][i]).collect();
         v.sort_by(|a, b| a.total_cmp(b));
         *m = v.get(v.len() / 2).copied().unwrap_or(0.0);
     }
@@ -250,14 +250,15 @@ fn medians(rgb: &Rgb) -> [f32; 3] {
 
 /// Shifts each plane so its median is `target`'s (haze lifts one tile's background above its neighbor's and shows as a step where they meet); a pixel
 /// with no data stays missing, and a data pixel never goes to 0.
-fn level(rgb: &mut Rgb, target: [f32; 3]) {
+pub(crate) fn level(rgb: &mut Rgb, target: [f32; 3]) {
     let now = medians(rgb);
     let n = rgb.width * rgb.height;
     let has: Vec<bool> = (0..n).map(|i| rgb.planes.iter().any(|p| p[i] != 0.0)).collect();
     for (k, plane) in rgb.planes.iter_mut().enumerate() {
         let shift = target[k] - now[k];
         for (v, h) in plane.iter_mut().zip(&has) {
-            if *h {
+            // a warped frame marks what it does not cover with NaN, which `max` would turn into 1
+            if *h && v.is_finite() {
                 *v = (*v + shift).max(1.0);
             }
         }

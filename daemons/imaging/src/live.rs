@@ -6,6 +6,7 @@ use crate::debayer::{debayer, Method, Rgb};
 use crate::error::StackError;
 use crate::fits::Meta;
 use crate::gate::Gate;
+use crate::mosaic;
 use crate::register::{self, Pose};
 use crate::stack::{balance_background, Counts, Stacker};
 use freestar_solver::extract::{Detections, Quality};
@@ -30,6 +31,8 @@ pub struct LiveStack {
     reference: Option<Pose>,
     /// The stars of the reference frame, in its pixels: later frames are shifted to match them, over and above the solver's pose.
     reference_stars: Vec<(f64, f64)>,
+    /// The reference frame's median per color: later frames are shifted to it.
+    sky: [f32; 3],
     stacker: Option<Stacker>,
     stacked: u32,
     dropped: u32,
@@ -38,7 +41,7 @@ pub struct LiveStack {
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, flat: None, sharpen: true, shape: None, reference: None, reference_stars: Vec::new(), stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
+        LiveStack { kappa, method, dark, flat: None, sharpen: true, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
@@ -138,6 +141,7 @@ impl LiveStack {
         drop(mosaic);
         match self.reference {
             None => {
+                self.sky = mosaic::medians(&rgb);
                 self.reference = Some(pose);
                 self.reference_stars = stars;
             }
@@ -152,6 +156,8 @@ impl LiveStack {
                 }
                 let t = register::refine(&by_pose, &self.reference_stars, &stars).unwrap_or(by_pose);
                 rgb = register::warp(&rgb, &t);
+                // the sky changes during a stack (the Moon, haze): where only some frames cover, the difference would be a step
+                mosaic::level(&mut rgb, self.sky);
             }
         }
         self.stacker.get_or_insert_with(|| Stacker::new(w, h, self.kappa)).add(&rgb);
@@ -310,6 +316,21 @@ mod tests {
             }
         }
         f
+    }
+
+    #[test]
+    fn a_brighter_sky_leaves_no_step_where_only_some_frames_cover() {
+        // seen on the unit (2026-12-26): the sky brightened mid-stack while the field walked, and the edge only the early frames covered was darker
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
+        let moved = Pose { dec_deg: pose().dec_deg + 4.0 * pose().scale_arcsec_per_px / 3600.0, ..pose() };
+        assert_eq!(s.add(frame(200, 80), |_| Ok(moved)), Ok(Outcome::Stacked));
+        let (image, _, _) = s.snapshot(0.0, false).unwrap();
+        for plane in &image.planes {
+            let seen: Vec<f32> = plane.iter().copied().filter(|v| v.is_finite()).collect();
+            let (lo, hi) = seen.iter().fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
+            assert!(hi - lo < 1.0, "a step of {} in the sky", hi - lo);
+        }
     }
 
     #[test]
