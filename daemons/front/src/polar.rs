@@ -24,6 +24,9 @@ pub(crate) enum Stop {
 
 const ALTERNATES: u32 = 4;
 
+/// Three solved directions, each with its time.
+pub(crate) type Points = [(Dir, f64); 3];
+
 /// Another spot after a failed one: further round in half steps from the farthest tried, then past the start on the other side; never
 /// within half a step of a solved point, so the circle stays well defined.
 pub(crate) fn next_spot(step: f64, tried: &[f64], good: &[f64], allowed: &dyn Fn(f64) -> bool) -> Option<f64> {
@@ -35,7 +38,8 @@ pub(crate) fn next_spot(step: f64, tried: &[f64], good: &[f64], allowed: &dyn Fn
     out.chain(back).find(|&c| good.iter().all(|g| (c - g).abs() >= half) && allowed(c))
 }
 
-pub(crate) fn measure(ops: &mut dyn Ops, step: f64) -> Result<[(Dir, f64); 3], Stop> {
+/// The three points and how far round each was taken.
+pub(crate) fn measure(ops: &mut dyn Ops, step: f64) -> Result<(Points, [f64; 3]), Stop> {
     let (mut points, mut good, mut tried) = (Vec::new(), Vec::<f64>::new(), Vec::<f64>::new());
     let (mut at, mut alternates, mut retries, mut moving_on) = (0.0, 0, 0, false);
     loop {
@@ -69,8 +73,8 @@ pub(crate) fn measure(ops: &mut dyn Ops, step: f64) -> Result<[(Dir, f64); 3], S
             Some(p) => {
                 points.push(p);
                 good.push(spot);
-                if let [a, b, c] = points[..] {
-                    return Ok([a, b, c]);
+                if let ([a, b, c], [x, y, z]) = (&points[..], &good[..]) {
+                    return Ok(([*a, *b, *c], [*x, *y, *z]));
                 }
             }
             None if alternates == ALTERNATES => return Err(Stop::Solve),
@@ -126,8 +130,11 @@ mod tests {
         }
     }
 
-    fn offsets(r: Result<[(Dir, f64); 3], Stop>) -> Vec<f64> {
-        r.unwrap().iter().map(|p| p.0[0]).collect()
+    /// The offsets returned, which the fake also writes into each point's direction.
+    fn offsets(r: Result<(Points, [f64; 3]), Stop>) -> Vec<f64> {
+        let (points, at) = r.unwrap();
+        assert_eq!(points.map(|p| p.0[0]), at);
+        at.to_vec()
     }
 
     #[test]
