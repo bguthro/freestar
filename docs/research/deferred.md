@@ -95,6 +95,8 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D87 | host, indoors | Calibration frames: the automatic run as a wheel sequence, the hot-pixel map | partly done | 2026-12-24 |
 | D88 | night | A sky frame solved by astrometry.net on a unit with no solver tiles | open | 2026-12-25 |
 | D89 | host | The scenery autofocus host test in freestar-camera fails now and then | open | 2026-12-25 |
+| D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | open | 2026-12-26 |
+| D91 | host, indoors | Confirming a release: wait, then check that the updater and the guider have not restarted | open | 2026-12-26 |
 
 ## Done
 
