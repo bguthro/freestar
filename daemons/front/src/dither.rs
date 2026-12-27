@@ -66,6 +66,13 @@ pub(crate) fn speed(step: (f64, f64), per_pixel: f64) -> Option<[f64; 2]> {
     (per_pixel.is_finite() && per_pixel > 0.0).then_some([step.0 * per_pixel, step.1 * per_pixel])
 }
 
+/// Whether the mount's positions (RA hours, Dec degrees) before and after a step are a degree or more apart on either axis: a step is a
+/// few arcminutes, so this one did something else.
+pub(crate) fn strayed(before: (f64, f64), after: (f64, f64)) -> bool {
+    let ra = (after.0 - before.0 + 12.0).rem_euclid(24.0) - 12.0;
+    (ra * 15.0).abs() >= 1.0 || (after.1 - before.1).abs() >= 1.0
+}
+
 /// Watches the stack and steps: `stacked` is the good-frame count, or None while no stack runs; `step` moves the mount by pixels, waits
 /// for it to stop and says how far it went (it may go less than asked), or None if it could not. Each step is asked from where the mount
 /// is to the next point of the pattern, so a step that was cut short is made up by the next one and the stack never walks off the target.
@@ -121,6 +128,7 @@ impl Dither {
                 let r = crate::backend::call(&stack, "get_stack_state", &serde_json::json!({}), crate::backend::CALL_TIMEOUT).ok()?;
                 (r["result"]["stacking"] == true).then(|| r["result"]["stacked_frame"].as_u64()).flatten()
             };
+            let astray = std::cell::Cell::new(false);
             let step = |dx: f64, dy: f64| {
                 // the guider clamps a move, so a step is cut to what it will take at this altitude, and the rest is left to the next step
                 let (rx, ry) = reach(self.speed_per_pixel, self.mount.altitude()?);
@@ -140,10 +148,14 @@ impl Dither {
                 // what the mount says it moved by, for the calibration: the difference only, in arcseconds
                 if let (Some(a), Some(b)) = (before, self.mount.position()) {
                     eprintln!("freestar-front: dither step of {dx:.1}, {dy:.1} px at speed {:.2}, {:.2}: the mount reports {:.1}, {:.1} arcsec of RA (not scaled by the declination) and Dec", v[0], v[1], (b.0 - a.0) * 54_000.0, (b.1 - a.1) * 3_600.0);
+                    if strayed(a, b) {
+                        eprintln!("freestar-front: that dither step moved the mount a degree or more: no more steps in this stack");
+                        astray.set(true);
+                    }
                 }
                 Some((dx, dy))
             };
-            run(s, &stacked, &step, &canceled, POLL);
+            run(s, &stacked, &step, &|| astray.get() || canceled(), POLL);
         };
         if std::thread::Builder::new().name("front-dither".into()).spawn(work).is_err() {
             crate::warn_once("dither-thread", "the dither watch could not start");

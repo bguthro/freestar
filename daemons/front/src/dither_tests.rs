@@ -311,3 +311,12 @@ mod watch {
         assert_eq!(*f.log.lock().unwrap(), ["moving true", "move", "still", "moving false"]);
     }
 }
+
+#[test]
+fn a_step_that_lands_far_from_what_was_asked_is_seen_as_the_mount_straying() {
+    // seen on the unit (2026-12-26): the first step of a stack moved RA 4.4 degrees
+    assert!(strayed((5.0, 41.0), (5.0 + 15_930.0 / 54_000.0, 41.0375)));
+    assert!(strayed((5.0, 41.0), (5.0, 42.5)));
+    assert!(!strayed((5.0, 41.0), (5.0 + 240.0 / 54_000.0, 41.07)), "an ordinary step");
+    assert!(!strayed((23.9999, 41.0), (0.0001, 41.0)), "across 0 h of RA");
+}
