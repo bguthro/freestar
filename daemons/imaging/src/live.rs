@@ -143,6 +143,13 @@ impl LiveStack {
             }
             Some(r) => {
                 let by_pose = register::between(&r, &pose, w, h);
+                // the frame's center off the reference: the scope has left the field (nothing, or a sliver, would be added)
+                let (cx, cy) = ((w - 1) as f64 / 2.0, (h - 1) as f64 / 2.0);
+                let (x, y) = by_pose.apply(cx, cy);
+                if (x - cx).abs() > cx || (y - cy).abs() > cy {
+                    self.dropped += 1;
+                    return Ok(Outcome::Dropped("off_target"));
+                }
                 let t = register::refine(&by_pose, &self.reference_stars, &stars).unwrap_or(by_pose);
                 rgb = register::warp(&rgb, &t);
             }
@@ -303,6 +310,19 @@ mod tests {
             }
         }
         f
+    }
+
+    #[test]
+    fn a_frame_of_another_field_is_not_counted_as_stacked() {
+        // seen on the unit (2026-12-26): a dither step threw the mount 4.4 degrees and 25 frames of another field were "stacked"
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
+        let away = Pose { dec_deg: pose().dec_deg + 4.4, ..pose() };
+        assert_eq!(s.add(frame(100, 80), |_| Ok(away)), Ok(Outcome::Dropped("off_target")));
+        assert_eq!((s.stacked(), s.dropped()), (1, 1));
+        // a few pixels off, as a dither step leaves it, is the same field
+        let near = Pose { dec_deg: pose().dec_deg + 2.0 * pose().scale_arcsec_per_px / 3600.0, ..pose() };
+        assert_eq!(s.add(frame(100, 80), |_| Ok(near)), Ok(Outcome::Stacked));
     }
 
     #[test]

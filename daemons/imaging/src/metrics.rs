@@ -5,8 +5,9 @@ use freestar_telemetry::{Counter, Gauge, Histogram, Registry};
 use std::time::Duration;
 
 static SECONDS: [f64; 13] = [0.05, 0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 60.0, 120.0, 600.0];
-const REASONS: [&str; 14] = [
+const REASONS: [&str; 15] = [
     "not_grbg",
+    "off_target",
     "size_mismatch",
     "no_match",
     "no_tile",
