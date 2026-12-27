@@ -143,7 +143,7 @@ pub(crate) fn knob_turn(axis: Dir, before: (Dir, f64), after: (Dir, f64), site: 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const NORTH: Site = (45.0, 10.0);
@@ -238,7 +238,7 @@ mod tests {
     }
 
     /// The knobs as the mount has them: the wedge tilts about a level line square to the axis, then the base turns in azimuth.
-    fn turned(v: Dir, a: Dir, az: f64, alt: f64) -> Dir {
+    pub(crate) fn turned(v: Dir, a: Dir, az: f64, alt: f64) -> Dir {
         let heading = alt_az(a).1.to_radians();
         rotate(rotate(v, [heading.cos(), -heading.sin(), 0.0], alt), [0.0, 0.0, -1.0], az)
     }
