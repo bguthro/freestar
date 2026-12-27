@@ -848,6 +848,8 @@ A slew from the closed arm without a reboot (release 871) ran straight to the ta
 
 2026-12-27, build 972, EQ: the first goto after a reboot slewed 43 s, its first solve failed, the second solved and synced, the small goto after it took 1.5 s, and the solve after that failed: the goto ended 251 (the first tile of an M38 mosaic; the other seven were fine). Two earlier first gotos that night were on target. `stackd` did not say why a `solve_frame` failed; it now logs the reason and the star count, so the next one can be read.
 
+Later that night: found for that case. astrometry.net did not match the 14 or 15 stars the extractor kept on a sparse, sharp field (not tied to the reboot); the fallback now retries with the stars the opening step drops (977, three gotos in a row good). Left: release 840's case also had the mount reporting a place an hour of RA away, which this does not explain.
+
 **Deferred.** 2026-12-22
 
 **Why.** seen once; needs the mount's position logged through a first goto
