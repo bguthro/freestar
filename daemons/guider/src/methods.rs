@@ -787,7 +787,8 @@ impl Handler for Guider {
                 let t0 = Instant::now();
                 while t0.elapsed() < Duration::from_secs(dur as u64 + 5) {
                     std::thread::sleep(self.poll);
-                    if m.status().map(|s| s.ends_with('0')).unwrap_or(false) {
+                    // `N`: no slew or timed move. The last digit is not looked at: a tracking mount's status does not end in `0`
+                    if t0.elapsed() >= Duration::from_secs(dur as u64) && m.status().is_ok_and(|s| s.contains('N')) {
                         break;
                     }
                 }

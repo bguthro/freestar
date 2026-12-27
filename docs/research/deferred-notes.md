@@ -962,6 +962,8 @@ Tags: host, indoors. Status: open.
 
 **Deferred.** 2026-12-26
 
+**Fixed 2026-12-26** (host-tested): the guider waits out `dur_sec`, then for a status with `N`. Seen the same night on the unit: no `N` while the move runs (about 1 s), then `N` with a last digit of `1`, in alt-az recordings too. Left: seen on the unit with the new build.
+
 **Why.** found while looking into D92; it costs time, not correctness
 
 **Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`). Evidence: `docs/validation/eq-night-2026-12-26.md`.

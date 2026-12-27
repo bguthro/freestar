@@ -992,6 +992,17 @@ fn scope_fine_move_sends_a_rate_and_a_timed_move_per_axis_with_the_altitude_comp
 }
 
 #[test]
+fn scope_fine_move_is_over_when_a_tracking_mount_says_so_not_when_it_gives_up() {
+    // the statuses of a move on the unit (2026-12-26, tracking on a wedge): no `N` while it moves, and a `1` at the end, not a `0`
+    let (m, _log) = scripted(&[(":GDd#", &["45.0000#"]), (":GU#", &["nhG018101663#", "NhG018100261#"])]);
+    let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
+    let t = std::time::Instant::now();
+    assert_eq!(call(&g, "scope_fine_move", json!({"speed":[3,2],"dur_sec":1})).unwrap().result, "0");
+    assert!(t.elapsed() >= Duration::from_secs(1), "not before the timed move has run: {:?}", t.elapsed());
+    assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+}
+
+#[test]
 fn scope_fine_move_needs_a_numeric_speed_pair() {
     let (m, log) = scripted(&[]);
     let g = Guider::new(m, "Seestar S50");

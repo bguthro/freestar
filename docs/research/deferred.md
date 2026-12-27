@@ -98,7 +98,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | open | 2026-12-26 |
 | D91 | host, indoors | Confirming a release: wait, then check that the updater and the guider have not restarted | open | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
-| D93 | host, indoors | EQ: every `scope_fine_move` runs out its 6 s wait, the status does not end in `0` | open | 2026-12-26 |
+| D93 | indoors | Every tracking `scope_fine_move` ran out its 6 s wait: fixed, to be seen on the unit | partly done | 2026-12-26 |
 
 ## Done
 
