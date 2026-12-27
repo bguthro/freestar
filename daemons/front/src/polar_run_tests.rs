@@ -22,6 +22,14 @@ struct Wedge {
     solves: u32,
     /// Every solve from this one on fails.
     blind_from: u32,
+    alt_az: bool,
+    tracking: bool,
+    /// A move never ends.
+    hangs: bool,
+    /// The view daemon gives no frame.
+    dead_view: bool,
+    /// The mount's idea of where it points is wrong: only a whole-sky solve works until it is synced.
+    unsynced: bool,
 }
 
 /// The place of date (hours, degrees) and roll that a camera with this frame would be solved to now.
@@ -51,7 +59,7 @@ impl World {
         let b = dir(75.0, 250.0);
         let x = dir(0.0, 340.0);
         let third = [b[1] * x[2] - b[2] * x[1], b[2] * x[0] - b[0] * x[2], b[0] * x[1] - b[1] * x[0]];
-        World(Arc::new(Mutex::new(Wedge { axis, telescope: [b, x, third], log: vec![], solves: 0, blind_from: u32::MAX })))
+        World(Arc::new(Mutex::new(Wedge { axis, telescope: [b, x, third], log: vec![], solves: 0, blind_from: u32::MAX, alt_az: false, tracking: true, hangs: false, dead_view: false, unsynced: false })))
     }
 
     fn wedge(&self) -> std::sync::MutexGuard<'_, Wedge> {
@@ -81,10 +89,11 @@ impl World {
                     wedge.log.push(m.clone());
                 }
                 let r = match m.as_str() {
+                    "save_frame" if wedge.dead_view => json!({"code": 207, "error": "fail to operate"}),
                     "save_frame" => json!({"code": 0, "result": {"exposure_ms": 2000}}),
                     "solve_frame" => {
                         wedge.solves += 1;
-                        if wedge.solves >= wedge.blind_from {
+                        if wedge.solves >= wedge.blind_from || (wedge.unsynced && q["params"]["wide"] != true) {
                             json!({"code": 251, "error": "solve failed"})
                         } else {
                             let (ra, dec, roll) = solved(wedge.telescope);
@@ -120,8 +129,16 @@ impl World {
                     // the mount overshoots what it is asked, as stock's did
                     wedge.telescope = wedge.telescope.map(|v| rotate(v, axis, degree * 1.2));
                 }
+                if m == "scope_sync" {
+                    wedge.unsynced = false;
+                }
+                if m == "scope_set_track_state" {
+                    wedge.tracking = q["params"].as_bool().unwrap();
+                }
                 let result = match m.as_str() {
-                    "scope_is_moving" => json!("none"),
+                    "scope_is_moving" => json!(if wedge.hangs && wedge.log.iter().any(|m| m == "scope_goto") { "ScopeGoto" } else { "none" }),
+                    "scope_get_mode" => json!(if wedge.alt_az { "alt_az" } else { "eq" }),
+                    "scope_get_track_state" => json!(wedge.tracking),
                     "scope_get_ra_dec" => {
                         let (ra, dec, _) = solved(wedge.telescope);
                         json!([ra, dec, 0.0])
@@ -262,4 +279,72 @@ fn the_one_star_form_is_left_to_stock() {
     let request = json!({"id": 1, "method": "start_polar_align", "params": {"restart": true, "is_one_star": true}});
     assert!(begin_with(&request, &r.view, &r.stack, r.mount, &r.hub, &|| Some(SITE), Duration::ZERO).is_none());
     assert!(begin_with(&json!({"id": 1, "method": "get_view_state"}), &r.view, &r.stack, r.mount, &r.hub, &|| Some(SITE), Duration::ZERO).is_none());
+}
+
+#[test]
+fn a_view_stop_during_a_move_stops_the_motor() {
+    let r = rig("abort");
+    r.world.wedge().hangs = true;
+    r.ask(json!({"restart": true}));
+    r.until("the goto", || r.world.wedge().log.iter().any(|m| m == "scope_goto"));
+    r.hub.view_stopped();
+    r.until("the run to end", || !r.hub.polar_running.load(Ordering::SeqCst));
+    assert!(r.world.wedge().log.iter().any(|m| m == "scope_abort_slew"), "{:?}", r.world.wedge().log);
+}
+
+#[test]
+fn a_recheck_with_nothing_measured_and_a_running_plan_move_nothing() {
+    let r = rig("refused");
+    assert_eq!(r.ask(json!({"restart": false}))["code"], 207);
+    r.hub.plan_running.store(true, Ordering::SeqCst);
+    assert_eq!(r.ask(json!({"restart": true}))["code"], 203);
+    assert!(r.world.wedge().log.is_empty(), "{:?}", r.world.wedge().log);
+}
+
+#[test]
+fn an_alt_azimuth_mount_is_not_slewed() {
+    let r = rig("altaz");
+    r.world.wedge().alt_az = true;
+    r.ask(json!({"restart": true}));
+    r.until("the failure", || r.events("EqModePA").iter().any(|e| e["state"] == "fail" && e["code"] == 207));
+    assert!(!r.world.wedge().log.iter().any(|m| m == "scope_goto"));
+}
+
+#[test]
+fn a_stop_from_the_alignment_screen_closes_the_view_we_opened() {
+    let r = rig("closes");
+    r.ask(json!({"restart": true}));
+    r.until("the first error", || r.reads(AZ, ALT));
+    r.stop();
+    assert!(r.world.wedge().log.iter().any(|m| m == "iscope_stop_view"));
+}
+
+#[test]
+fn a_dead_view_ends_the_adjustment() {
+    let r = rig("dead");
+    r.ask(json!({"restart": true}));
+    r.until("the first error", || r.reads(AZ, ALT));
+    r.world.wedge().dead_view = true;
+    r.until("the run to end", || !r.hub.polar_running.load(Ordering::SeqCst));
+    assert!(r.events("EqModePA").iter().any(|e| e["state"] == "fail" && e["code"] == 207));
+}
+
+#[test]
+fn a_mount_left_tracking_gives_no_live_figure() {
+    let r = rig("tracking");
+    r.ask(json!({"restart": true}));
+    r.until("the first error", || r.reads(AZ, ALT));
+    r.world.wedge().tracking = true;
+    r.until("a figure to be withheld", || r.events("EqModePA").last().is_some_and(|e| e["state"] == "working"));
+    r.stop();
+}
+
+#[test]
+fn a_mount_that_does_not_know_where_it_points_is_synced_from_a_whole_sky_solve() {
+    let r = rig("unsynced");
+    r.world.wedge().unsynced = true;
+    r.ask(json!({"restart": true}));
+    r.until("the first error", || r.reads(AZ, ALT));
+    assert!(r.world.wedge().log.iter().any(|m| m == "scope_sync"));
+    r.stop();
 }

@@ -29,6 +29,8 @@ const SETTLE: Duration = Duration::from_secs(4);
 /// An adjustment left running is ended.
 const LONGEST: Duration = Duration::from_secs(1800);
 const EXPOSURE_MS: u64 = 2000;
+/// This many frames in a row with none at all: the view is gone.
+const NO_FRAMES: u32 = 10;
 const FRAME_TIMEOUT: Duration = Duration::from_secs(30);
 const SOLVE_TIMEOUT: Duration = Duration::from_secs(60);
 
@@ -48,7 +50,8 @@ struct Run {
     moves: u32,
     /// How far round the telescope has been turned from the start.
     at: f64,
-    solved_once: bool,
+    /// Frames in a row the view did not give.
+    no_frames: u32,
     /// Since when the knobs have been watched.
     adjusting: Option<Instant>,
 }
@@ -90,6 +93,10 @@ impl Run {
 
     /// Takes the mount to the start and leaves it with tracking off.
     fn to_start(&self) -> Result<(), Stop> {
+        // on a level tripod the RA axis is the vertical: the run would turn the base and report nonsense
+        if !self.mount.equatorial() {
+            return Err(Stop::Mount);
+        }
         if self.mount.wait_idle(IDLE_LIMIT, &|| self.ended()) == Slew::Canceled {
             return Err(Stop::Canceled);
         }
@@ -105,14 +112,22 @@ impl Run {
             }
         }
         self.moved()?;
-        self.mount.tracking(false).map_err(|_| Stop::Mount)
+        self.mount.tracking(false).map_err(|_| Stop::Mount)?;
+        // the guider answers 0 whatever the mount said
+        if self.mount.is_tracking() == Some(false) { Ok(()) } else { Err(Stop::Mount) }
     }
 
     /// Waits for a move to finish.
     fn moved(&self) -> Result<(), Stop> {
         match self.mount.wait_idle(self.mount.1, &|| self.ended()) {
             Slew::Done => Ok(()),
-            Slew::Canceled => Err(Stop::Canceled),
+            Slew::Canceled => {
+                // a park or abort from the app has the mount (and counts as a cancel); a stop of the view does not move it
+                if self.hub.goto_cancels.load(Ordering::SeqCst) == self.cancels {
+                    self.mount.abort();
+                }
+                Err(Stop::Canceled)
+            }
             Slew::TooLong => {
                 self.mount.abort();
                 Err(Stop::Mount)
@@ -127,10 +142,21 @@ impl Run {
         }
     }
 
-    fn solve(&self, frame_exposure: &Value, wide: bool) -> Option<Value> {
+    /// A frame taken now, and what it solves to (hinted by where the mount says it points).
+    fn shot(&mut self, wide: bool) -> Option<(f64, Value)> {
+        let taken = call(&self.view, "save_frame", &json!({"exposure_ms": EXPOSURE_MS, "stars": true}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0);
+        let Some(taken) = taken else {
+            self.no_frames += 1;
+            // a view that is gone answers at once: not asked in a tight loop
+            std::thread::sleep(self.settle.min(Duration::from_secs(1)));
+            return None;
+        };
+        self.no_frames = 0;
+        let at = unix_now();
         let hint = self.mount.position().unwrap_or_else(|| self.place(self.at));
-        let ask = json!({"ra": hint.0, "dec": hint.1, "exposure_ms": frame_exposure, "wide": wide});
-        call(&self.stack, "solve_frame", &ask, SOLVE_TIMEOUT).ok().filter(|r| r["code"] == 0)
+        let ask = json!({"ra": hint.0, "dec": hint.1, "exposure_ms": taken["result"]["exposure_ms"], "wide": wide});
+        let solved = call(&self.stack, "solve_frame", &ask, SOLVE_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+        Some((at, solved["result"].clone()))
     }
 
     /// The whole run: the three points, then the knobs.
@@ -148,9 +174,17 @@ impl Run {
         self.adjusting = Some(Instant::now());
         let site = self.site;
         adjust(self, axis, third, site);
-        // the app asked for a last reading, and nothing else ended the run
-        if !self.ended() && self.hub.polar_finish.load(Ordering::SeqCst) {
+        if self.ended() {
+            return Ok(());
+        }
+        if self.no_frames >= NO_FRAMES {
+            return Err(Stop::Mount);
+        }
+        // the app asked for a last reading; or time ran out, and the last figure is not left looking live
+        if self.hub.polar_finish.load(Ordering::SeqCst) {
             self.read_once(axis, third)?;
+        } else {
+            self.working();
         }
         Ok(())
     }
@@ -174,10 +208,12 @@ impl Run {
                 self.align()
             }
         };
-        // the view is ours unless something else has already ended or replaced it
-        if !self.ended() {
+        // the view is ours unless the app has already stopped or replaced it
+        if self.hub.stops() == self.stops {
             let _ = call(&self.view, "iscope_stop_view", &json!({}), CALL_TIMEOUT);
         }
+        // before the camera is let go: a stop for this run must not find the flag cleared under the next one
+        self.hub.polar_running.store(false, Ordering::SeqCst);
         release(&self.hub);
         match end {
             Err(stop) if !self.ended() && stop != Stop::Canceled => {
@@ -187,7 +223,6 @@ impl Run {
             }
             _ => {}
         }
-        self.hub.polar_running.store(false, Ordering::SeqCst);
     }
 }
 
@@ -221,21 +256,22 @@ impl Ops for Run {
     }
 
     fn take(&mut self) -> Option<Frame> {
-        let taken = call(&self.view, "save_frame", &json!({"exposure_ms": EXPOSURE_MS, "stars": true}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
-        let at = unix_now();
-        let exposure = &taken["result"]["exposure_ms"];
-        // a mount that does not know where it points gives a hint too far off: before anything has solved, the whole sky is searched
-        let solved = self.solve(exposure, false).or_else(|| {
-            if self.solved_once {
+        // a telescope that tracks is not fixed to the ground: its figure would be wrong, not merely old
+        if self.mount.is_tracking() != Some(false) {
+            std::thread::sleep(self.settle.min(Duration::from_secs(1)));
+            return None;
+        }
+        let (at, r) = self.shot(false).or_else(|| {
+            if self.adjusting.is_some() || self.no_frames > 0 {
                 return None;
             }
-            call(&self.view, "save_frame", &json!({"exposure_ms": EXPOSURE_MS, "stars": true}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
-            self.solve(exposure, true)
+            // a mount that does not know where it points hints too far off: as a goto does, search the whole sky and sync to it. The
+            // figure is not taken from that solve, whose roll may be the fallback's (good to a degree only)
+            let (_, wide) = self.shot(true)?;
+            self.mount.sync(wide["ra"].as_f64()?, wide["dec"].as_f64()?).ok()?;
+            self.shot(false)
         })?;
-        let r = &solved["result"];
-        let got = frame(at, self.site, r["ra"].as_f64()?, r["dec"].as_f64()?, r["roll"].as_f64()?);
-        self.solved_once = true;
-        Some(got)
+        Some(frame(at, self.site, r["ra"].as_f64()?, r["dec"].as_f64()?, r["roll"].as_f64()?))
     }
 
     fn allowed(&self, offset: f64) -> bool {
@@ -245,7 +281,7 @@ impl Ops for Run {
     }
 
     fn canceled(&self) -> bool {
-        self.ended() || self.adjusting.is_some_and(|since| since.elapsed() > LONGEST || self.hub.polar_finish.load(Ordering::SeqCst))
+        self.ended() || self.adjusting.is_some_and(|since| since.elapsed() > LONGEST || self.no_frames >= NO_FRAMES || self.hub.polar_finish.load(Ordering::SeqCst))
     }
 
     fn retrying(&mut self, count: u32) {
@@ -282,6 +318,14 @@ pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Moun
         return answer(request, ok);
     }
     let recheck = if restart { None } else { *hub.polar.lock().unwrap_or_else(|e| e.into_inner()) };
+    // one reading is not a run: with nothing measured there is nothing to read against, and the mount is not to move
+    if !restart && recheck.is_none() {
+        return answer(request, refused(207));
+    }
+    // a plan owns the mount and the camera, also while it waits
+    if hub.plan_running.load(Ordering::SeqCst) {
+        return answer(request, refused(203));
+    }
     let Some(site) = site() else { return answer(request, refused(207)) };
     // taken before anything else: a stop or a park from here on cancels
     let (stops, cancels) = (hub.stops(), hub.goto_cancels.load(Ordering::SeqCst));
@@ -299,9 +343,9 @@ pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Moun
         retries: 0,
         moves: 0,
         at: 0.0,
-        // the mount has not moved since a run that solved: the hint is good
-        solved_once: recheck.is_some(),
-        adjusting: None,
+        no_frames: 0,
+        // a re-check takes the telescope where it is: no whole-sky search, no sync
+        adjusting: recheck.is_some().then(Instant::now),
     };
     if let Err(code) = claim(run.place(0.0), stack, hub) {
         return answer(request, refused(code));

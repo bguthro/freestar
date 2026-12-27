@@ -78,6 +78,15 @@ impl Mount {
         self.call("scope_move_left_by_angle", json!({"degree": degree})).map(|_| ())
     }
 
+    /// Whether the mount is on a wedge (equatorial mode).
+    pub(crate) fn equatorial(&self) -> bool {
+        self.call("scope_get_mode", json!({})).is_ok_and(|v| v == "eq")
+    }
+
+    pub(crate) fn is_tracking(&self) -> Option<bool> {
+        self.call("scope_get_track_state", json!({})).ok()?.as_bool()
+    }
+
     pub(crate) fn tracking(&self, on: bool) -> Result<(), i64> {
         self.call("scope_set_track_state", json!(on)).map(|_| ())
     }
