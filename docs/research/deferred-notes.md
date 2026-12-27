@@ -574,6 +574,8 @@ Night 2026-12-22: stock's run ends with `Stack fail` at the count and saves no s
 
 Night 2026-12-22: ours ran 4 of 4 on the sky with autofocus, and now turns `cont_capt` off at the end as stock does. Left: a dark capture at the start, and stock's success event, if it has one.
 
+2026-12-26 on the sky, in EQ (build 968): a 5-frame continuous capture ran the wheel, the focus sweep and `Initialise`, then `Stack working cont_capt_frame` 0 to 5 and `complete` with 5 stacked and none dropped. Stock's own success ending is still not recorded.
+
 **Deferred.** 2026-12-14
 
 **Why.** Host-tested only.
@@ -626,6 +628,8 @@ Night 2026-12-22 (`validation/night-2026-12-22.md`): a sweep on the Double Clust
 
 Night 2026-12-22: stock on the same field agreed (ours 1567 and 1570, stock 1570 and 1565). Left: the app drawing the graph.
 
+2026-12-26 on the sky, in EQ: a sweep on M34 took 29 s, 9 samples from 1403 to 1723 with a clean V (minimum at 1563), and left the focuser at 1571.
+
 **Deferred.** 2026-12-15
 
 **Why.** Not seen to matter indoors (flat curve); the owner saw the "Autofocusing" label. The sweep's quality against stock needs stars
@@ -649,6 +653,8 @@ Tags: owner. Status: open. Was row 78 of the old table.
 Tags: night, owner. Status: partly done. Was row 79 of the old table.
 
 **Item.** Planet mode, and the rest of Moon mode (`solar_sys`) under the hand-over. MOON FIRST CUT BUILT 2026-12-17 (with the app's manual exposure and gain, and the view state's `target_type`, `planet_correction`, `scan_planet_tip` and `manual_exp`) (design `superpowers/specs/2026-12-17-moon-mode-design.md`, plan `superpowers/plans/2026-12-17-moon-mode.md`), host-tested: `viewd` starts a `solar_sys` view (a star view's raw frames at `SOLAR_START`, 10 ms and gain 0, a guess); the front slews twice and sends stock's recorded events with no solve, then the failed `AutoFocus`; a planet still answers 207
+
+2026-12-26, in EQ: the Moon button (no coordinates) slewed and centered the disc on its own (1.06 degrees to 0.03, the disc lost once and found again); a frame of the video showed the whole Moon sharp and centered.
 
 **Deferred.** 2026-12-16
 
@@ -849,6 +855,8 @@ Followed up the same night with three reboots: the first slew after a boot ends 
 Night 2026-12-23, the mount polled every second through the first slew after a boot (release 863): the reported altitude climbs from the closed-arm value, backs off and stops, and as the slew ends the reported position jumps to a much higher altitude at the same azimuth (equatorial coordinates appear then). The second slew goes to the target from there. So the first slew runs from a reported position that is not where the arm is; why is not known.
 
 A slew from the closed arm without a reboot (release 871) ran straight to the target: it is the boot, not the closed arm.
+
+2026-12-26: the first goto after each of two reboots (the updater, mount at home, EQ) completed and was on target.
 
 **Deferred.** 2026-12-22
 
