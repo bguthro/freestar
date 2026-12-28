@@ -25,8 +25,7 @@ squiggles of its dithering and drift; long trails need frames taken with trackin
 the stacked value in two or more colors shows that sample (satellites, planes, meteors). Smeared frames are left out, by the live stack's
 quality gate. A record of the brightest samples takes 12 MB more.
 
-Both write `Trails_` or `Streaks_<n>_<first frame>.fit` with a `.jpg` and `_thn.jpg` beside it (`docs/validation/stack-on-unit.md`; run on a
-host on a unit's frames, not yet on the unit). Sub-frames Freestar saved carry no position: give `--hint RA,DEC` (not needed for `--trails`).
+Both write `Trails_` or `Streaks_<n>_<first frame>.fit` with a `.jpg` and `_thn.jpg` beside it (`docs/validation/stack-on-unit.md`; seen on a unit's frames, on a host and on the unit). Sub-frames Freestar saved carry no position: give `--hint RA,DEC` (not needed for `--trails`).
 `--hot FILE` fills the pixels of the unit's hot-pixel map (`/boot/Image/calibration/hpc.bin`) in frames given no `--dark`.
 
 `--crop` trims the edges where the frames do not overlap (a pixel must be in half the frames, an edge row or column 98% such pixels), so the output is smaller than 1080 x 1920; without it the shape is stock's.

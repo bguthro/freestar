@@ -271,7 +271,8 @@ test master was removed). Not measured: the lowest light level it catches.
 ## Star trails and the streak picture (2026-12-28, D31)
 
 `freestar-stack --trails` and `--streaks` on the 463 saved 10 s sub-frames of one M 42 session, run on a host on the unit's frames, tiles and
-hot-pixel map (not yet run on the unit).
+hot-pixel map. On the unit (release 1013), 40 of those frames: trails 10 s, streaks 126 s (39 stacked), peak memory 251 MB, so a whole session
+takes about 25 minutes.
 
 - **Trails:** all 463 used. The stars draw the path of the dithering and drift, a squiggle each, not a clean arc. A satellite track shows.
 - **Streaks:** 442 stacked, 21 left out as `poor_quality`, in short runs about every 60 frames (the dither moves). Six satellite tracks, over
