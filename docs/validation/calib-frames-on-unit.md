@@ -120,3 +120,19 @@ only (the automatic kind, a flat) ended `fail` 204 `out of limit` in the dark, a
 
 After the run the stock world was started again, `test_connection` answered, the wheel read 1, and the test stack folder
 (59 sub-frames of the panel) was removed. The bias and the flat were left in `calibration/`.
+
+## Hot-pixel map in a stack that has a dark (2026-12-28, D97; build 0.3.1-1015-g3918d36)
+
+Scope indoors, filter wheel closed, so every frame is a dark frame; no arm movement. A second `freestar-stackd` on a temporary album (one dark master,
+with or without the unit's 200-pixel `hpc.bin`), 4 frames of 10 s each, `register: identity`; the saved stacks compared at the mapped positions.
+Without the map is what a stack with a dark did before D97.
+
+| Master | Map | Mapped pixels over 500 DN above their surroundings | Median at them | Pits over 200 DN | Frame max |
+|---|---|---|---|---|---|
+| 6.3 C | no | 199 of 200 | +2000 | 0 | 65535 |
+| 6.3 C | yes | 0 of 200 | -2 | 0 | 1234 |
+| 28.0 C | yes | 0 of 200 | -2 | 0 | 761 |
+
+With the cool master and the map, 481 faint spots over 500 DN remain elsewhere (median peak 627, top 1234); with the warm master, 3. They are warm
+pixels neither the map nor a cool master holds (likely under the cut-off at the temperature the map was made; not checked). The stack picks the master
+nearest in temperature, so a unit with a warm master uses it then, and a dithered stack's sigma clip takes such pixels out.

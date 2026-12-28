@@ -5,7 +5,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.3.1-1015-g3918d36**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts; `exp_ms.stack_l` reads 10000). It has: the mapped hot pixels filled in a stack with a dark too (D97, not seen on the unit); mosaic seams, older tiles and exposure (D75, not seen).
+**Build 0.3.1-1015-g3918d36**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts; `exp_ms.stack_l` reads 10000). It has: the mapped hot pixels filled in a stack with a dark too (D97, seen: `validation/calib-frames-on-unit.md`); mosaic seams, older tiles and exposure (D75, not seen).
 
 Before it: **build 0.3.1-1013-g96851ed**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts). It has `freestar-stack --trails` and `--streaks` (D31; both run on 40 saved frames: trails 10 s, streaks 126 s, peak memory 251 MB; test output removed).
 
