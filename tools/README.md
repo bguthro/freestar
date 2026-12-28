@@ -18,6 +18,8 @@ for tests; for real use, install it so the console commands are on your `PATH`.)
 
 ## Calling the stock imager from the scope
 
+`unit/replay_camera.py` stands in for the camera service with saved sub-frames, so the live stack runs on real stars indoors (how: `docs/validation/replay-on-unit.md`).
+
 `unit/rpc.py` sends one method to the imager on the scope's `127.0.0.1:4700` and prints what comes back. From the repo root:
 
     scp tools/unit/rpc.py pi@seestar.local:/home/pi/

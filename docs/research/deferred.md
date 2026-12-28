@@ -55,7 +55,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |
 | D37 | night | Live stack gaps (4d) | open | 2026-12-12 |
 | D38 | night | Stack dither (works on the sky; what stock syncs to and waits is open) | partly done | 2026-12-22 |
-| D39 | indoors, night | Dark library gaps (4e): bias and flats made on a unit; the app run and a stacked picture left | partly done | 2026-12-12 |
+| D39 | indoors, owner | Dark library gaps (4e): the app run and a stacked picture with a flat left | partly done | 2026-12-12 |
 | D40 | host | Telemetry beyond metrics | partly done | 2026-12-12 |
 | D41 | host, owner | Log export to VictoriaLogs | partly done | 2026-12-12 |
 | D42 | host | Whole-sky solver tiles, finer drop reasons, 2 s standalone solves (superseded for tiles) | partly done | 2026-12-13 |
@@ -92,7 +92,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
 | D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
 | D87 | host, indoors | Calibration frames: the automatic run as a wheel sequence, the hot-pixel map | partly done | 2026-12-24 |
-| D88 | night | A sky frame solved by astrometry.net on a unit with no solver tiles | open | 2026-12-25 |
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
@@ -102,6 +101,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D88 A sky frame solved by astrometry.net on a unit with no solver tiles | 2026-12-25 | seen with saved sky frames and an empty tile folder: 9 of 9 stacked | `docs/validation/replay-on-unit.md` |
 | D91 Confirming a release: wait, then check that the updater and the guider have not restarted | 2026-12-26 | built and seen on the unit: the confirm step waited its 90 s before the release was confirmed; a release that does crash-loop has only been tried on the host | `os/overlay/usr/lib/freestar/daemons-stable.sh`, `tools/tests/test_confirm_stable.py` |
 | D89 The scenery autofocus host test fails now and then | 2026-12-25 | a real fault: the picture's black level followed the pictures before it, so one focus position scored differently on a slow machine; a sweep now takes each picture's own; reproduced and fixed on the host, not yet seen on the unit | `daemons/camera/src/view/control.rs` |
 | D95 `get_device_state` says `equ_mode: false` while the guider is in EQ | 2026-12-27 | fixed: under the hand-over the front gives the guider's mode; host-tested; on the unit the front's answer agrees with the guider in EQ | `daemons/front/README.md` |

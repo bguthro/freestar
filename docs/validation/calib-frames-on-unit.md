@@ -73,8 +73,14 @@ black, every background pixel clamped at 0.
 
 `start_create_hpc` sent to the front twice, scope parked, no view: the wheel went to 0 (`WheelMove`), `CreateHPC working`, then
 `complete` after 50 s (five 10 s darks) with `hpc_num` 107 on the second run; the first run's map held 99 pixels. The wheel was back at 1
-after each. The map is `<album>/calibration/hpc.bin`. Not seen: a stack filling the mapped pixels, and how many of the pixels the two runs
+after each. The map is `<album>/calibration/hpc.bin`. A stack filling the mapped pixels was seen on replayed frames (`replay-on-unit.md`). Not seen: how many of the pixels the two runs
 share (the second map replaced the first).
+
+## Through the front (2026-12-27, indoors, build 1004)
+
+Over the network, wheel closed by `set_wheel_position [0]`: a bias run ended `complete` (1 ms, mean 466); a run with `customer_library`
+only (the automatic kind, a flat) ended `fail` 204 `out of limit` in the dark, as it should; `get_calib_frame` named the bias;
+`set_calib_frame` switched it off and on; enabling the absent flat was 207; `restore_factory_calib_frame` removed the bias.
 
 ## Not seen, and open
 

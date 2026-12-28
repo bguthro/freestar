@@ -420,9 +420,9 @@ Night 2026-12-22: 0.15 moves the stars about the pixels asked. A trailed frame w
 
 **Picked up in.** `docs/superpowers/specs/2026-12-22-stack-dither-design.md`
 
-## D39 · Dark library gaps (4e): bias and flats made on a unit; the app run and a stacked picture left
+## D39 · Dark library gaps (4e): the app run and a stacked picture with a flat left
 
-Tags: indoors, night. Status: partly done. Was row 58 of the old table.
+Tags: indoors, owner. Status: partly done. Was row 58 of the old table.
 
 **Item.** Dark library gaps (4e)
 
@@ -431,6 +431,8 @@ Tags: indoors, night. Status: partly done. Was row 58 of the old table.
 **Why.** The sensor temperature: stock's `get_sensor_temperature` reads the MPU-6500 IMU (`iio:device1`). Confirmed 2026-12-12: with stock stopped and the IIO buffer switched off, `in_temp_raw` read 1175, and `(raw + 7011) x 2.995178 / 1000` is 24.52 C, between stock's own readings of 24.50 C (before) and 24.57 C (after, warming). The SoC thermal zone reads about 15 C higher and does not track it; the TMP102 at I2C 5/0x48 is not the source. `in_temp_raw` returns EBUSY while `buffer/enable` is 1, and stock leaves it at 1 even with the stock world stopped and no process holding the device, so a reader has to switch the buffer off (and back on for stock) or be the one that owns the IMU. BUILT 2026-12-13 (host-tested; seen on the unit 2026-12-14, release 369: IMU 25.8 C against SoC 40.5 C, read only while stackd stacks): `freestar-stackd` reads the IMU while the stock imager is not running (it switches the IIO buffer off, reads, puts it back) and names and picks darks by that, and serves it as `freestar_sensor_temperature_celsius`; with stock running it reads nothing. The 41.4 C master of 2026-12-13 was named by the SoC zone, so its real sensor temperature was about 15 C lower. (2026-12-23: moved off the unit's library, to `darklibrary-mislabeled-aside`. The other masters predate high conversion gain and still fit: see `validation/stack-on-unit.md`.) The wheel is not moved by `start_create_dark` (the caller closes it; the front does at 4z). Master is a median, stock's looks like a mean. Bias and flat frames, `set_calib_frame`/`get_calib_frame`, `start_create_calib_frame`, `restore_factory_calib_frame`, and the stock `start_exposure` semantics beyond a single saved frame are not done.
 
 **2026-12-24.** Bias and flat frames are built and host-tested (`superpowers/specs/2026-12-24-calib-frames-design.md`): `start_create_calib_frame`, `get_calib_frame`, `set_calib_frame`, `restore_factory_calib_frame`, the `CreateCalibFrame` event, and the flat applied in the live stack. Run on a unit the same day (`validation/calib-frames-on-unit.md`): a bias with the wheel closed, a flat against a light panel, the refusals, the stop, and a stack that names the flat. Left: the methods through the front and the app (indoors, with the hand-over on), a stacked picture with a flat (night), and the stock `start_exposure` frame types. The rest is D87.
+
+**2026-12-27.** The methods were run through the front on the unit (`validation/calib-frames-on-unit.md`). Left: the calibration screen in the app, and a stacked picture with a flat, which needs a light panel for the flat and then works indoors on replayed frames (`validation/replay-on-unit.md`).
 
 **Picked up in.** phase 4e
 
@@ -892,25 +894,13 @@ Tags: host, owner. Status: open.
 
 Tags: host, indoors. Status: partly done.
 
-**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) DONE 2026-12-24: `freestar-stack --flat FILE [--bias FILE]`, run on 42 saved sub-frames (`validation/calib-frames-on-unit.md`); (3) DONE 2026-12-27, host-tested: the hot-pixel map (`start_create_hpc`, event `CreateHPC`). Run on a unit 2026-12-27 (`validation/calib-frames-on-unit.md`); left: a stack seen filling the pixels, and the 1000 DN threshold against darks at another temperature.
+**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) DONE 2026-12-24: `freestar-stack --flat FILE [--bias FILE]`, run on 42 saved sub-frames (`validation/calib-frames-on-unit.md`); (3) DONE 2026-12-27, host-tested: the hot-pixel map (`start_create_hpc`, event `CreateHPC`). Run on a unit 2026-12-27 (`validation/calib-frames-on-unit.md`); a stack filling the pixels was seen on replayed frames (`validation/replay-on-unit.md`); left: the 1000 DN threshold against darks at another temperature.
 
 **Deferred.** 2026-12-24
 
 **Why.** the stack daemon does not move the wheel (the front does, as for a dark), and what the app shows during an automatic run has not been recorded; the live stack is where the flat is needed first
 
 **Picked up in.** (1) needs an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`)
-
-## D88 · A sky frame solved by astrometry.net on a unit with no solver tiles
-
-Tags: night. Status: open.
-
-**Item.** The stack daemon starts on a unit with no `tiles.json`, but no frame has been seen to solve through astrometry.net there.
-
-**Deferred.** 2026-12-25
-
-**Why.** the unit was parked indoors
-
-**Picked up in.** a clear night on a unit with no tiles; evidence so far in `docs/validation/stream-start-on-unit.md`
 
 ## D90 · A stack outlives the front's plan: the stack daemon is given an end time and stops itself
 
