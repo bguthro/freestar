@@ -138,17 +138,17 @@ Tags: host. Status: open. Was row 32 of the old table.
 
 **Picked up in.** same as guest mode
 
-## D14 · Guider sending local requests (play_sound) to port 4701
+## D14 · Guider limit warning: built, not yet seen or heard on the unit
 
-Tags: host. Status: open. Was row 33 of the old table.
+Tags: indoors, owner. Status: partly done.
 
-**Item.** Freestar guider sending local requests (for example `play_sound`) to 4701 as the stock guider does
+**Done, host-tested (2026-12-28).** The only sound the stock guider asks for is the mount-limit warning of a manual move (spec R26a; one call site in its binary). Ours now sends the `Alert` and asks the imager on 4701 for the prompt, unless `beep_volume` is `close`, `dark_mode` is on, or the settings cannot be read. On the unit 4701 answers `get_setting` with both.
+
+**Left.** A manual move that reaches a limit, with sound on and someone listening; and the same with sound off, silent. Nudges of about 2 degrees from park reached no limit; a longer turn needs the cable off. Sounds the stock imager makes for its own views and stacks, which are Freestar's under the hand-over, are not covered and not listed.
 
 **Deferred.** 2026-12-09
 
-**Why.** found while reading the ports; not needed for anything tested so far
-
-**Picked up in.** when guider sounds are wanted
+**Picked up in.** an indoor session with the owner
 
 ## D15 · Plate solver on single live frames (done on the sky; the rest)
 

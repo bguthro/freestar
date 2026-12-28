@@ -32,7 +32,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D10 | night, owner | Hours-long hand-over runs with stars | partly done | 2026-12-14 |
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
-| D14 | host | Guider sending local requests (play_sound) to port 4701 | open | 2026-12-09 |
+| D14 | indoors, owner | Guider limit warning: built, not yet seen or heard on the unit | partly done | 2026-12-09 |
 | D15 | night | Plate solver on single live frames (done on the sky; the rest) | partly done | 2026-12-10 |
 | D16 | owner | Send spec corrections upstream | open | 2026-12-10 |
 | D17 | host | Front slots against a slow-drip peer | open | 2026-12-10 |
@@ -99,7 +99,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
-| D23 A client that reaches freestar-system while it seeds stays on stock | 2026-12-10 | the front tries the system daemon again on a request 10 s or more after it failed; host-tested | `daemons/front/README.md` |
+| D23 A client that reaches freestar-system while it seeds stays on stock | 2026-12-10 | the front tries the system daemon again on a request 10 s or more after it failed; host-tested; seen on the unit 2026-12-28 | `daemons/front/README.md` |
 | D96 The front idle-timeout tests fail now and then | 2026-12-27 | a fault in the tests, not the front: the clock started at the reply, not the request; reproduced with a slowed reply, fixed | `daemons/front/tests/blackbox.rs` |
 | D88 A sky frame solved by astrometry.net on a unit with no solver tiles | 2026-12-25 | seen with saved sky frames and an empty tile folder: 9 of 9 stacked | `docs/validation/replay-on-unit.md` |
 | D91 Confirming a release: wait, then check that the updater and the guider have not restarted | 2026-12-26 | built and seen on the unit: the confirm step waited its 90 s before the release was confirmed; a release that does crash-loop has only been tried on the host | `os/overlay/usr/lib/freestar/daemons-stable.sh`, `tools/tests/test_confirm_stable.py` |
