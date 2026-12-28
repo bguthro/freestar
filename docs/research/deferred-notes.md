@@ -815,15 +815,16 @@ Tags: host. Status: open.
 **2026-12-28, on the unit** (20 identity frames of 1 s, wheel closed, gradient removal off). Release 1015 had lost the gains: preview 5.4 to 6.1 s,
 stack step about 3.0 s, frames 3.0 s apart, `save_stack` 12.8 s, stop 15.1 s. Sharpening alone had grown from 1.85 s to 3.5 s (the halo, near-star
 and sky passes of 2026-12-24 and 25 ran on one core), and the per-frame sky matching added 0.42 s. Both fixed with the same output bits (release
-1018): preview 4.5 to 5.2 s, stack step about 2.55 s, frames 2.9 s apart, save 11.9 s, stop 13.2 s. Left: by the saved files' times the `.jpg`
-takes 3 to 4 s and the thumbnail 2 to 3 s of a save and a stop (`write_pictures`, added since release 833; it reads the file back and stretches it
-once for each); then the stack step (1.96 s in release 833, not broken down) and the two medians.
+1018): preview 4.5 to 5.2 s, stack step about 2.55 s, frames 2.9 s apart, save 11.9 s, stop 13.2 s. Then the `.jpg` and thumbnail, 5 to 7 s of
+that save, were given one stretch for both, a thread a plane, same bytes out (release 1021): save 6.4 s, stop 6.5 s, both pictures written within
+2 s of the `.fit`. Left: the stack step (2.55 s; 1.96 s in release 833, not broken down), the preview (drawn while the next frame is stacked) and
+the two medians.
 
 **Deferred.** 2026-12-22
 
 **Why.** (3) the unit.
 
-**Picked up in.** `daemons/imaging/src/stackd.rs` (`write_pictures`) and `daemons/image-filer` (3).
+**Picked up in.** a trace of the stack step on the unit (3).
 
 ## D80 · The first slew after a reboot stops about 6 degrees short (the solve recovers it)
 

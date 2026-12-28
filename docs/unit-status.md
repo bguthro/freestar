@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.3.1-1018-g4ee1882**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts). It has the faster sharpening and sky matching (D78: preview 4.5 to 5.2 s on a 1 s identity stack, 5.4 to 6.1 before; the test folders removed).
+**Build 0.3.1-1021-g81c0e81**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts). It has one stretch for a stack's `.jpg` and thumbnail (D78: `save_stack` 6.4 s and stop 6.5 s on a 1 s identity stack, 11.9 and 13.2 before; the test folders removed).
+
+Before it: **build 0.3.1-1018-g4ee1882**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts). It has the faster sharpening and sky matching (D78: preview 4.5 to 5.2 s on a 1 s identity stack, 5.4 to 6.1 before; the test folders removed).
 
 Before it: **build 0.3.1-1015-g3918d36**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts; `exp_ms.stack_l` reads 10000). It has: the mapped hot pixels filled in a stack with a dark too (D97, seen: `validation/calib-frames-on-unit.md`); mosaic seams, older tiles and exposure (D75, not seen).
 
