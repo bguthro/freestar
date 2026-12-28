@@ -359,3 +359,17 @@ fn a_stop_tells_the_app_at_once_and_nothing_follows_it() {
     r.until("the run to end", || !r.hub.polar_running.load(Ordering::SeqCst));
     assert_eq!(r.events("EqModePA").last().unwrap()["state"], "cancel");
 }
+
+/// The app's cancel button sends `pause_polar_align`, not stop (recorded 2026-12-27).
+#[test]
+fn a_pause_ends_the_run_and_says_so() {
+    let r = rig("pause");
+    r.ask(json!({"restart": true}));
+    r.until("the first error", || r.reads(AZ, ALT));
+    let lines = stop(&json!({"id": 8, "method": "pause_polar_align"}), r.mount, &r.hub);
+    assert_eq!(serde_json::from_str::<Value>(&lines[0]).unwrap()["code"], 0);
+    let stage = r.events("3PPA").pop().unwrap();
+    assert_eq!((stage["paused"].as_bool(), stage["state"].as_str(), stage["state_code"].as_u64()), (Some(true), Some("calc3"), Some(14)));
+    assert_eq!(r.events("EqModePA").pop().unwrap()["state"], "cancel");
+    r.until("the run to end", || !r.hub.polar_running.load(Ordering::SeqCst));
+}

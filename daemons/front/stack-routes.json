@@ -25,6 +25,7 @@
     "save_image": "view",
     "start_record_avi": "view",
     "stop_record_avi": "view",
+    "pause_polar_align": "view",
     "set_setting": "view",
     "start_polar_align": "view",
     "stop_polar_align": "view",

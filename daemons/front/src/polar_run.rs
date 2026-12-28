@@ -80,6 +80,7 @@ impl Run {
 
     fn say_stage(&mut self, stage: &'static str, code: u8, error: Option<(f64, f64)>) {
         self.stage = (stage, code);
+        *self.hub.polar_stage.lock().unwrap_or_else(|e| e.into_inner()) = self.stage;
         self.event(ev::pa_stage(stage, code, self.lapse(), self.retries, error));
     }
 
@@ -375,13 +376,21 @@ pub(crate) fn begin_with(request: &Value, view: &Path, stack: &Path, mount: Moun
     answer(request, ok)
 }
 
-/// `stop_polar_align`: ends a run under way (the app sends it also when there is none).
+/// `stop_polar_align` and `pause_polar_align` (the app's cancel button): ends a run under way (both are sent also when there is none).
 pub(crate) fn stop(request: &Value, mount: Mount, hub: &Hub) -> Vec<String> {
     if hub.polar_running.load(Ordering::SeqCst) {
         let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
         hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
         mount.abort();
         // at once: the run may be in a solve for half a minute
+        if request["method"] == "pause_polar_align" {
+            let (stage, code) = *hub.polar_stage.lock().unwrap_or_else(|e| e.into_inner());
+            let mut paused = ev::pa_stage(stage, code, 0, 0, None);
+            paused["paused"] = json!(true);
+            if let Some(line) = event_line(&paused) {
+                hub.broadcast(&line);
+            }
+        }
         say_canceled(hub, 0);
     }
     answer(request, json!({"code": 0, "result": 0})).unwrap_or_default()

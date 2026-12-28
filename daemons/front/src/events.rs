@@ -42,6 +42,8 @@ pub(crate) struct Hub {
     pub(crate) polar: Mutex<Option<(crate::polar_math::Dir, crate::polar_math::Frame)>>,
     /// A polar alignment is under way; the app asked for its last reading.
     pub(crate) polar_running: AtomicBool,
+    /// The stage a run last reported (a pause says it again).
+    pub(crate) polar_stage: Mutex<(&'static str, u8)>,
     pub(crate) polar_finish: AtomicBool,
     /// A goto is under way; how many times one has been told to give up; held while one of its slews is sent.
     pub(crate) goto_running: AtomicBool,
