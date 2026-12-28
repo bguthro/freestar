@@ -892,13 +892,13 @@ Tags: host, owner. Status: open.
 
 Tags: host, indoors. Status: partly done.
 
-**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) DONE 2026-12-24: `freestar-stack --flat FILE [--bias FILE]`, run on 42 saved sub-frames (`validation/calib-frames-on-unit.md`); (3) DONE 2026-12-27, host-tested: the hot-pixel map (`start_create_hpc`, event `CreateHPC`). Not yet run on a unit: the count it finds and its 1000 DN threshold want a look then.
+**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) DONE 2026-12-24: `freestar-stack --flat FILE [--bias FILE]`, run on 42 saved sub-frames (`validation/calib-frames-on-unit.md`); (3) DONE 2026-12-27, host-tested: the hot-pixel map (`start_create_hpc`, event `CreateHPC`). Run on a unit 2026-12-27 (`validation/calib-frames-on-unit.md`); left: a stack seen filling the pixels, and the 1000 DN threshold against darks at another temperature.
 
 **Deferred.** 2026-12-24
 
 **Why.** the stack daemon does not move the wheel (the front does, as for a dark), and what the app shows during an automatic run has not been recorded; the live stack is where the flat is needed first
 
-**Picked up in.** (3) on the unit: run `start_create_hpc` from the app or over the network with a release installed, and read `hpc_num`; (1) needs an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`)
+**Picked up in.** (1) needs an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`)
 
 ## D88 · A sky frame solved by astrometry.net on a unit with no solver tiles
 
@@ -925,20 +925,6 @@ Tags: host, indoors. Status: partly done.
 **Why.** found by reading, in the architectural review (A2); no code was changed in that review
 
 **Picked up in.** `daemons/front/src/plan.rs` and `daemons/imaging/src/stackd.rs`; host tests, then seen on the unit indoors. Evidence: `docs/validation/architecture-review-2026-12-25.md` (A2).
-
-## D91 · Confirming a release: wait, then check that the updater and the guider have not restarted
-
-Tags: host, indoors. Status: partly done.
-
-**Done, host-tested (2026-12-27).** `daemons-stable.sh` runs before `freestar confirm` while a release is pending. **Left:** one install on the unit.
-
-**Item.** `freestar-confirm.service` needs only the stock world and an IPv4 address, so a release whose updater or guider crash-loops is confirmed and rollback is then by SSH only. The check should also need the updater's port and the guider's READY, wait a while, and confirm only if neither has restarted since (a daemon can report READY and then crash).
-
-**Deferred.** 2026-12-26
-
-**Why.** found by reading, in the architectural review (A7); no code was changed in that review
-
-**Picked up in.** `os/overlay` (the confirm unit and its script) and `tools/tests`; then one install on the unit. Evidence: `docs/validation/architecture-review-2026-12-25.md` (A7).
 
 ## D92 · A dither step once moved the mount 4.4 degrees in RA
 

@@ -69,6 +69,13 @@ sub-frames are not raw. Their background (median 304) is below the sensor's own 
 master dark), so stock had subtracted a dark before it saved them; a first run that also gave `--dark` stock's master came out
 black, every background pixel clamped at 0.
 
+## The hot-pixel map (2026-12-27, indoors)
+
+`start_create_hpc` sent to the front twice, scope parked, no view: the wheel went to 0 (`WheelMove`), `CreateHPC working`, then
+`complete` after 50 s (five 10 s darks) with `hpc_num` 107 on the second run; the first run's map held 99 pixels. The wheel was back at 1
+after each. The map is `<album>/calibration/hpc.bin`. Not seen: a stack filling the mapped pixels, and how many of the pixels the two runs
+share (the second map replaced the first).
+
 ## Not seen, and open
 
 - **No live stack with a flat.** With no tiles no frame solved, so the stack daemon only showed that the flat is loaded and named;

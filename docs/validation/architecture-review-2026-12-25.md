@@ -134,6 +134,6 @@ Nothing here is verified or fixed yet. Filled in as findings are taken up.
 | A4 | open |
 | A5 | open |
 | A6 | open |
-| A7 | built, host-tested; D91 |
+| A7 | built, seen on the unit; D91 |
 | A8 | open |
 | A9 | open |

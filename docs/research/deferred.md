@@ -94,7 +94,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D87 | host, indoors | Calibration frames: the automatic run as a wheel sequence, the hot-pixel map | partly done | 2026-12-24 |
 | D88 | night | A sky frame solved by astrometry.net on a unit with no solver tiles | open | 2026-12-25 |
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | partly done | 2026-12-26 |
-| D91 | host, indoors | Confirming a release: wait, then check that the updater and the guider have not restarted | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
 | D96 | host, indoors | The front idle-timeout tests fail now and then | open | 2026-12-27 |
@@ -103,8 +102,9 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D91 Confirming a release: wait, then check that the updater and the guider have not restarted | 2026-12-26 | built and seen on the unit: the confirm step waited its 90 s before the release was confirmed; a release that does crash-loop has only been tried on the host | `os/overlay/usr/lib/freestar/daemons-stable.sh`, `tools/tests/test_confirm_stable.py` |
 | D89 The scenery autofocus host test fails now and then | 2026-12-25 | a real fault: the picture's black level followed the pictures before it, so one focus position scored differently on a slow machine; a sweep now takes each picture's own; reproduced and fixed on the host, not yet seen on the unit | `daemons/camera/src/view/control.rs` |
-| D95 `get_device_state` says `equ_mode: false` while the guider is in EQ | 2026-12-27 | fixed: under the hand-over the front gives the guider's mode; host-tested, not yet seen on the unit | `daemons/front/README.md` |
+| D95 `get_device_state` says `equ_mode: false` while the guider is in EQ | 2026-12-27 | fixed: under the hand-over the front gives the guider's mode; host-tested; on the unit the front's answer agrees with the guider in EQ | `daemons/front/README.md` |
 | D32 `freestar-stack` turn-and-shift registration on the sky | 2026-12-22 | measured: 36 real frames stacked on the host, stars as narrow as the median frame (0.70 binned px) and rounder (1.11 against 1.24), middle and edge alike | `validation/eq-night-2026-12-26.md` |
 | D93 EQ: every `scope_fine_move` ran out its 6 s wait | 2026-12-26 | fixed; on the unit a 1 s move answers in 1.5 s (build 974) | `validation/eq-night-2026-12-26.md` |
 | D07 iscope_stop_view with nothing running: the app screen not rechecked | 2026-12-20 | checked with the app: a view that died under it, then backed out, leaves nothing stuck and starts again | `validation/app-tour-on-unit.md` |
