@@ -204,3 +204,14 @@ pub fn move_by_angle(state: &str, value: Option<f64>) -> Value {
     }
     v
 }
+
+/// `Alert` when a manual move pushes into a mount limit: 532 upper, 533 lower, 540 and 541 left and right (stock has no text for
+/// those two).
+pub fn move_limit(code: i64) -> Value {
+    let error = match code {
+        532 => "move upper limit",
+        533 => "move lower limit",
+        _ => "fail to operate",
+    };
+    json!({"Event": "Alert", "code": code, "error": error})
+}

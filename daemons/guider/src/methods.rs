@@ -46,7 +46,14 @@ pub struct Guider {
     now: Box<dyn Fn() -> f64 + Send + Sync>,
     /// Per-axis velocity (Freestar addition; `axis.rs`).
     pub drive: Arc<Drive>,
+    /// The manual move under way, while something watches it for a limit.
+    pushing: Arc<Mutex<Option<Push>>>,
+    /// Asks for a voice prompt by its number.
+    sound: Arc<dyn Fn(u32) + Send + Sync>,
 }
+
+/// A manual move: its joystick angle, when its time is up, and the count of stops when it was asked for.
+type Push = (i64, Instant, usize);
 
 /// `+HH:MM` (west-positive) as hours.
 fn parse_offset(s: &str) -> Option<f64> {
@@ -225,7 +232,7 @@ fn fail(e: MountError) -> Failure {
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
         let drive = Drive::new(mount.clone(), Box::new(unix_now));
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stopping: AtomicBool::new(false), stops: Arc::default(), now: Box::new(unix_now), drive }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stopping: AtomicBool::new(false), stops: Arc::default(), now: Box::new(unix_now), drive, pushing: Arc::default(), sound: Arc::new(|_| {}) }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
@@ -385,6 +392,12 @@ impl Guider {
         }
     }
 
+    /// Where the voice prompts are asked for; without it there are none.
+    pub fn with_sound(mut self, sound: impl Fn(u32) + Send + Sync + 'static) -> Guider {
+        self.sound = Arc::new(sound);
+        self
+    }
+
     pub fn with_poll(mut self, poll: Duration) -> Guider {
         self.poll = poll;
         self
@@ -512,6 +525,41 @@ impl Guider {
         });
         if spawned.is_err() {
             *self.moving.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+
+    /// Watches a manual move for as long as it lasts: at a limit in the direction pushed, an `Alert` and the voice prompt, and again
+    /// every six looks (3 s) while it stays there (spec `goto-and-manual-motion.md` R26a). One watcher serves a held joystick.
+    fn watch_limits(&self, angle: i64, seconds: i64) {
+        let push = (angle, Instant::now() + Duration::from_secs(seconds as u64), self.stops.load(Ordering::SeqCst));
+        if self.pushing.lock().unwrap_or_else(|e| e.into_inner()).replace(push).is_some() {
+            return;
+        }
+        let events = self.hub.clone().unwrap_or_else(|| Arc::new(Hub::default()));
+        let (mount, pushing, stops, sound, poll) = (self.mount.clone(), self.pushing.clone(), self.stops.clone(), self.sound.clone(), self.poll);
+        let spawned = std::thread::Builder::new().spawn(move || {
+            let mut pause = poll;
+            loop {
+                std::thread::sleep(pause);
+                pause = poll;
+                let angle = {
+                    let mut now = pushing.lock().unwrap_or_else(|e| e.into_inner());
+                    match *now {
+                        Some((angle, until, at)) if Instant::now() < until && stops.load(Ordering::SeqCst) == at => angle,
+                        _ => {
+                            *now = None;
+                            return;
+                        }
+                    }
+                };
+                let Some((code, prompt)) = mount.status().ok().and_then(|s| crate::limits::limit_at(&s, angle)) else { continue };
+                events.broadcast(&protocol::event_value(&ev::move_limit(code)));
+                sound(prompt);
+                pause = poll * 6;
+            }
+        });
+        if spawned.is_err() {
+            *self.pushing.lock().unwrap_or_else(|e| e.into_inner()) = None;
         }
     }
 
@@ -662,6 +710,7 @@ impl Handler for Guider {
                     m.send_only(&c).map_err(fail)?;
                 }
                 let _ = m.status();
+                self.watch_limits(angle, dur);
                 Ok(Success::new("0"))
             }
             "scope_move" => {

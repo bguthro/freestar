@@ -60,12 +60,14 @@ def test_the_serial_line_is_set_to_115200_raw_at_every_open_and_only_on_demand()
 
 def test_nothing_in_the_daemon_polls_the_mount_at_rest_only_while_a_motion_runs():
     # the stock guider is silent at rest (docs/validation/guider-reference.md); it polls only while it is moving:
-    # the goto/park watcher (:GU#), the move-by-angle worker (:GDr#, observed with strace) and the fine-move wait for stop
+    # the goto/park watcher (:GU#), the move-by-angle worker (:GDr#, observed with strace), the fine-move wait for stop
+    # and the limit watch during a manual move (:GU#, spec R26a; it ends with the move)
     server = code(CRATE / "src" / "server.rs").replace("Duration::from_millis(10)", "")
     assert "thread::sleep" not in server
     methods = code(CRATE / "src" / "methods.rs")
-    assert methods.count("thread::sleep") == 3 and methods.count("std::thread::sleep(poll)") == 2
+    assert methods.count("thread::sleep") == 4 and methods.count("std::thread::sleep(poll)") == 2
     assert "std::thread::sleep(self.poll)" in methods and "fn move_by_angle" in methods and "fn watch" in methods
+    assert "std::thread::sleep(pause)" in methods and "Instant::now() < until && stops.load" in methods
 
 
 def test_signed_admission_is_documented_as_fail_closed_and_open_as_unauthenticated():

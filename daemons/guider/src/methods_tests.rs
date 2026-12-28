@@ -1221,3 +1221,26 @@ fn clear_az_state_is_answered_without_touching_the_mount() {
     assert_eq!(call(&Guider::new(m, "x"), "clear_az_state", Value::Null).unwrap().result, "0");
     assert!(log.lock().unwrap().is_empty());
 }
+
+#[test]
+fn a_manual_move_into_a_limit_warns_until_it_is_stopped() {
+    let (m, _log) = scripted(&[(":GU#", &["nNR01#"])]);
+    let sounds = Arc::new(Mutex::new(Vec::new()));
+    let s = sounds.clone();
+    let (hub, c) = hub_with_listener();
+    let g = Guider::new(m, "Seestar S50").with_hub(hub.clone()).with_poll(Duration::from_millis(20)).with_sound(move |n| s.lock().unwrap().push(n));
+    g.call(&Request { params: json!({"percent":10,"angle":90,"level":1,"dur_sec":5}), ..req("scope_speed_move") }, &hub).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    g.call(&Request { params: json!({"percent":0,"angle":90,"level":1,"dur_sec":5}), ..req("scope_speed_move") }, &hub).unwrap();
+    std::thread::sleep(Duration::from_millis(60));
+    let heard = sounds.lock().unwrap().len();
+    // once at the start, then each six polls (120 ms)
+    assert!((2..=4).contains(&heard), "{heard} prompts");
+    assert!(sounds.lock().unwrap().iter().all(|&n| n == 24));
+    let mut line = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(c), &mut line).unwrap();
+    let alert: serde_json::Value = serde_json::from_str(line.trim_end()).unwrap();
+    assert_eq!((alert["Event"].as_str(), alert["code"].as_i64(), alert["error"].as_str()), (Some("Alert"), Some(532), Some("move upper limit")));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(sounds.lock().unwrap().len(), heard, "warned after the stop");
+}

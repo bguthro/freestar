@@ -5,6 +5,7 @@ pub mod bridge;
 pub mod config;
 pub mod guiding;
 pub mod host;
+pub mod limits;
 pub mod methods;
 pub mod mount;
 pub mod protocol;

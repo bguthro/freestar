@@ -51,6 +51,13 @@ Run on the unit indoors on a wedge (2026-12-20, `docs/validation/goto-on-unit.md
 mount says; after a client's stop it only reports.
 Not handled: a meridian flip, and the mount's limit alerts (`docs/research/deferred.md`).
 
+## Limit warnings
+
+While a `scope_speed_move` runs, the guider reads the mount's status, and if the joystick is pushing into a limit it reports (up, down,
+left or right) it sends `Alert` 532, 533, 540 or 541 and asks the stock imager (loopback 4701, `play_sound` 24, 25, 42 or 41) for the voice
+prompt, again every 3 s while it stays there. The prompt is not asked for when the app's sound setting (`beep_volume`) is `close`,
+when "do not disturb" (`dark_mode`) is on, or when the settings cannot be read. This is the only sound the stock guider makes.
+
 ## The Sun
 
 With the clock unset (before 2023) `scope_goto` and a starting `scope_axis_rate` are refused with 207, since the Sun cannot be placed. The last four connection slots (of 16) are kept for loopback. `scope_goto` is refused with 207 `too close to the sun` when the target is within 30 degrees of the Sun, whoever asks (the front, the app, a bridge

@@ -9,8 +9,11 @@
  },
  "control/Alert": {
   "status": "ours",
-  "owner": "front",
-  "reason": "gap: only the connection-limit shape (code 429, Msg/Type); other fault notices are not sent"
+  "owner": [
+   "front",
+   "guider"
+  ],
+  "reason": "gap: only the connection-limit shape (code 429, Msg/Type) and the manual-move limits (532, 533, 540, 541); other fault notices are not sent"
  },
  "control/Annotate": {
   "status": "to-build",

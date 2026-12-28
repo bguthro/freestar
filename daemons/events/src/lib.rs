@@ -102,6 +102,7 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         ("guiding::star_selected", guiding::star_selected(10.5, 20.5)),
         ("guiding::lock_position_set", guiding::lock_position_set(10.0, 20.0)),
         ("guiding::lock_position_lost", guiding::lock_position_lost()),
+        ("guiding::move_limit", guiding::move_limit(532)),
         ("guiding::start_calibration", guiding::start_calibration("Sim Mount")),
         ("guiding::calibrating", guiding::calibrating("East")),
         ("guiding::calibration_failed", guiding::calibration_failed("Sim Mount", "star did not move")),
