@@ -1,14 +1,16 @@
 [Unit]
-Description=Freestar: confirm this boot once the stock world and the network are up
+Description=Freestar: confirm this boot once the stock world, the network, the updater and the guider are up
 # The initramfs counts every Freestar boot (p6:/freestar/tries); this resets
 # it, and confirms a new release (removes pending). If it never runs, the
 # initramfs rolls a new release back after 2 boots, or boots stock.
 Requires=freestar-stock-world.service network-online.target
-After=freestar-stock-world.service network-online.target
+# the updater and the guider are waited for, not required: a release where one fails must still run the check and stay unconfirmed (D91)
+After=freestar-stock-world.service network-online.target freestar-updater.service freestar-guider.service
 
 [Service]
 Type=oneshot
 ExecStartPre=/usr/lib/freestar/has-ipv4.sh
+ExecStartPre=/usr/lib/freestar/daemons-stable.sh
 ExecStart=/usr/bin/freestar confirm
 TimeoutStartSec=300
 

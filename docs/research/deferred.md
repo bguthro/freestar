@@ -95,7 +95,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D88 | night | A sky frame solved by astrometry.net on a unit with no solver tiles | open | 2026-12-25 |
 | D89 | host | The scenery autofocus host test in freestar-camera fails now and then | open | 2026-12-25 |
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | partly done | 2026-12-26 |
-| D91 | host, indoors | Confirming a release: wait, then check that the updater and the guider have not restarted | open | 2026-12-26 |
+| D91 | host, indoors | Confirming a release: wait, then check that the updater and the guider have not restarted | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
 

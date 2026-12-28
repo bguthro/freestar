@@ -942,7 +942,9 @@ Tags: host, indoors. Status: partly done.
 
 ## D91 · Confirming a release: wait, then check that the updater and the guider have not restarted
 
-Tags: host, indoors. Status: open.
+Tags: host, indoors. Status: partly done.
+
+**Done, host-tested (2026-12-27).** `daemons-stable.sh` runs before `freestar confirm` while a release is pending. **Left:** one install on the unit.
 
 **Item.** `freestar-confirm.service` needs only the stock world and an IPv4 address, so a release whose updater or guider crash-loops is confirmed and rollback is then by SSH only. The check should also need the updater's port and the guider's READY, wait a while, and confirm only if neither has restarted since (a daemon can report READY and then crash).
 

@@ -142,6 +142,8 @@ ssh pi@seestar.local sudo reboot
   address. After two unconfirmed boots, a new release rolls back to the
   previous one; a confirmed release boots stock once, then Freestar again.
   A new release still unconfirmed 10 minutes after boot reboots itself.
+  A new release is confirmed only if the updater and the guider are running and have not restarted over a 90 s wait
+  (`daemons-stable.sh`, D91), so its first boot brings the camera hand-over up that much later.
 - **Commands on the scope:** `freestar status`, `sudo freestar rollback`,
   `sudo freestar stock` (stop booting Freestar, reboot), and
   `sudo freestar install PKG`.

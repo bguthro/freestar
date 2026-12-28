@@ -116,7 +116,7 @@ def test_confirm_unit_requires_world_and_network():
     u = unit("freestar-confirm.service")
     for dep in ("freestar-stock-world.service", "network-online.target"):
         assert any(dep in v for v in u["Requires"]) and any(dep in v for v in u["After"])
-    assert u["ExecStartPre"] == ["/usr/lib/freestar/has-ipv4.sh"]
+    assert u["ExecStartPre"] == ["/usr/lib/freestar/has-ipv4.sh", "/usr/lib/freestar/daemons-stable.sh"]
     assert u["ExecStart"] == ["/usr/bin/freestar confirm"]
     assert "ConditionPathExists" not in u  # runs every boot: tries counts every boot
     assert u["WantedBy"] == ["multi-user.target"]
