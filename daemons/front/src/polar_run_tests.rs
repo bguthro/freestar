@@ -325,8 +325,7 @@ fn a_dead_view_ends_the_adjustment() {
     r.ask(json!({"restart": true}));
     r.until("the first error", || r.reads(AZ, ALT));
     r.world.wedge().dead_view = true;
-    r.until("the run to end", || !r.hub.polar_running.load(Ordering::SeqCst));
-    assert!(r.events("EqModePA").iter().any(|e| e["state"] == "fail" && e["code"] == 207));
+    r.until("the failure", || r.events("EqModePA").iter().any(|e| e["state"] == "fail" && e["code"] == 207));
 }
 
 #[test]
@@ -347,4 +346,16 @@ fn a_mount_that_does_not_know_where_it_points_is_synced_from_a_whole_sky_solve()
     r.until("the first error", || r.reads(AZ, ALT));
     assert!(r.world.wedge().log.iter().any(|m| m == "scope_sync"));
     r.stop();
+}
+
+#[test]
+fn a_stop_tells_the_app_at_once_and_nothing_follows_it() {
+    let r = rig("cancel");
+    r.ask(json!({"restart": true}));
+    r.until("the first error", || r.reads(AZ, ALT));
+    let lines = stop(&json!({"id": 8, "method": "stop_polar_align"}), r.mount, &r.hub);
+    assert_eq!(serde_json::from_str::<Value>(&lines[0]).unwrap()["code"], 0);
+    assert_eq!(r.events("EqModePA").last().unwrap()["state"], "cancel", "not left to the run thread, which may be in a long solve");
+    r.until("the run to end", || !r.hub.polar_running.load(Ordering::SeqCst));
+    assert_eq!(r.events("EqModePA").last().unwrap()["state"], "cancel");
 }

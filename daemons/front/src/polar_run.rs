@@ -56,8 +56,19 @@ struct Run {
     adjusting: Option<Instant>,
 }
 
+/// The app's screen leaves a run only on this.
+fn say_canceled(hub: &Hub, lapse_ms: u64) {
+    if let Some(line) = event_line(&ev::eq_mode_pa("cancel", lapse_ms, None, None)) {
+        hub.broadcast(&line);
+    }
+}
+
 impl Run {
     fn event(&self, event: Value) {
+        // nothing of a run follows its cancel
+        if self.ended() {
+            return;
+        }
         if let Some(line) = event_line(&event) {
             self.hub.broadcast(&line);
         }
@@ -211,6 +222,10 @@ impl Run {
         // the view is ours unless the app has already stopped or replaced it
         if self.hub.stops() == self.stops {
             let _ = call(&self.view, "iscope_stop_view", &json!({}), CALL_TIMEOUT);
+        }
+        // also here for a park or a view stop; before the camera is let go, so that it cannot land in the next run
+        if self.ended() {
+            say_canceled(&self.hub, self.lapse());
         }
         // before the camera is let go: a stop for this run must not find the flag cleared under the next one
         self.hub.polar_running.store(false, Ordering::SeqCst);
@@ -366,6 +381,8 @@ pub(crate) fn stop(request: &Value, mount: Mount, hub: &Hub) -> Vec<String> {
         let _slew = hub.slew.lock().unwrap_or_else(|e| e.into_inner());
         hub.goto_cancels.fetch_add(1, Ordering::SeqCst);
         mount.abort();
+        // at once: the run may be in a solve for half a minute
+        say_canceled(hub, 0);
     }
     answer(request, json!({"code": 0, "result": 0})).unwrap_or_default()
 }

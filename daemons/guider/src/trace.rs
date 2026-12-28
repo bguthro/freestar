@@ -61,7 +61,7 @@ const METHODS: &[&str] = &[
     "scope_goto", "scope_is_moving", "scope_move", "scope_move_left_by_angle",
     "scope_move_to_horizon", "scope_park", "scope_set_beep_volume", "scope_set_eq_mode",
     "scope_set_guide_rate", "scope_set_location", "scope_set_slew_rate", "scope_set_time",
-    "scope_set_track_mode", "scope_set_track_state", "scope_speed_move", "scope_sync",
+    "scope_set_track_mode", "scope_set_track_state", "scope_speed_move", "scope_sync", "clear_az_state",
     "set_setting", "speed_move_ratio", "test_connection",
 ];
 

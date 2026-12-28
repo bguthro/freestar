@@ -959,6 +959,8 @@ impl Handler for Guider {
                 }
                 Ok(Success::new("0"))
             }
+            // stock forgets how far its azimuth set-up got; ours keeps no such state. Refused, the app repeats it and never parks
+            "clear_az_state" => Ok(Success::new("0")),
             "scope_sync" => {
                 let (ra, dec) = match &req.params {
                     Value::Array(a) => (a.first().and_then(|v| v.as_f64()), a.get(1).and_then(|v| v.as_f64())),

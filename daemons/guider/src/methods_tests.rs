@@ -1213,3 +1213,11 @@ fn a_park_is_refused_while_the_mount_is_still_stopping_after_the_arrows_are_let_
     assert!(!log.lock().unwrap().contains(&":hC#".to_string()), "parked into a stopping mount: {:?}", log.lock().unwrap());
     assert_eq!(call(&g, "scope_park", json!({"equ_mode":false})).unwrap().result, "0");
 }
+
+/// The app asks for this when it leaves polar alignment and repeats it while refused, so it never gets to park (seen 2026-12-27).
+#[test]
+fn clear_az_state_is_answered_without_touching_the_mount() {
+    let (m, log) = scripted(&[]);
+    assert_eq!(call(&Guider::new(m, "x"), "clear_az_state", Value::Null).unwrap().result, "0");
+    assert!(log.lock().unwrap().is_empty());
+}
