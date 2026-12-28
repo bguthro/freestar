@@ -95,12 +95,12 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
-| D96 | host, indoors | The front idle-timeout tests fail now and then | open | 2026-12-27 |
 
 ## Done
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D96 The front idle-timeout tests fail now and then | 2026-12-27 | a fault in the tests, not the front: the clock started at the reply, not the request; reproduced with a slowed reply, fixed | `daemons/front/tests/blackbox.rs` |
 | D88 A sky frame solved by astrometry.net on a unit with no solver tiles | 2026-12-25 | seen with saved sky frames and an empty tile folder: 9 of 9 stacked | `docs/validation/replay-on-unit.md` |
 | D91 Confirming a release: wait, then check that the updater and the guider have not restarted | 2026-12-26 | built and seen on the unit: the confirm step waited its 90 s before the release was confirmed; a release that does crash-loop has only been tried on the host | `os/overlay/usr/lib/freestar/daemons-stable.sh`, `tools/tests/test_confirm_stable.py` |
 | D89 The scenery autofocus host test fails now and then | 2026-12-25 | a real fault: the picture's black level followed the pictures before it, so one focus position scored differently on a slow machine; a sweep now takes each picture's own; reproduced and fixed on the host, not yet seen on the unit | `daemons/camera/src/view/control.rs` |

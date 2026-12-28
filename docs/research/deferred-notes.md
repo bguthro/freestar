@@ -941,15 +941,3 @@ Tags: night, host. Status: open.
 **Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
 
 **Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
-
-## D96 · Front idle-timeout tests fail now and then
-
-Tags: host, indoors. Status: open.
-
-**Item.** `verified_client_is_closed_after_idle` (closed after 245 ms where at least 250 ms is asked) and `verified_client_sending_heartbeats_stays_open` failed once together on 2026-12-27, in a run straight after a build; two reruns of all 67 black-box tests passed.
-
-**Deferred.** 2026-12-27
-
-**Why.** timing tests with a 300 ms idle time; not touched by the work at hand
-
-**Picked up in.** `daemons/front/tests/blackbox.rs` (`IDLE`): find whether the front closes early or the test starts its clock late.
