@@ -76,6 +76,21 @@ black, every background pixel clamped at 0.
 after each. The map is `<album>/calibration/hpc.bin`. A stack filling the mapped pixels was seen on replayed frames (`replay-on-unit.md`). Not seen: how many of the pixels the two runs
 share (the second map replaced the first).
 
+## The cut-off at two temperatures (2026-12-28, indoors)
+
+Five 10 s darks at the stack gain from the camera service, wheel closed, after an idle night; then 15 minutes of streaming and
+five more. The sensor temperature stock reports rose only from 25.7 to 26.0 C (it may not be read at the die), but the hot pixels
+were about 1.55 times as bright in the second set. Level about 480 and 496, noise about 12 DN in the median of five.
+
+| Pixels over their neighbors by more than | 250 | 500 | 750 | 1000 | 2000 |
+|---|---|---|---|---|---|
+| cool | 741 | 202 | 160 | 112 | 78 |
+| warm | 980 | 575 | 207 | 179 | 93 |
+
+A cool map at 1000 missed 71 of the 179 pixels over 1000 when warm; at 500 it missed none. The cut-off is now 500
+(`hpc.rs`; host-tested, the unit still runs 1000 until the next release). One room, one night, a small temperature step: not seen
+across seasons.
+
 ## Through the front (2026-12-27, indoors, build 1004)
 
 Over the network, wheel closed by `set_wheel_position [0]`: a bias run ended `complete` (1 ms, mean 466); a run with `customer_library`

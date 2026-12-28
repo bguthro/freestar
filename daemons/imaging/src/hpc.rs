@@ -7,8 +7,9 @@ use crate::error::StackError;
 use std::path::Path;
 
 /// How far above the middle of its neighbors a pixel must be, in DN of 65535: far over the noise of a 10 s dark, whose level is about
-/// 500. shortcut: a fixed step, to be set from a unit's dark if it marks noise or misses warm pixels
-const HOT_DN: u16 = 1000;
+/// 500 and whose noise there is about 12. Measured on a unit at two temperatures (`validation/calib-frames-on-unit.md`): at this step
+/// a map made cool holds every pixel that stands 1000 over its neighbors once warm; at 1000 it missed 71 of 179.
+const HOT_DN: u16 = 500;
 const FILE: &str = "hpc.bin";
 
 /// The middle of the up to four pixels of the same color two away.
@@ -75,6 +76,15 @@ mod tests {
         let hot = [0, W - 1, 5 * W + 7, H * W - 1];
         assert_eq!(find(&dark(&hot), W), hot.map(|i| i as u32));
         assert!(find(&dark(&[]), W).is_empty());
+    }
+
+    #[test]
+    fn a_warm_pixel_is_mapped_while_cool_so_the_map_still_covers_it_warm() {
+        // on a unit a pixel 700 DN over its neighbors was over 1000 a few degrees warmer
+        let mut d = dark(&[]);
+        d[5 * W + 7] += 700;
+        d[5 * W + 12] += 300;
+        assert_eq!(find(&d, W), [(5 * W + 7) as u32]);
     }
 
     #[test]

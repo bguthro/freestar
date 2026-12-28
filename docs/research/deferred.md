@@ -90,7 +90,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
 | D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
-| D87 | host, indoors | Calibration frames: the automatic run as a wheel sequence, the hot-pixel map | partly done | 2026-12-24 |
+| D87 | indoors, owner | Calibration frames: the automatic run as a wheel sequence | partly done | 2026-12-24 |
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
