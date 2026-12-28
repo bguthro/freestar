@@ -55,6 +55,19 @@ fn delivered(acts: &[Act]) -> Vec<&str> {
     acts.iter().filter_map(|a| if let Act::Deliver(l) = a { Some(l.as_str()) } else { None }).collect()
 }
 
+/// A daemon that was seeding or restarting is tried again later, not given up on for the whole session.
+#[test]
+fn a_lost_system_daemon_is_tried_again_after_a_while() {
+    let r = rig();
+    let d = Dispatch::new(r.stock.try_clone().unwrap(), r.d.routes.clone(), r._system.local_addr().unwrap(), "test".into(), Duration::from_millis(200));
+    let connects = |id: u64| d.request(&format!(r#"{{"id":{id},"method":"pi_get_time"}}"#)).iter().any(|a| matches!(a, Act::SystemReader(_)));
+    assert!(connects(1));
+    d.system_lost("test");
+    assert!(!connects(2), "tried again at once");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(connects(3), "never tried again");
+}
+
 const REPLY_10: &str = r#"{"jsonrpc":"2.0","method":"pi_get_time","result":{},"code":0,"id":10}"#;
 
 #[test]

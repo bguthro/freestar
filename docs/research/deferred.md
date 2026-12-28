@@ -41,7 +41,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D20 | indoors, owner | Network group (pi_station_*, pi_set_ap, ...) stays with stock | open | 2026-12-10 |
 | D21 | indoors | Power methods (pi_reboot, pi_shutdown) stay with stock | open | 2026-12-10 |
 | D22 | blocked | pi_get_time after 2038 fails on the 32-bit time_t | open | 2026-12-10 |
-| D23 | host | A client that reaches freestar-system while it seeds stays on stock | open | 2026-12-10 |
 | D24 | host | Stage 1 review minors (triaged; the blank line is done, none else matter) | open | 2026-12-10 |
 | D25 | indoors | Bluetooth (air_ble) bypasses the front | open | 2026-12-10 |
 | D26 | host | Stock Bluetooth firmware update path under a Freestar boot | open | 2026-12-10 |
@@ -100,6 +99,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D23 A client that reaches freestar-system while it seeds stays on stock | 2026-12-10 | the front tries the system daemon again on a request 10 s or more after it failed; host-tested | `daemons/front/README.md` |
 | D96 The front idle-timeout tests fail now and then | 2026-12-27 | a fault in the tests, not the front: the clock started at the reply, not the request; reproduced with a slowed reply, fixed | `daemons/front/tests/blackbox.rs` |
 | D88 A sky frame solved by astrometry.net on a unit with no solver tiles | 2026-12-25 | seen with saved sky frames and an empty tile folder: 9 of 9 stacked | `docs/validation/replay-on-unit.md` |
 | D91 Confirming a release: wait, then check that the updater and the guider have not restarted | 2026-12-26 | built and seen on the unit: the confirm step waited its 90 s before the release was confirmed; a release that does crash-loop has only been tried on the host | `os/overlay/usr/lib/freestar/daemons-stable.sh`, `tools/tests/test_confirm_stable.py` |

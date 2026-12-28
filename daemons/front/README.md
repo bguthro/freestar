@@ -79,10 +79,10 @@ After decryption and all of the checks above, each request line is routed by the
   write-through that timed out), a would-be write-through goes to stock plainly, so that reply cannot be taken for its
   own.
 
-**Fallback.** If `freestar-system` cannot be reached when a client first needs it, that client is routed to the stock
-imager from then on (one log line). If its connection is lost, requests it had not answered are sent again to the stock
-imager and the client stays on stock until it reconnects to the front; any `freestar-system` reply still in flight is
-then dropped, so the client gets stock's reply only. A `freestar-system` reply to an id it was not sent is dropped too
+**Fallback.** If `freestar-system` cannot be reached when a client needs it (it is seeding, or restarting), that client
+is routed to the stock imager (one log line). If its connection is lost, requests it had not answered are sent again to
+the stock imager, and any `freestar-system` reply still in flight is then dropped, so the client gets stock's reply
+only. Either way the front tries `freestar-system` again on the client's first request for it 10 s or more later. A `freestar-system` reply to an id it was not sent is dropped too
 (each drop is logged at debug level with the method and id). If the classification is missing, unreadable,
 malformed or not `"version": 1` (including a `refuse` entry without its reply code and text, or no top-level
 `errors["103"]`), the front logs once and routes everything to stock, as in stage 0. There is then no refuse list, so

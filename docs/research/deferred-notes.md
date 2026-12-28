@@ -246,18 +246,6 @@ Tags: blocked. Status: open. Was row 41 of the old table.
 
 **Picked up in.** a 64-bit `time_t` userland, or a time source that does not go through `time_t`
 
-## D23 · A client that reaches freestar-system while it seeds stays on stock
-
-Tags: host. Status: open. Was row 42 of the old table.
-
-**Item.** A front client that first reaches `freestar-system` while it is seeding or down stays on stock for the rest of its session
-
-**Deferred.** 2026-12-10 (stage 1)
-
-**Why.** correct (stock serves it; refuse methods are still answered by the front) and simple; only matters for a client connected through a daemon restart
-
-**Picked up in.** a front fix that retries the `freestar-system` connection after N seconds
-
 ## D24 · Stage 1 review minors (triaged; none matter)
 
 Tags: host. Status: open. Was row 43 of the old table.

@@ -6,8 +6,8 @@
 //!   (alone, or as any element of a batch) never reaches stock on any path, including the fall back below: the front
 //!   answers it with its refusal (`Routes::refusal`).
 //! - **System** requests go to `freestar-system` over one lazy loopback connection per client, opened by the first
-//!   request that needs it. If it cannot be opened, or is lost, this client is routed to stock from then on, and
-//!   requests `freestar-system` had not answered are sent again to stock.
+//!   request that needs it. While it cannot be opened, or once it is lost, this client is routed to stock, and requests
+//!   `freestar-system` had not answered are sent again to stock; a later request tries it again after the timeout.
 //! - **Write-through** requests go to stock first, keyed by the id's JSON text. Stock's reply with that id and method is
 //!   taken here: a non-zero `code` goes to the client; code 0 sends the same request to `freestar-system`, whose reply
 //!   the client gets. With no reply in time the client gets the stock timeout error, and stock's late reply is dropped.
@@ -89,7 +89,8 @@ struct WriteThrough {
 enum System {
     Untried,
     Up(TcpStream),
-    Down,
+    /// Unreachable or lost since then; tried again once `Dispatch::timeout` has passed.
+    Down(Instant),
 }
 
 struct Inner {
@@ -287,10 +288,10 @@ impl Dispatch {
     fn system_up(&self, g: &mut Inner, acts: &mut Vec<Act>) -> bool {
         match g.system {
             System::Up(_) => return true,
-            System::Down => return false,
-            System::Untried => {}
+            System::Down(since) if since.elapsed() < self.timeout => return false,
+            System::Untried | System::Down(_) => {}
         }
-        g.system = System::Down;
+        g.system = System::Down(Instant::now());
         if self.closed.load(Ordering::SeqCst) {
             return false;
         }
@@ -311,7 +312,7 @@ impl Dispatch {
                 true
             }
             Err(e) => {
-                eprintln!("freestar-front: {} freestar-system unreachable ({e}); this client goes to the imager", self.peer);
+                eprintln!("freestar-front: {} freestar-system unreachable ({e}); this client goes to the imager for now", self.peer);
                 false
             }
         }
@@ -373,11 +374,11 @@ impl Dispatch {
 
     /// Marks `freestar-system` down for this client and resends what it had not answered to stock.
     fn lose(&self, g: &mut Inner, acts: &mut Vec<Act>, why: &str) {
-        let System::Up(s) = std::mem::replace(&mut g.system, System::Down) else { return };
+        let System::Up(s) = std::mem::replace(&mut g.system, System::Down(Instant::now())) else { return };
         let _ = s.shutdown(Shutdown::Both);
         let resend: Vec<_> = g.inflight.drain(..).collect();
         eprintln!(
-            "freestar-front: {} freestar-system lost ({why}); {} unanswered requests resent to the imager (refused methods answered by the front), which serves this client from now on",
+            "freestar-front: {} freestar-system lost ({why}); {} unanswered requests resent to the imager (refused methods answered by the front), which serves this client for now",
             self.peer,
             resend.len()
         );
