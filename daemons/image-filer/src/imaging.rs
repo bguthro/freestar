@@ -120,39 +120,45 @@ pub fn percentile(values: &[f32], p: f64) -> Option<f32> {
 pub fn stretch(img: &Image) -> Result<Vec<u8>, ImageError> {
     let plane_len = img.width as usize * img.height as usize;
     let planes: Vec<&[f32]> = img.data.chunks(plane_len.max(1)).collect();
-    // each plane's sky, its spread and how far its brightest pixels stand above the sky
-    let mut skies = Vec::with_capacity(planes.len());
-    for plane in &planes {
+    // each plane's sky, its spread and how far its brightest pixels stand above the sky, one thread a plane (a stack's three
+    // take most of the conversion)
+    let sky_of = |plane: &[f32]| {
         let med = percentile(plane, 0.5).ok_or(ImageError::Malformed)? as f64;
         let low = percentile(plane, 0.1587).ok_or(ImageError::Malformed)? as f64;
         let white = percentile(plane, STRETCH.white_percentile).ok_or(ImageError::Malformed)? as f64;
-        skies.push((med, (med - low).max(0.0), white - med));
-    }
+        Ok((med, (med - low).max(0.0), white - med))
+    };
+    let skies: Vec<(f64, f64, f64)> = std::thread::scope(|scope| {
+        let threads: Vec<_> = planes.iter().map(|plane| scope.spawn(move || sky_of(plane))).collect();
+        threads.into_iter().map(|t| t.join().unwrap_or(Err(ImageError::Malformed))).collect::<Result<_, _>>()
+    })?;
     // one curve for every plane: black from the green plane's spread (the reference; a single plane is its own), white from the
     // plane whose brightest pixels stand highest
     let sigma = if skies.len() == 3 { skies[1].1 } else { skies.first().map_or(0.0, |s| s.1) };
     let under = STRETCH.black_sigmas * sigma;
     let span = under + skies.iter().map(|s| s.2).fold(f64::MIN, f64::max);
-    let mut out = Vec::with_capacity(img.data.len());
+    let mut out = vec![0u8; img.data.len()];
     if span.is_nan() || span <= 0.0 {
-        out.resize(img.data.len(), 0);
         return Ok(out);
     }
     // Midtone m with mtf(t_sky, m) = target, where mtf(t, m) = (m - 1) t / ((2m - 1) t - m).
     let t_sky = (under / span).clamp(1e-6, 1.0 - 1e-6);
     let y = STRETCH.median_target;
     let m = t_sky * (y - 1.0) / (2.0 * t_sky * y - t_sky - y);
-    for (plane, (med, _, _)) in planes.iter().zip(&skies) {
-        let black = med - under;
-        out.extend(plane.iter().map(|&x| {
-            if !x.is_finite() {
-                return 0;
-            }
-            let t = ((x as f64 - black) / span).clamp(0.0, 1.0);
-            let v = (m - 1.0) * t / ((2.0 * m - 1.0) * t - m);
-            (255.0 * v).round().clamp(0.0, 255.0) as u8
-        }));
-    }
+    std::thread::scope(|scope| {
+        for ((plane, mapped), (med, _, _)) in planes.iter().zip(out.chunks_mut(plane_len.max(1))).zip(&skies) {
+            let black = med - under;
+            scope.spawn(move || {
+                for (o, &x) in mapped.iter_mut().zip(*plane) {
+                    if x.is_finite() {
+                        let t = ((x as f64 - black) / span).clamp(0.0, 1.0);
+                        let v = (m - 1.0) * t / ((2.0 * m - 1.0) * t - m);
+                        *o = (255.0 * v).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            });
+        }
+    });
     Ok(out)
 }
 
@@ -177,11 +183,21 @@ fn shrink(plane: &[u8], w: usize, h: usize, ow: usize, oh: usize) -> Vec<u8> {
 
 /// Encode `img` as a baseline JPEG, scaled down so its long edge is at most `long_edge` when given.
 pub fn to_jpeg(img: &Image, long_edge: Option<u32>, quality: u8) -> Result<Vec<u8>, ImageError> {
+    to_jpegs(img, &[(long_edge, quality)]).map(|mut v| v.swap_remove(0))
+}
+
+/// One JPEG for each `(long_edge, quality)`, all from one stretch of `img`, which is most of the work (a picture and its thumbnail).
+pub fn to_jpegs(img: &Image, sizes: &[(Option<u32>, u8)]) -> Result<Vec<Vec<u8>>, ImageError> {
     let (w, h, planes) = (img.width as usize, img.height as usize, img.planes as usize);
     if w == 0 || h == 0 || w > 65535 || h > 65535 || !(planes == 1 || planes == 3) || img.data.len() != w * h * planes {
         return Err(ImageError::Malformed);
     }
     let st = stretch(img)?;
+    sizes.iter().map(|&(long_edge, quality)| encode(&st, w, h, planes, long_edge, quality)).collect()
+}
+
+/// The stretched planes `st` of a `w` by `h` image as one JPEG.
+fn encode(st: &[u8], w: usize, h: usize, planes: usize, long_edge: Option<u32>, quality: u8) -> Result<Vec<u8>, ImageError> {
     let (ow, oh) = match long_edge {
         Some(n) if (w.max(h) as u32) > n => {
             // integer division, as the stock does (1080 * 264 / 1920 is 148, not 149)

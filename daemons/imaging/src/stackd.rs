@@ -991,12 +991,15 @@ pub(crate) fn write_pictures_of(fits_path: &Path, image: &freestar_image_filer::
     use freestar_image_filer::{config, imaging};
     let Some(stem) = fits_path.to_str().and_then(|p| p.strip_suffix(".fit")) else { return };
     let thumbnails = config::read(Path::new(FILER_CONFIG)).thumbnails == config::ThumbPolicy::Write;
-    let full = Some((format!("{stem}.jpg"), None, imaging::QUALITY_FULL));
-    let small = thumbnails.then(|| (format!("{stem}_thn.jpg"), Some(imaging::THUMB_LONG_EDGE), imaging::QUALITY_THUMB));
-    for (name, long_edge, quality) in full.into_iter().chain(small) {
-        if imaging::to_jpeg(image, long_edge, quality).map_err(|_| ()).and_then(|j| std::fs::write(name, j).map_err(|_| ())).is_err() {
-            eprintln!("freestar-stackd: could not write the picture beside a stack file");
-        }
+    let mut sizes = vec![(None, imaging::QUALITY_FULL)];
+    if thumbnails {
+        sizes.push((Some(imaging::THUMB_LONG_EDGE), imaging::QUALITY_THUMB));
+    }
+    let written = imaging::to_jpegs(image, &sizes).map_err(|_| ()).and_then(|jpegs| {
+        jpegs.iter().zip([".jpg", "_thn.jpg"]).try_for_each(|(jpeg, tail)| std::fs::write(format!("{stem}{tail}"), jpeg).map_err(|_| ()))
+    });
+    if written.is_err() {
+        eprintln!("freestar-stackd: could not write the picture beside a stack file");
     }
 }
 

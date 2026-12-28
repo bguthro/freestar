@@ -191,15 +191,16 @@ fn jpg_of(env: &Env, id: i64, name: &Option<String>) -> Response {
         avi::first_frame(&data)
     };
     let Ok(image) = image else { return fail() };
-    let Ok(jpeg) = imaging::to_jpeg(&image, None, imaging::QUALITY_FULL) else { return fail() };
     // A FITS file gets its stored thumbnail the first time it is converted, unless the owner turned that off.
-    if is_fits && config::read(&env.config_path).thumbnails == ThumbPolicy::Write && !Store::thumbnail_path(&path).exists() {
-        if let Ok(thn) = imaging::to_jpeg(&image, Some(imaging::THUMB_LONG_EDGE), imaging::QUALITY_THUMB) {
-            if env.store.write_thumbnail(&path, &thn).is_err() {
-                crate::warn_once("thumbnail-write", "could not write a thumbnail beside a FITS file; continuing without");
-            }
+    let thumbnail = is_fits && config::read(&env.config_path).thumbnails == ThumbPolicy::Write && !Store::thumbnail_path(&path).exists();
+    let sizes = [(None, imaging::QUALITY_FULL), (Some(imaging::THUMB_LONG_EDGE), imaging::QUALITY_THUMB)];
+    let Ok(mut jpegs) = imaging::to_jpegs(&image, &sizes[..1 + usize::from(thumbnail)]) else { return fail() };
+    if let Some(thn) = jpegs.get(1) {
+        if env.store.write_thumbnail(&path, thn).is_err() {
+            crate::warn_once("thumbnail-write", "could not write a thumbnail beside a FITS file; continuing without");
         }
     }
+    let jpeg = jpegs.swap_remove(0);
     let mut reply = bytes(ReplyKind::Jpeg, id, jpeg);
     reply.header[27] = bayer as u8;
     reply

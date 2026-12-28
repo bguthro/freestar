@@ -230,3 +230,17 @@ fn extreme_aspect_ratios_make_a_thumbnail_without_a_zero_side() {
         assert_eq!(&jpeg[..2], &[0xff, 0xd8], "{w}x{h}");
     }
 }
+
+#[test]
+fn pictures_made_together_are_the_ones_made_one_at_a_time() {
+    // the stretch is most of a conversion, so a .jpg and its thumbnail share one (D78)
+    let mono = gray(600, 400, |x, y| 500.0 + ((x * 7 + y * 13) % 41) as f32);
+    let mut color = gray(600, 400, |x, y| 700.0 + ((x * 31 + y * 17) % 23) as f32);
+    color.planes = 3;
+    color.data = [0.0, 40.0, 90.0].iter().flat_map(|lift| color.data.iter().map(move |v| v + lift)).collect();
+    color.data[5] = f32::NAN;
+    for img in [mono, color] {
+        let both = to_jpegs(&img, &[(None, QUALITY_FULL), (Some(THUMB_LONG_EDGE), QUALITY_THUMB)]).unwrap();
+        assert_eq!(both, [to_jpeg(&img, None, QUALITY_FULL).unwrap(), to_jpeg(&img, Some(THUMB_LONG_EDGE), QUALITY_THUMB).unwrap()]);
+    }
+}
