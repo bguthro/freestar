@@ -80,7 +80,16 @@ impl Mount {
 
     /// Whether the mount is on a wedge (equatorial mode).
     pub(crate) fn equatorial(&self) -> bool {
-        self.call("scope_get_mode", json!({})).is_ok_and(|v| v == "eq")
+        self.mode() == Some(true)
+    }
+
+    /// `None` when the guider cannot say (no mount).
+    pub(crate) fn mode(&self) -> Option<bool> {
+        match self.call("scope_get_mode", json!({})).ok()?.as_str()? {
+            "eq" => Some(true),
+            "alt_az" => Some(false),
+            _ => None,
+        }
     }
 
     pub(crate) fn is_tracking(&self) -> Option<bool> {

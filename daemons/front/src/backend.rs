@@ -236,8 +236,36 @@ pub fn fill_camera_settings_line(line: &str) -> Option<String> {
     if added { serde_json::to_string(&v).ok() } else { None }
 }
 
+/// The line to deliver in place of stock's `get_device_state` reply whose `mount.equ_mode` differs from the guider's (D95). The guider
+/// is asked only for such a reply; stock's line stays when it does not say.
+pub fn mount_mode_line(line: &str, equatorial: impl FnOnce() -> Option<bool>) -> Option<String> {
+    let mut v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
+    if v.get("method").and_then(Value::as_str) != Some("get_device_state") || v.get("code").and_then(Value::as_i64) != Some(0) {
+        return None;
+    }
+    let mode = v.get_mut("result")?.get_mut("mount")?.get_mut("equ_mode")?;
+    let ours = Value::Bool(equatorial()?);
+    if *mode == ours {
+        return None;
+    }
+    *mode = ours;
+    serde_json::to_string(&v).ok()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn device_states_mount_mode_is_the_guiders() {
+        let line = r#"{"method":"get_device_state","code":0,"id":1,"result":{"mount":{"equ_mode":false,"close":true}}}"#;
+        let got: serde_json::Value = serde_json::from_str(&super::mount_mode_line(line, || Some(true)).expect("changed")).unwrap();
+        assert_eq!(got["result"]["mount"], serde_json::json!({"equ_mode": true, "close": true}));
+        assert!(super::mount_mode_line(line, || Some(false)).is_none(), "it already says so");
+        assert!(super::mount_mode_line(line, || None).is_none(), "a guider that does not say leaves it");
+        for other in [r#"{"method":"get_view_state","code":0,"result":{}}"#, r#"{"method":"get_device_state","code":207,"result":{}}"#] {
+            assert!(super::mount_mode_line(other, || panic!("the guider is not asked")).is_none());
+        }
+    }
+
     use super::*;
     use std::os::unix::net::UnixListener;
 

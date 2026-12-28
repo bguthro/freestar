@@ -133,6 +133,7 @@ To roll back only `freestar-system` (the front then sends every method to stock,
 
 ## What else the front does
 
+- **Mount mode** (under the hand-over): `get_device_state`'s `mount.equ_mode` is the guider's (D95; stock's own can be stale).
 - **Polar alignment** (EQ mode, under the hand-over; not yet seen on the sky): the front answers `start_polar_align`, `stop_polar_align` and `pause_polar_align` (the app's cancel button; it is answered with `3PPA` `paused` and ends the run, and a resume is not done) (`polar_run.rs`): a goto near the zenith, two turns of the RA axis, tracking off, then `EqModePA` with the error after every frame while the knobs are turned (`polar.rs`, `polar_math.rs`; it needs the roll `solve_frame` answers). `{restart: false}` gives one fresh reading and ends it; it ends by itself after 30 minutes. It is refused (207) in alt-azimuth mode and busy (203) while a view plan is on; a re-check with nothing measured moves nothing. A figure is given only while the mount says it is not tracking. A mount that hints too far off is synced from a whole-sky solve while the points are taken. A view that gives no frames ends the run. A stop, park or view stop sends `EqModePA` `cancel`, which the app's screen waits for. The one-star form is not done.
 - **Do not disturb.** With the flag on, stock's `dark_mode` true and a view running (live view, stack, goto, or the gap between them), the
   power lamp and the four battery lamps are switched off, and off again every 2 s (stock may light them); otherwise they are put back. What they

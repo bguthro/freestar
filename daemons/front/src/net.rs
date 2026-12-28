@@ -494,7 +494,10 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                             let merged = sh.dispatch.handover().and_then(|c| {
                                 crate::backend::merged_view_state_line(&text, &c.stack, &c.view).or_else(|| crate::backend::fill_camera_settings_line(&text))
                             });
-                            sh.to_client(merged.as_deref().unwrap_or(&text)).is_some()
+                            let text = merged.as_deref().unwrap_or(&text);
+                            // stock's mount mode is not the guider's after a switch it did not see; a short wait, this thread carries every reply
+                            let moded = sh.dispatch.handover().and_then(|_| crate::backend::mount_mode_line(text, || crate::mount::Mount(GUIDER.0, Duration::from_secs(1)).mode()));
+                            sh.to_client(moded.as_deref().unwrap_or(text)).is_some()
                         }
                     };
                     if !open {
