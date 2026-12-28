@@ -1964,3 +1964,57 @@ fn a_stack_past_its_end_time_stops_and_saves_itself() {
     assert_eq!(again["code"], 0, "the camera is free: {again}");
     svc.call("iscope_stop_stack", &json!({}), 4);
 }
+
+/// A dark with three hot pixels, or with `level` high, a lit scene.
+fn hot_camera(level: u16) -> Opener {
+    Box::new(move |_, _| {
+        let source: Source = Box::new(move || {
+            std::thread::sleep(Duration::from_millis(10));
+            let mut data: Vec<u16> = (0..SENSOR_WIDTH * SENSOR_HEIGHT).map(|i| level + (i % 7) as u16).collect();
+            for i in [1000, 500_000, 1_200_000] {
+                data[i] = 40_000;
+            }
+            Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: data.into() })
+        });
+        Ok(source)
+    })
+}
+
+#[test]
+fn a_hot_pixel_run_maps_them_and_a_stack_without_a_dark_fills_them_in() {
+    let dir = album("hpc");
+    let brightest = std::sync::Arc::new(Mutex::new(0u16));
+    let seen = brightest.clone();
+    let solve: Solve = Box::new(move |f, _, _| {
+        *seen.lock().unwrap() = f.pixels.iter().copied().max().unwrap_or(0);
+        Err("not a sky")
+    });
+    let svc = StackService::new(dir.clone(), hot_camera(480), solve);
+    let brightest_in_a_stack = |id: u64| {
+        *brightest.lock().unwrap() = 0;
+        assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "Hot", "exposure_ms": 10}), id)["code"], 0);
+        let t = Instant::now();
+        while *brightest.lock().unwrap() == 0 {
+            assert!(t.elapsed() < Duration::from_secs(30), "no frame solved");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        svc.call("iscope_stop_stack", &json!({}), id + 1);
+        let max = *brightest.lock().unwrap();
+        max
+    };
+    assert_eq!(brightest_in_a_stack(1), 40_000, "no map yet");
+    let r = svc.call("start_create_hpc", &json!({}), 3);
+    assert_eq!((r["code"].clone(), r["events"][0]["Event"].clone(), r["events"][0]["state"].clone()), (json!(0), json!("CreateHPC"), json!("working")), "{r}");
+    assert_eq!(wait_event(&svc, "CreateHPC", "complete")["hpc_num"], 3);
+    assert!(brightest_in_a_stack(4) < 600);
+}
+
+#[test]
+fn a_hot_pixel_run_on_a_lit_sensor_writes_nothing() {
+    let dir = album("hpc-lit");
+    let svc = StackService::new(dir.clone(), hot_camera(30_000), solved());
+    assert_eq!(svc.call("start_create_hpc", &json!({}), 1)["code"], 0);
+    let failed = wait_event(&svc, "CreateHPC", "fail");
+    assert_eq!((failed["code"].clone(), failed["error"].clone()), (json!(207), json!("light_in_dark")), "{failed}");
+    assert!(!dir.join("calibration/hpc.bin").exists());
+}

@@ -237,6 +237,7 @@ fn stack_routes_file_has_the_methods_the_daemons_answer() {
         "iscope_start_stack", "iscope_stop_stack", "start_create_dark", "stop_create_dark", "stop_exposure", "start_single_expose",
         "start_exposure", "start_auto_focuse", "stop_auto_focuse", "get_dark_files", "get_stack_info", "get_stack_state", "save_stack",
         "clear_stack", "start_create_calib_frame", "get_calib_frame", "set_calib_frame", "restore_factory_calib_frame",
+        "start_create_hpc",
     ];
     stack.sort();
     assert_eq!(of("stack"), stack);
@@ -286,6 +287,12 @@ fn a_view_plan_is_the_views_while_the_handover_is_on_and_stocks_otherwise() {
     }
     // another function's stop is stock's
     assert_eq!(r.target_with(r#"{"id":1,"method":"stop_func","params":{"name":"Exposure"}}"#, true), Stock);
+}
+
+#[test]
+fn the_stop_of_a_hot_pixel_run_is_the_stack_daemons() {
+    let r = routes_with_stack(r#"{"version":1,"routes":{"start_create_hpc":"stack"}}"#);
+    assert_eq!(r.target_with(r#"{"id":1,"method":"stop_func","params":{"name":"CreateHPC"}}"#, true), Stack(Backend::Stack));
 }
 
 /// A bias or flat run has no stop method of its own: the spec ends it with `stop_func` named `CreateCalibFrame`.

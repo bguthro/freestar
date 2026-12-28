@@ -150,6 +150,9 @@ impl Routes {
         if method == "stop_func" && req.get("params").and_then(|p| p.get("name")).is_some_and(|n| n == "CreateCalibFrame") {
             return self.stack.get("start_create_calib_frame").copied();
         }
+        if method == "stop_func" && req.get("params").and_then(|p| p.get("name")).is_some_and(|n| n == "CreateHPC") {
+            return self.stack.get("start_create_hpc").copied();
+        }
         self.stack.get(method).copied()
     }
 

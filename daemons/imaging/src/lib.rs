@@ -12,6 +12,7 @@ pub mod focus;
 pub mod focuser;
 pub mod fits;
 pub mod gate;
+pub mod hpc;
 pub mod imu;
 pub mod stocktemp;
 pub mod live;

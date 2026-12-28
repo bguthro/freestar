@@ -60,8 +60,8 @@ pub(crate) struct CameraPaths {
     pub view: PathBuf,
 }
 
-/// The stack-routed methods that take the camera from the live view (a stack, a dark library run, an exposure, an auto-focus, a bias or flat run).
-const CAMERA_USERS: [&str; 6] = ["iscope_start_stack", "start_create_dark", "start_single_expose", "start_exposure", "start_auto_focuse", "start_create_calib_frame"];
+/// The stack-routed methods that take the camera from the live view (a stack, a dark library run, an exposure, an auto-focus, a bias or flat run, a hot-pixel run).
+const CAMERA_USERS: [&str; 7] = ["start_create_hpc", "iscope_start_stack", "start_create_dark", "start_single_expose", "start_exposure", "start_auto_focuse", "start_create_calib_frame"];
 
 /// Write-throughs waiting on stock at once; one more closes the client.
 const MAX_WRITE_THROUGH: usize = 8;

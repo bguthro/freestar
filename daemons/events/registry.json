@@ -96,8 +96,8 @@
   "owner": "imaging"
  },
  "control/CreateHPC": {
-  "status": "to-build",
-  "reason": "we do not have hot-pixel correction yet"
+  "status": "ours",
+  "owner": "imaging"
  },
  "control/DarkLibrary": {
   "status": "ours",

@@ -192,6 +192,19 @@ pub fn create_calib_frame(state: &str, lapse_ms: u64, custom: Option<(u64, u64, 
     v
 }
 
+/// The hot-pixel run (`start_create_hpc`): `hpc_num` pixels mapped on `complete`, a code and reason on `fail`.
+pub fn create_hpc(state: &str, lapse_ms: u64, hpc_num: Option<u64>, failure: Option<(i64, &str)>) -> Value {
+    let mut v = json!({"Event": "CreateHPC", "state": state, "lapse_ms": lapse_ms});
+    if let Some(n) = hpc_num {
+        v["hpc_num"] = json!(n);
+    }
+    if let Some((code, error)) = failure {
+        v["code"] = json!(code);
+        v["error"] = json!(error);
+    }
+    v
+}
+
 /// `DarkLibrary working` as the front reports it while the camera's initialize sequence makes its dark.
 pub fn dark_library_progress(lapse_ms: u64, percent: f64) -> Value {
     json!({"Event": "DarkLibrary", "state": "working", "lapse_ms": lapse_ms, "percent": percent, "route": ["View"]})

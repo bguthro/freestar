@@ -16,6 +16,7 @@
     "save_stack": "stack",
     "clear_stack": "stack",
     "start_create_calib_frame": "stack",
+    "start_create_hpc": "stack",
     "get_calib_frame": "stack",
     "set_calib_frame": "stack",
     "restore_factory_calib_frame": "stack",

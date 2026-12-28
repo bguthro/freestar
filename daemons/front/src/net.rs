@@ -367,6 +367,9 @@ impl Shared {
                 (false, [(_, request)], _) if matches!(request.get("method").and_then(|m| m.as_str()), Some("start_create_dark" | "start_create_calib_frame")) => {
                     self.dispatch.handover().and_then(|c| crate::initialize::dark_in_view(request, &c.view))
                 }
+                (false, [(stack, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("start_create_hpc") => {
+                    self.dispatch.handover().and_then(|c| crate::initialize::dark_in_view(request, &c.view).or_else(|| crate::initialize::hot_pixels(request, stack, &job.2, stock, &self.hub)))
+                }
                 (false, [(_, request)], _) => self.dispatch.handover().and_then(|c| {
                     let method = request.get("method").and_then(|m| m.as_str())?;
                     crate::initialize::for_scenery(method, &c.view).then(|| {

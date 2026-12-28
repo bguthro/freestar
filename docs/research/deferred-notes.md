@@ -892,13 +892,13 @@ Tags: host, owner. Status: open.
 
 Tags: host, indoors. Status: partly done.
 
-**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) DONE 2026-12-24: `freestar-stack --flat FILE [--bias FILE]`, run on 42 saved sub-frames (`validation/calib-frames-on-unit.md`); (3) the hot-pixel map (`start_create_hpc`, event `CreateHPC`).
+**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) DONE 2026-12-24: `freestar-stack --flat FILE [--bias FILE]`, run on 42 saved sub-frames (`validation/calib-frames-on-unit.md`); (3) DONE 2026-12-27, host-tested: the hot-pixel map (`start_create_hpc`, event `CreateHPC`). Not yet run on a unit: the count it finds and its 1000 DN threshold want a look then.
 
 **Deferred.** 2026-12-24
 
 **Why.** the stack daemon does not move the wheel (the front does, as for a dark), and what the app shows during an automatic run has not been recorded; the live stack is where the flat is needed first
 
-**Picked up in.** after the bias and flat run on the unit; (1) needs an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`)
+**Picked up in.** (3) on the unit: run `start_create_hpc` from the app or over the network with a release installed, and read `hpc_num`; (1) needs an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`)
 
 ## D88 · A sky frame solved by astrometry.net on a unit with no solver tiles
 
@@ -965,3 +965,15 @@ Tags: night, host. Status: open.
 **Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
 
 **Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
+
+## D96 · Front idle-timeout tests fail now and then
+
+Tags: host, indoors. Status: open.
+
+**Item.** `verified_client_is_closed_after_idle` (closed after 245 ms where at least 250 ms is asked) and `verified_client_sending_heartbeats_stays_open` failed once together on 2026-12-27, in a run straight after a build; two reruns of all 67 black-box tests passed.
+
+**Deferred.** 2026-12-27
+
+**Why.** timing tests with a 300 ms idle time; not touched by the work at hand
+
+**Picked up in.** `daemons/front/tests/blackbox.rs` (`IDLE`): find whether the front closes early or the test starts its clock late.

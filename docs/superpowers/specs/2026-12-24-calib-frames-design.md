@@ -62,7 +62,14 @@ methods went to the stock imager, which has no camera under the hand-over.
 ## Not built (deferred)
 
 - The automatic kind as a sequence run by the front (close the wheel, bias, open it, flat). Here the wheel is the caller's.
-- The hot-pixel map (`start_create_hpc`); `start_exposure` frame types.
+- `start_exposure` frame types.
+
+## The hot-pixel map (added 2026-12-27)
+
+Stock's `start_create_hpc` closes the wheel, makes a correction and puts the wheel back; what its correction is, is not known. Ours: the
+pixels of the median of five 10 s darks that stand more than 1000 DN above their four neighbors of the same color, kept in
+`calibration/hpc.bin` on the sensor's own frame. A stack with no dark fills them from those neighbors; with a dark there is nothing to
+fill. The front runs the wheel, as for a dark. The threshold is to be checked against a unit's darks.
 
 ## Proof
 

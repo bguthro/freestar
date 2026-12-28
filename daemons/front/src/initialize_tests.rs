@@ -740,3 +740,27 @@ fn a_stop_that_comes_before_the_direct_start_keeps_the_stack_from_starting() {
     assert!(w.started.lock().unwrap().is_empty(), "the stack started after the stop: {:?}", w.started.lock().unwrap());
 }
 
+
+/// Stock's hot-pixel run closes the wheel itself and puts it back where it was.
+#[test]
+fn a_hot_pixel_run_closes_the_wheel_around_the_job_and_puts_it_back() {
+    let w = World { lp: true, ..World::new() };
+    let (sock, addr) = w.start("hpc");
+    let (hub, _lines) = hub();
+    let request = json!({"id": 11, "method": "start_create_hpc"});
+    let r: Value = serde_json::from_str(&hot_pixels(&request, &sock, &[], addr, &hub).expect("handled")[0]).unwrap();
+    assert_eq!((r["code"].clone(), r["id"].clone(), r["method"].clone()), (json!(0), json!(11), json!("start_create_hpc")));
+    settle(&hub);
+    assert_eq!(w.log(), vec!["wheel 0", "start_create_hpc", "wheel 2"]);
+}
+
+#[test]
+fn a_hot_pixel_run_whose_wheel_will_not_close_starts_no_job_and_says_so() {
+    let w = World { wheel_stuck: true, ..World::new() };
+    let (sock, addr) = w.start("hpc-stuck");
+    let (hub, lines) = hub();
+    hot_pixels(&json!({"id": 12, "method": "start_create_hpc"}), &sock, &[], addr, &hub).expect("handled");
+    settle(&hub);
+    assert_eq!(w.log(), vec!["wheel 0", "wheel 1"]);
+    assert_eq!(seen(&lines), vec!["CreateHPC fail"]);
+}

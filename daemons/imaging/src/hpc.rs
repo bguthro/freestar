@@ -1,0 +1,100 @@
+//! The hot-pixel map (`start_create_hpc`): the pixels that stand far above their neighbors of the same color in a dark, kept as
+//! `<album>/calibration/hpc.bin` (their indices, little-endian u32, on the sensor's own frame) and filled from those neighbors in the
+//! frames of a stack that has no dark.
+
+use crate::calib::DIR;
+use crate::error::StackError;
+use std::path::Path;
+
+/// How far above the middle of its neighbors a pixel must be, in DN of 65535: far over the noise of a 10 s dark, whose level is about
+/// 500. shortcut: a fixed step, to be set from a unit's dark if it marks noise or misses warm pixels
+const HOT_DN: u16 = 1000;
+const FILE: &str = "hpc.bin";
+
+/// The middle of the up to four pixels of the same color two away.
+fn around(d: &[u16], width: usize, i: usize) -> u16 {
+    let (x, y, height) = (i % width, i / width, d.len() / width);
+    let mut n = [0u16; 4];
+    let mut len = 0;
+    for (ok, at) in [(x >= 2, i.wrapping_sub(2)), (x + 2 < width, i + 2), (y >= 2, i.wrapping_sub(2 * width)), (y + 2 < height, i + 2 * width)] {
+        if ok {
+            n[len] = d[at];
+            len += 1;
+        }
+    }
+    let n = &mut n[..len];
+    n.sort_unstable();
+    // of four, the mean of the middle two
+    ((u32::from(n[(len - 1) / 2]) + u32::from(n[len / 2])) / 2) as u16
+}
+
+/// The indices of the hot pixels of a dark, in order.
+pub fn find(dark: &[u16], width: usize) -> Vec<u32> {
+    (0..dark.len()).filter(|&i| dark[i] > around(dark, width, i).saturating_add(HOT_DN)).map(|i| i as u32).collect()
+}
+
+/// Fills the mapped pixels of a frame from their neighbors. An index outside the frame is passed over.
+pub fn repair(frame: &mut [u16], width: usize, map: &[u32]) {
+    for &i in map {
+        let i = i as usize;
+        if i < frame.len() {
+            frame[i] = around(frame, width, i);
+        }
+    }
+}
+
+pub fn write(album: &Path, map: &[u32]) -> Result<(), StackError> {
+    let bytes: Vec<u8> = map.iter().flat_map(|i| i.to_le_bytes()).collect();
+    let dir = album.join(DIR);
+    std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(FILE), bytes)).map_err(|_| StackError::WriteFailed)
+}
+
+/// The stored map; empty when there is none that reads.
+pub fn read(album: &Path) -> Vec<u32> {
+    std::fs::read(album.join(DIR).join(FILE)).map(|b| b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: usize = 32;
+    const H: usize = 24;
+
+    /// A dark with the small color-site differences a real one has, and these pixels lit.
+    fn dark(hot: &[usize]) -> Vec<u16> {
+        let mut d: Vec<u16> = (0..W * H).map(|i| 480 + [0, 6, 9, 3][(i / W % 2) * 2 + i % 2] + (i * 7 % 5) as u16).collect();
+        for &i in hot {
+            d[i] = 9000;
+        }
+        d
+    }
+
+    #[test]
+    fn finds_the_hot_pixels_and_nothing_else_also_at_the_edges() {
+        let hot = [0, W - 1, 5 * W + 7, H * W - 1];
+        assert_eq!(find(&dark(&hot), W), hot.map(|i| i as u32));
+        assert!(find(&dark(&[]), W).is_empty());
+    }
+
+    #[test]
+    fn a_hot_pixel_takes_the_middle_of_its_own_colors_neighbors() {
+        let hot = [5 * W + 7, 5 * W + 9];
+        let mut d = dark(&hot);
+        repair(&mut d, W, &[hot[0] as u32, hot[1] as u32]);
+        for i in hot {
+            let clean = dark(&[])[i];
+            assert!(d[i].abs_diff(clean) <= 4, "{i}: {} against {clean}", d[i]);
+        }
+        repair(&mut d, W, &[u32::MAX]);
+    }
+
+    #[test]
+    fn the_map_comes_back_as_written_and_a_missing_one_is_empty() {
+        let album = std::env::temp_dir().join(format!("freestar-hpc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&album);
+        assert!(read(&album).is_empty());
+        write(&album, &[3, 70000]).unwrap();
+        assert_eq!(read(&album), [3, 70000]);
+    }
+}

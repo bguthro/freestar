@@ -56,6 +56,8 @@ const KAPPA: f32 = 3.5;
 
 /// A bias or flat master is the median of this many frames.
 const CALIB_FRAMES: usize = 9;
+/// A hot-pixel map is made from the median of this many darks.
+const HPC_FRAMES: usize = 5;
 /// The exposure of a bias when the request gives none, and the first trial of a flat's.
 const BIAS_EXPOSURE_US: u64 = 1_000;
 const FLAT_FIRST_US: u64 = 10_000;
@@ -458,11 +460,15 @@ impl StackService {
             "stop_auto_focuse" => Ok((json!(0), self.stop_job())),
             "get_dark_files" => Ok((self.dark_files(), vec![])),
             "start_create_calib_frame" => self.start_calib(params).map(|e| (json!(0), e)),
+            "start_create_hpc" => self.start_hpc().map(|e| (json!(0), e)),
+            // the front's own stop of the run, and the app's `stop_func`
+            "stop_create_hpc" => Ok((json!(0), self.stop_hpc())),
             // a bias or flat run has no stop method of its own
             "stop_func" if params.get("name").is_some_and(|n| n == "CreateCalibFrame") => {
                 let running = self.shared.lock().unwrap().job == "calib";
                 Ok((json!(0), if running { self.stop_job() } else { vec![] }))
             }
+            "stop_func" if params.get("name").is_some_and(|n| n == "CreateHPC") => Ok((json!(0), self.stop_hpc())),
             "get_calib_frame" => self.calib_frames(params).map(|v| (v, vec![])),
             "set_calib_frame" => self.set_calib_frame(params).map(|()| (json!(0), vec![])),
             "restore_factory_calib_frame" => self.restore_calib().map(|v| (v, vec![])),
@@ -625,6 +631,7 @@ impl StackService {
         let (shared, seen, solve, album) = (self.shared.clone(), self.seen.clone(), self.solve.clone(), self.album.clone());
         let (metrics, temperature, tracer, free_space) = (self.metrics.clone(), self.temperature.clone(), self.tracer.clone(), self.free_space.clone());
         let mut soc_read: Option<Instant> = None;
+        let hot = if self.shared.lock().unwrap().dark_name.is_none() { crate::hpc::read(&self.album) } else { vec![] };
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let busy = self.busy.clone();
@@ -724,7 +731,13 @@ impl StackService {
                     }
                 }
                 let when = stamp(SystemTime::now());
-                let frame = solver_frame(&raw, exposure_s, gain, hint);
+                // without a dark, the mapped hot pixels are filled in; the saved sub-frame stays raw
+                let repaired = (!hot.is_empty()).then(|| {
+                    let mut data = raw.data.to_vec();
+                    crate::hpc::repair(&mut data, raw.width as usize, &hot);
+                    RawFrame { width: raw.width, height: raw.height, data: data.into() }
+                });
+                let frame = solver_frame(repaired.as_ref().unwrap_or(&raw), exposure_s, gain, hint);
                 let mut solve_time = Duration::ZERO;
                 let stack_span = frame_span.as_ref().map(|f| f.child("stack"));
                 // the frame is binned and searched once: the quality gate, the solve and the registration all take their stars from this
@@ -1210,6 +1223,53 @@ impl StackService {
             }
         });
         Ok(vec![ev::dark_library_working(count, 0, 0.0, 0)])
+    }
+
+    fn stop_hpc(&self) -> Vec<Value> {
+        let running = self.shared.lock().unwrap().job == "hpc";
+        if running { self.stop_job() } else { vec![] }
+    }
+
+    /// `start_create_hpc`: `HPC_FRAMES` darks (the camera must be dark, the front closes the wheel), and the hot pixels of their median
+    /// as the map that stacks without a dark use.
+    fn start_hpc(&self) -> Result<Vec<Value>, i64> {
+        self.begin_job("hpc")?;
+        let mut source = match (self.open)(DEFAULT_EXPOSURE_MS * 1000, STOCK_GAIN) {
+            Ok(s) => s,
+            Err(_) => {
+                self.shared.lock().unwrap().working = false;
+                return Err(207);
+            }
+        };
+        let (shared, album) = (self.shared.clone(), self.album.clone());
+        self.spawn_job(move |stop| {
+            let made = (|| {
+                let (mut frames, mut width) = (Vec::new(), 0);
+                while frames.len() < HPC_FRAMES {
+                    let raw = source().map_err(|_| (!stop.load(Ordering::SeqCst)).then_some("fail to operate"))?;
+                    if stop.load(Ordering::SeqCst) {
+                        return Err(None);
+                    }
+                    // the sensor's own frame, not the turned one: the map is applied to frames as they arrive
+                    width = raw.width as usize;
+                    frames.push(Mosaic { width, height: raw.height as usize, data: raw.data.to_vec() });
+                }
+                let m = master(&frames).map_err(|e| Some(e.reason()))?;
+                if darks::has_light(&m) {
+                    return Err(Some(StackError::LightInDark.reason()));
+                }
+                let map = crate::hpc::find(&m.data, width);
+                crate::hpc::write(&album, &map).map_err(|e| Some(e.reason()))?;
+                Ok(map.len() as u64)
+            })();
+            let (state, num, failure) = match made {
+                Ok(n) => ("complete", Some(n), None),
+                Err(Some(reason)) => ("fail", None, Some((207, reason))),
+                Err(None) => ("cancel", None, None),
+            };
+            Self::finish(&shared, |lapse| ev::create_hpc(state, lapse, num, failure));
+        });
+        Ok(vec![ev::create_hpc("working", 0, None, None)])
     }
 
     /// `start_create_calib_frame`: a bias (`type` `"bias"`; the camera must be dark) or a flat for the filter in place (any other `type`,

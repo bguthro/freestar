@@ -269,6 +269,39 @@ pub(crate) fn begin(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)],
     Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
 }
 
+/// `start_create_hpc`: stock closes the filter wheel itself for the darks and then puts it back. `None` leaves the request to the stack
+/// daemon, which refuses it (it is busy) or cannot be asked.
+pub(crate) fn hot_pixels(request: &Value, stack: &Path, prelude: &[(PathBuf, Value)], stock: SocketAddr, hub: &Arc<Hub>) -> Option<Vec<String>> {
+    let stops = hub.stops();
+    if call(stack, "get_job_state", &json!({}), CALL_TIMEOUT).ok()?["result"]["working"] != false || hub.initializing.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    for (socket, q) in prelude {
+        let _ = call(socket, q["method"].as_str().unwrap_or(""), &q["params"], CALL_TIMEOUT);
+    }
+    let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops, params: Value::Null, plan_cancels: None, dither: None };
+    let work = move || {
+        let was = stock_call(stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()).unwrap_or_else(|| open_position(stock));
+        let closed = wheel(stock, 0);
+        if closed && !sequence.canceled() {
+            sequence.job("start_create_hpc", json!({}), "stop_create_hpc");
+        }
+        let back = wheel(stock, was);
+        if !closed || !back {
+            crate::warn_once("hot-pixels", "the filter wheel did not move for the hot-pixel run");
+        }
+        if !closed {
+            sequence.event(stack_ev::create_hpc("fail", 0, None, Some((207, "fail to operate"))));
+        }
+        sequence.hub.initializing.store(false, Ordering::SeqCst);
+    };
+    if std::thread::Builder::new().name("front-hot-pixels".into()).spawn(work).is_err() {
+        hub.initializing.store(false, Ordering::SeqCst);
+        return None;
+    }
+    Some(vec![reply_parts(request, &Ok(json!({"code": 0, "result": 0}))).0])
+}
+
 /// The app's `iscope_stop_view` ends the stack too (it is routed to the view daemon only, and the stack daemon ran on).
 /// With `stage` `Stack` the view goes on, as stock's does: it is answered here and started again. `None` leaves the request
 /// to the ordinary path, which stops the view.
@@ -335,7 +368,7 @@ pub(crate) fn for_scenery(method: &str, view: &Path) -> bool {
 /// Stock refuses a dark run while a view works (524 `function conflict`), and the spec gives a bias or flat run the same; under the
 /// hand-over the view is ours, so the refusal is made here, before the front takes the camera from it. `None` lets the request go on.
 pub(crate) fn dark_in_view(request: &Value, view: &Path) -> Option<Vec<String>> {
-    ((request["method"] == "start_create_dark" || request["method"] == "start_create_calib_frame") && call(view, "get_view_state", &json!({}), CALL_TIMEOUT).is_ok_and(|r| r["result"]["View"]["state"] == "working"))
+    (matches!(request["method"].as_str(), Some("start_create_dark" | "start_create_calib_frame" | "start_create_hpc")) && call(view, "get_view_state", &json!({}), CALL_TIMEOUT).is_ok_and(|r| r["result"]["View"]["state"] == "working"))
         .then(|| crate::goto::answer(request, json!({"code": 524, "error": "function conflict"})))
         .flatten()
 }
