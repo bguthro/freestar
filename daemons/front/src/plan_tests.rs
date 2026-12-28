@@ -94,6 +94,8 @@ struct PRig {
     wheel_opened: Arc<Mutex<u32>>,
     /// The mosaic names the runner asked to be composed.
     composed: Arc<Mutex<Vec<String>>>,
+    /// The time each of those composes was told to count tiles from.
+    composed_since: Arc<Mutex<Vec<f64>>>,
     /// While true the compose does not finish.
     compose_hold: Arc<std::sync::atomic::AtomicBool>,
     /// What the runner did to an item, in order: `focus NAME`, `stack NAME`.
@@ -110,6 +112,7 @@ fn prig(world: World, name: &str, start: u64) -> PRig {
         stack_starts: Arc::new(Mutex::new(true)),
         wheel_opened: Arc::default(),
         composed: Arc::default(),
+        composed_since: Arc::default(),
         compose_hold: Arc::default(),
         order: Arc::default(),
     }
@@ -119,7 +122,7 @@ impl PRig {
     fn env(&self) -> Env {
         let (clock, site, stacked, ok, opened) = (self.clock.clone(), self.site.clone(), self.stacked.clone(), self.stack_starts.clone(), self.wheel_opened.clone());
         let (order_stack, order_focus) = (self.order.clone(), self.order.clone());
-        let (composed, hold) = (self.composed.clone(), self.compose_hold.clone());
+        let (composed, hold, since_of) = (self.composed.clone(), self.compose_hold.clone(), self.composed_since.clone());
         let deadlines = self.deadlines.clone();
         Env {
             view: self.r.view.clone(),
@@ -135,7 +138,8 @@ impl PRig {
             }),
             focus: Arc::new(move |i: &Item| order_focus.lock().unwrap().push(format!("focus {}", i.name))),
             end_stack: Arc::new(move || *opened.lock().unwrap() += 1),
-            compose: Arc::new(move |name: &str| {
+            compose: Arc::new(move |name: &str, since: f64| {
+                since_of.lock().unwrap().push(since);
                 while hold.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(5));
                 }
@@ -585,7 +589,7 @@ fn an_item_with_a_stacking_time_ends_when_it_is_reached_though_its_window_is_ope
 /// The plan of a mosaic of `scale`, cut to its first `keep` centers and a second of stacking each, so a test does not run for minutes.
 fn mosaic_request(scale: f64, keep: usize) -> Value {
     let (ra, dec) = far();
-    let mut r = crate::mosaic::plan_request(&json!({"id": 9, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [ra, dec], "target_name": "Sky", "mosaic": {"scale": scale, "angle": 0.0}}})).unwrap();
+    let mut r = crate::mosaic::plan_request(&json!({"id": 9, "method": "iscope_start_view", "params": {"mode": "star", "target_ra_dec": [ra, dec], "target_name": "Sky", "mosaic": {"scale": scale, "angle": 0.0}}}), &|| None).unwrap();
     let list = r["params"]["list"].as_array_mut().unwrap();
     list.truncate(keep);
     for i in list {
@@ -606,12 +610,15 @@ fn begin_mosaic(p: &PRig, request: &Value) {
 fn a_mosaic_plan_stacks_each_center_then_composes_once() {
     let p = prig(World::solving(&[Some(0.0)]), "mosaic", EIGHT_PM);
     let request = mosaic_request(1.5, 3);
+    let before = unix_now();
     begin_mosaic(&p, &request);
     p.ended();
     p.until("the compose", |p| !p.composed.lock().unwrap().is_empty());
     let names: Vec<String> = (0..3).map(|i| format!("Sky_tile_{i}")).collect();
     assert_eq!(p.stacked.lock().unwrap().iter().map(|s| s.0.clone()).collect::<Vec<_>>(), names);
     assert_eq!(*p.composed.lock().unwrap(), vec!["Sky".to_owned()], "composed once, when the plan ended");
+    let since = p.composed_since.lock().unwrap()[0];
+    assert!(since >= before && since - before < 1.0, "tiles count from the plan's start: {since} against {before}");
     assert_eq!(p.r.hub.mosaic_running.load(Ordering::SeqCst), 0);
 }
 
@@ -700,7 +707,7 @@ fn only_a_lone_stack_start_is_absorbed_while_a_mosaic_runs() {
 fn on_the_unit_the_compose_is_asked_of_the_stack_daemon() {
     // the front runs as an unprivileged user and cannot write the album: the stack daemon, which owns it, makes the picture
     let r = rig(World::solving(&[Some(0.0)]), "composeask");
-    compose_via(&r.stack, "Sky");
+    compose_via(&r.stack, "Sky", 1.0e9);
     assert_eq!(r.world.count("compose_mosaic"), 1);
 }
 

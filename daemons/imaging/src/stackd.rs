@@ -587,6 +587,7 @@ impl StackService {
         if other_exposure {
             let _ = self.save();
         }
+        let hot = crate::hpc::read(&self.album);
         {
             let mut s = self.shared.lock().unwrap();
             s.exposure_ms = exposure_ms;
@@ -617,7 +618,12 @@ impl StackService {
                     flat_gain(&m, bias.as_ref().or(dark.as_ref())).map_err(|e| eprintln!("freestar-stackd: flat not used: {}", e.reason())).ok()
                 });
                 s.flat_name = flat.as_ref().map(|_| format!("{}.fit", kind.name()));
-                s.live.set_dark(dark.or(bias.filter(|_| flat.is_some())));
+                // the frame's mapped hot pixels are filled from their neighbors, so the master's must be too: a warm one holds them
+                // and would cut pits; a master is saved turned, the map is on the sensor's frame
+                s.live.set_dark(dark.or(bias.filter(|_| flat.is_some())).map(|mut m| {
+                    crate::hpc::repair(&mut m.data, m.width, &crate::hpc::turned(&hot, m.height, m.width));
+                    m
+                }));
                 s.live.set_flat(flat);
                 s.filter = filter;
             }
@@ -631,7 +637,6 @@ impl StackService {
         let (shared, seen, solve, album) = (self.shared.clone(), self.seen.clone(), self.solve.clone(), self.album.clone());
         let (metrics, temperature, tracer, free_space) = (self.metrics.clone(), self.temperature.clone(), self.tracer.clone(), self.free_space.clone());
         let mut soc_read: Option<Instant> = None;
-        let hot = if self.shared.lock().unwrap().dark_name.is_none() { crate::hpc::read(&self.album) } else { vec![] };
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let busy = self.busy.clone();
@@ -731,7 +736,7 @@ impl StackService {
                     }
                 }
                 let when = stamp(SystemTime::now());
-                // without a dark, the mapped hot pixels are filled in; the saved sub-frame stays raw
+                // the mapped hot pixels are filled in; the saved sub-frame stays raw
                 let repaired = (!hot.is_empty()).then(|| {
                     let mut data = raw.data.to_vec();
                     crate::hpc::repair(&mut data, raw.width as usize, &hot);
@@ -949,11 +954,13 @@ impl StackService {
     fn compose_mosaic(&self, params: &Value) -> Result<(), i64> {
         let name = params["name"].as_str().filter(|n| !n.is_empty()).ok_or(207i64)?.to_owned();
         let album = self.album.clone();
+        // when the run began, unix seconds: tiles saved before it are an older run's
+        let since = params["since"].as_f64().and_then(|s| Duration::try_from_secs_f64(s).ok()).and_then(|d| UNIX_EPOCH.checked_add(d));
         std::thread::Builder::new()
             .name("stackd-mosaic".into())
             .spawn(move || {
                 let _guard = freestar_image_filer::imaging::convert_lock();
-                match crate::mosaic::compose_album(&album, &name) {
+                match crate::mosaic::compose_album(&album, &name, since) {
                     Ok(saved) => eprintln!("freestar-stackd: mosaic composed: {saved}"),
                     Err(e) => eprintln!("freestar-stackd: mosaic not composed: {e}"),
                 }

@@ -1506,6 +1506,11 @@ fn a_mosaic_is_composed_in_the_background_and_answered_at_once() {
         std::fs::write(d.join(format!("Stacked_3_Sky_tile_{i}_10.0s_IRCUT_20261222-000000.fit")), bytes).unwrap();
     }
     assert_eq!(svc.call("compose_mosaic", &json!({}), 1)["code"], 207, "a mosaic with no name");
+    // a run that began after these tiles were saved has none of them
+    let later = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() + 3600.0;
+    assert_eq!(svc.call("compose_mosaic", &json!({"name": "Sky", "since": later}), 2)["code"], 0);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!dir.join("MyWorks/Sky_mosaic").exists(), "older tiles were joined");
     assert_eq!(svc.call("compose_mosaic", &json!({"name": "Sky"}), 2)["code"], 0);
     let t = Instant::now();
     let made = || std::fs::read_dir(dir.join("MyWorks/Sky_mosaic")).map(|d| d.flatten().any(|f| f.file_name().to_string_lossy().ends_with(".fit"))).unwrap_or(false);
@@ -2017,4 +2022,35 @@ fn a_hot_pixel_run_on_a_lit_sensor_writes_nothing() {
     let failed = wait_event(&svc, "CreateHPC", "fail");
     assert_eq!((failed["code"].clone(), failed["error"].clone()), (json!(207), json!("light_in_dark")), "{failed}");
     assert!(!dir.join("calibration/hpc.bin").exists());
+}
+
+#[test]
+fn a_stack_with_a_dark_fills_the_mapped_hot_pixels_whether_or_not_the_dark_holds_them() {
+    // D97: a master made cool lacks most hot pixels, and one made warm has them; neither may leave a spot or a pit
+    use freestar_imaging::calibrate::Mosaic;
+    let hot = [1000usize, 500_000, 1_200_000];
+    for warm in [false, true] {
+        let dir = album(if warm { "hpc-warm-dark" } else { "hpc-cool-dark" });
+        let (w, h) = (SENSOR_WIDTH as usize, SENSOR_HEIGHT as usize);
+        let mut data = vec![480u16; w * h];
+        if warm {
+            hot.iter().for_each(|&i| data[i] = 37_520);
+        }
+        let turned = freestar_camera::frame::rotate_cw(&RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: data.into() });
+        let dark = Mosaic { width: turned.width as usize, height: turned.height as usize, data: turned.data.into_vec() };
+        freestar_imaging::darks::write_master(&dir, &dark, 9, 0.01, 80, 20.0, "20261228-000000").unwrap();
+        freestar_imaging::hpc::write(&dir, &hot.map(|i| i as u32)).unwrap();
+        let svc = StackService::new(dir.clone(), hot_camera(2480), solved());
+        let r = svc.call("iscope_start_stack", &json!({"target_name": "Hot", "exposure_ms": 10, "register": "identity"}), 1);
+        assert_eq!(r["code"], 0, "{r}");
+        wait_for(&svc, 2);
+        assert!(svc.call("get_stack_state", &json!({}), 2)["result"]["dark"].is_string(), "the dark is in use");
+        let stop = svc.call("iscope_stop_stack", &json!({}), 3);
+        let file = stop["events"].as_array().unwrap().last().unwrap()["file_name"].as_str().unwrap().to_owned();
+        let (_, stack) = freestar_imaging::mosaic::read_stack(&std::fs::read(dir.join(&file)).unwrap()).unwrap();
+        let all = || stack.planes.iter().flatten().copied().filter(|v| v.is_finite());
+        let (min, max) = (all().fold(f32::MAX, f32::min), all().fold(f32::MIN, f32::max));
+        assert!(max - min < 100.0, "warm {warm}: the frame is flat at about 2000, the stack holds {min} to {max}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

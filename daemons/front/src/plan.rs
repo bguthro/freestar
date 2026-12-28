@@ -111,6 +111,9 @@ const REPLACE_LIMIT: Duration = Duration::from_secs(150);
 /// Starts an item's stack, which ends itself at the unix time given.
 type StartStack = Arc<dyn Fn(&Item, f64) -> bool + Send + Sync>;
 
+/// Joins the tiles of a mosaic run: its base name, and the unix time the run began.
+pub(crate) type Compose = Arc<dyn Fn(&str, f64) + Send + Sync>;
+
 pub(crate) struct Env {
     pub(crate) view: PathBuf,
     pub(crate) stack: PathBuf,
@@ -122,8 +125,8 @@ pub(crate) struct Env {
     pub(crate) end_stack: Arc<dyn Fn() + Send + Sync>,
     /// The plan asked for an auto-focus on each target (`plan_target_af`): run once the arm is on the target and it is dark, before the stack.
     pub(crate) focus: Arc<dyn Fn(&Item) + Send + Sync>,
-    /// A mosaic plan has ended: join its tiles (the base name) into one picture.
-    pub(crate) compose: Arc<dyn Fn(&str) + Send + Sync>,
+    /// A mosaic plan has ended: join its tiles (the base name) saved since it began (unix seconds) into one picture.
+    pub(crate) compose: Compose,
     pub(crate) pause: Duration,
 }
 
@@ -357,8 +360,8 @@ pub(crate) fn guider_site() -> Option<(f64, f64)> {
 
 /// Asks the stack daemon, which owns the album, to join the tiles of a mosaic run; it answers at once and makes the picture on a thread of its own.
 /// A failure is logged, the tiles stay.
-fn compose_via(stack: &Path, name: &str) {
-    match call(stack, "compose_mosaic", &json!({"name": name}), CALL_TIMEOUT) {
+fn compose_via(stack: &Path, name: &str, since: f64) {
+    match call(stack, "compose_mosaic", &json!({"name": name, "since": since}), CALL_TIMEOUT) {
         Ok(r) if r["code"] == 0 => eprintln!("freestar-front: mosaic compose asked of the stack daemon"),
         Ok(r) => eprintln!("freestar-front: mosaic not composed: code {}", r["code"]),
         Err(e) => eprintln!("freestar-front: mosaic not composed: {e:?}"),
@@ -391,7 +394,7 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
         end_stack: Arc::new(move || {
             initialize::wheel(stock, 1);
         }),
-        compose: Arc::new(move |name: &str| compose_via(&s3, name)),
+        compose: Arc::new(move |name: &str, since: f64| compose_via(&s3, name, since)),
         pause: Duration::from_millis(500),
     }
 }
@@ -475,6 +478,7 @@ pub(crate) fn begin(request: &Value, env: Env, hub: &Arc<Hub>) -> Option<Vec<Str
             hub.plan_running.store(false, Ordering::SeqCst);
             return;
         }
+        let since = (env.clock)().1;
         let runner = Runner { env, plan, hub: hub.clone(), cancels, began: Instant::now() };
         runner.run();
         // the plan lets go of the camera, the mount and the app's stack start before the picture is made, which takes minutes on the unit and
@@ -482,7 +486,7 @@ pub(crate) fn begin(request: &Value, env: Env, hub: &Arc<Hub>) -> Option<Vec<Str
         claim.release();
         hub.plan_running.store(false, Ordering::SeqCst);
         if let Some((name, compose)) = &compose {
-            compose(name);
+            compose(name, since);
         }
     };
     if std::thread::Builder::new().name("front-plan".into()).spawn(work).is_err() {

@@ -59,6 +59,6 @@ Stock's events on the mosaic (progress), a mosaic Setting estimate, a JPG previe
 
 ## Known limits of v1 (rulings)
 
-- **Ruling:** tile folders are named by target and index only, so a second run of the same name after a larger one joins the stale tiles too. Cost if wrong: an odd mosaic; delete the old `_tile_` folders.
-- **Ruling:** the exposure is 10 s (the app's default), not the app's setting: the setting is not in the view start. Cost: a mosaic always uses 10 s.
+- Changed 2026-12-28 (D75): tile folders are still named by target and index only, so the front tells the compose when the run began and a tile saved before that is left out.
+- Changed 2026-12-28 (D75): each center is stacked at the app's `exp_ms.stack_l`, read from stock when the mosaic is planned (10 s when it cannot be read).
 - **Ruling:** the plan runs only in the dark (the plan runner's own check, Sun below -6 degrees); in daylight each center fails with 207.

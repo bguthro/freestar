@@ -106,7 +106,7 @@ fn view_start(mosaic: Value) -> Value {
 
 #[test]
 fn a_mosaic_view_start_becomes_a_plan_of_its_centers() {
-    let request = plan_request(&view_start(json!({"scale": 2.0, "angle": 0.0, "star_map_angle": 0}))).unwrap();
+    let request = plan_request(&view_start(json!({"scale": 2.0, "angle": 0.0, "star_map_angle": 0})), &|| None).unwrap();
     assert_eq!((request["method"].as_str(), request["id"].as_i64()), (Some("set_view_plan"), Some(7)));
     let plan = crate::plan::parse(&request["params"]).unwrap();
     assert_eq!(plan.items.len(), 15);
@@ -126,25 +126,25 @@ fn a_mosaic_view_start_becomes_a_plan_of_its_centers() {
 
 #[test]
 fn a_view_start_that_is_no_mosaic_makes_no_plan() {
-    assert!(plan_request(&view_start(json!({"scale": 1.0, "angle": 0.0}))).is_none());
+    assert!(plan_request(&view_start(json!({"scale": 1.0, "angle": 0.0})), &|| None).is_none());
     let mut no_mosaic = view_start(json!(null));
     no_mosaic["params"].as_object_mut().unwrap().remove("mosaic");
-    assert!(plan_request(&no_mosaic).is_none());
+    assert!(plan_request(&no_mosaic, &|| None).is_none());
     // the live view with no target, a scenery view and other methods are left alone
     let mut sky = view_start(json!({"scale": 2.0, "angle": 0.0}));
     sky["params"]["target_ra_dec"] = json!([-1, -1]);
-    assert!(plan_request(&sky).is_none());
+    assert!(plan_request(&sky, &|| None).is_none());
     let mut scenery = view_start(json!({"scale": 2.0, "angle": 0.0}));
     scenery["params"]["mode"] = json!("scenery");
-    assert!(plan_request(&scenery).is_none());
-    assert!(plan_request(&json!({"id": 1, "method": "iscope_start_stack", "params": {}})).is_none());
+    assert!(plan_request(&scenery, &|| None).is_none());
+    assert!(plan_request(&json!({"id": 1, "method": "iscope_start_stack", "params": {}}), &|| None).is_none());
 }
 
 #[test]
 fn a_name_the_app_leaves_out_is_mosaic() {
     let mut r = view_start(json!({"scale": 1.5, "angle": 10.0}));
     r["params"].as_object_mut().unwrap().remove("target_name");
-    let plan = crate::plan::parse(&plan_request(&r).unwrap()["params"]).unwrap();
+    let plan = crate::plan::parse(&plan_request(&r, &|| None).unwrap()["params"]).unwrap();
     assert_eq!(plan.mosaic.as_deref(), Some("Mosaic"));
 }
 
@@ -157,4 +157,20 @@ fn a_scale_beyond_the_apps_range_is_the_apps_largest_and_a_bad_number_is_no_mosa
     assert_eq!(parse(&json!({"mosaic": {"scale": -3.0, "angle": 0.0}})).unwrap().scale, 2.0);
     assert_eq!(parse(&json!({"mosaic": {"scale": 1e308, "angle": 0.0}})).unwrap().scale, 2.0);
     assert!(parse(&json!({"mosaic": {"scale": 2.0, "angle": f64::NAN}})).is_none() || parse(&json!({"mosaic": {"scale": 2.0, "angle": null}})).is_none());
+}
+
+#[test]
+fn a_mosaic_stacks_at_the_apps_exposure_setting() {
+    let r = view_start(json!({"scale": 2.0, "angle": 0.0}));
+    let first = |ms: u64| {
+        let plan = crate::plan::parse(&plan_request(&r, &|| Some(ms)).unwrap()["params"]).unwrap();
+        (plan.items[0].exposure_ms, plan.items[0].stack_cap.unwrap().as_secs())
+    };
+    assert_eq!(first(20_000), (20_000, 120));
+    // a setting that is no exposure is not taken
+    assert_eq!(first(0), (10_000, 60));
+    assert_eq!(first(700_000), (10_000, 60));
+    // the setting is asked for only when there is a mosaic to plan
+    let none = view_start(json!({"scale": 1.0, "angle": 0.0}));
+    assert!(plan_request(&none, &|| panic!("asked")).is_none());
 }

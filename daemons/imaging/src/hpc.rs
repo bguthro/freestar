@@ -1,6 +1,6 @@
 //! The hot-pixel map (`start_create_hpc`): the pixels that stand far above their neighbors of the same color in a dark, kept as
-//! `<album>/calibration/hpc.bin` (their indices, little-endian u32, on the sensor's own frame) and filled from those neighbors in the
-//! frames of a stack that has no dark.
+//! `<album>/calibration/hpc.bin` (their indices, little-endian u32, on the sensor's own frame) and filled from those neighbors in a
+//! stack's frames, and in its dark: a master made cool lacks most of them.
 
 use crate::calib::DIR;
 use crate::error::StackError;

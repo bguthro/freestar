@@ -9,7 +9,7 @@ use crate::register::{pixel_to_sky, refine, sky_to_pixel, Pose, Transform};
 
 /// A canvas above this many pixels is binned by a whole number so that it fits (the unit has little memory).
 pub const MAX_CANVAS_PIXELS: usize = 10_000_000;
-/// A tile's weight rises to 1 over this many pixels from its edge.
+/// A tile's weight rises to 1 over this many pixels from where its data ends: the file's edge, or the border a warp left empty.
 const RAMP: f64 = 60.0;
 /// How many stars of each tile the alignment takes.
 const TILE_STARS: usize = 200;
@@ -188,6 +188,39 @@ pub fn compose(tiles: &[Tile], max_pixels: usize) -> Option<(Rgb, Pose)> {
     Some(canvas.finish())
 }
 
+/// Each pixel's distance (steps in any of 8 directions, at most 255) from the nearest one with no data, 0 on such a pixel.
+fn from_missing(rgb: &Rgb) -> Vec<u8> {
+    let (w, h) = (rgb.width, rgb.height);
+    let mut d: Vec<u8> = (0..w * h).map(|i| if rgb.planes.iter().all(|p| p[i] == 0.0) { 0 } else { u8::MAX }).collect();
+    // one pass from the top left and one from the bottom right, each taking the four neighbors already done
+    for backward in [false, true] {
+        for n in 0..w * h {
+            let i = if backward { w * h - 1 - n } else { n };
+            // in the backward pass the picture is read as turned half round
+            let (x, y) = (n % w, n / w);
+            let at = |dx: usize, dy: usize| {
+                let j = (y - dy) * w + x + dx - 1;
+                d[if backward { w * h - 1 - j } else { j }]
+            };
+            let mut near = u8::MAX;
+            if x > 0 {
+                near = near.min(at(0, 0));
+            }
+            if y > 0 {
+                near = near.min(at(1, 1));
+                if x > 0 {
+                    near = near.min(at(0, 1));
+                }
+                if x + 1 < w {
+                    near = near.min(at(2, 1));
+                }
+            }
+            d[i] = d[i].min(near.saturating_add(1));
+        }
+    }
+    d
+}
+
 fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 3], weight: &mut [f32]) {
     let (w, h) = (t.rgb.width, t.rgb.height);
     // canvas pixel -> tile pixel, exact at the tile's center and fitted to it by a step along each axis (over a tile the curvature is far under a pixel)
@@ -208,6 +241,7 @@ fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 
         let (x, y) = sky_to_pixel(canvas, cw, ch, ra, dec);
         (x0, x1, y0, y1) = (x0.min(x), x1.max(x), y0.min(y), y1.max(y));
     }
+    let data_from = from_missing(&t.rgb);
     let (xs, xe) = ((x0.floor() - 1.0).max(0.0) as usize, ((x1.ceil() + 1.0).max(0.0) as usize).min(cw - 1));
     let (ys, ye) = ((y0.floor() - 1.0).max(0.0) as usize, ((y1.ceil() + 1.0).max(0.0) as usize).min(ch - 1));
     for y in ys..=ye {
@@ -225,7 +259,7 @@ fn add_tile(t: &Tile, canvas: &Pose, cw: usize, ch: usize, sum: &mut [Vec<f32>; 
                 continue;
             }
             let edge = tx.min(w as f64 - 1.0 - tx).min(ty).min(h as f64 - 1.0 - ty);
-            let wt = ((edge + 1.0) / RAMP).min(1.0) as f32;
+            let wt = ((edge + 1.0).min(f64::from(data_from[iy * w + ix])) / RAMP).min(1.0) as f32;
             let i = y * cw + x;
             for (k, s) in sum.iter_mut().enumerate() {
                 let v = at(k, ix, iy) * (1.0 - fx) * (1.0 - fy) + at(k, ix + 1, iy) * fx * (1.0 - fy) + at(k, ix, iy + 1) * (1.0 - fx) * fy + at(k, ix + 1, iy + 1) * fx * fy;
@@ -265,6 +299,8 @@ pub(crate) fn level(rgb: &mut Rgb, target: [f32; 3]) {
     }
 }
 
+/// A tile saved this long before the run began still counts: the unit's clock may be set while it runs.
+const CLOCK_SLACK: std::time::Duration = std::time::Duration::from_secs(60);
 /// Tiles further than this from the middle one are of another run and are left out, degrees.
 const NEAR_DEG: f64 = 5.0;
 
@@ -335,8 +371,8 @@ fn align(pose: Pose, width: usize, height: usize, placed: &[(f64, f64)], stars: 
 /// Composes the newest stack of each `MyWorks/<name>_tile_<n>` folder under `album` and saves it as
 /// `MyWorks/<name>_mosaic/Stacked_<frames>_<name>_mosaic_<exposure>s_<filter>_<stamp>.fit` (with the pictures beside it). Returns that name, relative to `album`.
 /// Two passes, so one tile at a time is in memory: the headers size the canvas, then each tile is read and added. A tile more than `NEAR_DEG` from the
-/// middle one (a leftover of another run of the same name) is left out.
-pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, String> {
+/// middle one (a leftover of another run of the same name) is left out, and with `since` (when the run began) one saved before it.
+pub fn compose_album(album: &std::path::Path, name: &str, since: Option<std::time::SystemTime>) -> Result<String, String> {
     use crate::fits::{to_bytes_with, write_new, Sky};
     use std::io::Read;
     // the name comes from a request: it must stay one folder name in the album
@@ -360,6 +396,10 @@ pub fn compose_album(album: &std::path::Path, name: &str) -> Result<String, Stri
             })
             .max_by_key(|f| f.metadata().and_then(|m| m.modified()).ok());
         let Some(file) = newest else { continue };
+        let old = since.and_then(|t| t.checked_sub(CLOCK_SLACK)).is_some_and(|t| file.metadata().and_then(|m| m.modified()).is_ok_and(|m| m < t));
+        if old {
+            continue;
+        }
         let mut head = Vec::new();
         std::fs::File::open(file.path()).and_then(|f| f.take(64 * 1024).read_to_end(&mut head)).map_err(|e| e.to_string())?;
         if let Some(h) = read_header(&head) {
@@ -572,12 +612,12 @@ mod tests {
         // another target's tiles and a tile folder with no stack in it are left out
         std::fs::create_dir_all(works.join("Other_tile_0")).unwrap();
         std::fs::create_dir_all(works.join("Sky_tile_9")).unwrap();
-        let saved = compose_album(&dir, "Sky").unwrap();
+        let saved = compose_album(&dir, "Sky", None).unwrap();
         assert!(saved.starts_with("MyWorks/Sky_mosaic/Stacked_8_Sky_mosaic_10.0s_IRCUT_") && saved.ends_with(".fit"), "{saved}");
         let (h, _) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
         assert!(h.width > 240 && h.height > 400);
         assert_eq!(h.meta.stack_count, 8, "the frames of every tile");
-        assert!(compose_album(&dir, "Nothing").is_err());
+        assert!(compose_album(&dir, "Nothing", None).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -628,7 +668,7 @@ mod tests {
             let bytes = to_bytes_with(&field(seen), &meta(), &Sky { pose: Some(*said), object: None, filter: Some("IRCUT".into()) });
             std::fs::write(d.join(format!("Stacked_4_Sky_tile_{i}_10.0s_IRCUT_20261221-230000.fit")), &bytes).unwrap();
         }
-        let saved = compose_album(&dir, "Sky").unwrap();
+        let saved = compose_album(&dir, "Sky", None).unwrap();
         let (hd, canvas) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
         let (cw, ch) = (canvas.width, canvas.height);
         // every star reaches the canvas at one place: what is bright near it lies within a few pixels of it
@@ -728,7 +768,7 @@ mod tests {
             let bytes = to_bytes_with(&t.rgb, &t.meta, &Sky { pose: Some(t.pose), object: None, filter: Some("IRCUT".into()) });
             std::fs::write(d.join(format!("Stacked_4_Sky_tile_{i}_10.0s_IRCUT_20261221-230000.fit")), &bytes).unwrap();
         }
-        let saved = compose_album(&dir, "Sky").unwrap();
+        let saved = compose_album(&dir, "Sky", None).unwrap();
         let (h, _) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
         assert_eq!(h.meta.stack_count, 8, "the two near tiles' frames only");
         assert!(h.width < 1000 && h.height < 1000, "{} x {}", h.width, h.height);
@@ -741,7 +781,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("MyWorks")).unwrap();
         for bad in ["../x", "a/b", "", "..", "x\0y"] {
-            assert!(compose_album(&dir, bad).is_err(), "{bad:?}");
+            assert!(compose_album(&dir, bad, None).is_err(), "{bad:?}");
         }
         assert!(std::fs::read_dir(dir.join("MyWorks")).unwrap().next().is_none(), "nothing was made");
         let _ = std::fs::remove_dir_all(&dir);
@@ -764,7 +804,7 @@ mod tests {
             let bytes = to_bytes_with(&rgb, &base.meta, &Sky { pose: Some(base.pose), object: None, filter: Some("IRCUT".into()) });
             std::fs::write(d.join(format!("Stacked_4_Sky_tile_{i}_10.0s_IRCUT_20261221-230000.fit")), &bytes).unwrap();
         }
-        let saved = compose_album(&dir, "Sky").unwrap();
+        let saved = compose_album(&dir, "Sky", None).unwrap();
         let (_, mosaic) = read_stack(&std::fs::read(dir.join(&saved)).unwrap()).unwrap();
         let (_, first) = read_stack(&std::fs::read(works.join("Sky_tile_0").join("Stacked_4_Sky_tile_0_10.0s_IRCUT_20261221-230000.fit")).unwrap()).unwrap();
         // the canvas holds the first tile's level of sky, not the middle of it and the brighter copy (500 counts up); the resampling of this test's sharp sky moves a median by tens of counts
@@ -780,4 +820,64 @@ mod tests {
     fn first_median(r: &Rgb, k: usize) -> f32 {
         medians(r)[k]
     }
+
+    #[test]
+    fn a_tile_saved_before_this_run_began_is_left_out() {
+        // D75: a folder an older run of the same name left, within the 5 degrees, was joined to the new one
+        let dir = std::env::temp_dir().join(format!("freestar-mosaic-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let started = std::time::SystemTime::now();
+        for (i, t) in tiles().iter().enumerate() {
+            let d = dir.join(format!("MyWorks/Sky_tile_{i}"));
+            std::fs::create_dir_all(&d).unwrap();
+            let file = d.join(format!("Stacked_4_Sky_tile_{i}_10.0s_IRCUT_20261221-230000.fit"));
+            std::fs::write(&file, to_bytes_with(&t.rgb, &t.meta, &Sky { pose: Some(t.pose), object: None, filter: Some("IRCUT".into()) })).unwrap();
+            if i == 1 {
+                std::fs::File::options().write(true).open(&file).unwrap().set_modified(started - std::time::Duration::from_secs(3600)).unwrap();
+            }
+        }
+        let count = |since| {
+            let saved = compose_album(&dir, "Sky", since).unwrap();
+            read_stack(&std::fs::read(dir.join(saved)).unwrap()).unwrap().0.meta.stack_count
+        };
+        assert_eq!(count(Some(started)), 4, "this run's tile only");
+        assert_eq!(count(None), 8, "by hand, every tile");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_blank_border_leaves_no_step_where_the_tile_under_it_ends() {
+        // D75: the weight rose from the file's edge, so a stack whose warp left a border came in at a third of its weight: a seam
+        let mut ts = tiles();
+        ts.truncate(2);
+        for (t, level) in ts.iter_mut().zip([1000.0f32, 2000.0]) {
+            t.rgb.planes.iter_mut().for_each(|p| p.fill(level));
+        }
+        let (w, h) = (ts[0].rgb.width, ts[0].rgb.height);
+        for plane in &mut ts[0].rgb.planes {
+            for (i, v) in plane.iter_mut().enumerate() {
+                if i % w < 30 || i / w < 30 || i % w >= w - 30 || i / w >= h - 30 {
+                    *v = 0.0;
+                }
+            }
+        }
+        let (canvas, cp) = compose(&ts, MAX_CANVAS_PIXELS).unwrap();
+        let (cw, ch) = (canvas.width, canvas.height);
+        // well inside the second tile, where only the first tile's data edge can make a step
+        let inside = |x: usize, y: usize| {
+            let (ra, dec) = pixel_to_sky(&cp, cw, ch, x as f64, y as f64);
+            let (tx, ty) = sky_to_pixel(&ts[1].pose, w, h, ra, dec);
+            tx > 70.0 && ty > 70.0 && tx < w as f64 - 71.0 && ty < h as f64 - 71.0
+        };
+        let mut worst = 0f32;
+        for y in 0..ch {
+            for x in 0..cw - 1 {
+                if inside(x, y) && inside(x + 1, y) {
+                    worst = worst.max((canvas.planes[0][y * cw + x + 1] - canvas.planes[0][y * cw + x]).abs());
+                }
+            }
+        }
+        assert!(worst < 60.0, "a step of {worst} where one tile's data ends");
+    }
+
 }

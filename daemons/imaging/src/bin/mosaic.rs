@@ -8,7 +8,7 @@ fn main() -> ExitCode {
         eprintln!("usage: freestar-mosaic ALBUM NAME");
         return ExitCode::from(2);
     };
-    match freestar_imaging::mosaic::compose_album(std::path::Path::new(album), name) {
+    match freestar_imaging::mosaic::compose_album(std::path::Path::new(album), name, None) {
         Ok(saved) => {
             println!("{saved}");
             ExitCode::SUCCESS

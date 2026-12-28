@@ -346,7 +346,9 @@ impl Shared {
                     crate::initialize::begin(request, stack, &job.2, stock, &self.hub, Some(crate::dither::Dither { mount: GUIDER, speed_per_pixel: self.dither_speed_per_pixel }))
                 }
                 (false, [(view, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_view") => {
-                    self.dispatch.handover().and_then(|c| match crate::mosaic::plan_request(request) {
+                    self.dispatch.handover().and_then(|c| match crate::mosaic::plan_request(request, &|| {
+                        crate::initialize::stock_call(stock, "get_setting", serde_json::json!({}))?["exp_ms"]["stack_l"].as_u64()
+                    }) {
                         // a mosaic is a plan of its centers
                         Some(plan) => crate::plan::begin(&plan, crate::plan::live_env(&c.view, &c.stack, GUIDER, stock, &self.hub), &self.hub),
                         None => crate::goto::begin(request, view, &c.stack, GUIDER, &self.hub).or_else(|| crate::initialize::start_view(request, &c.stack, view, stock, &self.hub)),

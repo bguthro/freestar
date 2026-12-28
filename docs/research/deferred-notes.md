@@ -792,20 +792,6 @@ Tags: night, host. Status: open. Was row 139 of the old table.
 
 **Item.** 2026-12-21: mosaic v1 is built (a plan of centers, a compositor) but is not stock's: no `mosaic_round`/`progress` fields on `Stack` events, no `Setting` `estimated_hours`, no live canvas that grows while it runs, no EQ-mode path, no use of the app's exposure setting (10 s), tile folders of an older larger run are joined too, and no JPG of the canvas at stock's size. Picked up when the app is run against it: the first step is to start a mosaic from the app and see what its screen needs.
 
-## D75 · Mosaic review minors (seams, older folders, exposure)
-
-Tags: host. Status: partly done. Was row 140 of the old table.
-
-**Done, host-tested (2026-12-28).** The corners a turned field left uncovered (up to 4 percent) are covered by spacing the centers at the full pitch, with no more centers; under half a percent is left near scale 1.6. Not yet seen on a mosaic from the sky.
-
-**Item.** 2026-12-21 mosaic review, minor and left: a tile's edge ramp counts from the file edge, so a stack with a blank warp border can show a faint seam; tile folders of an older run of the same name within 5 degrees are still joined (further ones are left out); the stack exposure is the app's default, not its setting
-
-**Deferred.** 2026-12-21
-
-**Why.** none seen to matter; each costs more centers, time or code than a first mosaic is worth
-
-**Picked up in.** when the first mosaics from the app are looked at
-
 ## D76 · Mosaic: tile backgrounds beyond a constant; the heater setting
 
 Tags: host. Status: partly done. Was row 141 of the old table.
@@ -935,19 +921,3 @@ Tags: night, host. Status: open.
 **Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
 
 **Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
-
-## D97 · A live stack with a dark does not apply the hot-pixel map
-
-Tags: host. Status: open.
-
-**Item.** `freestar-stackd` fills the mapped hot pixels only when a stack has no dark. On a unit, the 10 s masters labelled 2.4 to 20.8 C
-hold 6 to 12 pixels over 500 DN against their neighbors, and 6 to 8 of the 200 mapped ones over 200; the masters labelled 25 C and over
-hold 196 or 197. Night frames had the mapped pixels about 500 DN up (median).
-
-**Deferred.** 2026-12-28
-
-**Why.** found while building the streak picture; the sigma clip takes a warm pixel out of a dithered stack, so no saved stack is known to
-show it. Why a master labelled cool misses them is not known (the reported temperature may not be the sensor die's).
-
-**Picked up in.** `daemons/imaging/src/stackd.rs` (where `hpc::read` is skipped for a stack with a dark): apply the map then too, or check the
-masters. Look first at a live stack made without dithering.

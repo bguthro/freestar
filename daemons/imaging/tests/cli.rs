@@ -54,3 +54,41 @@ fn progress_is_a_line_per_frame_on_stderr_and_only_when_asked_for() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+
+/// D97: a dark does not carry every hot pixel, so the map is filled in with one too.
+#[test]
+fn the_hot_map_is_filled_in_with_a_dark_too() {
+    let dir = std::env::temp_dir().join(format!("freestar-stack-hot-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // a raw frame as the stack daemon saves one: GRBG, the sensor's frame turned, here 64 by 32 sensor pixels
+    let (w, h) = (32usize, 64usize);
+    let sensor_hot = 10 * 64 + 20;
+    let saved_hot = 20 * w + (w - 1 - 10);
+    let write = |name: &str, level: u16, hot: u16| {
+        let mut bytes = Vec::new();
+        for card in ["SIMPLE  =                    T", "BITPIX  =                   16", "NAXIS   =                    2", "NAXIS1  =                   32", "NAXIS2  =                   64", "BZERO   =                32768", "BSCALE  =                    1", "BAYERPAT= 'GRBG    '", "END"] {
+            bytes.extend(format!("{card:<80}").into_bytes());
+        }
+        bytes.resize(2880, b' ');
+        for i in 0..w * h {
+            let v = if i == saved_hot { hot } else { level };
+            bytes.extend(((i32::from(v) - 32768) as i16).to_be_bytes());
+        }
+        bytes.resize(2880 + (w * h * 2).div_ceil(2880) * 2880, 0);
+        std::fs::write(dir.join(name), bytes).unwrap();
+        dir.join(name).to_str().unwrap().to_owned()
+    };
+    let (frame, dark) = (write("Light_a.fit", 2480, 40_000), write("dark.fit", 480, 480));
+    let map = dir.join("hpc.bin");
+    std::fs::write(&map, (sensor_hot as u32).to_le_bytes()).unwrap();
+    let out = dir.join("out");
+    let (code, stdout, stderr) =
+        run(&["--out", out.to_str().unwrap(), "--trails", "--no-gradient", "--dark", &dark, "--hot", map.to_str().unwrap(), &frame]);
+    assert_eq!(code, 0, "{stdout}{stderr}");
+    let file = std::fs::read_dir(&out).unwrap().flatten().find(|f| f.path().extension().is_some_and(|e| e == "fit")).unwrap().path();
+    let bytes = std::fs::read(file).unwrap();
+    let max = bytes[2880..2880 + w * h * 6].chunks_exact(2).map(|b| i32::from(i16::from_be_bytes([b[0], b[1]])) + 32768).max().unwrap();
+    assert!(max < 2500, "the hot pixel shows: {max}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

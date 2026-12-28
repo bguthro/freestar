@@ -41,7 +41,7 @@ struct Args {
     /// A line per frame on stderr as the run goes.
     progress: bool,
     method: Method,
-    /// The unit's hot-pixel map, filled in frames that have no dark.
+    /// The unit's hot-pixel map, filled in every frame, and in the dark.
     hot: Option<PathBuf>,
     mode: Mode,
     frames: Vec<PathBuf>,
@@ -154,14 +154,18 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let hot = match args.hot.as_ref().filter(|_| args.dark.is_none()).map(|p| hpc::read_file(p)).transpose() {
+    let hot = match args.hot.as_ref().map(|p| hpc::read_file(p)).transpose() {
         Ok(map) => map.unwrap_or_default(),
         Err(e) => return fail(e.reason()),
     };
     let dark = match &args.dark {
         None => None,
         Some(p) => match read_frame(p) {
-            Ok(f) => Some(Mosaic { width: f.width, height: f.height, data: f.pixels }),
+            // a warm master holds the hot pixels the frames are filled at, and would cut pits there
+            Ok(mut f) => {
+                hpc::repair(&mut f.pixels, f.width, &hpc::turned(&hot, f.height, f.width));
+                Some(Mosaic { width: f.width, height: f.height, data: f.pixels })
+            }
             Err(_) => return fail(StackError::BadFits.reason()),
         },
     };
