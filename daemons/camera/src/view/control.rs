@@ -714,14 +714,19 @@ impl Worker {
                 if let Ok(buffer) = spare.try_recv() {
                     picture.i420 = buffer;
                 }
-                // the veil follows the scene gently, so that it does not flicker
+                // the veil follows the scene gently, so that it does not flicker. A focus sweep takes each picture's own instead, and holds the
+                // white balance, so that a picture's sharpness does not depend on the pictures before it (a veil held from a blurred
+                // picture would clip the sharp ones)
+                let held = scene.sweep.is_some();
                 let veil = haze(&raw, BLACK);
-                let levels = scene.levels.map_or(veil, |last| std::array::from_fn(|k| ((u32::from(last[k]) * 4 + u32::from(veil[k])) / 5) as u16));
+                let levels = scene.levels.filter(|_| !held).map_or(veil, |last| std::array::from_fn(|k| ((u32::from(last[k]) * 4 + u32::from(veil[k])) / 5) as u16));
                 scene.levels = Some(levels);
                 develop_window(&raw, levels, scene.white_balance, window(roi), stream_size(roi, self.hd), &mut picture);
                 spent[1] += mark.elapsed().as_secs_f64() * 1e3;
                 mark = Instant::now();
-                scene.white_balance = balance(scene.white_balance, picture.channels);
+                if !held {
+                    scene.white_balance = balance(scene.white_balance, picture.channels);
+                }
                 scene.change = self.expose(scene, picture.mean_luma, scene.sweep.is_some());
                 self.focusing(&mut scene.sweep, &picture);
                 if let Some((exposure_us, _)) = scene.change {
@@ -1298,12 +1303,16 @@ mod tests {
     }
 
     fn bench(start: i64) -> (ViewService, Bench) {
+        paced_bench(start, 5)
+    }
+
+    fn paced_bench(start: i64, frame_ms: u64) -> (ViewService, Bench) {
         let bench = Bench(Arc::new(Mutex::new(start)));
         let seen = bench.clone();
         let open: Opener = Box::new(move |_| {
             let seen = seen.clone();
             Ok(Box::new(move |_| {
-                std::thread::sleep(std::time::Duration::from_millis(5));
+                std::thread::sleep(std::time::Duration::from_millis(frame_ms));
                 let at = seen.position().unwrap();
                 let swing = (6000.0 / (1.0 + ((at - 1900) as f64 / 80.0).powi(2))) as u16;
                 let data = (0..SENSOR_WIDTH * SENSOR_HEIGHT).map(|i| if (i / SENSOR_WIDTH / 8).is_multiple_of(2) { 12_000 - swing } else { 12_000 + swing });
@@ -1356,6 +1365,37 @@ mod tests {
         assert!(points.len() >= 5);
         assert!((bench.position().unwrap() - 1900).abs() <= 20, "{} {points:?}", bench.position().unwrap());
         svc.shutdown();
+    }
+
+    #[test]
+    fn a_focus_position_reads_the_same_whatever_pictures_came_before() {
+        // D89: a slow machine makes few pictures in the settle time, and the black level still followed the pictures before the move
+        let (svc, _bench) = paced_bench(1298, 900);
+        svc.call("iscope_start_view", &json!({"mode": "scenery"}), 1);
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        svc.call("start_auto_focuse", &json!({}), 2);
+        let t = Instant::now();
+        let points = loop {
+            let events = svc.call("poll_events", &json!({}), 3)["result"].as_array().unwrap().clone();
+            if let Some(p) = events.iter().rev().find_map(|e| e["result"]["points"].as_array().filter(|p| p.len() >= 2).cloned()) {
+                break p;
+            }
+            assert!(t.elapsed().as_secs() < 60, "too few points");
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        svc.shutdown();
+        // from the near end of the travel the first climbing step stays at 1300, so it is measured twice
+        let mut seen: Vec<(i64, f64)> = vec![];
+        let mut twice = 0;
+        for p in &points {
+            let (at, v) = (p[0].as_i64().unwrap(), p[1].as_f64().unwrap());
+            if let Some(&(_, first)) = seen.iter().find(|s| s.0 == at) {
+                twice += 1;
+                assert!((v - first).abs() <= first * 0.01, "{at}: {first} then {v} in {points:?}");
+            }
+            seen.push((at, v));
+        }
+        assert!(twice > 0, "no position measured twice: {points:?}");
     }
 
     #[test]

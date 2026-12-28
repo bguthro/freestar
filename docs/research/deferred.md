@@ -93,7 +93,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
 | D87 | host, indoors | Calibration frames: the automatic run as a wheel sequence, the hot-pixel map | partly done | 2026-12-24 |
 | D88 | night | A sky frame solved by astrometry.net on a unit with no solver tiles | open | 2026-12-25 |
-| D89 | host | The scenery autofocus host test in freestar-camera fails now and then | open | 2026-12-25 |
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | partly done | 2026-12-26 |
 | D91 | host, indoors | Confirming a release: wait, then check that the updater and the guider have not restarted | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
@@ -103,6 +102,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D89 The scenery autofocus host test fails now and then | 2026-12-25 | a real fault: the picture's black level followed the pictures before it, so one focus position scored differently on a slow machine; a sweep now takes each picture's own; reproduced and fixed on the host, not yet seen on the unit | `daemons/camera/src/view/control.rs` |
 | D95 `get_device_state` says `equ_mode: false` while the guider is in EQ | 2026-12-27 | fixed: under the hand-over the front gives the guider's mode; host-tested, not yet seen on the unit | `daemons/front/README.md` |
 | D32 `freestar-stack` turn-and-shift registration on the sky | 2026-12-22 | measured: 36 real frames stacked on the host, stars as narrow as the median frame (0.70 binned px) and rounder (1.11 against 1.24), middle and edge alike | `validation/eq-night-2026-12-26.md` |
 | D93 EQ: every `scope_fine_move` ran out its 6 s wait | 2026-12-26 | fixed; on the unit a 1 s move answers in 1.5 s (build 974) | `validation/eq-night-2026-12-26.md` |

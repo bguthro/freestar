@@ -912,20 +912,6 @@ Tags: night. Status: open.
 
 **Picked up in.** a clear night on a unit with no tiles; evidence so far in `docs/validation/stream-start-on-unit.md`
 
-## D89 · The scenery autofocus host test in freestar-camera fails now and then
-
-Tags: host. Status: open.
-
-**Item.** `view::control::tests::autofocus_in_scenery_finds_the_sharpest_position_and_reports_as_stock_does` fails in some runs.
-
-**Deferred.** 2026-12-25
-
-**Why.** found while fixing the review of pull request 13; the test uses its own fake frames and none of the code changed then
-
-**Picked up in.** `daemons/camera/src/view/control.rs`. Seen 3 times in about 22 runs on an Apple host (the sweep's points disagree at one position); 10 runs of the commit before the change passed.
-
-On 2026-12-27: 60 runs on the development host, no failure.
-
 ## D90 · A stack outlives the front's plan: the stack daemon is given an end time and stops itself
 
 Tags: host, indoors. Status: partly done.
