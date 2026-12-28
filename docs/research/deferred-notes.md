@@ -930,7 +930,7 @@ On 2026-12-27: 60 runs on the development host, no failure.
 
 Tags: host, indoors. Status: partly done.
 
-**Done, host-tested (2026-12-27).** A plan gives each stack `until` (a minute past its window, stacking time or dawn) and `freestar-stackd` saves and ends the stack then. **Left:** seen on the unit (a plan, then `handover.sh record on` mid-stack). The arm still stays where it is.
+**Done, host-tested (2026-12-27).** A plan gives each stack `until` (a minute past its window, stacking time or dawn) and `freestar-stackd` saves and ends the stack then. Seen on the unit indoors (release 1000): a stack given `until`, sent straight to `stackd`, ended and saved by itself about 13 s later (frames of about 3.5 s, then the save). **Left:** a real plan cut off by a front restart. The arm still stays where it is.
 
 **Item.** A front restart (a crash, or `handover.sh record on|off`) ends a running plan without a word, and `freestar-stackd` stacks on past the item's window and past dawn. First step: the front gives the stack daemon an end time (the window's end or dawn) when it starts the stack, and the stack daemon stops itself. This does not park the arm; that waits on the sequencer moving out of the front.
 
