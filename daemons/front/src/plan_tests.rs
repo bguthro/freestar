@@ -88,6 +88,8 @@ struct PRig {
     clock: Arc<Mutex<u64>>,
     site: Arc<Mutex<Option<(f64, f64)>>>,
     stacked: Arc<Mutex<Vec<(String, bool, u64)>>>,
+    /// The end time each stack was given.
+    deadlines: Arc<Mutex<Vec<f64>>>,
     stack_starts: Arc<Mutex<bool>>,
     wheel_opened: Arc<Mutex<u32>>,
     /// The mosaic names the runner asked to be composed.
@@ -104,6 +106,7 @@ fn prig(world: World, name: &str, start: u64) -> PRig {
         clock: Arc::new(Mutex::new(start)),
         site: Arc::new(Mutex::new(Some(site(true)))),
         stacked: Arc::default(),
+        deadlines: Arc::default(),
         stack_starts: Arc::new(Mutex::new(true)),
         wheel_opened: Arc::default(),
         composed: Arc::default(),
@@ -117,13 +120,15 @@ impl PRig {
         let (clock, site, stacked, ok, opened) = (self.clock.clone(), self.site.clone(), self.stacked.clone(), self.stack_starts.clone(), self.wheel_opened.clone());
         let (order_stack, order_focus) = (self.order.clone(), self.order.clone());
         let (composed, hold) = (self.composed.clone(), self.compose_hold.clone());
+        let deadlines = self.deadlines.clone();
         Env {
             view: self.r.view.clone(),
             stack: self.r.stack.clone(),
             mount: self.r.mount,
             clock: Arc::new(move || (*clock.lock().unwrap(), unix_now())),
             site: Arc::new(move || *site.lock().unwrap()),
-            start_stack: Arc::new(move |i: &Item| {
+            start_stack: Arc::new(move |i: &Item, until: f64| {
+                deadlines.lock().unwrap().push(until);
                 stacked.lock().unwrap().push((i.name.clone(), i.lp, i.exposure_ms));
                 order_stack.lock().unwrap().push(format!("stack {}", i.name));
                 *ok.lock().unwrap()
@@ -735,3 +740,25 @@ fn a_stack_that_fails_once_is_started_again_and_the_item_goes_on() {
     assert!(!events.iter().any(|e| e.1 == "fail"), "{events:?}");
 }
 
+
+#[test]
+fn a_stack_is_given_the_time_the_plan_would_end_it_and_a_minute() {
+    // D90: the stack daemon stops itself there if the front, and the plan with it, is gone
+    let p = prig(World::solving(&[Some(0.0)]), "deadline", EIGHT_PM);
+    p.start(vec![tonight("A", false)], false);
+    p.until("a stack", |p| !p.deadlines.lock().unwrap().is_empty());
+    let left = p.deadlines.lock().unwrap()[0] - unix_now();
+    assert!((3600.0..=3661.0).contains(&left), "{left}");
+    p.set_clock(EIGHT_PM + 3600);
+    p.ended();
+}
+
+#[test]
+fn the_deadline_is_dawn_when_the_window_runs_past_it() {
+    let now = unix_now();
+    let dark = site(true);
+    let day = stack_deadline(now, 48 * 3600, Some(dark)) - now;
+    assert!(day < 24.0 * 3600.0, "the Sun rises within a day: {day}");
+    assert!(stack_deadline(now, 48 * 3600, Some(site(false))) - now <= 61.0, "already light");
+    assert_eq!(stack_deadline(now, 100, None), now + 160.0, "no site: the window alone");
+}

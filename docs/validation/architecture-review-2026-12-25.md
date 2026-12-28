@@ -129,7 +129,7 @@ Nothing here is verified or fixed yet. Filled in as findings are taken up.
 | id | status |
 |---|---|
 | A1 | open |
-| A2 | open; the first step is D90 in [`../research/deferred.md`](../research/deferred.md) |
+| A2 | open; the first step (D90 in [`../research/deferred.md`](../research/deferred.md)) is built, host-tested |
 | A3 | open |
 | A4 | open |
 | A5 | open |

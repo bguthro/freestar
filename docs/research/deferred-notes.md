@@ -928,7 +928,9 @@ On 2026-12-27: 60 runs on the development host, no failure.
 
 ## D90 · A stack outlives the front's plan: the stack daemon is given an end time and stops itself
 
-Tags: host, indoors. Status: open.
+Tags: host, indoors. Status: partly done.
+
+**Done, host-tested (2026-12-27).** A plan gives each stack `until` (a minute past its window, stacking time or dawn) and `freestar-stackd` saves and ends the stack then. **Left:** seen on the unit (a plan, then `handover.sh record on` mid-stack). The arm still stays where it is.
 
 **Item.** A front restart (a crash, or `handover.sh record on|off`) ends a running plan without a word, and `freestar-stackd` stacks on past the item's window and past dawn. First step: the front gives the stack daemon an end time (the window's end or dawn) when it starts the stack, and the stack daemon stops itself. This does not park the arm; that waits on the sequencer moving out of the front.
 

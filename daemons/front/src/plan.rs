@@ -88,6 +88,15 @@ pub(crate) fn window(item: &Item, now: u64) -> Window {
     }
 }
 
+/// A stack's own end comes this long after the plan's, so a plan that is alive always stops it first.
+const DEADLINE_MARGIN: u64 = 60;
+
+/// When (unix seconds) a stack with `left` seconds of window ends itself if nothing stops it: the window's end or dawn, and a margin.
+pub(crate) fn stack_deadline(unix: f64, left: u64, site: Option<(f64, f64)>) -> f64 {
+    let dawn = site.and_then(|(lat, lon)| (0..left).step_by(60).find(|&t| crate::sun::altitude(unix + t as f64, lat, lon) > NIGHT_ALTITUDE));
+    unix + (dawn.unwrap_or(left) + DEADLINE_MARGIN) as f64
+}
+
 /// The Sun must be this far below the horizon at the site before a plan stacks.
 const NIGHT_ALTITUDE: f64 = -6.0;
 /// A plan being replaced is given this long to end (a slew, a solve or a park under way) before the new one gives up.
@@ -99,13 +108,16 @@ const REPLACE_LIMIT: Duration = Duration::from_secs(150);
 
 /// What the runner reaches. The clock gives (seconds into the local day, unix seconds), the site (latitude, longitude east) is read
 /// when it is needed and never kept, and `start_stack` returns once the stack of an item is taking frames (false: it did not).
+/// Starts an item's stack, which ends itself at the unix time given.
+type StartStack = Arc<dyn Fn(&Item, f64) -> bool + Send + Sync>;
+
 pub(crate) struct Env {
     pub(crate) view: PathBuf,
     pub(crate) stack: PathBuf,
     pub(crate) mount: Mount,
     pub(crate) clock: Arc<dyn Fn() -> (u64, f64) + Send + Sync>,
     pub(crate) site: Arc<dyn Fn() -> Option<(f64, f64)> + Send + Sync>,
-    pub(crate) start_stack: Arc<dyn Fn(&Item) -> bool + Send + Sync>,
+    pub(crate) start_stack: StartStack,
     /// After an item's stack is stopped: the wheel goes back to open (an LP item left it at the filter).
     pub(crate) end_stack: Arc<dyn Fn() + Send + Sync>,
     /// The plan asked for an auto-focus on each target (`plan_target_af`): run once the arm is on the target and it is dark, before the stack.
@@ -143,6 +155,19 @@ impl Runner {
     fn dark(&self) -> bool {
         let (_, unix) = (self.env.clock)();
         (self.env.site)().is_some_and(|(lat, lon)| crate::sun::altitude(unix, lat, lon) <= NIGHT_ALTITUDE)
+    }
+
+    /// The stack of an item: its window, or what is left of its own stacking time.
+    fn start_stack(&self, item: &Item, stacked: Duration) -> bool {
+        let (now, unix) = (self.env.clock)();
+        let mut left = match window(item, now) {
+            Window::Open(left) => left,
+            _ => 0,
+        };
+        if let Some(cap) = item.stack_cap {
+            left = left.min(cap.saturating_sub(stacked).as_secs());
+        }
+        (self.env.start_stack)(item, stack_deadline(unix, left, (self.env.site)()))
     }
 
     fn plan_event(&self, state: &str) {
@@ -215,7 +240,7 @@ impl Runner {
                     return self.cancel(Some(began), false);
                 }
             }
-            if !(self.env.start_stack)(item) {
+            if !self.start_stack(item, Duration::ZERO) {
                 if self.canceled() {
                     return self.cancel(Some(began), true);
                 }
@@ -246,7 +271,7 @@ impl Runner {
                     break;
                 }
                 // the camera died: the stack that was running is saved (review R02) and the item starts again once; a second failure ends it
-                if restarted || !(self.env.start_stack)(item) {
+                if restarted || !self.start_stack(item, stacking_since.elapsed()) {
                     if self.canceled() {
                         return self.cancel(Some(began), true);
                     }
@@ -271,10 +296,10 @@ impl Runner {
 
 /// The stack of one item, as the app's own start would run it: the live view ends, the filter wheel goes where the item says, and the
 /// opening steps run before the frames. Returns once frames are being stacked; false if they never were or the plan was told to stop.
-fn stack_item(item: &Item, view: &Path, stack: &Path, stock: SocketAddr, hub: &Arc<Hub>) -> bool {
+fn stack_item(item: &Item, until: f64, view: &Path, stack: &Path, stock: SocketAddr, hub: &Arc<Hub>) -> bool {
     let cancels = hub.plan_cancels.load(Ordering::SeqCst);
     stock_call(stock, "set_setting", json!({"stack_lenhance": item.lp}));
-    let request = json!({"id": 0, "method": "iscope_start_stack", "params": {"restart": true, "exposure_ms": item.exposure_ms, "target_name": item.name}});
+    let request = json!({"id": 0, "method": "iscope_start_stack", "params": {"restart": true, "exposure_ms": item.exposure_ms, "target_name": item.name, "until": until}});
     let prelude = [(view.to_path_buf(), json!({"id": 0, "method": "iscope_stop_view"}))];
     let started = initialize::begin(&request, stack, &prelude, stock, hub, None)
         .and_then(|lines| serde_json::from_str::<Value>(lines.first()?).ok())
@@ -357,7 +382,7 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
             })
         },
         site: Arc::new(guider_site),
-        start_stack: Arc::new(move |item: &Item| stack_item(item, &v, &s, stock, &h)),
+        start_stack: Arc::new(move |item: &Item, until: f64| stack_item(item, until, &v, &s, stock, &h)),
         // the live view holds the camera while the arm settles on the target: it ends first, as it does before a stack
         focus: Arc::new(move |_| {
             let _ = call(&v2, "iscope_stop_view", &json!({}), CALL_TIMEOUT);

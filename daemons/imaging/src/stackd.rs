@@ -558,6 +558,8 @@ impl StackService {
         let cont: Option<u32> = self.capture_mode.as_ref().and_then(|f| f()).filter(|n| *n > 0);
         let (measure, flags) = (self.measure.clone(), self.save_flags.as_ref().and_then(|f| f()));
         let identity = params.get("register").and_then(Value::as_str) == Some("identity");
+        // unix seconds at which the stack ends itself: a plan's, whose front may not live to stop it (D90)
+        let until = params.get("until").and_then(Value::as_f64);
         {
             let s = self.shared.lock().unwrap();
             if s.working {
@@ -631,7 +633,7 @@ impl StackService {
         let dbe = self.dbe.as_ref().is_some_and(|f| f());
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
-            let (mut done_frames, mut died_with_frames) = (0u32, false);
+            let (mut done_frames, mut died_with_frames, mut expired) = (0u32, false, false);
             // the picture for the app: how long the last one took to make, the one being made behind the stack, and whether a frame went without
             let render_took = Arc::new(AtomicU64::new(0));
             let mut rendering: Option<std::thread::JoinHandle<()>> = None;
@@ -648,6 +650,10 @@ impl StackService {
                 }
             };
             while !flag.load(Ordering::SeqCst) {
+                if until.is_some_and(|end| SystemTime::now().duration_since(UNIX_EPOCH).is_ok_and(|now| now.as_secs_f64() >= end)) {
+                    expired = true;
+                    break;
+                }
                 // the app's countdown to the frame; a normal stack announces later ones as the previous frame arrives, below
                 if cont.is_some() || done_frames == 0 {
                     shared.lock().unwrap().events.extend(announce(exposure_ms));
@@ -840,6 +846,15 @@ impl StackService {
             // nothing else would save this stack: the stop that comes later finds it no longer working (review R02)
             if died_with_frames {
                 let _ = save_stack(&shared, &album);
+            }
+            // saved and reported as a stop would, then the camera is free
+            if expired {
+                let jpg = save_stack(&shared, &album).ok();
+                let mut s = shared.lock().unwrap();
+                s.working = false;
+                let lapse = s.started.map(|t| t.elapsed().as_millis() as u64).unwrap_or(0);
+                let ended = ev::stack_report("cancel", lapse, -1, u64::from(s.live.stacked()), u64::from(s.live.dropped()), s.live.stacked() > 0, jpg.as_deref());
+                s.events.push(ended);
             }
             if let Some(r) = rendering.take() {
                 let _ = r.join();

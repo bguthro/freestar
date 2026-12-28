@@ -1940,3 +1940,27 @@ fn a_roll_is_turned_to_the_coordinates_of_date() {
     assert!(((roll_of_date(90.0, 24.0, 30.0, now) - 30.0).abs() - 0.165).abs() < 0.01);
     assert!((roll_of_date(0.0, 24.0, 30.0, now) - 30.0).abs() < 0.01);
 }
+
+#[test]
+fn a_stack_past_its_end_time_stops_and_saves_itself() {
+    // D90: nothing else stops the stack when the plan that started it is gone with the front
+    let dir = album("until");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    let until = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64() + 1.5;
+    let r = svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Night", "exposure_ms": 10, "until": until}), 1);
+    assert_eq!(r["code"], 0, "{r}");
+    let t = Instant::now();
+    // the event follows the file and its pictures
+    let mut ended = None;
+    while ended.is_none() {
+        assert!(t.elapsed() < Duration::from_secs(30), "the stack never ended itself");
+        std::thread::sleep(Duration::from_millis(50));
+        let events = svc.call("poll_events", &json!({}), 2);
+        ended = events["result"].as_array().unwrap().iter().find(|e| e["state"] == "cancel" && e["file_name"].is_string()).cloned();
+    }
+    let file = ended.unwrap()["file_name"].as_str().unwrap().to_owned();
+    assert!(dir.join(&file).is_file(), "{file}");
+    let again = svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Night", "exposure_ms": 10}), 3);
+    assert_eq!(again["code"], 0, "the camera is free: {again}");
+    svc.call("iscope_stop_stack", &json!({}), 4);
+}
