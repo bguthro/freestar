@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.3.1-1013-g96851ed**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts). It has `freestar-stack --trails` and `--streaks` (D31; both run on 40 saved frames: trails 10 s, streaks 126 s, peak memory 251 MB; test output removed).
+**Build 0.3.1-1015-g3918d36**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts; `exp_ms.stack_l` reads 10000). It has: the mapped hot pixels filled in a stack with a dark too (D97, not seen on the unit); mosaic seams, older tiles and exposure (D75, not seen).
+
+Before it: **build 0.3.1-1013-g96851ed**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts). It has `freestar-stack --trails` and `--streaks` (D31; both run on 40 saved frames: trails 10 s, streaks 126 s, peak memory 251 MB; test output removed).
 
 Before it: **build 0.3.1-1011-gf57328e**, installed 2026-12-28 by the updater (indoors; confirmed, services active, no restarts). It has: the front trying `freestar-system` again after it was lost (D23, seen: two connected clients went back to it after a restart of the service); the hot-pixel cut-off at 500 DN (D87, map remade: 200 pixels); mosaic centers spaced at the pitch (D75, not seen); the mount-limit warning (D14: nudged about 2 degrees each way from park, no limit reached, so neither the alert nor a prompt seen; the scope's sound setting is off). Parked. Open checks: a manual move into a limit with sound on (someone to listen); D90's plan test after dark.
 
