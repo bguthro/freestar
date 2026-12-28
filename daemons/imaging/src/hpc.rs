@@ -50,9 +50,25 @@ pub fn write(album: &Path, map: &[u32]) -> Result<(), StackError> {
     std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(dir.join(FILE), bytes)).map_err(|_| StackError::WriteFailed)
 }
 
+/// The map's indices, on the sensor's frame of `width` by `height`, moved to a saved sub-frame's, which is that turned clockwise
+/// (`rotate_cw`). An index outside the sensor is left out.
+pub fn turned(map: &[u32], width: usize, height: usize) -> Vec<u32> {
+    let turn = |i: usize| (i % width) * height + (height - 1 - i / width);
+    map.iter().map(|&i| i as usize).filter(|&i| i < width * height).map(|i| turn(i) as u32).collect()
+}
+
+/// A map named by its file: unlike `read`, one that cannot be read is an error.
+pub fn read_file(path: &Path) -> Result<Vec<u32>, StackError> {
+    std::fs::read(path).map(|b| indices(&b)).map_err(|_| StackError::BadFits)
+}
+
+fn indices(bytes: &[u8]) -> Vec<u32> {
+    bytes.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()
+}
+
 /// The stored map; empty when there is none that reads.
 pub fn read(album: &Path) -> Vec<u32> {
-    std::fs::read(album.join(DIR).join(FILE)).map(|b| b.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect()).unwrap_or_default()
+    read_file(&album.join(DIR).join(FILE)).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -106,5 +122,25 @@ mod tests {
         assert!(read(&album).is_empty());
         write(&album, &[3, 70000]).unwrap();
         assert_eq!(read(&album), [3, 70000]);
+    }
+
+    #[test]
+    fn a_map_given_by_its_file_is_read_and_a_missing_one_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("hpc-file-{}", std::process::id()));
+        write(&dir, &[3, 70000]).unwrap();
+        assert_eq!(read_file(&dir.join(DIR).join(FILE)).unwrap(), [3, 70000]);
+        assert!(read_file(&dir.join("none.bin")).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_map_of_the_sensor_is_turned_onto_the_saved_frame() {
+        // the sensor's frame turned as the stack daemon turns it: the same pixels are the hot ones
+        let lit = [0, 5, 3 * 32 + 7, 32 * 24 - 1];
+        let raw = freestar_camera::frame::RawFrame { width: W as u32, height: H as u32, data: dark(&lit).into() };
+        let saved = freestar_camera::frame::rotate_cw(&raw);
+        let mut got = turned(&lit.map(|i| i as u32), W, H);
+        got.sort_unstable();
+        assert_eq!(got, find(&saved.data, saved.width as usize));
     }
 }

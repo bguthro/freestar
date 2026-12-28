@@ -1,12 +1,13 @@
 //! The stack run: calibrate, solve, debayer, register and stack, one frame in flight at a time.
 
-use crate::calibrate::Mosaic;
-use crate::debayer::{Method, Rgb};
+use crate::calibrate::{self, Mosaic};
+use crate::debayer::{debayer, Method, Rgb};
 use crate::error::StackError;
 use crate::fits::Meta;
-use crate::live::{LiveStack, Outcome};
+use crate::live::{LiveStack, Outcome, STARS};
+use freestar_solver::extract::Detections;
 use crate::register::Pose;
-use crate::stack::Counts;
+use crate::stack::{balance_background, Counts};
 use freestar_solver::fits::Frame;
 
 /// A frame left out of the stack, with the named reason.
@@ -35,11 +36,12 @@ pub fn stack_with(
     solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
     kappa: f32,
 ) -> Result<Stacked, StackError> {
-    stack_with_cover(inputs, dark, None, solve, kappa, 0.0, Method::Bilinear, true)
+    stack_with_cover(inputs, dark, None, solve, kappa, 0.0, Method::Bilinear, true, false)
 }
 
 /// As `stack_with`; a pixel seen in fewer than `min_cover` of the stacked frames is left missing (NaN). Every frame is divided by
-/// `flat`, if there is one, after its dark; a flat of another size refuses the run.
+/// `flat`, if there is one, after its dark; a flat of another size refuses the run. With `streaks` the picture keeps what the clip
+/// takes out.
 #[allow(clippy::too_many_arguments)]
 pub fn stack_with_cover(
     inputs: impl Iterator<Item = (String, Result<Frame, &'static str>)>,
@@ -50,11 +52,15 @@ pub fn stack_with_cover(
     min_cover: f32,
     method: Method,
     sharpen: bool,
+    streaks: bool,
 ) -> Result<Stacked, StackError> {
     let mut skipped = Vec::new();
     let mut live = LiveStack::new(kappa, method, dark.cloned());
     live.set_sharpen(sharpen);
     live.set_flat(flat);
+    if streaks {
+        live.keep_streaks();
+    }
     for (name, frame) in inputs {
         let frame = match frame {
             Ok(f) => f,
@@ -63,13 +69,67 @@ pub fn stack_with_cover(
                 continue;
             }
         };
-        if let Outcome::Dropped(reason) = live.add(frame, &mut solve)? {
+        // a frame with smeared stars would have them painted back as streaks
+        let smeared = if streaks { live.screen(Detections::new(&frame, STARS).quality()) } else { None };
+        let outcome = match smeared {
+            Some(dropped) => dropped,
+            None => live.add(frame, &mut solve)?,
+        };
+        if let Outcome::Dropped(reason) = outcome {
             skipped.push(Skipped { file: name, reason });
         }
     }
     let stacked = live.stacked();
     let (image, meta, counts) = live.finish(min_cover, false)?;
     Ok(Stacked { image, meta, counts, stacked, skipped })
+}
+
+/// The brightest value of every pixel over the frames, on the sensor's own grid: no solving and no registration, so whatever
+/// moved across the sensor leaves a trail. Frames are calibrated and refused as `stack_with_cover` does.
+pub fn trails(
+    inputs: impl Iterator<Item = (String, Result<Frame, &'static str>)>,
+    dark: Option<&Mosaic>,
+    flat: Option<calibrate::Flat>,
+    method: Method,
+) -> Result<Stacked, StackError> {
+    let mut skipped = Vec::new();
+    let mut shape = None;
+    let mut top: Option<Mosaic> = None;
+    let mut stacked = 0;
+    for (name, frame) in inputs {
+        let frame = match frame {
+            Ok(f) => f,
+            Err(reason) => {
+                skipped.push(Skipped { file: name, reason });
+                continue;
+            }
+        };
+        let this = (frame.width, frame.height, frame.header.gain, frame.header.exptime_s);
+        if *shape.get_or_insert(this) != this {
+            return Err(StackError::SizeMismatch);
+        }
+        if frame.header.bayer.as_deref().map(str::trim) != Some("GRBG") {
+            skipped.push(Skipped { file: name, reason: "not_grbg" });
+            continue;
+        }
+        let mut mosaic = Mosaic { width: frame.width, height: frame.height, data: frame.pixels };
+        if let Some(d) = dark {
+            calibrate::subtract(&mut mosaic, d)?;
+        }
+        if let Some(f) = &flat {
+            calibrate::divide(&mut mosaic, f)?;
+        }
+        match &mut top {
+            None => top = Some(mosaic),
+            Some(t) => t.data.iter_mut().zip(&mosaic.data).for_each(|(a, &b)| *a = (*a).max(b)),
+        }
+        stacked += 1;
+    }
+    let (Some(top), Some((_, _, gain, exposure))) = (top, shape) else { return Err(StackError::NoFrames) };
+    let mut image = debayer(method, &top.data, top.width, top.height);
+    balance_background(&mut image);
+    let meta = Meta { exposure_s: exposure.unwrap_or(0.0), gain: gain.unwrap_or(0), stack_count: stacked };
+    Ok(Stacked { image, meta, counts: Counts { frames: stacked, rejected: 0 }, stacked, skipped })
 }
 
 #[cfg(test)]
@@ -105,7 +165,7 @@ mod tests {
             f.pixels[y * W + x] = 3000;
         }
         let peak = |sharpen| {
-            let s = stack_with_cover(named(vec![f.clone()]), None, None, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, sharpen).unwrap();
+            let s = stack_with_cover(named(vec![f.clone()]), None, None, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, sharpen, false).unwrap();
             s.image.planes[1].iter().cloned().fold(f32::MIN, f32::max)
         };
         assert!(peak(true) > peak(false) * 1.05, "{} against {}", peak(true), peak(false));
@@ -182,14 +242,14 @@ mod tests {
         let s = shadowed(20000);
         let flat = crate::calibrate::flat_gain(&Mosaic { width: W, height: H, data: s.pixels }, None).unwrap();
         let spread = |flat: Option<crate::calibrate::Flat>| {
-            let out = stack_with_cover(named(vec![shadowed(4000), shadowed(4000)]), None, flat, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false).unwrap();
+            let out = stack_with_cover(named(vec![shadowed(4000), shadowed(4000)]), None, flat, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false, false).unwrap();
             let p = &out.image.planes[1];
             p.iter().cloned().fold(f32::MIN, f32::max) - p.iter().cloned().fold(f32::MAX, f32::min)
         };
         assert!(spread(None) > 1500.0);
         assert!(spread(Some(flat)) < 2.0);
         let small = crate::calibrate::Flat { width: 4, height: 4, gain: vec![1.0; 16] };
-        let r = stack_with_cover(named(vec![frame(1000, 80)]), None, Some(small), |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false);
+        let r = stack_with_cover(named(vec![frame(1000, 80)]), None, Some(small), |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false, false);
         assert_eq!(r.err(), Some(StackError::SizeMismatch));
     }
 
@@ -222,5 +282,62 @@ mod tests {
         let ghost = out.image.planes[1][6 * W + 6];
         assert!(peak > 3000.0, "peak {peak}");
         assert!(ghost < 1000.0, "ghost {ghost}");
+    }
+
+    #[test]
+    fn trails_keep_the_brightest_of_every_pixel_without_solving_and_subtract_the_dark() {
+        // the same star seen at two places on the sensor, over a pedestal of 300
+        let lit = |x: usize| {
+            let mut f = frame(400, 80);
+            f.pixels[6 * W + x] = 4300;
+            f
+        };
+        let dark = Mosaic { width: W, height: H, data: vec![300; W * H] };
+        let out = trails(named(vec![lit(4), lit(10)]), Some(&dark), None, Method::Bilinear).unwrap();
+        assert_eq!((out.stacked, out.meta.stack_count), (2, 2));
+        let g = &out.image.planes[1];
+        assert!(g[6 * W + 4] > 3000.0 && g[6 * W + 10] > 3000.0, "{} {}", g[6 * W + 4], g[6 * W + 10]);
+        assert!((g[2 * W + 2] - 100.0).abs() < 1.0, "{}", g[2 * W + 2]);
+    }
+
+    #[test]
+    fn trails_skip_what_cannot_be_used_and_refuse_frames_that_do_not_match() {
+        let mut other = frame(1, 80);
+        other.header.bayer = Some("RGGB".into());
+        let inputs = vec![("a".to_string(), Ok(frame(5, 80))), ("b".to_string(), Err("bad_fits")), ("c".to_string(), Ok(other))];
+        let out = trails(inputs.into_iter(), None, None, Method::Bilinear).unwrap();
+        assert_eq!((out.stacked, out.skipped.iter().map(|s| s.reason).collect::<Vec<_>>()), (1, vec!["bad_fits", "not_grbg"]));
+        let r = trails(named(vec![frame(1, 80), frame(1, 100)]), None, None, Method::Bilinear);
+        assert_eq!(r.err(), Some(StackError::SizeMismatch));
+        let small = Mosaic { width: 4, height: 4, data: vec![0; 16] };
+        assert_eq!(trails(named(vec![frame(1, 80)]), Some(&small), None, Method::Bilinear).err(), Some(StackError::SizeMismatch));
+        assert_eq!(trails(std::iter::empty(), None, None, Method::Bilinear).err(), Some(StackError::NoFrames));
+    }
+
+    /// A star field of 128 by 128; `smear` draws every star out along x, as a mount still moving does.
+    fn field(smear: usize) -> Frame {
+        const N: usize = 128;
+        let mut f = frame(100, 80);
+        (f.width, f.height, f.pixels) = (N, N, vec![100; N * N]);
+        for (sx, sy) in [(20, 24), (60, 30), (96, 20), (30, 70), (70, 64), (100, 80), (44, 104), (88, 108)] {
+            for y in 0..N {
+                for x in 0..N {
+                    let dx = (x as f64 - (x as f64).clamp(sx as f64, (sx + smear) as f64)).abs();
+                    let r2 = dx * dx + (y as f64 - sy as f64).powi(2);
+                    f.pixels[y * N + x] = f.pixels[y * N + x].max(100 + (4000.0 * (-r2 / 8.0).exp()) as u16);
+                }
+            }
+        }
+        f
+    }
+
+    #[test]
+    fn a_smeared_frame_is_left_out_of_a_streak_picture_and_stays_in_a_plain_stack() {
+        let run = |streaks| {
+            let frames = (0..8).map(|i| field(if i == 6 { 14 } else { 0 })).collect();
+            stack_with_cover(named(frames), None, None, |_| Ok(pose()), 3.5, 0.0, Method::Bilinear, false, streaks).unwrap()
+        };
+        assert_eq!(run(true).skipped, vec![Skipped { file: "f6".into(), reason: "poor_quality" }]);
+        assert!(run(false).skipped.is_empty());
     }
 }

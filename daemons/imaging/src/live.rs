@@ -26,6 +26,7 @@ pub struct LiveStack {
     dark: Option<Mosaic>,
     flat: Option<calibrate::Flat>,
     sharpen: bool,
+    streaks: bool,
     /// Width, height, gain and exposure of the first frame offered; later frames must match.
     shape: Option<(usize, usize, Option<u32>, Option<f64>)>,
     reference: Option<Pose>,
@@ -41,7 +42,7 @@ pub struct LiveStack {
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, flat: None, sharpen: true, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
+        LiveStack { kappa, method, dark, flat: None, sharpen: true, streaks: false, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
@@ -57,6 +58,11 @@ impl LiveStack {
     /// Whether the picture is sharpened (the default) as it is made.
     pub fn set_sharpen(&mut self, on: bool) {
         self.sharpen = on;
+    }
+
+    /// Keeps what the clip takes out in the picture (`Stacker::keep_streaks`). Set before the first frame; only `finish` shows them.
+    pub fn keep_streaks(&mut self) {
+        self.streaks = true;
     }
 
     pub fn stacked(&self) -> u32 {
@@ -160,7 +166,15 @@ impl LiveStack {
                 mosaic::level(&mut rgb, self.sky);
             }
         }
-        self.stacker.get_or_insert_with(|| Stacker::new(w, h, self.kappa)).add(&rgb);
+        let (kappa, streaks) = (self.kappa, self.streaks);
+        let stacker = self.stacker.get_or_insert_with(|| {
+            let mut s = Stacker::new(w, h, kappa);
+            if streaks {
+                s.keep_streaks();
+            }
+            s
+        });
+        stacker.add(&rgb);
         self.stacked += 1;
         Ok(Outcome::Stacked)
     }

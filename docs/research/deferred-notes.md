@@ -332,13 +332,17 @@ Tags: host. Status: open. Was row 49 of the old table.
 
 ## D31 · Special stacking modes (comet, star trails, meteors, star removal, AVI)
 
-Tags: host. Status: open. Was row 50 of the old table.
+Tags: host. Status: partly done. Was row 50 of the old table.
 
 **Item.** Special stacking modes: comet, mosaic stacking, star trails, meteor and trail detection, star removal; AVI and planet recording (the scenery view's RTSP stream and mp4 recording were built 2026-12-18)
 
 **Deferred.** 2026-12-11 (stage 4 plan, owner agreed)
 
 **Why.** not needed for a stock-equivalent live stack, and each is a sizeable algorithm of its own
+
+**Done 2026-12-28.** Star trails and a streak picture (satellites, planes, meteors): `freestar-stack --trails` and `--streaks` on saved
+sub-frames (`specs/2026-12-28-trails-streaks-design.md`, `validation/stack-on-unit.md`). Comet stacking stays deferred (owner, 2026-12-28).
+Also not done: a way to capture untracked frames for long trails, and anything in the app.
 
 **Picked up in.** after 4z, one at a time, if wanted
 
@@ -931,3 +935,19 @@ Tags: night, host. Status: open.
 **Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
 
 **Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
+
+## D97 · A live stack with a dark does not apply the hot-pixel map
+
+Tags: host. Status: open.
+
+**Item.** `freestar-stackd` fills the mapped hot pixels only when a stack has no dark. On a unit, the 10 s masters labelled 2.4 to 20.8 C
+hold 6 to 12 pixels over 500 DN against their neighbors, and 6 to 8 of the 200 mapped ones over 200; the masters labelled 25 C and over
+hold 196 or 197. Night frames had the mapped pixels about 500 DN up (median).
+
+**Deferred.** 2026-12-28
+
+**Why.** found while building the streak picture; the sigma clip takes a warm pixel out of a dithered stack, so no saved stack is known to
+show it. Why a master labelled cool misses them is not known (the reported temperature may not be the sensor die's).
+
+**Picked up in.** `daemons/imaging/src/stackd.rs` (where `hpc::read` is skipped for a stack with a dark): apply the map then too, or check the
+masters. Look first at a live stack made without dithering.

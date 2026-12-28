@@ -21,6 +21,9 @@ const MIN_SAMPLES: u16 = 4;
 const PEAK_FRAMES: u32 = 8;
 /// Until the frame noise is measured, no pixel is clipped; a deviation under this many ADU never is.
 const ABS_FLOOR: f32 = 2.0;
+/// With streaks kept, a pixel's brightest sample is shown if it stands this many spreads above the stacked value. Well over the
+/// clip: among hundreds of frames, plain noise passes 3.5 spreads in many pixels.
+const STREAK_SIGMA: f32 = 5.0;
 
 #[derive(Clone)]
 pub struct Stacker {
@@ -33,6 +36,8 @@ pub struct Stacker {
     /// The brightest of a pixel's first `MIN_SAMPLES` samples: a satellite or plane that no clipping had yet seen.
     /// Whole numbers, 0 for none; empty after `PEAK_FRAMES`.
     peak: [Vec<u16>; 3],
+    /// Every pixel's brightest sample, clipped or not, in whole numbers (12 MB for a frame); empty unless streaks are kept.
+    brightest: [Vec<u16>; 3],
     counts: Counts,
     /// The first frame, kept until the second arrives to measure the frame noise from their difference.
     first: Option<Rgb>,
@@ -44,7 +49,7 @@ impl Stacker {
     /// A copy that can only be finished (`finish_covered`): the mean, the counts and the sizes, not the spread planes or the kept first frame,
     /// which finishing never reads and which are over half of the memory of the stack (review R24). Adding a frame to it panics.
     pub fn for_finish(&self) -> Stacker {
-        Stacker { width: self.width, height: self.height, kappa: self.kappa, mean: self.mean.clone(), m2: Default::default(), peak: Default::default(), n: self.n.clone(), counts: self.counts, first: None, noise: self.noise }
+        Stacker { width: self.width, height: self.height, kappa: self.kappa, mean: self.mean.clone(), m2: Default::default(), peak: Default::default(), brightest: Default::default(), n: self.n.clone(), counts: self.counts, first: None, noise: self.noise }
     }
 
     pub fn new(width: usize, height: usize, kappa: f32) -> Stacker {
@@ -58,10 +63,18 @@ impl Stacker {
             m2: [plane(), plane(), plane()],
             n: [cnt(), cnt(), cnt()],
             peak: [cnt(), cnt(), cnt()],
+            brightest: Default::default(),
             counts: Counts::default(),
             first: None,
             noise: None,
         }
+    }
+
+    /// Shows what the clip takes out: the finished picture has each pixel's brightest sample where it stands far above the stacked
+    /// value (satellites, planes, meteors). Set before the first frame is added.
+    pub fn keep_streaks(&mut self) {
+        let plane = || vec![0u16; self.width * self.height];
+        self.brightest = [plane(), plane(), plane()];
     }
 
     /// Adds a frame already on the reference grid. A frame of another size is ignored (the caller refuses it first).
@@ -80,6 +93,9 @@ impl Stacker {
             for (i, &v) in frame.planes[c].iter().enumerate() {
                 if v.is_nan() {
                     continue;
+                }
+                if let Some(b) = self.brightest[c].get_mut(i) {
+                    *b = (*b).max((v + 0.5) as u16);
                 }
                 let n = self.n[c][i];
                 if let (true, Some(noise)) = (n >= MIN_SAMPLES, self.noise) {
@@ -131,9 +147,26 @@ impl Stacker {
 
     /// As `finish`, and a pixel with fewer samples than `min_cover` of the frames added is NaN too (the edges where
     /// the frames do not overlap).
+    // the pixel loop indexes several planes at once
+    #[allow(clippy::needless_range_loop)]
     pub fn finish_covered(self, min_cover: f32) -> (Rgb, Counts) {
         let need = ((self.counts.frames as f32 * min_cover).ceil() as u32).max(1);
         let mut planes = self.mean;
+        if let (Some(noise), false) = (self.noise, self.brightest[0].is_empty()) {
+            for i in 0..self.width * self.height {
+                let above = |c: usize| {
+                    let n = self.n[c][i];
+                    n >= MIN_SAMPLES && f32::from(self.brightest[c][i]) - planes[c][i] > STREAK_SIGMA * (self.m2[c][i] / (n - 1) as f32).sqrt().max(noise[c]).max(ABS_FLOOR)
+                };
+                let lit = [above(0), above(1), above(2)];
+                // in one color only it is the sensor's own (a warm pixel, a spike of noise), not something in the sky
+                if lit.iter().filter(|&&l| l).count() >= 2 {
+                    for c in (0..3).filter(|&c| lit[c]) {
+                        planes[c][i] = f32::from(self.brightest[c][i]);
+                    }
+                }
+            }
+        }
         for (plane, n) in planes.iter_mut().zip(&self.n) {
             for (v, &k) in plane.iter_mut().zip(n) {
                 if (k as u32) < need {
@@ -391,5 +424,41 @@ mod tests {
         let (out, _) = s.finish_covered(0.5);
         assert!(out.planes[1][3].is_nan());
         assert!(!out.planes[1][0].is_nan());
+    }
+
+    /// A field with a little noise, one pixel of one frame lit far above it in these colors.
+    fn streaked(keep: bool, lit_frame: usize, colors: &[usize]) -> Vec<f32> {
+        let mut s = Stacker::new(8, 4, 3.5);
+        if keep {
+            s.keep_streaks();
+        }
+        for f in 0..40 {
+            let mut img = flat(8, 4, 1000.0);
+            for p in &mut img.planes {
+                p.iter_mut().enumerate().for_each(|(i, v)| *v += ((i * 7 + f * 13) % 11) as f32 - 5.0);
+            }
+            if f == lit_frame {
+                colors.iter().for_each(|&c| img.planes[c][9] = 5000.0);
+            }
+            s.add(&img);
+        }
+        s.finish().0.planes[1].clone()
+    }
+
+    #[test]
+    fn streaks_are_shown_over_the_clean_stack_and_noise_is_not() {
+        for lit_frame in [0, 20] {
+            assert!((streaked(false, lit_frame, &[0, 1, 2])[9] - 1000.0).abs() < 6.0, "the plain stack takes it out");
+            let p = streaked(true, lit_frame, &[0, 1, 2]);
+            assert_eq!(p[9], 5000.0, "lit in frame {lit_frame}");
+            assert!(p.iter().enumerate().all(|(i, &v)| i == 9 || (v - 1000.0).abs() < 3.0), "{p:?}");
+        }
+    }
+
+    #[test]
+    fn a_sample_far_above_in_one_color_only_is_not_a_streak() {
+        // a warm pixel of the sensor lies under one color of the mosaic; a satellite lights more than one
+        assert!((streaked(true, 20, &[1])[9] - 1000.0).abs() < 6.0);
+        assert_eq!(streaked(true, 20, &[1, 2])[9], 5000.0);
     }
 }

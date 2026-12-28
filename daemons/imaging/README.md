@@ -8,7 +8,7 @@ This crate has three binaries: the command `freestar-stack` (below), the live st
 Stage 4a of the imaging takeover (`docs/superpowers/plans/2026-12-11-imaging-stage4.md`): stack saved Seestar sub-frames into
 stock's file shape. A command, not a service; nothing starts it.
 
-    freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] [--progress] [--debayer bilinear|mhc] FRAME...
+    freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--crop] [--progress] [--debayer bilinear|mhc] [--hot FILE] [--trails|--streaks] FRAME...
 
 For each frame: read it (16-bit, `BZERO` 32768, Bayer `GRBG`), solve it with `freestar-solve`'s library (the tiles in
 `/boot/Image/freestar/solver/` by default), subtract the dark if one is given, divide by the flat if one is given (`--flat`, a master flat made into a gain map with the `--bias` master subtracted first; a flat of another size refuses the run, and `--bias` without `--flat` is a usage error), debayer (bilinear), warp it onto the first
@@ -16,6 +16,18 @@ solved frame from the two solutions (center, roll, scale; no separate star match
 per-pixel sigma clipping (`--kappa`, default 3.5; from the fourth sample of a pixel on, with the spread never below the frame noise measured from the first two frames; at the fourth sample the brightest of the four is taken out again if the other three disown it, so a satellite or plane in the first frames does not stay), then scales red and blue so the three channel medians (the sky) are equal, as stock's stacks are (the stars' red and blue are multiplied with them, and the sharpening multiplies each plane's light above its sky by what it did to the luminance, so a star keeps its color out to its wings, and only within 8 px of light that stands 6 spreads above the sky, so the sky's noise away from every star is left as the stack made it; no pixel is left with less than four tenths of its light above the sky, what that puts back being taken off the gain of the cores within 8 px of it, in proportion to what each was given, so a star with a halo wider than the kernel has no dark ring inside it; a sky within 2 noise widths of zero is shifted instead, mixing into the scale up to 6, and the scale is held to 5 with a shift making up the rest; `docs/validation/stack-color.md`), and subtracts the background gradient (a quadratic surface fitted to the block medians of 64 px, each channel's median kept; a block that sits above the surface, a cluster or a nebula, is left out of the fit, so an object's glow a few hundred pixels wide stays in the picture, where the earlier model, the block medians joined bilinearly, took it out with the sky; `--no-gradient` leaves it).
 
 `--debayer mhc` uses the Malvar-He-Cutler filters: sharper cores but more noise; bilinear (the default) gave the better signal-to-noise on the unit's test set.
+
+`--trails` makes a star trails picture instead: the brightest value of every pixel on the raw mosaic (after the dark and flat), color-balanced
+and gradient-subtracted. Nothing is solved or registered. Stars trail as far as they moved on the sensor: a tracked session gives the
+squiggles of its dithering and drift; long trails need frames taken with tracking off.
+
+`--streaks` makes the registered stack with what the clip takes out put back: a pixel whose brightest sample stands more than 5 spreads above
+the stacked value in two or more colors shows that sample (satellites, planes, meteors). Smeared frames are left out, by the live stack's
+quality gate. A record of the brightest samples takes 12 MB more.
+
+Both write `Trails_` or `Streaks_<n>_<first frame>.fit` with a `.jpg` and `_thn.jpg` beside it (`docs/validation/stack-on-unit.md`; run on a
+host on a unit's frames, not yet on the unit). Sub-frames Freestar saved carry no position: give `--hint RA,DEC` (not needed for `--trails`).
+`--hot FILE` fills the pixels of the unit's hot-pixel map (`/boot/Image/calibration/hpc.bin`) in frames given no `--dark`.
 
 `--crop` trims the edges where the frames do not overlap (a pixel must be in half the frames, an edge row or column 98% such pixels), so the output is smaller than 1080 x 1920; without it the shape is stock's.
 

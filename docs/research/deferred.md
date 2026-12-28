@@ -48,7 +48,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D28 | indoors | Camera daemon: direct I2C exposure control, the vendor ISP path | partly done | 2026-12-11 |
 | D29 | host | Stage 2 review minors (solver harness) | open | 2026-12-11 |
 | D30 | host | Stage 2 task-review minors, per module | open | 2026-12-11 |
-| D31 | host | Special stacking modes (comet, star trails, meteors, star removal, AVI) | open | 2026-12-11 |
+| D31 | host | Special stacking modes: comet, star removal, AVI (star trails and the streak picture built) | partly done | 2026-12-11 |
 | D34 | host, owner | Stock's stacks are not linear on bright stars | open | 2026-12-12 |
 | D35 | indoors | Live view gaps (failure shape, modes other than star, ffff images) | open | 2026-12-12 |
 | D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |
@@ -94,6 +94,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
+| D97 | host | A live stack with a dark does not apply the hot-pixel map, and cool masters miss most hot pixels | open | 2026-12-28 |
 
 ## Done
 

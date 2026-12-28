@@ -267,3 +267,16 @@ are hot in the new frame. So the masters stay usable. Without the cover, in dayl
 Release 897 refuses such a dark (color sites more than 32 DN apart, or any above 16384). Seen on the unit: a dark run with the filter wheel
 left open in daylight ended `DarkLibrary fail`, `light_in_dark`, and no master was written; a run that read 480 on all four sites completed (its
 test master was removed). Not measured: the lowest light level it catches.
+
+## Star trails and the streak picture (2026-12-28, D31)
+
+`freestar-stack --trails` and `--streaks` on the 463 saved 10 s sub-frames of one M 42 session, run on a host on the unit's frames, tiles and
+hot-pixel map (not yet run on the unit).
+
+- **Trails:** all 463 used. The stars draw the path of the dithering and drift, a squiggle each, not a clean arc. A satellite track shows.
+- **Streaks:** 442 stacked, 21 left out as `poor_quality`, in short runs about every 60 frames (the dither moves). Six satellite tracks, over
+  a clean sky. The brightest has a gap where its frames were among the 21.
+
+Three faults showed only on these frames and are fixed. The map is of the sensor's frame and was applied to the turned sub-frame unturned
+(turned clockwise it holds all 69 of the frames' pixels over 1000 DN, the other way none). Frames smeared by a move painted their stars back.
+Single warm pixels and noise painted speckle and dotted lines: a pixel is now painted only if it stands out in two colors.

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! `freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--no-sharpen] [--crop] [--progress] [--debayer bilinear|mhc] FRAME...`
+//! `freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--no-sharpen] [--crop] [--progress] [--debayer bilinear|mhc] [--hot FILE] [--trails|--streaks] FRAME...`
 //!
 //! Stacks saved Seestar sub-frames into stock's file shape and prints one JSON line. Exit 0 on a written stack, 1 when
 //! nothing could be stacked or the run was refused, 2 on a usage error or an unreadable tile index.
@@ -12,13 +12,15 @@ use freestar_imaging::calibrate::Mosaic;
 use freestar_imaging::debayer::Method;
 use freestar_imaging::error::StackError;
 use freestar_imaging::fits;
+use freestar_imaging::hpc;
+use freestar_imaging::stackd::write_pictures;
 use freestar_imaging::background::{subtract_gradient, trim_uncovered};
-use freestar_imaging::pipeline::stack_with_cover;
+use freestar_imaging::pipeline::{stack_with_cover, trails};
 use freestar_imaging::register::Pose;
 use freestar_solver::fits::read_frame;
 use freestar_solver::solve::{RunOptions, SolveReport, Solver};
 
-const USAGE: &str = "usage: freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--no-sharpen] [--crop] [--progress] [--debayer bilinear|mhc] FRAME...";
+const USAGE: &str = "usage: freestar-stack --out DIR [--dark FILE] [--flat FILE [--bias FILE]] [--tiles DIR] [--hint RA,DEC] [--kappa F] [--no-gradient] [--no-sharpen] [--crop] [--progress] [--debayer bilinear|mhc] [--hot FILE] [--trails|--streaks] FRAME...";
 const DEFAULT_KAPPA: f32 = 3.5;
 /// With `--crop`: a pixel must be in at least half the frames, and an edge row or column at least 98% such pixels.
 const CROP_COVER: f32 = 0.5;
@@ -39,7 +41,19 @@ struct Args {
     /// A line per frame on stderr as the run goes.
     progress: bool,
     method: Method,
+    /// The unit's hot-pixel map, filled in frames that have no dark.
+    hot: Option<PathBuf>,
+    mode: Mode,
     frames: Vec<PathBuf>,
+}
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Mode {
+    Stack,
+    /// The brightest of every pixel, unregistered.
+    Trails,
+    /// The stack with what its clip took out.
+    Streaks,
 }
 
 #[derive(Debug, PartialEq)]
@@ -53,6 +67,7 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
     let (mut out, mut dark, mut kappa, mut frames) = (None, None, DEFAULT_KAPPA, Vec::new());
     let (mut flat, mut bias, mut progress) = (None, None, false);
     let (mut gradient, mut sharpen, mut crop, mut method) = (true, true, false, Method::Bilinear);
+    let (mut hot, mut modes) = (None, Vec::new());
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
@@ -67,6 +82,9 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
             "--no-gradient" => gradient = false,
             "--no-sharpen" => sharpen = false,
             "--crop" => crop = true,
+            "--hot" => hot = Some(PathBuf::from(value("--hot")?)),
+            "--trails" => modes.push(Mode::Trails),
+            "--streaks" => modes.push(Mode::Streaks),
             "--progress" => progress = true,
             "--debayer" => {
                 method = match value("--debayer")?.as_str() {
@@ -93,7 +111,11 @@ fn parse_args<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String
     if bias.is_some() && flat.is_none() {
         return Err("--bias needs --flat".into());
     }
-    Ok(Command::Run(Box::new(Args { out, dark, flat, bias, opts, kappa, gradient, sharpen, crop, progress, method, frames })))
+    if modes.len() > 1 {
+        return Err("--trails and --streaks cannot be given together".into());
+    }
+    let mode = modes.pop().unwrap_or(Mode::Stack);
+    Ok(Command::Run(Box::new(Args { hot, mode, out, dark, flat, bias, opts, kappa, gradient, sharpen, crop, progress, method, frames })))
 }
 
 fn parse_hint(s: &str) -> Result<(f64, f64), String> {
@@ -124,12 +146,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let mut solver = match Solver::new(&args.opts.tiles_dir) {
+    // trails are not registered, so they need no solver
+    let mut solver = match (args.mode != Mode::Trails).then(|| Solver::new(&args.opts.tiles_dir)).transpose() {
         Ok(s) => s,
         Err(e) => {
             eprintln!("freestar-stack: {}: {e}", args.opts.tiles_dir.display());
             return ExitCode::from(2);
         }
+    };
+    let hot = match args.hot.as_ref().filter(|_| args.dark.is_none()).map(|p| hpc::read_file(p)).transpose() {
+        Ok(map) => map.unwrap_or_default(),
+        Err(e) => return fail(e.reason()),
     };
     let dark = match &args.dark {
         None => None,
@@ -157,26 +184,37 @@ fn main() -> ExitCode {
     let solved = std::cell::Cell::new(0u32);
     let inputs = args.frames.iter().enumerate().map(|(i, p)| {
         if args.progress {
-            eprintln!("freestar-stack: frame {} of {}, {} solved", i + 1, args.frames.len(), solved.get());
+            // trails solve nothing
+            let done = if args.mode == Mode::Trails { String::new() } else { format!(", {} solved", solved.get()) };
+            eprintln!("freestar-stack: frame {} of {}{done}", i + 1, args.frames.len());
         }
-        (p.display().to_string(), read_frame(p).map_err(|_| StackError::BadFits.reason()))
+        let frame = read_frame(p).map(|mut f| {
+            // the map is of the sensor's frame; a saved one is that turned
+            hpc::repair(&mut f.pixels, f.width, &hpc::turned(&hot, f.height, f.width));
+            f
+        });
+        (p.display().to_string(), frame.map_err(|_| StackError::BadFits.reason()))
     });
-    let result = stack_with_cover(
-        inputs,
-        dark.as_ref(),
-        flat,
-        |frame| match solver.solve_frame(frame, &args.opts) {
-            SolveReport::Solved(s) => {
-                solved.set(solved.get() + 1);
-                Ok(Pose::from(&s))
-            }
-            SolveReport::Failed(f) => Err(f.reason),
-        },
-        args.kappa,
-        if args.crop { CROP_COVER } else { 0.0 },
-        args.method,
-        args.sharpen,
-    );
+    let result = match &mut solver {
+        None => trails(inputs, dark.as_ref(), flat, args.method),
+        Some(solver) => stack_with_cover(
+            inputs,
+            dark.as_ref(),
+            flat,
+            |frame| match solver.solve_frame(frame, &args.opts) {
+                SolveReport::Solved(s) => {
+                    solved.set(solved.get() + 1);
+                    Ok(Pose::from(&s))
+                }
+                SolveReport::Failed(f) => Err(f.reason),
+            },
+            args.kappa,
+            if args.crop { CROP_COVER } else { 0.0 },
+            args.method,
+            args.sharpen,
+            args.mode == Mode::Streaks,
+        ),
+    };
     let mut stacked = match result {
         Ok(s) => s,
         Err(e) => return fail(e.reason()),
@@ -190,13 +228,18 @@ fn main() -> ExitCode {
             None => return fail(StackError::NoFrames.reason()),
         }
     }
-    let name = file_name(&args.frames[0], stacked.stacked);
+    let name = file_name(args.mode, &args.frames[0], stacked.stacked);
     if std::fs::create_dir_all(&args.out).is_err() {
         return fail(StackError::WriteFailed.reason());
     }
     let path = args.out.join(&name);
-    if let Err(e) = fits::write_new(&path, &fits::to_bytes(&stacked.image, &stacked.meta)) {
+    let bytes = fits::to_bytes(&stacked.image, &stacked.meta);
+    if let Err(e) = fits::write_new(&path, &bytes) {
         return fail(e.reason());
+    }
+    // these two are pictures to look at
+    if args.mode != Mode::Stack {
+        write_pictures(&path, &bytes);
     }
     let skipped: Vec<_> = stacked.skipped.iter().map(|s| serde_json::json!({ "file": s.file, "reason": s.reason })).collect();
     println!(
@@ -213,11 +256,16 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `Stacked_<n>_<first frame's name without its Light_ prefix and extension>.fit`.
-fn file_name(first: &Path, n: u32) -> String {
+/// `Stacked_<n>_` (or `Trails_`, `Streaks_`) `<first frame's name without its Light_ prefix and extension>.fit`.
+fn file_name(mode: Mode, first: &Path, n: u32) -> String {
     let stem = first.file_stem().and_then(|s| s.to_str()).unwrap_or("frame");
     let stem = stem.strip_prefix("Light_").unwrap_or(stem);
-    format!("Stacked_{n}_{stem}.fit")
+    let kind = match mode {
+        Mode::Stack => "Stacked",
+        Mode::Trails => "Trails",
+        Mode::Streaks => "Streaks",
+    };
+    format!("{kind}_{n}_{stem}.fit")
 }
 
 #[cfg(test)]
@@ -272,7 +320,20 @@ mod tests {
 
     #[test]
     fn the_output_name_keeps_the_first_frames_stamp() {
-        let n = file_name(Path::new("/x/Light_Unknown_10.0s_IRCUT_20261208-211825.fit"), 7);
+        let n = file_name(Mode::Stack, Path::new("/x/Light_Unknown_10.0s_IRCUT_20261208-211825.fit"), 7);
         assert_eq!(n, "Stacked_7_Unknown_10.0s_IRCUT_20261208-211825.fit");
+    }
+
+    #[test]
+    fn trails_streaks_and_the_hot_map_parse_and_the_two_pictures_exclude_each_other() {
+        let Ok(Command::Run(a)) = parse(&["--out", "o", "a.fit"]) else { panic!() };
+        assert_eq!((a.mode, a.hot), (Mode::Stack, None));
+        let Ok(Command::Run(a)) = parse(&["--out", "o", "--trails", "--hot", "h.bin", "a.fit"]) else { panic!() };
+        assert_eq!((a.mode, a.hot), (Mode::Trails, Some(PathBuf::from("h.bin"))));
+        let Ok(Command::Run(a)) = parse(&["--out", "o", "--streaks", "a.fit"]) else { panic!() };
+        assert_eq!(a.mode, Mode::Streaks);
+        assert!(parse(&["--out", "o", "--streaks", "--trails", "a.fit"]).is_err());
+        assert_eq!(file_name(Mode::Trails, Path::new("Light_x.fit"), 3), "Trails_3_x.fit");
+        assert_eq!(file_name(Mode::Streaks, Path::new("Light_x.fit"), 3), "Streaks_3_x.fit");
     }
 }
