@@ -46,7 +46,7 @@
 | 4g auto-focus **(measure, fit and sweep built and host-tested 2026-12-12 in `focus.rs`; the focuser driver and the on-sky proof are open)** | `start_auto_focuse`, `stop_auto_focuse`: a sharpness measure on frames and the focuser driven through the open `eaf` driver | on sky | medium, needs a night |
 | 4h polar alignment | the 12 polar-alignment methods: frames, the solver and the mount (through `freestar-guider`) | on sky | medium to large, needs a night |
 | 4i goto centering and runs | solve-after-goto correction, then the mosaic and plan runs that start views, stacks and gotos | on sky, then a short plan | large |
-| 4z switch-over | the front answers the whole camera-dependent set; the stock imager stops opening the camera; the off switch returns to stock | an evening of normal use through the app, then the rollback checked | small once 4a to 4i are proven |
+| 4z switch-over **(done, closed 2026-12-28: `docs/validation/handover-on-unit.md`, `app-run.md`)** | the front answers the whole camera-dependent set; the stock imager stops opening the camera; the off switch returns to stock | an evening of normal use through the app, then the rollback checked | small once 4a to 4i are proven |
 
 The outline is a draft: 4b onwards each get a spec and a plan when the phase before is proven, and the order may change with what the numbers show. **Nothing in 4b to 4i reaches a user until 4z**, so the first visible result is the switch-over; 4a is useful on its own (a command that stacks saved frames) and is the early proof that the approach works. 4g to 4i need clear nights.
 
