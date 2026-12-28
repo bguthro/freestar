@@ -101,6 +101,13 @@ Owner present for every first movement; keep gotos and stacks clear of the merid
 4. Park, noting how long it takes (our watcher gives up after 120 s; stock's has no limit), and confirm the mode is still EQ.
 5. A stack, then the other pending checks (`unit-status.md`). Log the status letters when nearing the meridian, and stop before it.
 
+## The app's polar alignment, under Freestar (D09)
+
+Installed and not yet run (2026-12-27, clouds). Scope on the wedge, EQ mode on, hand-over on. Start Polar Align from the app and see: the
+arm opens, the goto ends near the zenith with tracking off, two turns east across the meridian, then the error figures. Turn one knob a
+little: does its figure change the way the app's arrow says (the sign is the likeliest fault)? Then re-check, cancel and restart. If the
+wedge has not moved since the recording, the first figure should be near stock's last one. Record stages and states, never coordinates.
+
 ## View plans and mosaic, recorded through the app (hand-over off, `handover.sh record on`)
 
 Run a real two-item plan (windows opening within minutes, 60 s each, one item with the LP filter) and a small 2 x 2 mosaic from the app.
