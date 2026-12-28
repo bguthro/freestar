@@ -788,11 +788,13 @@ Tags: night, host. Status: open. Was row 139 of the old table.
 
 **Item.** 2026-12-21: mosaic v1 is built (a plan of centers, a compositor) but is not stock's: no `mosaic_round`/`progress` fields on `Stack` events, no `Setting` `estimated_hours`, no live canvas that grows while it runs, no EQ-mode path, no use of the app's exposure setting (10 s), tile folders of an older larger run are joined too, and no JPG of the canvas at stock's size. Picked up when the app is run against it: the first step is to start a mosaic from the app and see what its screen needs.
 
-## D75 · Mosaic review minors (corner coverage, seams, older folders)
+## D75 · Mosaic review minors (seams, older folders, exposure)
 
-Tags: host. Status: open. Was row 140 of the old table.
+Tags: host. Status: partly done. Was row 140 of the old table.
 
-**Item.** 2026-12-21 mosaic review, minor and left: the lattice leaves a few percent of a canvas corner uncovered at field rotations near 45 degrees (scale 1.5: 2.5 percent; an inset of 0.25 degree on the extreme centers would cover it for 4 more centers); a tile's edge ramp counts from the file edge, so a stack with a blank warp border can show a faint seam; tile folders of an older run of the same name within 5 degrees are still joined (further ones are left out); the stack exposure is the app's default, not its setting
+**Done, host-tested (2026-12-28).** The corners a turned field left uncovered (up to 4 percent) are covered by spacing the centers at the full pitch, with no more centers; under half a percent is left near scale 1.6. Not yet seen on a mosaic from the sky.
+
+**Item.** 2026-12-21 mosaic review, minor and left: a tile's edge ramp counts from the file edge, so a stack with a blank warp border can show a faint seam; tile folders of an older run of the same name within 5 degrees are still joined (further ones are left out); the stack exposure is the app's default, not its setting
 
 **Deferred.** 2026-12-21
 

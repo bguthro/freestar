@@ -84,7 +84,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D71 | night | The guider raises no limit alerts | open | 2026-12-20 |
 | D73 | owner | Busy and conflict answers that differ from stock's | partly done | 2026-12-21 |
 | D74 | night, host | Mosaic v1 differs from stock's (events, estimated hours, live canvas, EQ) | open | 2026-12-21 |
-| D75 | host | Mosaic review minors (corner coverage, seams, older folders) | open | 2026-12-21 |
+| D75 | host | Mosaic review minors (seams, older folders, exposure) | partly done | 2026-12-21 |
 | D76 | host | Mosaic: tile backgrounds beyond a constant (the heater stays off per boot, decided) | partly done | 2026-12-22 |
 | D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |

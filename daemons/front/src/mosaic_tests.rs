@@ -32,14 +32,43 @@ fn a_canvas_of_one_frame_turned_is_a_single_center_on_the_target() {
     assert!(sep(c[0], (5.0, 20.0)) < 1e-6);
 }
 
+/// The share of the canvas no frame covers, at the worst field rotation of the alt-az mount (equator, canvas axes along east and north).
+fn worst_uncovered(scale: f64) -> f64 {
+    let centers: Vec<(f64, f64)> = centers(10.0, 0.0, &Mosaic { scale, angle: 0.0 }).iter().map(|p| ((p.0 - 10.0) * 15.0, p.1)).collect();
+    let (nx, ny) = (60, 100);
+    let cover = |turn: u32| {
+        let (sin, cos) = f64::from(turn).to_radians().sin_cos();
+        let missed = (0..nx * ny)
+            .filter(|i| {
+                let x = FRAME_W_DEG * scale * ((f64::from(i % nx) + 0.5) / f64::from(nx) - 0.5);
+                let y = FRAME_H_DEG * scale * ((f64::from(i / nx) + 0.5) / f64::from(ny) - 0.5);
+                !centers.iter().any(|(u, v)| {
+                    let (dx, dy) = (x - u, y - v);
+                    (dx * cos + dy * sin).abs() <= FRAME_W_DEG / 2.0 && (dy * cos - dx * sin).abs() <= FRAME_H_DEG / 2.0
+                })
+            })
+            .count();
+        missed as f64 / f64::from(nx * ny)
+    };
+    (0..180).step_by(3).map(cover).fold(0.0, f64::max)
+}
+
 #[test]
-fn the_centers_stay_inside_the_canvas_and_are_never_further_apart_than_the_pitch() {
+fn the_canvas_corners_are_covered_whatever_the_field_rotation() {
+    for scale in [1.1, 1.25, 1.4, 1.5, 1.6, 1.75, 2.0] {
+        let worst = worst_uncovered(scale);
+        assert!(worst < 0.005, "scale {scale}: {:.1} percent uncovered", worst * 100.0);
+    }
+}
+
+#[test]
+fn the_centers_stay_near_the_canvas_and_are_never_further_apart_than_the_pitch() {
     let m = Mosaic { scale: 2.0, angle: 0.0 };
     let c = centers(10.0, 0.0, &m);
     for p in &c {
-        // north-south extent: half the canvas minus the disk, east-west likewise (at the equator the offsets are the degrees)
-        assert!((p.1).abs() <= FRAME_H_DEG * 2.0 / 2.0 - DISK_RADIUS + 1e-6, "{p:?}");
-        assert!(((p.0 - 10.0) * 15.0).abs() <= FRAME_W_DEG * 2.0 / 2.0 - DISK_RADIUS + 1e-6, "{p:?}");
+        // north-south extent: half the canvas minus the disk plus at most half a pitch of slack, east-west likewise (at the equator the offsets are the degrees)
+        assert!((p.1).abs() <= FRAME_H_DEG * 2.0 / 2.0 - DISK_RADIUS + PITCH / 2.0 + 1e-6, "{p:?}");
+        assert!(((p.0 - 10.0) * 15.0).abs() <= FRAME_W_DEG * 2.0 / 2.0 - DISK_RADIUS + PITCH / 2.0 + 1e-6, "{p:?}");
     }
     for pair in c.windows(2) {
         assert!(sep(pair[0], pair[1]) <= PITCH + 1e-6, "neighbours in the visit order are within a pitch: {:?}", pair);

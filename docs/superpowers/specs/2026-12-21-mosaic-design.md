@@ -34,6 +34,7 @@ arcsec). The canvas is that times `scale`, turned by `angle` (a position angle, 
 - **Ruling:** the grid is laid on the canvas in the sky's own orientation, not in stock's field-rotation frame. Each frame's footprint rotates with the alt-az
   mount's field rotation, so the pitch is chosen to cover the canvas whatever the rotation: both axes 0.5 degrees (a cell of that size sits inside the disk of radius
   0.358 degrees that every footprint contains). The centers span the canvas minus that radius, so the edges are covered.
+  Changed 2026-12-28 (D75): that left a few percent of a corner uncovered, so the centers are now exactly the pitch apart, any slack going outward, with the same count.
 - Centers are visited row by row, each row reversed from the last (shortest slews), starting at the center nearest the target. The target itself is the middle center when the lattice is odd.
 - **Ruling:** 4 frames per center (stock's `per_position`), at the app's stack exposure (default 10 s), no more than the cap the app set.
 

@@ -51,11 +51,11 @@ fn offset(ra_hours: f64, dec: f64, east: f64, north: f64) -> (f64, f64) {
     ((ra.to_degrees() / 15.0).rem_euclid(24.0), d.to_degrees())
 }
 
-/// Lattice points along an axis of half-extent `half` (degrees), spaced no more than `PITCH`.
+/// Lattice points along an axis of half-extent `half` (degrees), `PITCH` apart: the fewest that reach both ends, any slack going
+/// outward so the canvas corners are covered when the field is turned (D75).
 fn lattice(half: f64) -> Vec<f64> {
-    let half = half.max(0.0);
-    let n = if half == 0.0 { 1 } else { (2.0 * half / PITCH).ceil() as usize + 1 };
-    (0..n).map(|i| if n == 1 { 0.0 } else { -half + 2.0 * half * i as f64 / (n - 1) as f64 }).collect()
+    let n = (2.0 * half.max(0.0) / PITCH).ceil() as usize + 1;
+    (0..n).map(|i| (i as f64 - (n - 1) as f64 / 2.0) * PITCH).collect()
 }
 
 /// The centers (RA hours, Dec degrees) to visit, row by row along the canvas's long side, each row reversed from the last.
