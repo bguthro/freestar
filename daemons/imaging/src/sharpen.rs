@@ -37,17 +37,24 @@ fn sharpen_on(img: &mut Rgb, threads: usize) {
             *l = if missing[i] { f32::NAN } else { (planes[0][i] + planes[1][i] + planes[2][i]) / 3.0 };
         }
     });
-    let mut sharp = luma.clone();
-    sharpen_plane(&mut sharp, w, h, threads);
     let Some((sky, spread)) = sky_of(&luma) else { return };
+    let mut sharp = luma.clone();
+    sharpen_plane(&mut sharp, w, h, (sky, spread), threads);
     // under `RATIO_FROM` spreads above the sky the change is added, over `RATIO_FULL` it is a ratio, and in between a mix of the two
     let (from, full) = (RATIO_FROM * spread, RATIO_FULL * spread);
     // only around light: a pixel takes the change when something within `REACH` of it stands `RATIO_FULL` spreads above the sky. The
     // sky away from every star is left exactly as it was (deconvolving noise only makes more of it: a fifth more, on a real stack)
     let near = near_light(&luma, sky + full, w, h);
-    keep_the_wings(&mut sharp, &luma, &near, sky, w, h);
-    for plane in img.planes.iter_mut() {
-        let own = sky_of(plane).map_or(sky, |(s, _)| s);
+    keep_the_wings(&mut sharp, &luma, &near, sky, w, h, threads);
+    // each plane's own sky, one thread a plane
+    let mut skies = [sky; 3];
+    let planes = &img.planes;
+    in_bands(&mut skies, 1, threads, |first, band| {
+        for (i, own) in (first..).zip(band.iter_mut()) {
+            *own = sky_of(&planes[i]).map_or(sky, |(s, _)| s);
+        }
+    });
+    for (plane, own) in img.planes.iter_mut().zip(skies) {
         in_bands(plane, w, threads, |first, band| {
             for (i, v) in (first * w..).zip(band.iter_mut()) {
                 if missing[i] || !near[i] {
@@ -75,7 +82,7 @@ const WING_SHARE: f32 = 0.4;
 /// within reach was emptied (to an eighth of its light, 4 to 5 px out, on a real stack) and the halo beyond it left, a dark ring
 /// inside a glow. No pixel is now left with less than `WING_SHARE` of its light above the sky. What that puts back is taken off
 /// what the deconvolution added to the cores nearby, so a star's light stays what it was.
-fn keep_the_wings(sharp: &mut [f32], luma: &[f32], near: &[bool], sky: f32, w: usize, h: usize) {
+fn keep_the_wings(sharp: &mut [f32], luma: &[f32], near: &[bool], sky: f32, w: usize, h: usize, threads: usize) {
     let n = w * h;
     // per pixel: what the floor puts back, and what the deconvolution added
     let (mut back, mut added) = (vec![0f32; n], vec![0f32; n]);
@@ -96,11 +103,11 @@ fn keep_the_wings(sharp: &mut [f32], luma: &[f32], near: &[bool], sky: f32, w: u
     }
     // each pixel put back is charged to the cores within `REACH` of it, each in proportion to what it was given: a bright star's
     // ring is paid for by the bright star, not by a faint one that only has the ring near it
-    let total = box_sums(&added, w, h);
+    let total = box_sums(&added, w, h, threads);
     for (b, t) in back.iter_mut().zip(&total) {
         *b = if *t > 0.0 { *b / t } else { 0.0 };
     }
-    let share = box_sums(&back, w, h);
+    let share = box_sums(&back, w, h, threads);
     for i in 0..n {
         if added[i] > 0.0 {
             sharp[i] = luma[i] + added[i] * (1.0 - share[i]).max(0.0);
@@ -109,28 +116,37 @@ fn keep_the_wings(sharp: &mut [f32], luma: &[f32], near: &[bool], sky: f32, w: u
 }
 
 /// The sum of `v` over the square of `REACH` each side of every pixel (cut off at the picture's edges).
-fn box_sums(v: &[f32], w: usize, h: usize) -> Vec<f32> {
-    // running sums along each row, then down each column; f64 so a long row of large values loses nothing
+fn box_sums(v: &[f32], w: usize, h: usize, threads: usize) -> Vec<f32> {
+    // along each row by running sums (f64, so a long row of large values loses nothing), then the rows added up a whole row at
+    // a time: a walk down the columns misses the cache at every step
     let mut rows = vec![0f32; w * h];
-    let mut run = vec![0f64; w.max(h) + 1];
-    for y in 0..h {
-        for x in 0..w {
-            run[x + 1] = run[x] + f64::from(v[y * w + x]);
+    in_bands(&mut rows, w, threads, |first, band| {
+        let mut run = vec![0f64; w + 1];
+        for (y, out) in (first..).zip(band.chunks_mut(w)) {
+            for x in 0..w {
+                run[x + 1] = run[x] + f64::from(v[y * w + x]);
+            }
+            for (x, o) in out.iter_mut().enumerate() {
+                *o = (run[(x + REACH + 1).min(w)] - run[x.saturating_sub(REACH)]) as f32;
+            }
         }
-        for x in 0..w {
-            rows[y * w + x] = (run[(x + REACH + 1).min(w)] - run[x.saturating_sub(REACH)]) as f32;
+    });
+    let mut sums = vec![0f32; w * h];
+    in_bands(&mut sums, w, threads, |first, band| {
+        let mut total = vec![0f64; w];
+        for (y, out) in (first..).zip(band.chunks_mut(w)) {
+            total.fill(0.0);
+            for row in rows[y.saturating_sub(REACH) * w..(y + REACH + 1).min(h) * w].chunks(w) {
+                for (t, r) in total.iter_mut().zip(row) {
+                    *t += f64::from(*r);
+                }
+            }
+            for (o, t) in out.iter_mut().zip(&total) {
+                *o = *t as f32;
+            }
         }
-    }
-    let mut out = vec![0f32; w * h];
-    for x in 0..w {
-        for y in 0..h {
-            run[y + 1] = run[y] + f64::from(rows[y * w + x]);
-        }
-        for y in 0..h {
-            out[y * w + x] = (run[(y + REACH + 1).min(h)] - run[y.saturating_sub(REACH)]) as f32;
-        }
-    }
-    out
+    });
+    sums
 }
 
 /// How far from a lit pixel the sharpening still applies, pixels: twice the kernel's reach, which is as far as it moves light.
@@ -177,11 +193,10 @@ pub(crate) fn sky_of(plane: &[f32]) -> Option<(f32, f32)> {
     Some((sky, 1.4826 * *valid.select_nth_unstable_by(mid, f32::total_cmp).1))
 }
 
-fn sharpen_plane(plane: &mut [f32], w: usize, h: usize, threads: usize) {
-    // The background's spread (median absolute deviation). The work is on the signal above the background plus a pedestal of
+fn sharpen_plane(plane: &mut [f32], w: usize, h: usize, (bg, spread): (f32, f32), threads: usize) {
+    // `bg` and `spread` are the background and its spread (`sky_of`). The work is on the signal above the background plus a pedestal of
     // PEDESTAL spreads: the ratios stay finite, and the background noise below the median is kept instead of clipped (a clip
     // flattens the background and loses faint signal).
-    let Some((bg, spread)) = sky_of(plane) else { return };
     let ped = PEDESTAL * spread + 1.0;
     // a missing pixel counts as background
     let mut x = vec![0f32; w * h];
@@ -380,6 +395,22 @@ mod tests {
         }
         assert_eq!((scratch_stride(1920), scratch_stride(1080)), (1920, 1080), "the widths in use are not padded");
         assert!(scratch_stride(2048) % 1024 >= 16, "rows a multiple of 4 KB apart share a cache set");
+    }
+
+    #[test]
+    fn the_box_sums_match_the_plain_ones_on_any_number_of_threads() {
+        let (w, h): (usize, usize) = (23, 31);
+        let v: Vec<f32> = (0..w * h).map(|i| ((i * 37) % 101) as f32 * 0.25).collect();
+        let plain: Vec<f32> = (0..w * h)
+            .map(|i| {
+                let (x, y) = (i % w, i / w);
+                let rows = y.saturating_sub(REACH)..(y + REACH + 1).min(h);
+                rows.flat_map(|yy| (x.saturating_sub(REACH)..(x + REACH + 1).min(w)).map(move |xx| (xx, yy))).map(|(xx, yy)| v[yy * w + xx]).sum()
+            })
+            .collect();
+        for threads in [1, 2, 4, 7, 64] {
+            assert_eq!(box_sums(&v, w, h, threads), plain, "on {threads}");
+        }
     }
 
     #[test]
