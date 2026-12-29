@@ -8,3 +8,27 @@ Under the hand-over, 2026-12-27. No alignment has solved a frame yet (cloud, the
   by our guider with 103, and could not park.
 - **Fixed and seen:** release 996, indoors: cancel leaves the run and the app works on.
 - Loopback port 4700 on the unit reaches the stock imager, not the front: `rpc.py` cannot test a method the front answers.
+
+## On the sky, 2026-12-28 (a contributor's unit)
+
+Under the hand-over, EQ on a wedge aligned roughly by eye, driven from the app by its owner. Main at `d1c673b` and then the same with the
+fix below. Directions and figures are the owner's, by eye and from the app; the solve counts are from the stack daemon's log.
+
+- **The turns went west.** The run went to its start west of the meridian and then turned further west, where stock turns east across
+  the meridian. Afterwards the mount's own right ascension read far west of the start. The front asked `scope_move_left_by_angle` for a
+  positive angle; the guider sends that as the timed move east (`:MTe02#`), which turns the telescope west.
+- **Fixed and seen:** the front asks the negative angle. On the next run the owner saw both turns go east.
+- **A run with no stars:** one run (20:13 local) failed all 23 of its solves, most with 0 to 7 stars in the 2 s frame, and ended. The
+  same procedure a little later, begun from a slightly different arm position, measured: 5 failed solves in the log for the whole run.
+- **The figures:** the first error read a couple of degrees, and turning the wedge's knobs brought it down to a fraction of a degree.
+- **Not settled:** whether each figure moves the way the app's arrow says. The owner thinks so, but is not sure east and west were
+  not swapped; to be looked at again.
+
+Also seen that night, not polar alignment's:
+
+- A star autofocus started from the app stops the live view (the stack daemon takes the camera) and nothing starts it again: the
+  preview stays stopped until the view is left and entered. The sweep itself ran (30 s, 1357 to 1757) and went back to where it began.
+- The app showed nothing while that sweep ran (D57: the app's graph has not been seen).
+- After a power cycle in EQ the guider says `eq`, and the stock imager's own `get_device_state` says `equ_mode: false`; the unit's LED
+  showed alt-az. A park to EQ sent again did not change stock's value. The app, behind the front, showed EQ (D95's fix).
+
