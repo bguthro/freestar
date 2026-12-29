@@ -88,9 +88,9 @@ Tags: night, owner. Status: open. Was row 27 of the old table.
 
 Tags: night. Status: partly done. Was row 28 of the old table.
 
-**Done, host-tested only (2026-12-27).** The whole EQ three-point procedure as the app drives it (`daemons/front/src/polar_run.rs`, `polar.rs`, `polar_math.rs`), from a recording of a stock run. Open: the run on the sky.
+**Done, host-tested only (2026-12-27).** The whole EQ three-point procedure as the app drives it (`daemons/front/src/polar_run.rs`, `polar.rs`, `polar_math.rs`), from a recording of a stock run. Run once on the sky 2026-12-28 on a contributor's unit (`validation/polar-align-on-unit.md`): the turns went west, fixed, then both went east and the error came down as the knobs were turned. Open: whether each figure moves the way the app's arrow says (east and west may be swapped).
 
-**Not done.** The one-star form (`is_one_star`; it gets an error under the hand-over); resuming a paused run (stock resumes on a start without `restart`; ours refuses it unless the three points were taken), `clear_polar_align`, `get_3p_pa_state` and the rest of the 12 (the app did not send them in the recording); `Exposure` and `PlateSolve` progress events during a run. `next_spot` checks only the far end of a retry move. A base that is not level makes the figure read low after a large azimuth correction: take the three points again. Three points within about 10 degrees of the pole would be too close for a circle (a run starts near the zenith, so only a site near a pole). In the southern hemisphere the sign of `x` is unproven (ours follows increasing azimuth; stock was recorded in the north only). A stop during a solve lets go of the camera only when the solve returns (up to about 30 s; a restart meanwhile is busy). The app closing its connection does not end a run (stock ends it). A third point solved by the astrometry.net fallback (above the tiles, declination over about 54) has a roll good to a degree only, which the 0.2 degree test may reject.
+**Not done.** The one-star form (`is_one_star`; it gets an error under the hand-over); resuming a paused run (stock resumes on a start without `restart`; ours refuses it unless the three points were taken), `clear_polar_align`, `get_3p_pa_state` and the rest of the 12 (the app did not send them in the recording); `Exposure` and `PlateSolve` progress events during a run. `next_spot` checks only the far end of a retry move. A base that is not level makes the figure read low after a large azimuth correction: take the three points again. Three points within about 10 degrees of the pole would be too close for a circle (a run starts near the zenith, so only a site near a pole). In the southern hemisphere the sign of `x` is unproven (ours follows increasing azimuth; stock was recorded in the north only), and so is the direction of the turns: the front asks a negative angle at every site, seen to go east in the north only; if the mount does not reverse its east and west moves by hemisphere, a southern run turns west. A stop during a solve lets go of the camera only when the solve returns (up to about 30 s; a restart meanwhile is busy). The app closing its connection does not end a run (stock ends it). A third point solved by the astrometry.net fallback (above the tiles, declination over about 54) has a roll good to a degree only, which the 0.2 degree test may reject.
 
 **Item.** Polar alignment under the hand-over (stage 4h, the 12 `*polar_align*`, `3p_pa` and `check_pa_alt` methods): with the hand-over on they go to the stock imager, which has no camera, so the app's Polar Align screen cannot work. Design notes 2026-12-20: three-point axis fit from solves at turned RA positions, error as azimuth and altitude arcseconds (stock's `pa_error`), live update by re-solving (stock reads the motion sensor, which the stock imager holds); the solver tiles stop at declination 54, so pole fields would use the astrometry.net fallback, not yet timed
 
@@ -929,3 +929,15 @@ Tags: night, host. Status: open.
 **Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
 
 **Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
+
+## D98 · The live view is not restarted after a star autofocus from the app
+
+Tags: indoors, host. Status: open.
+
+**Item.** A star autofocus started from the app stops the live view (the stack daemon takes the camera for the sweep) and nothing starts it again: the preview stays stopped until the view is left and entered. The front restarts the view after a continuous capture, not after an autofocus. Stock's behavior here has not been checked.
+
+**Deferred.** 2026-12-29
+
+**Why.** found on a contributor's unit while proving polar alignment (PR 18); not that change's fault
+
+**Picked up in.** the front's view restart after a continuous capture (`daemons/front`). Evidence: `docs/validation/polar-align-on-unit.md`.
