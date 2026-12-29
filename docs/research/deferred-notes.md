@@ -941,3 +941,15 @@ Tags: indoors, host. Status: open.
 **Why.** found on a contributor's unit while proving polar alignment (PR 18); not that change's fault
 
 **Picked up in.** the front's view restart after a continuous capture (`daemons/front`). Evidence: `docs/validation/polar-align-on-unit.md`.
+
+## D99 · A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`)
+
+Tags: host, indoors. Status: open.
+
+**Item.** The app's "Interface mode" switch (Transfer or Ethernet) puts the unit on a wired network through a USB-C Ethernet adapter with its own power. Under Freestar it does nothing: the switch sends `set_setting {"typec_mode": "net"}`, which goes to the stock imager, and the port never becomes a USB host. Three parts: (1) the kernel: stock 10.03's kernel forces the port's controller to host (`dwc3 ...: Force mode: HOST`); the kernel built from public source has no such step, and a write of `host` to the controller's debugfs `mode` changes nothing there; (2) a daemon that owns `typec_mode` (get and set, applied at boot) and takes the file-transfer gadget away while the port is a host; (3) nothing for the address: `dhcpcd` takes the new interface by itself on stock, and Freestar runs it the same way.
+
+**Deferred.** 2026-12-28
+
+**Why.** found on a contributor's units while looking for a way round a poor Wi-Fi link; it needs a change to the kernel build
+
+**Picked up in.** the dwc3 role code of the kernel build (`tools/kernel/`) or a device-tree choice, then `daemons/system` for the setting. Evidence and the working case on stock: `docs/validation/usb-ethernet.md`.
