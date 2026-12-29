@@ -103,7 +103,7 @@ Owner present for every first movement; keep gotos and stacks clear of the merid
 
 ## The app's polar alignment, under Freestar (D09)
 
-Installed; no frame has solved yet (2026-12-27: clouds, then indoors; `polar-align-on-unit.md`). Scope on the wedge, EQ mode on, hand-over on. Start Polar Align from the app and see: the
+Run once on the sky on a contributor's unit (2026-12-28, `polar-align-on-unit.md`); the figure's direction is still unconfirmed, and it has not solved on the owner's unit. Scope on the wedge, EQ mode on, hand-over on. Start Polar Align from the app and see: the
 arm opens, the goto ends near the zenith with tracking off, two turns east across the meridian, then the error figures. Turn one knob a
 little: does its figure change the way the app's arrow says (the sign is the likeliest fault)? Then re-check, cancel and restart. If the
 wedge has not moved since the recording, the first figure should be near stock's last one. Record stages and states, never coordinates.

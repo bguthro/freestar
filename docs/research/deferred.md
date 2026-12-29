@@ -33,6 +33,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D14 | indoors, owner | Guider limit warning: built, not yet seen or heard on the unit | partly done | 2026-12-09 |
+| D98 | indoors, host | The live view is not restarted after a star autofocus from the app | open | 2026-12-29 |
 | D15 | night | Plate solver on single live frames (done on the sky; the rest) | partly done | 2026-12-10 |
 | D16 | owner | Send spec corrections upstream | open | 2026-12-10 |
 | D17 | host | Front slots against a slow-drip peer | open | 2026-12-10 |
