@@ -1,11 +1,11 @@
 # Project status
 
-A high-level synopsis of where Freestar stands. **Last updated: 2026-12-28.** It is kept current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
+A high-level synopsis of where Freestar stands. **Last updated: 2026-12-29.** It is kept current as work lands: each commit that moves a stage updates it. Detail lives in the linked documents; this is the map. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
 
 ## What Freestar is
 
 An open OS for the ZWO Seestar S50 (Rockchip RV1126). It boots beside the stock system, can be switched back at any time, and replaces
-ZWO's closed userland piece by piece, behind a front that keeps the phone app working. Only one scope (the maintainer's) has run it.
+ZWO's closed userland piece by piece, behind a front that keeps the phone app working. It has run on the maintainer's scope and on a contributor's.
 Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/specs/2026-11-13-freestar-design.md).
 
 ## Where each part stands
@@ -21,10 +21,10 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | Stage 3: camera capture | done, dark frames match stock after the black-level fix | [`validation/camera-on-unit.md`](validation/camera-on-unit.md) |
 | Per-axis rates and a status snapshot on 4400 (`scope_axis_rate`, `scope_get_axis_rates`, `scope_get_status`; a new capability, not stock parity) | done, proven on the unit; uses the stock mount commands only; refuses beside a goto, park or other move; Sun and horizon guards, a 10 s lease | [`../daemons/guider/README.md`](../daemons/guider/README.md), [`validation/axis-rates-on-unit.md`](validation/axis-rates-on-unit.md) |
 | Album and thumbnails (4801) | done | [`validation/image-filer-reference.md`](validation/image-filer-reference.md) |
-| **Stage 4: imaging** | mostly built and proven, below; polar alignment is under way | [`superpowers/plans/2026-12-11-imaging-stage4.md`](superpowers/plans/2026-12-11-imaging-stage4.md) |
+| **Stage 4: imaging** | **done, closed 2026-12-29**, below; what it left is in the deferred list | [`superpowers/plans/2026-12-11-imaging-stage4.md`](superpowers/plans/2026-12-11-imaging-stage4.md) |
 | Telemetry (Prometheus metrics and OTLP traces) | done, proven on the unit | [`validation/telemetry-on-unit.md`](validation/telemetry-on-unit.md), [`../daemons/telemetry/README.md`](../daemons/telemetry/README.md) |
 | Power status (battery and charger) | done, proven on the unit: stock reports the real battery, charger state and temperature; gauges on one metrics port (9479); an opt-in low-battery park (`freestar-system --park-below`, off by default), proven with a faked gauge. Open: the kernel status file can lag the charger chip | [`validation/power-status-on-unit.md`](validation/power-status-on-unit.md) |
-| Stage 5: focus, filter wheel, polar alignment, mosaic, scheduler | view plans built, a two-item plan run on the sky; star auto-focus run on the sky; a mosaic is a plan of its centers joined into one picture (built and tested on the host, not yet seen on the sky; stock's own mosaic is a planned path on a rotated canvas, not panels); polar alignment under way (4h below) | [`validation/view-plan-on-unit.md`](validation/view-plan-on-unit.md), [`validation/night-2026-12-18.md`](validation/night-2026-12-18.md) |
+| Stage 5: focus, filter wheel, polar alignment, mosaic, scheduler | view plans built, a two-item plan run on the sky; star auto-focus run on the sky; a mosaic is a plan of its centers joined into one picture (built and tested on the host, not yet seen on the sky; stock's own mosaic is a planned path on a rotated canvas, not panels); polar alignment run on the sky (4h below) | [`validation/view-plan-on-unit.md`](validation/view-plan-on-unit.md), [`validation/night-2026-12-18.md`](validation/night-2026-12-18.md) |
 | Stage 6: Bluetooth, ISP/GPU/Wi-Fi vendor modules | not started; separate, very large | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
 
 ### Stage 4 phases
@@ -67,7 +67,8 @@ Everything decided "not now" is in **[`research/deferred.md`](research/deferred.
 picked up. The ones that matter most now:
 
 - Photometry (the app's star-mode screen): deferred, not built; its methods go to the stock imager.
-- Polar alignment (4h): deferred, parity only; with the hand-over off stock's own screen should still work.
+- Polar alignment (4h): run on the sky; which way each figure moves is not confirmed (D09).
+- Left by stage 4: calibration frames from the app and a stack with a flat (D39, D87), app checks on the newer video path (D100), a joined mosaic picture from the sky (D101).
 - Guest mode, master/client identity and the `Client` events.
 - Bias, flats and calibration-frame methods; special stacking modes and AVI recording.
 - Stock's bright stars still peak higher than ours, after sharpening.

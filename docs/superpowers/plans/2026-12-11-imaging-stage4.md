@@ -35,6 +35,8 @@
 
 ## Phases
 
+**Stage 4 is closed (2026-12-29):** each phase has the proof in its row. What it left is in `docs/research/deferred.md`: D09 (which way the polar figures move), D39 and D87 (calibration frames from the app, a stack with a flat), D100 (app checks on the newer video path), D101 (a joined mosaic picture from the sky).
+
 | phase | delivers | proof | size |
 |---|---|---|---|
 | **4a stack library and command** | `freestar-stack`: calibrate, debayer, register, stack saved sub-frames into stock's file shape | re-stack the 7, 9 and 588 sub-frames; compare with stock's three stacks; time and memory on the unit | medium, read-only on the unit |

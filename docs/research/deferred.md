@@ -28,7 +28,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D05 | indoors | Stock imager crashes (the 12-20 crash not reproduced; get_focuser_caps refused) | partly done | 2026-12-20 |
 | D06 | night | Frame quality gate: tune the thresholds on the sky | partly done | 2026-12-20 |
 | D08 | night, owner | Photometry screen: no daemon handles its nine methods | open | 2026-12-20 |
-| D09 | night | Polar alignment under the hand-over (stock has no camera then) | partly done | 2026-12-20 |
+| D09 | night | Polar alignment: run on the sky; which way each figure moves is not confirmed | partly done | 2026-12-20 |
 | D10 | night, owner | Hours-long hand-over runs with stars | partly done | 2026-12-14 |
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
@@ -95,6 +95,8 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | open | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
 | D99 | host, indoors | A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`) | open | 2026-12-28 |
+| D100 | day, night, owner | App checks under the hand-over: photo, recording and zoom on the newer video path, the focus box, the stack sliders | open | 2026-12-29 |
+| D101 | night | A joined mosaic picture from the sky | open | 2026-12-29 |
 
 ## Done
 

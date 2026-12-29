@@ -953,3 +953,27 @@ Tags: host, indoors. Status: open.
 **Why.** found on a contributor's units while looking for a way round a poor Wi-Fi link; it needs a change to the kernel build
 
 **Picked up in.** the dwc3 role code of the kernel build (`tools/kernel/`) or a device-tree choice, then `daemons/system` for the setting. Evidence and the working case on stock: `docs/validation/usb-ethernet.md`.
+
+## D100 · App checks under the hand-over: photo, recording and zoom on the newer video path, the focus box, the stack sliders
+
+Tags: day, night, owner. Status: open.
+
+**Item.** Run from the app with the hand-over on and look: a photo, a recording and zoom in the views that are now hardware-encoded video, the autofocus focus box (it was drawn in the upper left corner in 2026-12-18's comparisons), and the stacked picture's sliders.
+
+**Deferred.** 2026-12-29
+
+**Why.** stage 4 closed on the plan's proofs; these go past them
+
+**Picked up in.** an app session with the owner; the sliders need a clear night.
+
+## D101 · A joined mosaic picture from the sky
+
+Tags: night. Status: open.
+
+**Item.** A mosaic start has run on the sky, and the compositor is host-tested and was run on saved frames; a mosaic run from the app to its joined picture, with the corner, seam and exposure fixes, has not been seen on the sky.
+
+**Deferred.** 2026-12-29
+
+**Why.** stage 4 closed on the plan's proofs; no clear night since the fixes
+
+**Picked up in.** `daemons/front/src/mosaic.rs` and `daemons/imaging/src/mosaic.rs`; spec `docs/superpowers/specs/2026-12-21-mosaic-design.md`.
