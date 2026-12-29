@@ -1,0 +1,70 @@
+# A USB-C Ethernet adapter: what stock does, and what Freestar lacks (2026-12-28)
+
+OBSERVED on two S50s of a contributor (not the maintainer's unit), read over SSH: one on Freestar under the hand-over (the project's
+kernel, stock side 6.70), one on stock firmware 10.03. Only kernel log lines, sysfs and debugfs values, setting names and codes were
+read. One setting was written on each unit, as noted. Nothing here is built yet (`../research/deferred.md`, D99).
+
+## What the app does
+
+The app has a switch "Interface mode": Transfer (the default: the port is a USB device, for copying files to a computer) or Ethernet
+(a USB-C to Ethernet adapter on the port). The app's text says the Seestar cannot power the adapter: it needs a power source of its own.
+
+- The switch sends `set_setting {"typec_mode": "net"}` (read with the session recorder, names only). `get_setting` on 10.03 has
+  `typec_mode`, `"file"` or `"net"`.
+- `usb_en_eth` is a different, older setting: set true on the 6.70 stock side it loads the Ethernet **gadget** (`g_ether`, an interface
+  `usb0` with a link-local address): the unit as a network device for a computer on a USB cable. It does not make the port a host. Set
+  back to false, the interface goes; the file-transfer gadget was not seen to come back before a reboot.
+
+## The working case: stock 10.03
+
+Adapter: a Realtek 2.5G one (USB ID `0bda:8156`), on a powered connection, with the unit charging through the same port.
+
+| | Before the switch | After `typec_mode: net` |
+|---|---|---|
+| Kernel log | | `dwc3 ffd00000.dwc3: Force mode: HOST`, `Starting force role switch from 2 to 1`, `Force: tearing down device`, `Force: initializing host`, an xHCI host on two new buses, `Force: Host mode ready` |
+| `/sys/kernel/debug/ffd00000.dwc3/mode` | `device` | `host` |
+| `/sys/class/extcon/extcon0/state` | `USB=1 USB-HOST=0 USB_VBUS_EN=0` | `USB=1 USB-HOST=0 USB_VBUS_EN=1` |
+| The adapter | not seen | a high-speed (480 Mb/s) device, bound by `cdc_ncm`, interface `usb0`, link up at once |
+| Gadget | `g_mass_storage` loaded | unloaded |
+| Address | Wi-Fi only | `usb0` got an IPv4 address from the running `dhcpcd -q -b` within about a minute, with a default route of a lower metric than Wi-Fi's (206 against 304); Wi-Fi stayed up |
+
+The setting is kept: after a reboot the same `Force mode: HOST` lines came 12.7 s into the boot, with no adapter plugged in, and the
+gadget was left pending (`couldn't find an available UDC`). No stock script names `typec_mode`; stock's `dhcpcd.conf` has its `eth0`
+lines commented out and needs none for `usb0`.
+
+Without its own power the adapter is not seen at all (tried on the Freestar unit only: `USB_VBUS_EN=0`, nothing in the kernel log).
+
+## Under Freestar (release of main at `d1c673b`, hand-over on, stock side 6.70)
+
+- The app's switch is answered `109 unexpected param`: `set_setting` with `typec_mode` goes to the stock imager, and stock 6.70 does
+  not know the member (the same answer to a direct call on loopback; its `get_setting` has `usb_en_eth` only). What a stock side of
+  10.03 would do under the hand-over was not seen.
+- With the powered adapter plugged in, the port stays a device: `USB=1 USB-HOST=0 USB_VBUS_EN=0`, the unit charges, nothing is
+  enumerated.
+- `echo host > /sys/kernel/debug/ffd00000.dwc3/mode` changes nothing: the file still reads `device`, no line in the kernel log, no
+  host controller.
+
+## Why: the two kernels
+
+Both are 4.19.111 with the same built-in USB network drivers (`cdc_ncm`, `cdc_ether`, `r8152`, `asix`, `ax88179_178a`, `lan78xx`
+among them), so the adapter itself needs nothing new.
+
+| | The project's kernel | Stock 10.03's |
+|---|---|---|
+| `/proc/version` | built by the project from the public tree (`kernel-source.md`) | ZWO's build, `#3`, 2026-07-30 |
+| Role code in `kallsyms` | the cable-detection path (`dwc3_drd_notifier`, `rockchip_usb2phy_otg_sm_work`), `dwc3_mode_write` | the same, and a separate `dwc3_set_mode` |
+| `Force mode` lines | never | on the switch and at boot |
+
+No `dr_mode` property was found in either unit's device tree. The reading: the forced switch to host is ZWO's change to the dwc3
+driver in a kernel newer than the one the project's build was matched against, and it is not in the public source. Not proven: that
+the stock imager writes the debugfs `mode` file (the log lines and the file's value fit it; the write itself was not watched).
+
+## What Freestar would need
+
+1. A way to force the port's controller to host in the kernel build: a change of the project's own in the dwc3 role code, or a
+   device-tree choice if one does it.
+2. `typec_mode` owned by `freestar-system` (get, set, applied at boot), and the gadget taken away while the port is a host.
+3. Nothing for the address, if `dhcpcd` is left to take every interface as it does now.
+
+Not looked at: the S30; an adapter of another chipset; how the charger behaves in host mode beyond "it kept charging"; whether
+anything on the unit should be bound to the wired interface only.
