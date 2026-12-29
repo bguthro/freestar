@@ -126,8 +126,9 @@ impl World {
                 if m == "scope_move_left_by_angle" {
                     let degree = q["params"]["degree"].as_f64().unwrap();
                     let axis = wedge.axis;
-                    // the mount overshoots what it is asked, as stock's did
-                    wedge.telescope = wedge.telescope.map(|v| rotate(v, axis, degree * 1.2));
+                    // the mount overshoots what it is asked, as stock's did, and a positive angle turns it westward (seen on a unit,
+                    // 2026-12-28): a right-handed turn about the axis is eastward
+                    wedge.telescope = wedge.telescope.map(|v| rotate(v, axis, -degree * 1.2));
                 }
                 if m == "scope_sync" {
                     wedge.unsynced = false;
@@ -227,6 +228,18 @@ fn a_run_reports_the_stages_then_the_error_and_follows_the_knobs() {
     assert!(at("scope_goto") < at("scope_set_track_state") && at("scope_set_track_state") < at("save_frame"), "{log:?}");
     assert_eq!(log.iter().filter(|m| *m == "scope_move_left_by_angle").count(), 2);
     assert!(!r.hub.goto_running.load(Ordering::SeqCst));
+}
+
+#[test]
+fn the_two_turns_are_eastward_as_stocks_are() {
+    // seen on a unit, 2026-12-28: the run turned westward, where stock turns east across the meridian
+    let r = rig("east");
+    let before = solved(r.world.wedge().telescope).0;
+    assert_eq!(r.ask(json!({"restart": true, "dec_pos_index": 3}))["code"], 0);
+    r.until("the first error", || r.last_error().is_some());
+    let turned = ((solved(r.world.wedge().telescope).0 - before + 12.0).rem_euclid(24.0) - 12.0) * 15.0;
+    r.stop();
+    assert!(turned > 30.0, "right ascension grows eastward: it went {turned} degrees");
 }
 
 #[test]

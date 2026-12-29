@@ -258,7 +258,8 @@ impl Ops for Run {
         self.working();
         {
             let _slew = self.hub.slew.lock().unwrap_or_else(|e| e.into_inner());
-            if self.ended() || self.mount.move_by_angle(degree).is_err() {
+            // the guider's angle is positive westward (its timed move east turns the telescope west; seen on a unit, 2026-12-28)
+            if self.ended() || self.mount.move_by_angle(-degree).is_err() {
                 return false;
             }
         }
