@@ -1532,11 +1532,9 @@ fn many_clients_that_come_and_go_leave_both_slots_free() {
         drop(c); // no wait for the answer: the close races the worker
     }
     let t0 = Instant::now();
-    let (mut a, mut b);
     loop {
         // both slots must come back, the closes being noticed in their own time
-        a = Client::connect(addr);
-        b = Client::connect(addr);
+        let (mut a, mut b) = (Client::connect(addr), Client::connect(addr));
         a.send(r#"{"id":1,"method":"get_verify_str"}"#);
         b.send(r#"{"id":1,"method":"get_verify_str"}"#);
         let (ra, rb): (Value, Value) = (serde_json::from_str(&a.recv()).unwrap(), serde_json::from_str(&b.recv()).unwrap());
@@ -1544,6 +1542,8 @@ fn many_clients_that_come_and_go_leave_both_slots_free() {
             break;
         }
         assert!(t0.elapsed() < WAIT, "a slot was never released");
+        // close both before the next try: a client still open, or only just closed, holds the slot the next one asks for
+        drop((a, b));
         std::thread::sleep(Duration::from_millis(50));
     }
 }
