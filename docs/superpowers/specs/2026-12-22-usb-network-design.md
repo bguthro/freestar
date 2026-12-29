@@ -1,10 +1,10 @@
 ---
-title: "CLEAN: USB cable networking under Freestar (design proposal, rev 2)"
+title: "CLEAN: USB cable networking under Freestar (design proposal, rev 3)"
 date: 2026-12-22
 status: DESIGN ONLY. Nothing in this document has been run under a Freestar boot.
 ---
 
-# CLEAN: USB cable networking under Freestar (design proposal, rev 2)
+# CLEAN: USB cable networking under Freestar (design proposal, rev 3)
 
 _Proposed for Freestar as a general feature. The Freestar repo owner asked for
 this on PR 6 ("yes, USB cable networking is wanted as a general Freestar
@@ -27,6 +27,18 @@ daily use._
 > internals. Facts marked *[contract]* come from the Freestar note and are
 > re-checked by observation in stage 0, as in the Wi-Fi/BLE design.
 
+## What changed in rev 3 (the USB Ethernet note, PR 19)
+
+`docs/validation/usb-ethernet.md` (two other S50s, 2026-12-28) was written after rev 2. It covers the other use of the port: the
+scope as USB **host** for an Ethernet adapter (`deferred.md` D99). This design stays the **device** side: a cable to a computer or a
+router.
+
+| What the note found | Where it is answered |
+|---|---|
+| Stock 10.03 switches the port to host with `typec_mode: net` (the app's "Interface mode"); the kernel built from public source cannot | 1, 3, 5 |
+| A host-mode adapter is also `usb0`, so the static stanza would take its DHCP away | 4.5, 7, 8 |
+| The stock imager loads and removes `g_ether` on `usb_en_eth`, also on a Freestar unit's stock side | 1, 4.3, 7, 9 |
+
 ## What changed in rev 2 (review on PR 8)
 
 | Review point | Where it is answered |
@@ -47,13 +59,20 @@ OK first.
 
 ## 1. Summary
 
-The S50's USB-C port is a USB 2.0 device port on one controller (UDC
-`ffd00000.dwc3`). Stock uses it for one thing at a time: the images
+The S50's USB-C port is on one controller (`ffd00000.dwc3`), which is a USB 2.0
+device port here (stock 10.03 can also make it a host:
+`docs/validation/usb-ethernet.md`, D99). As a device, stock uses it for one thing
+at a time: the images
 partition (p8) as a USB drive (`g_mass_storage file=<p8>`), or, when a flag
 file `en_eth` exists, a USB network link (`g_ether`, `usb0` at
 169.254.100.100) *[contract]*. Freestar today has only the drive: the
 stock world's imager loads the mass-storage gadget on the p8 node the world
-is given (`stock-world.sh copy_dev`), and nothing in `os/` brings up `usb0`.
+is given (`stock-world.sh copy_dev`), and nothing in `os/` brings up `usb0`. The
+imager can still do so itself: `set_setting usb_en_eth` goes to it, and on a
+Freestar unit's stock side `true` loaded `g_ether` (`usb0` with a link-local
+address) and `false` removed it (`docs/validation/usb-ethernet.md`). That setting
+is a third switch beside the two flag files; whether it writes `en_eth` is not
+known.
 
 Proposal: a host unit, **`freestar-usbnet.service`**, owns the choice. In
 **network mode** it withholds p8 from the stock world (as `ttyS3` is
@@ -95,7 +114,7 @@ Non-goals
   computer while the host has it mounted is the corruption case.
 - No NCM, serial console or new kernel options.
 - No internet sharing or routing over the cable.
-- No USB host mode (separate question).
+- No USB host mode: an Ethernet adapter on the scope is D99.
 - Charging over a computer port is out of scope (section 2: 500 mA cap).
 
 ## 4. Design
@@ -148,7 +167,9 @@ While `/run/freestar/usbnet` exists, `stock-world.sh copy_dev` skips the
 p8 node in its p8 branch (the place that adds it today; `excluded()`
 already rejects `mmcblk*` and is bypassed there). The imager then cannot
 load the mass-storage gadget on p8, so it can neither take the UDC back nor
-wait on it. A missing node was already seen under Freestar: before p8 was
+wait on it. It can still remove `g_ether` when `usb_en_eth` is set false, which
+would drop the cable link; stage 0 records what it does, and until then the
+setting is left alone in network mode. A missing node was already seen under Freestar: before p8 was
 given to the world, the imager's `insmod g_mass_storage` failed with `-2`
 and nothing else broke (`docs/validation/userspace.md`, boot #3).
 
@@ -190,7 +211,7 @@ is enough; by default it is built after boot-time mode has passed stage 2.
 
 ### 4.5 Address and routes
 
-Freestar's `/etc/dhcpcd.conf` gains a stanza beside `uap0`'s:
+In network mode `dhcpcd` gets a stanza like `uap0`'s:
 
 ```
 interface usb0
@@ -200,6 +221,17 @@ interface usb0
 	noipv6
 	nodhcp
 ```
+
+**This stanza must apply only while `g_ether` provides `usb0`.** A host-mode
+Ethernet adapter is also `usb0` (`docs/validation/usb-ethernet.md`) and needs
+DHCP and a gateway, which the stanza turns off. So it does not go in the fixed
+`/etc/dhcpcd.conf`: proposed, the unit gives `dhcpcd` a configuration under
+`/run` that has the stanza only in network mode, and runs `dhcpcd -n` after a
+live switch.
+
+The port is one or the other, so network mode and `typec_mode: net` (D99)
+exclude each other. Proposed default when both are set: network mode wins,
+because it is the recovery route (stage U).
 
 No gateway and no DNS from the cable, so the default route and resolver stay
 on Wi-Fi. The computer uses link-local autoconfiguration or a static
@@ -221,12 +253,12 @@ and the file server already listen on all interfaces, so they answer on
   own wired or wireless network then reaches the scope through it (routing
   or NAT on the router is the router's business, not this design's). Power
   through such a port is a computer-style port: 500 mA (section 2).
-- **A USB Ethernet adapter plugged into the scope: not covered.** The scope
-  would have to be the USB host. Freestar's kernel builds the controller
-  dual-role (`USB_DWC3_DUAL_ROLE=y`) and the usual adapter drivers, but host
-  mode, and powering the adapter (VBUS out) or charging through a
-  pass-through adapter at the same time, are untested. Deferred
-  (`docs/research/deferred.md`).
+- **A USB Ethernet adapter plugged into the scope: not covered** (D99). The
+  scope has to be the USB host. Stock 10.03 does this with an adapter that has
+  its own power, and the unit keeps charging. The kernel built from public
+  source has the adapter drivers and `USB_DWC3_DUAL_ROLE=y`, but no way was
+  found to force the port to host: writing `host` to debugfs changes nothing
+  (`docs/validation/usb-ethernet.md`).
 - **Remote power on/off: not covered.** On the fw 4.27 unit a cable plug-in
   or unplug can wake the scope from suspend, but Wi-Fi does not come back
   after resume today, whether a router can switch its USB port's power is
@@ -235,7 +267,7 @@ and the file server already listen on all interfaces, so they answer on
   power (no USB regulator or GPIO in its public device tree, nothing in
   `/sys/class/gpio`, `/sys/class/leds` or `board.json`; its one unlabelled
   output pin is an SPI chip select). A switched mains plug on the charger
-  is the route that works there. Deferred with the item above.
+  is the route that works there. Deferred (D102).
 
 ## 6. Relation to the Wi-Fi/BLE design
 
@@ -257,13 +289,15 @@ mode.
 | Default route or DNS moves to the cable | static stanza, `nogateway`, `nodhcp` |
 | Computer sees a new adapter each plug | fixed MAC addresses from the serial number |
 | The imager misbehaves without the p8 node | stage 0 observes it; a missing node is already known to fail only the gadget load (4.3). If worse is seen, network mode stays off and the design comes back for review; leaving the node is not a fallback, because mass storage would then wait unbound and bind the moment `g_ether` goes |
+| The cable stanza takes DHCP from a host-mode adapter (also `usb0`) | the stanza is given to `dhcpcd` only in network mode (4.5); a wiring test for both cases |
+| `usb_en_eth: false` removes `g_ether` under the cable link | stage 0 observes it (4.3) |
 | The world loses `/boot/Image` on a plug-in | bind guard (4.3); checked in stages 0 and 1 |
 | A flag written from a computer is missed or damaged | 4.1 warning; flags over SSH until stage 0 settles it |
 
 ## 8. Tests
 
 - Host (`tools/tests`, written first): the unit file's ordering and
-  conditions; the `dhcpcd.conf` stanza; `copy_dev` with and without
+  conditions; the `dhcpcd` stanza, present in network mode and absent otherwise; `copy_dev` with and without
   `/run/freestar/usbnet`; the bind guard; the start script with a fake `modprobe` (failure
   leaves drive mode, order of removals).
 - Unit: section 9.
@@ -272,7 +306,7 @@ mode.
 
 | Stage | What | Pass | Rollback |
 |---|---|---|---|
-| **0. Read-only, Freestar boot** | who loads mass storage and when; module list; UDC state; what the imager does on a cable plug and unplug (unmounts, gadget reloads, its log); **whether the host keeps p8 mounted while it is exported** (4.1 warning) | written notes | none |
+| **0. Read-only, Freestar boot** | who loads mass storage and when; module list; UDC state; what the imager does on a cable plug and unplug (unmounts, gadget reloads, its log); **whether the host keeps p8 mounted while it is exported** (4.1 warning); what `usb_en_eth` true and false do to the gadget | written notes | none |
 | **1. One boot, network mode** | `usbnet` in `try-open`, reboot; SSH over `usb0` from a Linux and a Windows computer; Wi-Fi and default route unchanged; imager running; unplug and re-plug the cable, then check the bind guard restored the world's `/boot/Image` and album writes land on p8 | all of these | next boot is drive mode by itself |
 | **2. Back to drive, and live switch** | reboot with no flag: drive appears, exFAT clean; then `freestar usbnet on` / `off` live (if wanted) | drive back; no unbound gadget left | reboot |
 | **3. Stock flag** | `/boot/Image/en_eth` from a computer (only after stage 0 shows that is safe, 4.1; else over SSH); boot Freestar, then stock: both in network mode | same address on both | remove the flag over SSH |
@@ -295,4 +329,5 @@ is open.
    boot-time first (4.2), live switching (4.4) built only if wanted.
 4. **Open:** which newer stock firmware behaviour is "parity" meant to
    match (a setting in the app, a different address, NCM)? This design
-   matches fw 4.27's flag-file behaviour.
+   matches fw 4.27's flag-file behaviour. The app's "Interface mode: Ethernet"
+   on 10.03 is a different feature, the adapter of D99.

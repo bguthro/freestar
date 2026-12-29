@@ -946,7 +946,7 @@ Tags: indoors, host. Status: open.
 
 Tags: host, indoors. Status: open.
 
-**Item.** The app's "Interface mode" switch (Transfer or Ethernet) puts the unit on a wired network through a USB-C Ethernet adapter with its own power. Under Freestar it does nothing: the switch sends `set_setting {"typec_mode": "net"}`, which goes to the stock imager, and the port never becomes a USB host. Three parts: (1) the kernel: stock 10.03's kernel forces the port's controller to host (`dwc3 ...: Force mode: HOST`); the kernel built from public source has no such step, and a write of `host` to the controller's debugfs `mode` changes nothing there; (2) a daemon that owns `typec_mode` (get and set, applied at boot) and takes the file-transfer gadget away while the port is a host; (3) nothing for the address: `dhcpcd` takes the new interface by itself on stock, and Freestar runs it the same way.
+**Item.** The app's "Interface mode" switch (Transfer or Ethernet) puts the unit on a wired network through a USB-C Ethernet adapter with its own power. Under Freestar it does nothing: the switch sends `set_setting {"typec_mode": "net"}`, which goes to the stock imager, and the port never becomes a USB host. Three parts: (1) the kernel: stock 10.03's kernel forces the port's controller to host (`dwc3 ...: Force mode: HOST`); the kernel built from public source has no such step, and a write of `host` to the controller's debugfs `mode` changes nothing there; (2) a daemon that owns `typec_mode` (get and set, applied at boot) and takes the file-transfer gadget away while the port is a host; (3) nothing for the address: `dhcpcd` takes the new interface by itself on stock, and Freestar runs it the same way. The USB cable networking design (`superpowers/specs/2026-12-22-usb-network-design.md`, 4.5) proposes a static stanza for `usb0` with DHCP off, which must not apply to the adapter (also `usb0`); its network mode and `typec_mode: net` exclude each other.
 
 **Deferred.** 2026-12-28
 
@@ -978,7 +978,7 @@ Tags: night. Status: open.
 
 **Picked up in.** `daemons/front/src/mosaic.rs` and `daemons/imaging/src/mosaic.rs`; spec `docs/superpowers/specs/2026-12-21-mosaic-design.md`.
 
-## D100 · Remote power on and off over the USB cable
+## D102 · Remote power on and off over the USB cable
 
 Tags: indoors, owner. Status: open.
 
