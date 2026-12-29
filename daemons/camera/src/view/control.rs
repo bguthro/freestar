@@ -1852,15 +1852,22 @@ mod tests {
         let open: Opener = Box::new(move |_| {
             let count = count.clone();
             Ok(Box::new(move |_| {
-                std::thread::sleep(std::time::Duration::from_millis(30));
+                // counted as the exposure starts: a count made at its end lags by the time it takes to build the frame
                 let n = count.fetch_add(1, Ordering::SeqCst) + 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
                 Ok(RawFrame { width: SENSOR_WIDTH, height: SENSOR_HEIGHT, data: vec![n as u16; (SENSOR_WIDTH * SENSOR_HEIGHT) as usize].into() })
             }))
         });
         let svc = service(Arc::new(Hub::default()), open).with_frame_file(file.clone());
         assert_eq!(svc.call("save_frame", &json!({}), 1)["code"], 207, "no view");
         svc.call("iscope_start_view", &json!({"mode": "star"}), 2);
-        std::thread::sleep(std::time::Duration::from_millis(200));
+        // ask just as an exposure starts, so that one is surely in flight
+        let seen = made.load(Ordering::SeqCst);
+        let t = Instant::now();
+        while made.load(Ordering::SeqCst) == seen {
+            assert!(t.elapsed().as_secs() < 60, "no frames");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         let before = made.load(Ordering::SeqCst);
         let r = svc.call("save_frame", &json!({}), 3);
         assert_eq!((r["code"].clone(), r["result"]["exposure_ms"].clone()), (json!(0), json!(500)), "{r}");
@@ -1868,7 +1875,7 @@ mod tests {
         let word = |i: usize| u16::from_le_bytes([b[i * 2], b[i * 2 + 1]]);
         assert_eq!((u32::from(word(0)), u32::from(word(1))), (SENSOR_WIDTH, SENSOR_HEIGHT));
         assert_eq!(b.len(), 4 + (SENSOR_WIDTH * SENSOR_HEIGHT) as usize * 2);
-        assert!(u32::from(word(2)) >= before + 2, "frame {} was exposing when asked ({before})", word(2));
+        assert!(u32::from(word(2)) > before, "frame {} had started when asked ({before})", word(2));
         svc.shutdown();
         let _ = std::fs::remove_file(&file);
     }
