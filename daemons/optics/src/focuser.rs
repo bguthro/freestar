@@ -24,6 +24,7 @@ const DIR_HIGHER: u32 = 0;
 
 /// The driver's channels, as its ioctls give them.
 pub trait Eaf {
+    fn input(&mut self, channel: u32) -> Result<(), &'static str>;
     /// A channel as an output driven low.
     fn output(&mut self, channel: u32) -> Result<(), &'static str>;
     fn set_level(&mut self, channel: u32, level: u32) -> Result<(), &'static str>;
@@ -64,6 +65,17 @@ pub struct EafFocuser<E: Eaf, S: PositionStore> {
 impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
     pub fn new(eaf: E, store: S) -> Self {
         EafFocuser { eaf, store, slack: Duration::from_secs(2), settle: Duration::from_millis(850), cancel: Arc::default() }
+    }
+
+    /// The setting-up of `eaf.md`, "Open": the driver chip's control lines, with ENABLE (10) high so the motor is off. Stock does it once
+    /// it opens the node; with stock locked out nobody else does.
+    pub fn open(&mut self) -> Result<(), &'static str> {
+        self.eaf.input(8)?;
+        for channel in [2, 4, 5, 6, 7, 9, 10, 11, 12] {
+            self.eaf.output(channel)?;
+            self.eaf.set_level(channel, u32::from(matches!(channel, 9 | 10 | 12)))?;
+        }
+        Ok(())
     }
 
     /// Runs one train; the caller powers the stepper down afterwards whatever happened.
@@ -159,6 +171,12 @@ pub fn factory_focal_pos(path: &Path) -> Option<i64> {
     (v > 0 && (MIN_POSITION..=MAX_POSITION).contains(&v)).then_some(v)
 }
 
+/// Stock's stored focus position, where homing returns to: `<focal_pos>` in `~/.ZWO/ASIAIR_imager.xml`.
+pub fn focal_pos(path: &Path) -> Option<i64> {
+    let text = std::fs::read_to_string(path).ok()?;
+    field(&text, "focal_pos")?.2.parse().ok()
+}
+
 impl PositionStore for EafXml {
     fn load(&mut self) -> Option<i64> {
         let text = std::fs::read_to_string(&self.0).ok()?;
@@ -249,6 +267,9 @@ struct PwmParam {
 }
 
 impl Eaf for EafDevice {
+    fn input(&mut self, channel: u32) -> Result<(), &'static str> {
+        self.ioctl(SET_MODE, &mut WorkMode { index: channel, mode: 0, cntr: 0 }).map(|_| ())
+    }
     fn output(&mut self, channel: u32) -> Result<(), &'static str> {
         self.ioctl(SET_MODE, &mut WorkMode { index: channel, mode: 1, cntr: 0 }).map(|_| ())
     }
@@ -288,6 +309,10 @@ mod tests {
         fail_start: bool,
     }
     impl Eaf for Fake {
+        fn input(&mut self, c: u32) -> Result<(), &'static str> {
+            self.log.borrow_mut().push(format!("input {c}"));
+            Ok(())
+        }
         fn output(&mut self, c: u32) -> Result<(), &'static str> {
             self.log.borrow_mut().push(format!("output {c}"));
             Ok(())
@@ -468,6 +493,23 @@ mod tests {
         assert_eq!(EafXml(p.clone()).load(), None);
         assert!(EafXml(p.clone()).save(5, 0).is_err(), "no direction field: nothing is written");
         assert!(std::fs::read_to_string(&p).unwrap().contains("abc"));
+    }
+
+    #[test]
+    fn opening_sets_the_drivers_control_lines_with_the_motor_left_off() {
+        let (mut f, log, _) = rig(Some(1563), None, false);
+        f.open().unwrap();
+        let want: Vec<String> = std::iter::once("input 8".to_string())
+            .chain([(2, 0), (4, 0), (5, 0), (6, 0), (7, 0), (9, 1), (10, 1), (11, 0), (12, 1)].iter().flat_map(|(c, l)| [format!("output {c}"), format!("level {c} {l}")]))
+            .collect();
+        assert_eq!(*log.borrow(), want);
+    }
+
+    #[test]
+    fn stocks_focus_position_is_read_from_its_imager_config() {
+        let p = xml("focal", "<config>\n<factory_focal_pos type=\"9\">1563</factory_focal_pos>\n<focal_pos type=\"9\">1601</focal_pos>\n</config>\n");
+        assert_eq!(focal_pos(&p), Some(1601));
+        std::fs::remove_file(p).unwrap();
     }
 
     #[test]
