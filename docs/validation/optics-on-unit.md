@@ -34,3 +34,5 @@ out of the stock world was run through a runtime unit override (gone at a reboot
 
 `homing` was switched on, stock's mark removed and the daemon restarted. It finished without an error, wrote the mark and left the focuser at
 1563 (stock's `focal_pos`). The owner heard the same sound as at a reboot. Homing is now on by default; on this unit also set in `optics.json`.
+
+2026-12-30, build 0.4.0-32-g5bde87d: the first homing from a real reboot. The mark was written as the unit came up, no cut-move marker was left, and the focuser read 1563.

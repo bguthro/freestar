@@ -1,11 +1,13 @@
 # The maintainer's unit
 
 What is installed on the maintainer's own S50 and what is still to be checked there. This is one scope's state, not the project's: the
-project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-29.**
+project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-30.**
 
 ## What is installed
 
-**Build 0.4.0-20-gf4bada1** (that commit is `1ec5e8f` since a history rewrite the same day), installed 2026-12-29 by the updater (indoors; confirmed, services active; power-cycled once after SSH stalled). It has `freestar-opticsd` (the filter wheel and focuser under the hand-over), homing on in `optics.json` (first run heard 2026-12-29). Focuser moves and wheel commands answered ([`validation/optics-on-unit.md`](validation/optics-on-unit.md)). The wheel and focuser were heard moving from the app's controls. Open checks: a dark run; an autofocus; hand-over off and on.
+**Build 0.4.0-32-g5bde87d**, installed 2026-12-30 by the updater (indoors; confirmed, services active). It has the D92 guard (both axes at 1x once the arm has opened; seen) and homing on by default, seen at this boot (the mark written, the focuser at 1563). Parked, arm closed, in EQ mode.
+
+Before it: **build 0.4.0-20-gf4bada1** (that commit is `1ec5e8f` since a history rewrite the same day), installed 2026-12-29 by the updater (indoors; confirmed, services active; power-cycled once after SSH stalled). It has `freestar-opticsd` (the filter wheel and focuser under the hand-over), homing on in `optics.json` (first run heard 2026-12-29). Focuser moves and wheel commands answered ([`validation/optics-on-unit.md`](validation/optics-on-unit.md)). The wheel and focuser were heard moving from the app's controls. Open checks: a dark run; an autofocus; hand-over off and on.
 
 Before it: **build 0.4.0-2-g6f619be**, installed 2026-12-29 by the updater (indoors; confirmed, services active). Seen through the front with a test client: the mosaic time estimate answered; an autofocus from the live view failed for lack of stars and the view came back, the focuser left at 1563.
 

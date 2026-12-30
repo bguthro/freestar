@@ -298,3 +298,4 @@ Also suggested by another developer. Base measured; `w`/`e` as sent.
 
 The control (`:Rvd1440#` in place of `:R9#`) gave no result: its goto was a long slew that was still running when the move was sent.
 
+With the guard (build 0.4.0-32-g5bde87d): after opening the arm, a bare `:MTw01#` `:MTs01#` moved the base 15" to 16" and the arm 15" to 17" (1x, twice). Gotos still slew fast: the base reached 1024x on a 7.5 degree goto, the arm 570x on a 3 degree one; park completed both times.
