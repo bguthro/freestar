@@ -42,6 +42,7 @@ version = "0.1.0"
 dependencies = [
  "cc",
  "freestar-events",
+ "freestar-optics",
  "freestar-telemetry",
  "jpeg-encoder",
  "libc",
@@ -55,6 +56,20 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
+
+[[package]]
+name = "freestar-optics"
+version = "0.1.0"
+dependencies = [
+ "freestar-events",
+ "freestar-sdnotify",
+ "libc",
+ "serde_json",
+]
+
+[[package]]
+name = "freestar-sdnotify"
+version = "0.1.0"
 
 [[package]]
 name = "freestar-telemetry"

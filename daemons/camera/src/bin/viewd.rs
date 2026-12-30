@@ -161,16 +161,18 @@ fn main() -> ExitCode {
         }
         software()
     });
-    struct StockFocuser;
-    impl Focuser for StockFocuser {
+    // the focuser is freestar-optics's; the sweep sends its own FocuserMove events, so the moves are asked quietly
+    struct Optics(freestar_optics::client::Client);
+    impl Focuser for Optics {
         fn position(&self) -> Option<i64> {
-            stock("get_focuser_position", serde_json::json!({}))?.as_i64()
+            self.0.position()
         }
         fn move_to(&self, position: i64) -> bool {
-            stock("move_focuser", serde_json::json!({"step": position, "ret_step": true})).is_some()
+            self.0.start_move(position, true)
         }
     }
-    let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders).with_focuser(Box::new(StockFocuser))
+    let optics = Optics(freestar_optics::client::Client(freestar_optics::client::SOCKET.into()));
+    let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders).with_focuser(Box::new(optics))
         // the album, as the stack daemon has it
         .with_thermometer(Box::new(thermometer)).with_frame_file("/run/freestar/solve.raw".into()).with_album(std::path::PathBuf::from("/boot/Image"))
         // the app's zoom is a stock setting: read it where stock keeps it

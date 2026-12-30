@@ -106,12 +106,13 @@ pub trait Focuser {
     fn move_to(&mut self, position: i64) -> Result<(), &'static str>;
 }
 
-impl<E: crate::focuser::Eaf, S: crate::focuser::PositionStore> Focuser for crate::focuser::EafFocuser<E, S> {
+/// Under the hand-over the focuser is `freestar-optics`'s.
+impl Focuser for freestar_optics::client::Client {
     fn position(&mut self) -> Result<i64, &'static str> {
-        Self::position(self)
+        Self::position(self).ok_or("focuser")
     }
     fn move_to(&mut self, position: i64) -> Result<(), &'static str> {
-        Self::move_to(self, position)
+        self.move_and_wait(position)
     }
 }
 

@@ -119,28 +119,6 @@ fn stock_call(addr: &str, method: &str, params: Option<serde_json::Value>, timeo
     }
 }
 
-/// The focuser as the stock imager drives it, which is what the app's manual focus and the scenery autofocus use: the stock imager
-/// is running beside us under the hand-over, so a second driver on `/dev/eaf-misc` would race it.
-struct StockFocuser;
-
-impl StockFocuser {
-    const STOCK: &'static str = "127.0.0.1:4700";
-}
-
-impl freestar_imaging::focus::Focuser for StockFocuser {
-    fn position(&mut self) -> Result<i64, &'static str> {
-        stock_result(Self::STOCK, "get_focuser_position", Duration::from_secs(3)).and_then(|v| v.as_i64()).ok_or("focuser")
-    }
-    fn move_to(&mut self, position: i64) -> Result<(), &'static str> {
-        let from = self.position()?;
-        stock_call(Self::STOCK, "move_focuser", Some(serde_json::json!({"step": position, "ret_step": true})), Duration::from_secs(5)).ok_or("focuser")?;
-        // the reply comes before the motor has arrived, and frames already on their way still show the old place: the clock
-        // (measured on the unit for the scenery focus: 0.8 s and 1.5 ms a step) says when a frame counts
-        std::thread::sleep(Duration::from_millis(800 + from.abs_diff(position) * 3 / 2));
-        Ok(())
-    }
-}
-
 /// Where the mount points, degrees of date, asked of the stock imager (its guider is the one that knows): RA comes in hours.
 fn mount_position(addr: &str, timeout: Duration) -> Option<(f64, f64)> {
     let v = stock_result(addr, "scope_get_equ_coord", timeout)?;
@@ -254,15 +232,10 @@ fn main() -> ExitCode {
     if let Some(w) = wide {
         service = service.with_wide_solve(w);
     }
+    // the focuser is freestar-optics's: asked on its socket
     let mut service = service.with_metrics(registry).with_focuser(|| {
-        // The stock imager runs beside us under the hand-over: ask it to move the focuser. With it stopped, drive the node ourselves.
-        if stock_result(StockFocuser::STOCK, "get_focuser_position", Duration::from_secs(2)).is_some() {
-            return Ok(Box::new(StockFocuser) as Box<dyn freestar_imaging::focus::Focuser + Send>);
-        }
-        // Opened for each auto-focus run, so the driver node is held only while one runs. The position is stock's own file.
-        let device = freestar_imaging::focuser::EafDevice::open("/dev/eaf-misc")?;
-        let store = freestar_imaging::focuser::EafXml(PathBuf::from("/home/pi/.ZWO/eaf.xml"));
-        Ok(Box::new(freestar_imaging::focuser::EafFocuser::new(device, store)) as Box<dyn freestar_imaging::focus::Focuser + Send>)
+        let client = freestar_optics::client::Client(freestar_optics::client::SOCKET.into());
+        Ok(Box::new(client) as Box<dyn freestar_imaging::focus::Focuser + Send>)
     })
     .with_focus_center(|| freestar_imaging::focuser::factory_focal_pos(std::path::Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")))
     // The app's stack start carries no coordinates: the hint is where the mount points, asked of the stock imager.

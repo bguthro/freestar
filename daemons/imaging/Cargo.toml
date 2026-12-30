@@ -21,10 +21,6 @@ path = "src/bin/stackd.rs"
 name = "freestar-mosaic"
 path = "src/bin/mosaic.rs"
 
-[[bin]]
-name = "freestar-focus"
-path = "src/bin/focus.rs"
-
 [dependencies]
 freestar-solver = { path = "../solver" }
 freestar-camera = { path = "../camera" }

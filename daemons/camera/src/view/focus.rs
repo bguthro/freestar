@@ -17,7 +17,7 @@ const DISTINCT: f64 = 1.15;
 /// before one counts. Measured on the unit: with about 0.3 s the sweep stopped 40 steps short.
 const SETTLE_MS: u64 = 800;
 
-/// Moves the focuser. The unit's asks the stock imager, as the app's manual focus does.
+/// Moves the focuser. The unit's asks `freestar-optics`, as the app's manual focus does.
 pub trait Focuser: Send + Sync {
     fn position(&self) -> Option<i64>;
     /// Starts a move; it takes about 1.5 ms a step.
