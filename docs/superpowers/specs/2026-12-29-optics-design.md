@@ -55,10 +55,11 @@ move tables of `pwm_gpio.md`.
 
 It stays in stock's `eaf.xml`, written after every move, so either system reads the other's.
 
-**Homing.** Stock drives the focuser across its travel once a boot, then returns it: a stepper has no sensor, and this re-establishes zero
-against the end stop. Under the hand-over stock no longer can, so the daemon does the same at its first start after a boot (a flag under `/run`).
-The exact sequence is not yet established (the decompiler dropped variables): it is read from the disassembly and written into `eaf.md` before
-any of it is built, and first run with the owner listening.
+**Homing** (`eaf.md`, "Homing"). Once a boot, stock drives 2600 steps toward zero twice at its fastest speed, then goes to its stored focus
+position (`focal_pos`: the last autofocus result, or what a setting said). A stepper has no sensor, so this re-establishes zero against the
+end stop. Under the hand-over stock no longer can, so the daemon does the same at its first start after a boot (the same mark), **switched off
+until the owner has heard it once**. Because the daemon returns to `focal_pos`, our autofocus records its result there, through stock's
+`set_setting` (stock keeps that file in memory, so writing it behind its back would be lost).
 
 ### Wheel
 
@@ -116,5 +117,5 @@ Socket method names inside the daemon, how events queue, the file for wheel sett
 
 ## Open
 
-- The homing sequence (above), and the second argument of the move to wheel position 0.
+- Whether stock's `set_setting` takes the focus position as the app sends it: checked when the autofocus step is built.
 - Which of the methods above the app sends: an app session with the recorder would settle it, and is not needed to start.

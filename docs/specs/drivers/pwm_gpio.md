@@ -57,7 +57,7 @@ the position is remembered in memory only, and every move starts by driving to a
 
 | target | pulses (`select`, `direction`) |
 |---|---|
-| 0 | (0, 0) (the second argument is INFERRED: check by the picture going dark) |
+| 0 | (0, 0) |
 | 1 | (0, 1), then (1, 1) |
 | 2 | (0, 1), then (1, 0) |
 

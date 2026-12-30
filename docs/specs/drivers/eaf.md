@@ -282,6 +282,16 @@ An open driver doesn't need to reproduce the log text. Nothing parses it
 `/home/pi/.ZWO/eaf.xml` (`position`) about a second after it last changed; `backlash` and `direction` are read from the same file
 at open. The maximum is 2600. On the unit the file holds position 1563 and direction 1, and no `backlash`.
 
+**Homing** (READ 2026-12-29, the same binary's disassembly; the S50's main focuser). Once a boot (marked by `/tmp/zwo/eaf_inited`), when
+the focuser is opened:
+
+1. twice: take the position to be 2600 **without moving**, then move to 0 at speed mode 2 (so 2600 steps toward lower, both times);
+2. move to the stored focus position, `setting2/imager/focuser/focal_pos` of the imager's settings (not `eaf.xml`'s), at speed mode 0;
+3. write the mark.
+
+Either move failing ends it with no mark. The stepper has no end switch: a pass that reaches the stop early stalls against it. The imager
+writes `focal_pos` after an autofocus and when a setting sets it, not on a manual move.
+
 `zwoair_imager` (v3.5.0 READ; v3.2.0 has the same device path, all eight ioctl
 numbers and the same speed table, READ by byte search; holds `/dev/eaf-misc`
 open at idle, OBSERVED 2026-12-02):
