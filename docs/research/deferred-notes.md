@@ -967,3 +967,16 @@ Tags: night. Status: open.
 **Why.** stage 4 closed on the plan's proofs; no clear night since the fixes
 
 **Picked up in.** `daemons/front/src/mosaic.rs` and `daemons/imaging/src/mosaic.rs`; spec `docs/superpowers/specs/2026-12-21-mosaic-design.md`.
+
+## D102 · freestar-optics: minor review findings
+
+**Deferred.** 2026-12-29
+
+**Why.** Each is narrow and none moves a motor out of its travel. Left for after the first run on a unit.
+
+- At boot and hand-over on, stock and `freestar-opticsd` may both drive the wheel to 1 at about the same time.
+- Nothing drives the wheel channels low if the daemon dies in a drive and cannot be restarted (an `ExecStopPost` would).
+- A daemon restart during a dark run opens the wheel; the master is not checked against it.
+- A focuser stop during backlash pulses saves the new direction with the backlash only partly taken up (no backlash is set on the S50 seen).
+
+**Picked up in.** `daemons/optics`.
