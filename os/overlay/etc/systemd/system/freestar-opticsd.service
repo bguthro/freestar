@@ -1,0 +1,17 @@
+[Unit]
+Description=Freestar: the filter wheel and the focuser (not started at boot: only the camera hand-over starts it)
+# No install section: freestar-handover starts it. The stock world has no focuser node while the hand-over flag is set, so only this
+# daemon moves it.
+After=freestar-camera.service home-pi.mount freestar-stock-world.service
+Before=freestar-stackd.service freestar-viewd.service
+
+[Service]
+# Ready once its socket listens: its clients start after it.
+Type=notify
+# Root, in pi's group, so freestar-front (user pi) can open its control socket (mode 0660).
+Group=pi
+ExecStart=/usr/lib/freestar/freestar-opticsd
+Restart=on-failure
+RestartSec=2
+# A move in progress is finished before the daemon goes, so no motor is left driven.
+TimeoutStopSec=30

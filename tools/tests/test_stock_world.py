@@ -338,3 +338,18 @@ def test_stock_world_blocks_zwo_upgrades(tmp_path):
 def test_the_upgrade_block_is_documented():
     t = (OVERLAY.parent / "README.md").read_text()
     assert "/tmp/zwo/update" in t and "upgrade" in t.lower()
+
+
+def test_the_focuser_is_kept_from_stock_under_the_hand_over(tmp_path):
+    """freestar-optics owns it then: two programs able to move it would lose its position. The wheel's device also runs the LEDs."""
+    host = tmp_path / "hostdev"
+    host.mkdir()
+    for n in ("eaf-misc", "pwm-gpio-misc"):
+        (host / n).write_text(n)
+    flag = tmp_path / "camera-handover"
+    for name, want in (("off", ["eaf-misc", "pwm-gpio-misc"]), ("on", ["pwm-gpio-misc"])):
+        if name == "on":
+            flag.write_text("")
+        dst = tmp_path / name
+        run(tmp_path, "stock-world.sh", ["copy-dev", str(dst)], {"HOSTDEV": str(host), "SYSFS": str(tmp_path / "sysfs"), "HANDOVER_FLAG": str(flag)})
+        assert sorted(p.name for p in dst.iterdir()) == want, name

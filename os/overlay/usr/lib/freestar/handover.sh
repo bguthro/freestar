@@ -1,10 +1,10 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The camera hand-over switch (docs/superpowers/specs/2026-12-14-switch-over-design.md).
-#   handover.sh on       Freestar takes the camera: the stock world restarts without camera nodes, then the camera, stack and view
-#                        daemons start, and the front answers the camera methods (and the image socket) itself.
+#   handover.sh on       Freestar takes the camera: the stock world restarts without camera nodes, then the camera, optics,
+#                        stack and view daemons start, and the front answers the camera methods (and the image socket) itself.
 #   handover.sh off      back to the stock imager owning the camera, as before.
-#   handover.sh status   "on" or "off", then the three daemons states.
+#   handover.sh status   "on" or "off", then the daemons' states.
 #   handover.sh record on|off|status
 #                        Debug only: the front records the decrypted app session, bodies included, to a private file under
 #                        /home/pi/freestar/recordings while the flag exists at its start. on and off restart the front (connected
@@ -24,8 +24,8 @@ RECORD_FLAG=${RECORD_FLAG:-/run/freestar/record-session}
 ENABLED=${ENABLED:-/home/pi/freestar/enabled}
 PENDING=${PENDING:-/run/freestar/system/pending}
 STOCK=freestar-stock-world.service
-OWNERS="freestar-viewd.service freestar-stackd.service freestar-camerad.service"
-DAEMONS="freestar-camerad.service freestar-stackd.service freestar-viewd.service"
+OWNERS="freestar-viewd.service freestar-stackd.service freestar-opticsd.service freestar-camerad.service"
+DAEMONS="freestar-camerad.service freestar-opticsd.service freestar-stackd.service freestar-viewd.service"
 
 # Only act on a unit that is running: systemctl from a start hook must not wait on a transaction that has nothing to do.
 active() { systemctl is-active --quiet "$1"; }
@@ -35,7 +35,7 @@ case "${1:-}" in
     [ -e "$ENABLED" ] || { echo "handover: this is not a Freestar boot ($ENABLED is missing); refused" >&2; exit 1; }
     [ ! -e "$PENDING" ] || { echo "handover: the release is not confirmed yet; wait for freestar status to say CONFIRMED; refused" >&2; exit 1; }
     # already on and running: nothing to do (a second restart of the stock world would drop every connected client)
-    if [ -e "$FLAG" ] && active freestar-camerad.service && active freestar-stackd.service && active freestar-viewd.service; then exit 0; fi
+    if [ -e "$FLAG" ] && active freestar-camerad.service && active freestar-opticsd.service && active freestar-stackd.service && active freestar-viewd.service; then exit 0; fi
     mkdir -p "$(dirname "$FLAG")" && : > "$FLAG" || exit 1
     systemctl restart "$STOCK"
     # shellcheck disable=SC2086

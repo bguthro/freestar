@@ -8,9 +8,10 @@ Who answers each method in the seestar-spec catalog. `stack` and `view` answer o
 |---|---:|
 | stack | 17 |
 | view | 11 |
+| optics | 22 |
 | system | 5 |
 | refuse | 9 |
-| stock | 362 |
+| stock | 340 |
 
 Catalog methods: 404.
 
@@ -22,6 +23,10 @@ Catalog methods: 404.
 
 `get_control_value`, `iscope_match_target_name`, `iscope_start_view`, `iscope_stop_view`, `pause_polar_align`, `save_image`, `set_setting`, `start_polar_align`, `start_record_avi`, `stop_polar_align`, `stop_record_avi`
 
+## optics
+
+`close_focuser`, `close_wheel`, `get_connected_focuser`, `get_connected_wheels`, `get_focuser_position`, `get_focuser_setting`, `get_focuser_state`, `get_focuser_value`, `get_wheel_position`, `get_wheel_setting`, `get_wheel_slot_name`, `get_wheel_state`, `move_focuser`, `open_focuser`, `open_wheel`, `set_focuser_setting`, `set_focuser_value`, `set_wheel_position`, `set_wheel_setting`, `set_wheel_slot_name`, `set_wheel_unidirection`, `stop_focuser`
+
 ## system
 
 `get_power_supply`, `need_reboot`, `pi_get_time`, `test`, `test_connection`
@@ -32,7 +37,7 @@ Catalog methods: 404.
 
 ## Group of each stock-answered method
 
-- **control** (243)
+- **control** (221)
 - **discovery** (1)
 - **files** (15)
 - **guider** (93)

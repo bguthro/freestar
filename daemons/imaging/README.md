@@ -1,7 +1,6 @@
-# freestar-imaging: freestar-stack, freestar-stackd, freestar-focus, freestar-mosaic
+# freestar-imaging: freestar-stack, freestar-stackd, freestar-mosaic
 
-This crate has three binaries: the command `freestar-stack` (below), the live stack service `freestar-stackd` and the focuser command
-`freestar-focus` (both after it).
+This crate's binaries: the command `freestar-stack` (below), the live stack service `freestar-stackd` and `freestar-mosaic` (both after it).
 
 ## freestar-stack
 
@@ -69,10 +68,9 @@ The saved files carry stock's cards where Freestar has a source for them. A sub-
 `GAIN` and the optics; a stack adds the plate solution of its reference frame (`CTYPE`, `CRVAL`, `CRPIX`, the `CD` matrix, no SIP terms).
 Never written: the site, `RA`, `DEC` and `DATE-OBS`.
 
-## freestar-focus
+## Star auto-focus
 
-`freestar-focus status | move POSITION` reads or moves the focuser through the open `eaf` driver (0 to 2600; stock's imager must be stopped). The
-star auto-focus sweep itself runs inside `freestar-stackd` (`start_auto_focuse`): it reaches every position from above, drops the 5 frames the camera may have queued before the move (a failed read ends the run with `fail`, `camera`), takes the focus measure at
+The sweep runs inside `freestar-stackd` (`start_auto_focuse`) and moves the focuser through `freestar-opticsd` (`daemons/optics`): it reaches every position from above, drops the 5 frames the camera may have queued before the move (a failed read ends the run with `fail`, `camera`), takes the focus measure at
 each and moves to the best fit (a position with fewer than 5 measurable stars is skipped, and it fails with 279 when fewer than 3 positions measure); seen on stars 2026-12-18 (a dense field in 19 s). Evidence: `docs/validation/focuser-on-unit.md`.
 
 Events: every `Stack`, `Exposure`, `DarkLibrary`, `CreateCalibFrame`, `CreateHPC` and `AutoFocus` event the stack daemon sends comes from a constructor in `daemons/events` (`stack.rs`), checked on the host against the spec's schemas; the daemon adds none by hand.

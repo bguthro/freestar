@@ -45,7 +45,7 @@ mark() { echo "build-time: $1 $((SECONDS - last))s"; last=$SECONDS; }
 # Cargo keeps its fingerprints and compiled crates in its target directory, and /build is wiped every run, so each
 # target directory is a link into a persistent volume: a build recompiles only the crates whose sources changed.
 # (RUSTFLAGS remaps the source paths, so a cached build is the same bytes as a clean one.)
-for d in rust rust-fileserver rust-discovery rust-image-filer rust-guider rust-front rust-system rust-solver rust-camera rust-imaging; do
+for d in rust rust-fileserver rust-discovery rust-image-filer rust-guider rust-front rust-system rust-solver rust-camera rust-imaging rust-optics; do
   mkdir -p /rust-target/$d && ln -s /rust-target/$d /build/$d
 done
 
@@ -99,6 +99,10 @@ mark rust-camera
 (cd /daemons/imaging && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
   cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-imaging)
 mark rust-imaging
+# The filter wheel and focuser daemon (daemons/optics): the same way.
+(cd /daemons/optics && RUSTFLAGS="--remap-path-prefix=/daemons=/src -C link-arg=-Wl,--build-id=none" \
+  cargo build --release --locked --target armv7-unknown-linux-gnueabihf --target-dir /build/rust-optics)
+mark rust-optics
 pkgs=$(sed -e 's/#.*//' -e '/^\s*$/d' /os/packages.txt | tr -s ' \n' ',' | sed 's/,$//')
 
 # The Debian root before anything of ours goes in: the packages, the stock gids and the pi user. It depends only on the package list, the
@@ -178,9 +182,9 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
       # The live stack: grows a stack from the frames of the camera service, saves it in the album; a command until the switch-over.
       install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-stackd \
         "$1"/usr/lib/freestar/freestar-stackd
-      # Moves the focuser by hand, with the stock imager stopped: a command, nothing enabled.
-      install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-focus \
-        "$1"/usr/lib/freestar/freestar-focus
+      # The filter wheel and the focuser under the hand-over, which starts it; nothing enabled.
+      install -m 0755 /build/rust-optics/armv7-unknown-linux-gnueabihf/release/freestar-opticsd \
+        "$1"/usr/lib/freestar/freestar-opticsd
       # Joins the tiles of a mosaic run into one picture, from the front once the plan ends; also a command.
       install -m 0755 /build/rust-imaging/armv7-unknown-linux-gnueabihf/release/freestar-mosaic \
         "$1"/usr/lib/freestar/freestar-mosaic

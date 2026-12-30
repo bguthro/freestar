@@ -224,8 +224,10 @@ impl Optics {
                 let mut motor = lock(&focus);
                 match motor.home(stored_focus) {
                     Ok(()) => {
-                        if let Some(dir) = mark.parent() {
-                            let _ = std::fs::create_dir_all(dir);
+                        // stock keeps its own files in this folder (`/tmp/zwo`), whatever user it runs as
+                        if let Some(dir) = mark.parent().filter(|d| !d.exists()) {
+                            use std::os::unix::fs::PermissionsExt;
+                            let _ = std::fs::create_dir_all(dir).and_then(|()| std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o777)));
                         }
                         let _ = std::fs::write(&mark, "done");
                     }
@@ -680,6 +682,21 @@ mod tests {
             assert!(log.contains(&"open".to_string()) && log.contains(&"wheel 1".to_string()), "{name}: {log:?}");
             assert_eq!(mark.exists(), marked || homed, "{name}");
         }
+    }
+
+    #[test]
+    fn a_mark_folder_it_has_to_make_is_left_writable_for_stock() {
+        use std::os::unix::fs::PermissionsExt;
+        let r = rig("mark-dir", Some("{\"homing\": true}"));
+        let mark = r.dir.join("zwo/eaf_inited");
+        r.wheel_go.send(()).unwrap();
+        r.optics.start(&mark, Some(1600));
+        r.events(2);
+        while !r.optics.idle() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(mark.exists());
+        assert_eq!(std::fs::metadata(mark.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o777);
     }
 
     #[test]

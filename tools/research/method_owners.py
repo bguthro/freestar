@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Who answers each method the app can send? Writes docs/research/method-owners.md.
 
-Owners: `stack` and `view` (daemons/front/stack-routes.json, used only with the camera hand-over on), `system` (freestar-system, by
+Owners: `stack`, `view` and `optics` (daemons/front/stack-routes.json, used only with the camera hand-over on), `system` (freestar-system, by
 daemons/system/classification.json: answer and write_through), `refuse` (the front refuses it by name), `stock` (everything else: the stock
 imager answers it). Run:  python3 tools/research/method_owners.py --spec ~/Development/seestar-spec --out docs/research/method-owners.md
 """
@@ -50,10 +50,10 @@ def main():
         "| owner | methods |",
         "|---|---:|",
     ]
-    for o in ("stack", "view", "system", "refuse", "stock"):
+    for o in ("stack", "view", "optics", "system", "refuse", "stock"):
         lines.append(f"| {o} | {counts.get(o, 0)} |")
     lines += ["", f"Catalog methods: {len(rows)}.", ""]
-    for o in ("stack", "view", "system", "refuse"):
+    for o in ("stack", "view", "optics", "system", "refuse"):
         names = sorted(m for m, x in rows.items() if x == o)
         lines += [f"## {o}", "", ", ".join(f"`{m}`" for m in names) or "none", ""]
     lines += ["## Group of each stock-answered method", ""]

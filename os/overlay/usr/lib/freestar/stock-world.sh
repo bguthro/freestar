@@ -35,6 +35,8 @@ HANDOVER_FLAG=${HANDOVER_FLAG:-/home/pi/freestar/camera-handover}
 excluded() {
   case $1 in
     video*|media*|v4l|v4l-subdev*) [ -e "$HANDOVER_FLAG" ] && return 0;;
+    # The focuser is freestar-optics's then (2026-12-29 design).
+    eaf-misc) [ -e "$HANDOVER_FLAG" ] && return 0;;
     mmcblk*|loop*|mem|kmem|port|mtd*|nvmem*|disk|block|char|mapper|pts|shm) return 0;;
     # The mount's serial line: freestar-guider owns it, so the world must not see it.
     ttyS3) return 0;;
