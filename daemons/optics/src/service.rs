@@ -56,8 +56,11 @@ impl<G: Gpio + Send> WheelMotor for Wheel<G> {
 /// Events kept for a front that is not reading them.
 const MAX_PENDING: usize = 100;
 
+/// A number's lowest and highest value, and whether it is a whole one.
+type Range = (f64, f64, bool);
+
 /// `set_focuser_setting`'s members and their ranges (`None`: a boolean, or an integer as one).
-const FOCUS_SETTINGS: [(&str, Option<(f64, f64, bool)>); 14] = [
+const FOCUS_SETTINGS: [(&str, Option<Range>); 14] = [
     ("fine_step", Some((0.0, 5000.0, true))),
     ("coarse_step", Some((0.0, 5000.0, true))),
     ("af_exp_sec", Some((0.0, 30.0, false))),
