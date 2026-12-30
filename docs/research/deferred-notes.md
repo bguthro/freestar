@@ -800,7 +800,7 @@ Tags: host. Status: partly done. Was row 141 of the old table.
 
 Night 2026-12-22: an 8 tile mosaic showed no background step between tiles (through tree branches, so a gradient case is still unseen).
 
-**2026-12-29.** The app's time estimate (`set_setting mosaic`) got 318 from stock under the hand-over; the front answers it now. `mosaic_round` and `progress` are left until the app's mosaic screen is seen: one filtered log of a stock run is all there is, and the spec has neither field.
+**2026-12-29.** The app's time estimate (`set_setting mosaic`) got 318 from stock under the hand-over; the front answers it now (seen on the unit through the front). `mosaic_round` and `progress` are left until the app's mosaic screen is seen: one filtered log of a stock run is all there is, and the spec has neither field.
 
 **Deferred.** 2026-12-22
 
@@ -931,20 +931,6 @@ Tags: night, host. Status: open.
 **Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
 
 **Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
-
-## D98 · The live view is not restarted after a star autofocus from the app
-
-Tags: indoors, host. Status: open.
-
-**Item.** A star autofocus started from the app stops the live view (the stack daemon takes the camera for the sweep) and nothing starts it again: the preview stays stopped until the view is left and entered. The front restarts the view after a continuous capture, not after an autofocus. Stock's behavior here has not been checked.
-
-**Built, host-tested (2026-12-29).** The front starts the view again when the app's autofocus ends or is refused. **Left:** seen on a unit or in the app.
-
-**Deferred.** 2026-12-29
-
-**Why.** found on a contributor's unit while proving polar alignment (PR 18); not that change's fault
-
-**Picked up in.** the front's view restart after a continuous capture (`daemons/front`). Evidence: `docs/validation/polar-align-on-unit.md`.
 
 ## D99 · A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`)
 

@@ -33,7 +33,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D14 | indoors, owner | Guider limit warning: built, not yet seen or heard on the unit | partly done | 2026-12-09 |
-| D98 | indoors, host | The live view is not restarted after a star autofocus from the app | partly done | 2026-12-29 |
 | D15 | night | Plate solver on single live frames (done on the sky; the rest) | partly done | 2026-12-10 |
 | D16 | owner | Send spec corrections upstream | open | 2026-12-10 |
 | D17 | host | Front slots against a slow-drip peer | open | 2026-12-10 |
@@ -102,6 +101,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | item | deferred | outcome and evidence | picked up in |
 |---|---|---|---|
+| D98 The live view was not restarted after a star autofocus from the app | 2026-12-29 | the front starts the view again when the sweep ends or is refused; host-tested, and seen on the unit indoors with a sweep that found no stars; not yet seen from the app | `daemons/front/README.md` |
 | D75 Mosaic review minors (corners, seams, older folders, exposure) | 2026-12-21 | host-tested: corners covered, a tile's weight rises from where its data ends, tiles saved before the run began are left out, each center is stacked at the app's exposure setting; not yet seen on a mosaic from the sky or on the unit | `docs/superpowers/specs/2026-12-21-mosaic-design.md` |
 | D97 A live stack with a dark did not apply the hot-pixel map | 2026-12-28 | the mapped pixels are now filled in the frame and in the dark, so a cool master's misses and a warm one's pits are both covered; the same in `freestar-stack --hot`; host-tested and seen on the unit (cool master: 199 of 200 mapped pixels showed without the map, none with it) | `docs/validation/calib-frames-on-unit.md` |
 | D23 A client that reaches freestar-system while it seeds stays on stock | 2026-12-10 | the front tries the system daemon again on a request 10 s or more after it failed; host-tested; seen on the unit 2026-12-28 | `daemons/front/README.md` |
