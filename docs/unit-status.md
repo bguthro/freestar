@@ -1,11 +1,13 @@
 # The maintainer's unit
 
 What is installed on the maintainer's own S50 and what is still to be checked there. This is one scope's state, not the project's: the
-project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-28.**
+project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-29.**
 
 ## What is installed
 
-**Build 0.4.0-2-g6f619be**, installed 2026-12-29 by the updater (indoors; confirmed, services active). Seen through the front with a test client: the mosaic time estimate answered; an autofocus from the live view failed for lack of stars and the view came back, the focuser left at 1563.
+**Build 0.4.0-20-gf4bada1**, installed 2026-12-29 by the updater (indoors; confirmed, services active; power-cycled once after SSH stalled). It has `freestar-opticsd` (the filter wheel and focuser under the hand-over), homing off. Focuser moves and wheel commands answered ([`validation/optics-on-unit.md`](validation/optics-on-unit.md)). Open checks: the wheel seen with light on the sensor; the app's wheel, focus and LP controls; a dark run; an autofocus; hand-over off and on; the first homing with the owner listening.
+
+Before it: **build 0.4.0-2-g6f619be**, installed 2026-12-29 by the updater (indoors; confirmed, services active). Seen through the front with a test client: the mosaic time estimate answered; an autofocus from the live view failed for lack of stars and the view came back, the focuser left at 1563.
 
 Before it: **build 0.4.0** (tag `v0.4.0`, stage 4 closed), installed 2026-12-29 by the updater (indoors; confirmed, services active, no restarts, wheel open). It has the polar alignment turns going east (PR 18); not yet run on this unit.
 

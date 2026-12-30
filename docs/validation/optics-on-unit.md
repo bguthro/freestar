@@ -9,3 +9,16 @@ out of the stock world was run through a runtime unit override (gone at a reboot
 - `get_focuser_position` answered 318 `device not connected`; `get_device_state`'s `focuser` was `{"state": "close"}`.
 - The wheel read 1. The camera, stack, view and front daemons stayed active.
 - Restored: the focuser read 1563 again, stock's own answer and `eaf.xml`.
+
+## `freestar-opticsd` installed (2026-12-29, build 0.4.0-20-gf4bada1, indoors, hand-over on)
+
+- The four camera daemons were active; the daemon's journal showed no error. Homing was off.
+- Focuser: 1563 at start; moved to 1663 and back over the daemon's socket. The position and `eaf.xml` (position and direction) followed
+  each move, the file kept its mode and group, and no move marker was left. `eaf.xml` was already root-owned, mode 0666, before the move.
+  **Not shown:** that the motor turned (open loop; nobody listening, no focused scene).
+- Wheel: positions 1, 2, 0, 1 were accepted and reported back. A 1 s frame at each read the black level (about 485; the first, 520, was
+  not repeated at the same position), so the camera saw no light. **Not shown:** that the wheel moved.
+- **Not tried:** the app's wheel, focus and light-pollution controls, a dark run, an autofocus, homing, hand-over off and on again.
+- After the install the scope was off the network for about 20 minutes: the journal shows the access point dropping it twice in the first
+  minute of the boot (the second time reason 15, the key handshake timing out), before the daemon had started. Later SSH stalled before its
+  greeting while HTTP and discovery answered, after a large journal search over SSH; the cause was not found. A power cycle cleared it.
