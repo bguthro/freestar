@@ -340,6 +340,20 @@ impl Shared {
             for (_, r) in &job.1 {
                 self.hub.remember_target(r);
             }
+            // a view or a plan the app asks for takes the place of a view an autofocus was going to give back
+            if job.1.iter().any(|(_, r)| matches!(r["method"].as_str(), Some("iscope_start_view" | "set_view_plan"))) {
+                self.hub.take_after_focus();
+            }
+            // the app's autofocus takes the camera from the live view (the prelude), which comes back when the sweep ends
+            let mut focus_from = None;
+            if let ([(_, request)], [(view, _)]) = (job.1.as_slice(), job.2.as_slice()) {
+                if request["method"] == "start_auto_focuse" && !crate::initialize::for_scenery("start_auto_focuse", view) {
+                    if let Some(params) = crate::initialize::live_view(view) {
+                        self.hub.restore_after_focus(params);
+                        focus_from = Some(view.clone());
+                    }
+                }
+            }
             // a continuous capture has a sequence of its own (wheel, dark or focus) before the frames
             let initialized = match (job.0, job.1.as_slice(), self.upstream.peer_addr()) {
                 (false, [(stack, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_stack") => {
@@ -365,6 +379,11 @@ impl Shared {
                 (false, [(view, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_stop_view") => {
                     self.dispatch.handover().and_then(|c| crate::goto::stop(request, GUIDER, &self.hub).or_else(|| crate::initialize::stop(request, &c.stack, view, &self.hub)))
                 }
+                (false, [(_, request)], stock) if crate::mosaic::asks_estimate(request).is_some() => crate::mosaic::asks_estimate(request).map(|(scale, angle)| {
+                    let exposure = stock.ok().and_then(|s| crate::initialize::stock_call(s, "get_setting", serde_json::json!({}))?["exp_ms"]["stack_l"].as_u64());
+                    let hours = crate::mosaic::estimated_hours(scale, angle, exposure);
+                    vec![crate::backend::reply_parts(request, &Ok(serde_json::json!({"code": 0, "result": {"estimated_hours": hours}}))).0]
+                }),
                 (false, [(_, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_match_target_name") => crate::goto::match_target_name(request, &self.hub),
                 (false, [(_, request)], _) if matches!(request.get("method").and_then(|m| m.as_str()), Some("start_create_dark" | "start_create_calib_frame")) => {
                     self.dispatch.handover().and_then(|c| crate::initialize::dark_in_view(request, &c.view))
@@ -381,6 +400,15 @@ impl Shared {
                 _ => None,
             };
             let lines = initialized.unwrap_or_else(|| crate::backend::answer(job.0, &job.1, &job.2, self.camera_timeout, &|| self.reason.get().is_some()));
+            // a refused focus has no end to wait for
+            if let Some(view) = focus_from {
+                let refused = lines.iter().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).any(|r| r["code"].as_i64().is_some_and(|c| c != 0));
+                if refused {
+                    if let Some(params) = self.hub.take_after_focus() {
+                        crate::events::restart_view(view, self.hub.clone(), params);
+                    }
+                }
+            }
             if !self.run(lines.into_iter().map(Act::Deliver).collect()) {
                 return;
             }

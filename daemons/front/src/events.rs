@@ -54,6 +54,8 @@ pub(crate) struct Hub {
     pub(crate) plan_cancels: AtomicU64,
     /// Non zero while the plan that runs is a mosaic: the cancel count of that plan, so only its own end clears it. The app's own stack start is the one the plan makes.
     pub(crate) mosaic_running: AtomicU64,
+    /// The live view an app's autofocus took the camera from, and the count of stops then.
+    after_focus: Mutex<Option<(u64, Value)>>,
     /// Held from asking a daemon for its events to sending the last of them.
     relaying: Mutex<()>,
     /// `Some` while a dark's `complete` event is being kept back (stock sends it once the wheel is open again).
@@ -82,6 +84,17 @@ impl Hub {
     pub(crate) fn dither_canceled(self: &Arc<Self>, stops: u64) -> impl Fn() -> bool + Send + 'static {
         let (hub, mine) = (self.clone(), self.dither_runs.fetch_add(1, Ordering::SeqCst) + 1);
         move || hub.stops() != stops || hub.dither_runs.load(Ordering::SeqCst) != mine
+    }
+
+    /// The view to start again when the autofocus that is about to take the camera ends.
+    pub(crate) fn restore_after_focus(&self, params: Value) {
+        *self.after_focus.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.stops(), params));
+    }
+
+    /// That view, once; none if the view has been stopped since.
+    pub(crate) fn take_after_focus(&self) -> Option<Value> {
+        let (stops, params) = self.after_focus.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        (stops == self.stops()).then_some(params)
     }
 
     /// A request to stop the live view went to the view daemon (the app's, or the front's own before a stack).
@@ -189,6 +202,11 @@ fn ends_continuous_capture(event: &Value) -> bool {
         && event.get("cont_capt_frame").is_some()
 }
 
+/// True for the last event of an autofocus sweep.
+fn ends_autofocus(event: &Value) -> bool {
+    event["Event"] == "AutoFocus" && matches!(event["state"].as_str(), Some("complete" | "fail" | "cancel"))
+}
+
 /// How often, and how many times, the view's start is asked again: the stack daemon's camera stream closes a moment after its terminal
 /// event, and until it has, the view daemon answers 207.
 const RESTART_EVERY: Duration = Duration::from_millis(400);
@@ -246,7 +264,7 @@ pub(crate) fn restart_view(view: PathBuf, hub: Arc<Hub>, params: Value) {
             }
         }
         if code != 0 && code != 203 && !canceled() {
-            crate::warn_once("view-restart", &format!("the live view did not start again after a continuous capture (last code {code})"));
+            crate::warn_once("view-restart", &format!("the live view did not start again after a capture or a focus (last code {code})"));
         }
         h.restarting.store(false, Ordering::SeqCst);
     };
@@ -288,6 +306,12 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
                 }
             }
             restart_view(view.to_path_buf(), hub.clone(), star_view());
+        }
+        if socket == stack && events.iter().any(ends_autofocus) {
+            // stock keeps its view through a focus; ours hands the camera to the stack daemon and takes it back here
+            if let Some(params) = hub.take_after_focus() {
+                restart_view(view.to_path_buf(), hub.clone(), params);
+            }
         }
     }
     sent

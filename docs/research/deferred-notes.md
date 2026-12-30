@@ -800,6 +800,8 @@ Tags: host. Status: partly done. Was row 141 of the old table.
 
 Night 2026-12-22: an 8 tile mosaic showed no background step between tiles (through tree branches, so a gradient case is still unseen).
 
+**2026-12-29.** The app's time estimate (`set_setting mosaic`) got 318 from stock under the hand-over; the front answers it now. `mosaic_round` and `progress` are left until the app's mosaic screen is seen: one filtered log of a stock run is all there is, and the spec has neither field.
+
 **Deferred.** 2026-12-22
 
 **Why.** seen in the first mosaic picture
@@ -935,6 +937,8 @@ Tags: night, host. Status: open.
 Tags: indoors, host. Status: open.
 
 **Item.** A star autofocus started from the app stops the live view (the stack daemon takes the camera for the sweep) and nothing starts it again: the preview stays stopped until the view is left and entered. The front restarts the view after a continuous capture, not after an autofocus. Stock's behavior here has not been checked.
+
+**Built, host-tested (2026-12-29).** The front starts the view again when the app's autofocus ends or is refused. **Left:** seen on a unit or in the app.
 
 **Deferred.** 2026-12-29
 

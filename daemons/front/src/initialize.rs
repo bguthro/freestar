@@ -355,6 +355,13 @@ pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, stock: Sock
     answer()
 }
 
+/// The live view an autofocus is about to take the camera from, as a start would ask for it again.
+pub(crate) fn live_view(view: &Path) -> Option<Value> {
+    let reply = call(view, "get_view_state", &json!({}), CALL_TIMEOUT).ok()?;
+    let v = &reply["result"]["View"];
+    (v["state"] == "working" && v["mode"] != "scenery").then(|| json!({"mode": v["mode"], "selected_cam": "View"}))
+}
+
 /// The stack daemon focuses on stars and cannot have the camera while a scenery view holds it: then the view daemon, which
 /// has the pictures, takes the app's focus requests.
 pub(crate) fn for_scenery(method: &str, view: &Path) -> bool {

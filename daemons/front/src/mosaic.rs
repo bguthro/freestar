@@ -83,6 +83,28 @@ pub(crate) fn centers(ra_hours: f64, dec: f64, m: &Mosaic) -> Vec<(f64, f64)> {
     out
 }
 
+/// A center's time in a plan, seconds: its stacked frames and two more for getting there.
+fn center_sec(exposure_ms: u64) -> u64 {
+    ((FRAMES_PER_CENTER + 2) * exposure_ms).div_ceil(1000)
+}
+
+/// The app's `set_setting {mosaic: {scale, angle}}`, sent alone: stock only calculates from it. `None` for any other request.
+pub(crate) fn asks_estimate(request: &Value) -> Option<(f64, f64)> {
+    let params = request["params"].as_object().filter(|p| request["method"] == "set_setting" && p.len() == 1)?;
+    let m = params.get("mosaic")?;
+    Some((m["scale"].as_f64()?, m["angle"].as_f64()?))
+}
+
+/// The hours one round of our centers takes, at the app's exposure. Stock refuses the question with no camera (318), as under the hand-over.
+pub(crate) fn estimated_hours(scale: f64, angle: f64, setting: Option<u64>) -> f64 {
+    let m = Mosaic { scale: scale.abs().clamp(1.0, MAX_SCALE), angle };
+    (centers(0.0, 0.0, &m).len() as u64 * center_sec(exposure(setting))) as f64 / 3600.0
+}
+
+fn exposure(setting: Option<u64>) -> u64 {
+    setting.filter(|e| (1..=600_000).contains(e)).unwrap_or(EXPOSURE_MS)
+}
+
 /// The `set_view_plan` the app's mosaic start becomes: one item per center, each stacked in its own `<name>_tile_<n>` folder for the compositor.
 /// `None` for anything but a star view start with a target and an enabled mosaic. `setting` reads the app's stack exposure in ms, and is
 /// asked only for a mosaic.
@@ -98,14 +120,14 @@ pub(crate) fn plan_request(request: &Value, setting: &dyn Fn() -> Option<u64>) -
     }
     let name = request["params"]["target_name"].as_str().unwrap_or("Mosaic");
     let lp = request["params"]["lp_filter"] == true;
-    let exposure_ms = setting().filter(|e| (1..=600_000).contains(e)).unwrap_or(EXPOSURE_MS);
+    let exposure_ms = exposure(setting());
     let list: Vec<Value> = centers(ra, dec, &mosaic)
         .iter()
         .enumerate()
         .map(|(i, (cra, cdec))| {
             json!({"target_name": format!("{name}_tile_{i}"), "target_ra_dec": [cra, cdec], "lp_filter": lp, "camera_mode": "tele", "skip": false,
                 "camera": {"exp_ms": {"stack_l": exposure_ms}}, "start_min": 0, "duration_min": WINDOW_MIN,
-                "stack_total_sec": ((FRAMES_PER_CENTER + 2) * exposure_ms).div_ceil(1000)})
+                "stack_total_sec": center_sec(exposure_ms)})
         })
         .collect();
     Some(json!({"id": request["id"], "method": "set_view_plan", "params": {"list": list, "viewplan_gohome": false, "plan_target_af": false, "freestar_mosaic": name}}))

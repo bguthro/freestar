@@ -132,6 +132,10 @@ impl Routes {
         if self.refusals.contains_key(method) {
             return None;
         }
+        // the mosaic time estimate is the front's to answer (net.rs); stock has no camera to work it out with
+        if crate::mosaic::asks_estimate(req).is_some() {
+            return Some(Backend::View);
+        }
         // of the settings only the view's are the camera's, and each only on its own: anything else is stock's to store
         const VIEW_SETTINGS: [&str; 5] = ["rtsp_roi_index", "ae_bri_percent", "manual_exp", "isp_exp_ms", "isp_gain"];
         if method == "set_setting" && !req.get("params").and_then(Value::as_object).is_some_and(|p| p.len() == 1 && p.keys().all(|k| VIEW_SETTINGS.contains(&k.as_str()))) {

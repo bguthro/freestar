@@ -898,7 +898,10 @@ fn fake_camera_at(name: &'static str, log: Log, path: std::path::PathBuf, queue:
                 }
                 let mut reply = json!({"jsonrpc": "2.0", "method": method, "id": v["id"], "code": 0, "result": format!("{name}:{method}")});
                 if method == "get_stack_state" || method == "get_view_state" {
-                    reply["result"] = if method == "get_view_state" { if name == "scenery" { json!({"View": {"state": "working", "mode": "scenery"}}) } else { json!({"View": {"from": name}}) } } else { json!({"from": name}) };
+                    reply["result"] = if method == "get_view_state" { if name == "scenery" { json!({"View": {"state": "working", "mode": "scenery"}}) } else if name == "live" { json!({"View": {"state": "working", "mode": "star"}}) } else { json!({"View": {"from": name}}) } } else { json!({"from": name}) };
+                }
+                if v["params"]["reject"] == true {
+                    reply["code"] = json!(207);
                 }
                 if method == "start_auto_focuse" {
                     reply["events"] = json!([{"Event": "AutoFocus", "state": "working"}]);
@@ -1263,6 +1266,80 @@ fn a_request_that_takes_the_camera_stops_the_live_view_first() {
         let log: Vec<String> = up.log.lock().unwrap().iter().filter(|l| *l != "stack:prepare_stack" && *l != "view:get_view_state").cloned().collect();
         assert_eq!(log, vec!["view:iscope_stop_view".to_string(), format!("stack:{method}")], "{method}: the view is stopped before the daemon is asked");
     }
+}
+
+/// An app's autofocus from the view `name`, then `between`, then the sweep's last event; the view starts asked for after it.
+fn view_starts_after_a_focus(name: &'static str, between: Option<&str>, end: &str) -> usize {
+    let up = FakeUpstream::start();
+    let queue: Queue = Default::default();
+    let polls: Polls = Default::default();
+    let stack = fake_camera_at("stack", up.log.clone(), camera_socket("stack"), queue.clone(), polls);
+    let view = fake_camera(name, up.log.clone());
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    c.call(&mut s, 7, "start_auto_focuse");
+    if let Some(method) = between {
+        c.call(&mut s, 8, method);
+    }
+    let start = format!("{name}:iscope_start_view");
+    let count = || up.log.lock().unwrap().iter().filter(|l| **l == start).count();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(count(), usize::from(between == Some("iscope_start_view")), "only the client's own start while the sweep runs");
+    queue.lock().unwrap().push(json!({"Event": "AutoFocus", "state": end}));
+    std::thread::sleep(Duration::from_millis(600));
+    count()
+}
+
+#[test]
+fn a_focus_from_a_live_view_brings_the_view_back_when_it_ends() {
+    for end in ["complete", "fail", "cancel"] {
+        assert_eq!(view_starts_after_a_focus("live", None, end), 1, "{end}");
+    }
+}
+
+#[test]
+fn a_view_stopped_during_a_focus_stays_stopped() {
+    assert_eq!(view_starts_after_a_focus("live", Some("iscope_stop_view"), "complete"), 0);
+}
+
+#[test]
+fn a_view_or_plan_asked_for_during_a_focus_takes_the_place_of_the_old_view() {
+    // the view starts counted include the client's own
+    assert_eq!(view_starts_after_a_focus("live", Some("iscope_start_view"), "complete"), 1);
+    assert_eq!(view_starts_after_a_focus("live", Some("set_view_plan"), "complete"), 0);
+}
+
+#[test]
+fn a_refused_focus_gives_the_view_back_at_once() {
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("live", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    let r = c.call_with(&mut s, json!({"id": 7, "method": "start_auto_focuse", "params": {"reject": true}}));
+    assert_eq!(r["code"], 207, "{r}");
+    std::thread::sleep(Duration::from_millis(600));
+    assert_eq!(up.log.lock().unwrap().iter().filter(|l| *l == "live:iscope_start_view").count(), 1);
+}
+
+#[test]
+fn a_focus_with_no_live_view_starts_none() {
+    assert_eq!(view_starts_after_a_focus("view", None, "complete"), 0);
+}
+
+#[test]
+fn the_front_estimates_a_mosaics_time_itself_under_the_hand_over() {
+    // stock has no camera then and answers 318 (seen on a unit)
+    let up = FakeUpstream::start();
+    let (stack, view) = (fake_camera("stack", up.log.clone()), fake_camera("view", up.log.clone()));
+    let mut c = Client::connect(camera_front(up.addr, fake_system(up.log.clone()), &stack, &view, true));
+    let mut s = c.handshake();
+    // one center: four frames and two more for the goto, at the default 10 s
+    let r = c.call_with(&mut s, json!({"id": 7, "method": "set_setting", "params": {"mosaic": {"scale": 1.0, "angle": 0}}}));
+    assert_eq!((r["id"].clone(), r["code"].clone(), r["result"]["estimated_hours"].clone()), (json!(7), json!(0), json!(60.0 / 3600.0)), "{r}");
+    // 1.5 is two by four centers
+    let r = c.call_with(&mut s, json!({"id": 8, "method": "set_setting", "params": {"mosaic": {"scale": 1.5, "angle": 30}}}));
+    assert_eq!(r["result"]["estimated_hours"], json!(8.0 * 60.0 / 3600.0), "{r}");
+    assert!(received(&up.log, "set_setting").is_empty(), "nothing goes to stock");
 }
 
 #[test]

@@ -33,7 +33,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D14 | indoors, owner | Guider limit warning: built, not yet seen or heard on the unit | partly done | 2026-12-09 |
-| D98 | indoors, host | The live view is not restarted after a star autofocus from the app | open | 2026-12-29 |
+| D98 | indoors, host | The live view is not restarted after a star autofocus from the app | partly done | 2026-12-29 |
 | D15 | night | Plate solver on single live frames (done on the sky; the rest) | partly done | 2026-12-10 |
 | D16 | owner | Send spec corrections upstream | open | 2026-12-10 |
 | D17 | host | Front slots against a slow-drip peer | open | 2026-12-10 |
@@ -84,7 +84,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D70 | night | EQ mode: no meridian flip under the hand-over | open | 2026-12-20 |
 | D71 | night | The guider raises no limit alerts | open | 2026-12-20 |
 | D73 | owner | Busy and conflict answers that differ from stock's | partly done | 2026-12-21 |
-| D74 | night, host | Mosaic v1 differs from stock's (events, estimated hours, live canvas, EQ) | open | 2026-12-21 |
+| D74 | night, host | Mosaic v1 differs from stock's (events, estimated hours, live canvas, EQ) | partly done | 2026-12-21 |
 | D76 | host | Mosaic: tile backgrounds beyond a constant (the heater stays off per boot, decided) | partly done | 2026-12-22 |
 | D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
