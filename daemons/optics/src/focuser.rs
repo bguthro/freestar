@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The S50's focuser on the open `eaf` driver (`docs/specs/drivers/eaf.md`): a stepper behind GPIO channels. The driver only makes pulse
-//! trains; position, direction, limits and the power-down are ours. The position lives in stock's own file, `~/.ZWO/eaf.xml`, so a
-//! move made here is seen by stock afterwards and the other way round (never both at once: the stock imager must be stopped).
+//! trains; position, direction, limits, homing and the power-down are ours. The position lives in stock's own file, `~/.ZWO/eaf.xml`, so a
+//! move made here is seen by stock afterwards and the other way round (never both at once: under the hand-over stock gets no node).
 
-use crate::focus::Focuser;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub const STEP: u32 = 3;
@@ -15,6 +16,8 @@ pub const MIN_POSITION: i64 = 0;
 pub const MAX_POSITION: i64 = 2600;
 /// Speed mode 0: 1.5 ms per step, 50 percent duty. It needs no ramp, and is the one seen moving the unit.
 pub const PERIOD_NS: u32 = 1_500_000;
+/// Speed mode 2, stock's for the two homing passes.
+pub const HOMING_PERIOD_NS: u32 = 500_000;
 pub const DUTY: u32 = 50;
 /// DIR level for moving toward higher positions; the other level moves toward lower ones.
 const DIR_HIGHER: u32 = 0;
@@ -24,8 +27,8 @@ pub trait Eaf {
     /// A channel as an output driven low.
     fn output(&mut self, channel: u32) -> Result<(), &'static str>;
     fn set_level(&mut self, channel: u32, level: u32) -> Result<(), &'static str>;
-    /// A pulse train of `count` pulses (SET_PWM), not yet started.
-    fn set_pwm(&mut self, channel: u32, period_ns: u32, duty: u32, count: u32) -> Result<(), &'static str>;
+    /// A pulse train of `count` pulses (SET_PWM) after `backlash` uncounted ones, not yet started.
+    fn set_pwm(&mut self, channel: u32, period_ns: u32, duty: u32, count: u32, backlash: u32) -> Result<(), &'static str>;
     fn start(&mut self, channel: u32) -> Result<(), &'static str>;
     /// Pulses still to go in the current or last train.
     fn remaining(&mut self, channel: u32) -> Result<u32, &'static str>;
@@ -36,6 +39,14 @@ pub trait Eaf {
 /// Where the position and last direction are kept.
 pub trait PositionStore {
     fn load(&mut self) -> Option<i64>;
+    /// Extra steps a change of direction takes up; none if unset.
+    fn backlash(&mut self) -> u32 {
+        0
+    }
+    /// The DIR level of the last move.
+    fn direction(&mut self) -> Option<u32> {
+        None
+    }
     fn save(&mut self, position: i64, direction: u32) -> Result<(), &'static str>;
 }
 
@@ -46,29 +57,31 @@ pub struct EafFocuser<E: Eaf, S: PositionStore> {
     pub slack: Duration,
     /// How long ENABLE stays asserted after the train ends (stock holds it about 0.85 s).
     pub settle: Duration,
+    /// Set by another thread to end the move in progress. The owner clears it before it starts one.
+    pub cancel: Arc<AtomicBool>,
 }
 
 impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
     pub fn new(eaf: E, store: S) -> Self {
-        EafFocuser { eaf, store, slack: Duration::from_secs(2), settle: Duration::from_millis(850) }
+        EafFocuser { eaf, store, slack: Duration::from_secs(2), settle: Duration::from_millis(850), cancel: Arc::default() }
     }
 
-    /// Runs the move; the caller powers the stepper down afterwards whatever happened.
-    fn run(&mut self, from: i64, to: i64) -> Result<(), &'static str> {
-        let higher = to > from;
-        let count = from.abs_diff(to) as u32;
-        let level = if higher { DIR_HIGHER } else { 1 - DIR_HIGHER };
+    /// Runs one train; the caller powers the stepper down afterwards whatever happened.
+    fn run(&mut self, level: u32, count: u32, period_ns: u32, backlash: u32) -> Result<(), &'static str> {
         self.eaf.output(DIR)?;
         self.eaf.set_level(DIR, level)?;
         self.eaf.output(ENABLE)?;
         self.eaf.set_level(ENABLE, 0)?;
-        self.eaf.set_pwm(STEP, PERIOD_NS, DUTY, count)?;
+        self.eaf.set_pwm(STEP, period_ns, DUTY, count, backlash)?;
         self.eaf.start(STEP)?;
-        let budget = Duration::from_nanos(PERIOD_NS as u64 * count as u64) + self.slack;
+        let budget = Duration::from_nanos(period_ns as u64 * (count as u64 + backlash as u64)) + self.slack;
         let began = Instant::now();
         loop {
             if self.eaf.remaining(STEP)? == 0 {
                 break;
+            }
+            if self.cancel.load(Ordering::SeqCst) {
+                return Err("focuser stopped");
             }
             if began.elapsed() > budget {
                 return Err("focuser move timed out");
@@ -78,14 +91,32 @@ impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
         std::thread::sleep(self.settle);
         Ok(())
     }
+
+    /// Steps from `from` to `to`, saving where it got to.
+    fn travel(&mut self, from: i64, to: i64, period_ns: u32) -> Result<(), &'static str> {
+        let higher = to > from;
+        let level = if higher { DIR_HIGHER } else { 1 - DIR_HIGHER };
+        let backlash = if self.store.direction().is_some_and(|last| last != level) { self.store.backlash() } else { 0 };
+        let result = self.run(level, from.abs_diff(to) as u32, period_ns, backlash);
+        // Whatever happened, stop the train and power the stepper down; the steps really taken are what the position becomes.
+        let done = self.eaf.stop(STEP).unwrap_or(0) as i64;
+        let _ = self.eaf.set_level(ENABLE, 1);
+        let reached = match &result {
+            Ok(()) => to,
+            Err(_) => from + if higher { done } else { -done },
+        };
+        let saved = self.store.save(reached, level);
+        result?;
+        saved
+    }
 }
 
-impl<E: Eaf, S: PositionStore> Focuser for EafFocuser<E, S> {
-    fn position(&mut self) -> Result<i64, &'static str> {
+impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
+    pub fn position(&mut self) -> Result<i64, &'static str> {
         self.store.load().ok_or("focuser position unknown")
     }
 
-    fn move_to(&mut self, position: i64) -> Result<(), &'static str> {
+    pub fn move_to(&mut self, position: i64) -> Result<(), &'static str> {
         if !(MIN_POSITION..=MAX_POSITION).contains(&position) {
             return Err("focuser position outside its travel");
         }
@@ -93,19 +124,20 @@ impl<E: Eaf, S: PositionStore> Focuser for EafFocuser<E, S> {
         if from == position {
             return Ok(());
         }
-        let result = self.run(from, position);
-        // Whatever happened, stop the train and power the stepper down; the steps really taken are what the position becomes.
-        let done = self.eaf.stop(STEP).unwrap_or(0) as i64;
-        let _ = self.eaf.set_level(ENABLE, 1);
-        let higher = position > from;
-        let reached = match &result {
-            Ok(()) => position,
-            Err(_) => from + if higher { done } else { -done },
-        };
-        let dir = if higher { DIR_HIGHER } else { 1 - DIR_HIGHER };
-        let saved = self.store.save(reached, dir);
-        result?;
-        saved
+        self.travel(from, position, PERIOD_NS)
+    }
+
+    /// Finds zero against the end stop, as stock does once a boot (`eaf.md`, "Homing"): the whole travel downward twice, then back to
+    /// `focus` (stock's stored focus position), or to where it was when there is none.
+    pub fn home(&mut self, focus: Option<i64>) -> Result<(), &'static str> {
+        let back = focus
+            .filter(|p| (MIN_POSITION..=MAX_POSITION).contains(p))
+            .or_else(|| self.store.load())
+            .ok_or("focuser position unknown")?;
+        for _ in 0..2 {
+            self.travel(MAX_POSITION, MIN_POSITION, HOMING_PERIOD_NS)?;
+        }
+        self.travel(MIN_POSITION, back.clamp(MIN_POSITION, MAX_POSITION), PERIOD_NS)
     }
 }
 
@@ -131,6 +163,14 @@ impl PositionStore for EafXml {
     fn load(&mut self) -> Option<i64> {
         let text = std::fs::read_to_string(&self.0).ok()?;
         field(&text, "position")?.2.parse().ok()
+    }
+
+    fn backlash(&mut self) -> u32 {
+        std::fs::read_to_string(&self.0).ok().and_then(|t| field(&t, "backlash")?.2.parse().ok()).unwrap_or(0)
+    }
+
+    fn direction(&mut self) -> Option<u32> {
+        field(&std::fs::read_to_string(&self.0).ok()?, "direction")?.2.parse().ok()
     }
 
     fn save(&mut self, position: i64, direction: u32) -> Result<(), &'static str> {
@@ -215,8 +255,8 @@ impl Eaf for EafDevice {
     fn set_level(&mut self, channel: u32, level: u32) -> Result<(), &'static str> {
         self.ioctl(SET_LEVEL, &mut GpioLevel { index: channel, level }).map(|_| ())
     }
-    fn set_pwm(&mut self, channel: u32, period_ns: u32, duty: u32, count: u32) -> Result<(), &'static str> {
-        self.ioctl(SET_PWM, &mut PwmParam { index: channel, period_ns, duty, cntr: count, backlash: 0 }).map(|_| ())
+    fn set_pwm(&mut self, channel: u32, period_ns: u32, duty: u32, count: u32, backlash: u32) -> Result<(), &'static str> {
+        self.ioctl(SET_PWM, &mut PwmParam { index: channel, period_ns, duty, cntr: count, backlash }).map(|_| ())
     }
     fn start(&mut self, channel: u32) -> Result<(), &'static str> {
         self.ioctl(START, &mut { channel }).map(|_| ())
@@ -256,9 +296,10 @@ mod tests {
             self.log.borrow_mut().push(format!("level {c} {l}"));
             Ok(())
         }
-        fn set_pwm(&mut self, c: u32, p: u32, d: u32, n: u32) -> Result<(), &'static str> {
+        fn set_pwm(&mut self, c: u32, p: u32, d: u32, n: u32, backlash: u32) -> Result<(), &'static str> {
             self.count = n;
-            self.log.borrow_mut().push(format!("pwm {c} {p} {d} {n}"));
+            let extra = if backlash > 0 { format!(" backlash {backlash}") } else { String::new() };
+            self.log.borrow_mut().push(format!("pwm {c} {p} {d} {n}{extra}"));
             Ok(())
         }
         fn start(&mut self, c: u32) -> Result<(), &'static str> {
@@ -284,13 +325,22 @@ mod tests {
     struct Mem {
         position: Option<i64>,
         saved: Saved,
+        backlash: u32,
+        direction: Option<u32>,
     }
     impl PositionStore for Mem {
+        fn backlash(&mut self) -> u32 {
+            self.backlash
+        }
+        fn direction(&mut self) -> Option<u32> {
+            self.direction
+        }
         fn load(&mut self) -> Option<i64> {
             self.position
         }
         fn save(&mut self, p: i64, d: u32) -> Result<(), &'static str> {
             self.position = Some(p);
+            self.direction = Some(d);
             self.saved.borrow_mut().push((p, d));
             Ok(())
         }
@@ -299,7 +349,7 @@ mod tests {
     fn rig(position: Option<i64>, stall_at: Option<u32>, fail_start: bool) -> (EafFocuser<Fake, Mem>, Log, Saved) {
         let log: Log = Rc::default();
         let saved = Rc::default();
-        let mut f = EafFocuser::new(Fake { log: log.clone(), stall_at, count: 0, fail_start }, Mem { position, saved: Rc::clone(&saved) });
+        let mut f = EafFocuser::new(Fake { log: log.clone(), stall_at, count: 0, fail_start }, Mem { position, saved: Rc::clone(&saved), backlash: 0, direction: None });
         f.slack = Duration::ZERO;
         f.settle = Duration::ZERO;
         (f, log, saved)
@@ -418,5 +468,62 @@ mod tests {
         assert_eq!(EafXml(p.clone()).load(), None);
         assert!(EafXml(p.clone()).save(5, 0).is_err(), "no direction field: nothing is written");
         assert!(std::fs::read_to_string(&p).unwrap().contains("abc"));
+    }
+
+    #[test]
+    fn backlash_is_added_only_when_the_direction_changes() {
+        let (mut f, log, _) = rig(Some(1000), None, false);
+        f.store.backlash = 20;
+        f.store.direction = Some(0);
+        f.move_to(1100).unwrap();
+        assert!(log.borrow().contains(&"pwm 3 1500000 50 100".to_string()), "same way: {:?}", log.borrow());
+        log.borrow_mut().clear();
+        f.move_to(1000).unwrap();
+        assert!(log.borrow().contains(&"pwm 3 1500000 50 100 backlash 20".to_string()), "turned: {:?}", log.borrow());
+    }
+
+    #[test]
+    fn a_stop_ends_the_move_powers_down_and_keeps_the_steps_taken() {
+        let (mut f, log, saved) = rig(Some(1000), Some(10), false);
+        f.slack = Duration::from_secs(5);
+        f.cancel.store(true, Ordering::SeqCst);
+        assert_eq!(f.move_to(1100), Err("focuser stopped"));
+        assert_eq!(log.borrow().last().unwrap(), "level 10 1");
+        assert_eq!(*saved.borrow(), [(1010, 0)]);
+    }
+
+    #[test]
+    fn homing_runs_the_whole_travel_down_twice_fast_then_goes_to_the_stored_focus() {
+        let (mut f, log, saved) = rig(Some(1563), None, false);
+        f.home(Some(1600)).unwrap();
+        let trains: Vec<String> = log.borrow().iter().filter(|l| l.starts_with("level 6") || l.starts_with("pwm")).cloned().collect();
+        assert_eq!(trains, ["level 6 1", "pwm 3 500000 50 2600", "level 6 1", "pwm 3 500000 50 2600", "level 6 0", "pwm 3 1500000 50 1600"]);
+        assert_eq!(saved.borrow().last(), Some(&(1600, 0)));
+    }
+
+    #[test]
+    fn homing_without_a_stored_focus_returns_to_where_it_was_and_is_refused_with_neither() {
+        let (mut f, _, saved) = rig(Some(1563), None, false);
+        f.home(None).unwrap();
+        assert_eq!(saved.borrow().last(), Some(&(1563, 0)));
+        let (mut f, log, saved) = rig(None, None, false);
+        assert!(f.home(None).is_err());
+        assert!(log.borrow().is_empty() && saved.borrow().is_empty());
+    }
+
+    #[test]
+    fn homing_ignores_a_stored_focus_outside_the_travel() {
+        let (mut f, _, saved) = rig(Some(1563), None, false);
+        f.home(Some(9000)).unwrap();
+        assert_eq!(saved.borrow().last(), Some(&(1563, 0)));
+    }
+
+    #[test]
+    fn backlash_and_direction_are_read_from_stocks_file() {
+        let p = std::env::temp_dir().join(format!("optics-backlash-{}.xml", std::process::id()));
+        std::fs::write(&p, "<config>\n<position type=\"9\">1563</position>\n<direction type=\"9\">1</direction>\n<backlash type=\"9\">15</backlash>\n</config>\n").unwrap();
+        let mut x = EafXml(p.clone());
+        assert_eq!((x.backlash(), x.direction()), (15, Some(1)));
+        std::fs::remove_file(p).unwrap();
     }
 }

@@ -1,0 +1,20 @@
+[package]
+name = "freestar-optics"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Freestar's owner of the filter wheel and the focuser under the hand-over (freestar-opticsd)"
+
+[lib]
+name = "freestar_optics"
+path = "src/lib.rs"
+
+[dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

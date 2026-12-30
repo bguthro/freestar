@@ -3,7 +3,6 @@
 //!   freestar-focus status
 //!   freestar-focus move POSITION        (0 to 2600; the position is stock's, in `~/.ZWO/eaf.xml`)
 
-use freestar_imaging::focus::Focuser;
 use freestar_imaging::focuser::{EafDevice, EafFocuser, EafXml, MAX_POSITION, MIN_POSITION};
 use std::path::PathBuf;
 use std::process::ExitCode;

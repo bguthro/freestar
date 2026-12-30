@@ -357,12 +357,20 @@ dependencies = [
  "freestar-camera",
  "freestar-events",
  "freestar-image-filer",
+ "freestar-optics",
  "freestar-solver",
  "freestar-telemetry",
  "generator",
  "libc",
  "ndarray",
  "serde_json",
+]
+
+[[package]]
+name = "freestar-optics"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

@@ -9,7 +9,7 @@ pub mod disc;
 pub mod epoch;
 pub mod error;
 pub mod focus;
-pub mod focuser;
+pub use freestar_optics::focuser;
 pub mod fits;
 pub mod gate;
 pub mod hpc;
