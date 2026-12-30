@@ -85,7 +85,7 @@ const FOCUS_SETTINGS: [(&str, Option<Range>); 14] = [
 /// Stock's values, as it answered on the unit.
 fn defaults() -> Value {
     json!({
-        "homing": false,
+        "homing": true,
         "unidirection": false,
         "wheel": {"names": ["dark", "IRCUT", "LP"], "exp_sec": [2.0, 2.0, 2.0]},
         "focuser": {"fine_step": 10, "coarse_step": 30, "af_exp_sec": 2.0, "af_temp_span": 2, "af_init_step": 30, "af_time_span_hour": 1.0,
@@ -731,8 +731,8 @@ mod tests {
     }
 
     #[test]
-    fn starting_up_opens_the_focuser_and_the_wheel_and_homes_only_when_switched_on_and_not_yet_done() {
-        for (name, settings, marked, homed) in [("off", None, false, false), ("on", Some("{\"homing\": true}"), false, true), ("done", Some("{\"homing\": true}"), true, false)] {
+    fn starting_up_opens_the_focuser_and_the_wheel_and_homes_once_a_boot_unless_switched_off() {
+        for (name, settings, marked, homed) in [("default", None, false, true), ("off", Some("{\"homing\": false}"), false, false), ("done", None, true, false)] {
             let r = rig(&format!("start-{name}"), settings);
             let mark = r.dir.join("eaf_inited");
             if marked {
@@ -813,13 +813,9 @@ mod tests {
     }
 
     #[test]
-    fn a_garbled_settings_file_gives_the_defaults_and_no_homing() {
+    fn a_garbled_settings_file_gives_the_defaults() {
         let r = rig("garbled", Some("not json"));
         assert_eq!(r.ok("get_focuser_setting", json!({}))["coarse_step"], 30);
-        r.wheel_go.send(()).unwrap();
-        r.optics.start(&r.dir.join("mark"), Some(1600));
-        r.events(2);
-        assert!(!r.log.lock().unwrap().iter().any(|l| l.starts_with("home")));
     }
 
     #[test]

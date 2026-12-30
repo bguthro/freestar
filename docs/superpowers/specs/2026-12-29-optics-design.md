@@ -57,8 +57,8 @@ It stays in stock's `eaf.xml`, written after every move, so either system reads 
 
 **Homing** (`eaf.md`, "Homing"). Once a boot, stock drives 2600 steps toward zero twice at its fastest speed, then goes to its stored focus
 position (`focal_pos`: the last autofocus result, or what a setting said). A stepper has no sensor, so this re-establishes zero against the
-end stop. Under the hand-over stock no longer can, so the daemon does the same at its first start after a boot (the same mark), **switched off
-until the owner has heard it once**. Because the daemon returns to `focal_pos`, our autofocus records its result there, through stock's
+end stop. Under the hand-over stock no longer can, so the daemon does the same at its first start after a boot (the same mark). It shipped
+switched off until the owner had heard it once; heard 2026-12-29 (the same sound as a reboot), and on since. Because the daemon returns to `focal_pos`, our autofocus records its result there, through stock's
 `set_setting` (stock keeps that file in memory, so writing it behind its back would be lost).
 
 ### Wheel

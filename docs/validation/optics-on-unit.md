@@ -29,3 +29,8 @@ out of the stock world was run through a runtime unit override (gone at a reboot
 - Manual focus from the app reached the daemon: the position and `eaf.xml` went from 1563 to 1543. No sound was heard; moves that small
   pulse the motor for some tens of milliseconds. **Still not shown:** that the focuser motor turns.
 - A later manual focus move from the app made the motor click (the owner): the focuser turns. It ended at 1563, mid-travel.
+
+## First homing (2026-12-29, same build, the owner listening)
+
+`homing` was switched on, stock's mark removed and the daemon restarted. It finished without an error, wrote the mark and left the focuser at
+1563 (stock's `focal_pos`). The owner heard the same sound as at a reboot. Homing is now on by default; on this unit also set in `optics.json`.

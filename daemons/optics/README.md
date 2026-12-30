@@ -18,7 +18,7 @@ The only mover of the filter wheel and the focuser while the camera hand-over is
   and saves the steps taken. After a power cut the saved position is the one before the move.
 - **Settings** `/home/pi/freestar/optics.json`: the focuser and wheel settings the app reads and writes (stock's values as defaults) and
   `homing`.
-- **Homing is off** until the owner has heard it once. With `"homing": true`, the first start after a boot (mark `/tmp/zwo/eaf_inited`,
+- **Homing** is on, as stock does it (`"homing": false` switches it off): the first start after a boot (mark `/tmp/zwo/eaf_inited`,
   stock's) drives the whole travel toward zero twice and returns to stock's stored focus position. It cannot be stopped.
 - **Not offered:** setting backlash or re-zeroing from the app (`set_focuser_value` answers 210); `get_focuser_caps` is refused by the front.
 - **Known limits:** stock still has `pwm-gpio` (LEDs, heater). A `set_setting` that names `stack_lenhance` along with other settings still

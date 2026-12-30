@@ -5,7 +5,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.4.0-20-gf4bada1** (that commit is `1ec5e8f` since a history rewrite the same day), installed 2026-12-29 by the updater (indoors; confirmed, services active; power-cycled once after SSH stalled). It has `freestar-opticsd` (the filter wheel and focuser under the hand-over), homing off. Focuser moves and wheel commands answered ([`validation/optics-on-unit.md`](validation/optics-on-unit.md)). The wheel and focuser were heard moving from the app's controls. Open checks: a dark run; an autofocus; hand-over off and on; the first homing with the owner listening.
+**Build 0.4.0-20-gf4bada1** (that commit is `1ec5e8f` since a history rewrite the same day), installed 2026-12-29 by the updater (indoors; confirmed, services active; power-cycled once after SSH stalled). It has `freestar-opticsd` (the filter wheel and focuser under the hand-over), homing on in `optics.json` (first run heard 2026-12-29). Focuser moves and wheel commands answered ([`validation/optics-on-unit.md`](validation/optics-on-unit.md)). The wheel and focuser were heard moving from the app's controls. Open checks: a dark run; an autofocus; hand-over off and on.
 
 Before it: **build 0.4.0-2-g6f619be**, installed 2026-12-29 by the updater (indoors; confirmed, services active). Seen through the front with a test client: the mosaic time estimate answered; an autofocus from the live view failed for lack of stars and the view came back, the focuser left at 1563.
 
