@@ -90,6 +90,8 @@ fn the_camera_hand_over_paths_have_defaults_and_can_be_set() {
     assert_eq!(d.stack_routes, PathBuf::from("/usr/share/freestar/stack-routes.json"));
     assert_eq!(d.stack, PathBuf::from("/run/freestar/stack.sock"));
     assert_eq!(d.view, PathBuf::from("/run/freestar/view.sock"));
+    assert_eq!(d.optics, PathBuf::from("/run/freestar/optics.sock"));
+    assert_eq!(with(r#"{"optics":"/x/o.sock"}"#).optics, PathBuf::from("/x/o.sock"));
     assert_eq!(d.handover_flag, PathBuf::from("/home/pi/freestar/camera-handover"));
     let c = with(r#"{"stack_routes":"/x/r.json","stack":"/x/s.sock","view":"/x/v.sock","handover_flag":"/x/flag"}"#);
     assert_eq!((c.stack_routes, c.stack, c.view, c.handover_flag), (PathBuf::from("/x/r.json"), PathBuf::from("/x/s.sock"), PathBuf::from("/x/v.sock"), PathBuf::from("/x/flag")));

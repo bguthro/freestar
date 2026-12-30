@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! The camera hand-over's events: while the flag file exists, one thread polls the stack and view daemons (`poll_events` drains each
+//! The camera hand-over's events: while the flag file exists, one thread polls the stack, view and optics daemons (`poll_events` drains each
 //! daemon's queue) and hands every event to every connected client as a stock-shaped event line. A daemon that is down is skipped
 //! until it is back. Events with no client connected are drained and dropped. Event bodies are never logged.
 use crate::backend::{call, event_line, CALL_TIMEOUT};
@@ -36,6 +36,8 @@ pub(crate) struct Hub {
     target_name: std::sync::Mutex<Option<String>>,
     /// The `target_ra_dec` of the view start that gave the name, as the app sent it.
     target_ra_dec: std::sync::Mutex<Value>,
+    /// `freestar-optics`'s socket, where the wheel is moved. Not set in unit tests, whose fake stock has the wheel.
+    pub(crate) optics: std::sync::OnceLock<PathBuf>,
     /// A continuous capture's initialize sequence is under way (one at a time).
     pub(crate) initializing: AtomicBool,
     /// The axis and the third frame of the last polar alignment, for the app's later re-check.
@@ -116,7 +118,7 @@ impl Hub {
     }
 
     /// A daemon's event line on its way to the clients.
-    fn send(&self, event: &Value, line: String) {
+    pub(crate) fn send(&self, event: &Value, line: String) {
         if event["Event"] == "DarkLibrary" && event["state"] == "complete" {
             if let Some(held) = self.held.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                 held.push(line);
@@ -318,11 +320,12 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
 }
 
 /// The pump thread's body: every `every`, if the hand-over flag exists, one pass. Never returns.
-pub(crate) fn run(flag: PathBuf, stack: PathBuf, view: PathBuf, hub: Arc<Hub>, every: Duration) {
+pub(crate) fn run(flag: PathBuf, stack: PathBuf, view: PathBuf, optics: PathBuf, hub: Arc<Hub>, every: Duration) {
     loop {
         std::thread::sleep(every);
         if flag.exists() {
             pump_once(&stack, &view, &hub);
+            relay(&optics, &hub);
         }
     }
 }
@@ -461,6 +464,26 @@ mod tests {
     }
 
     const FAIL: &str = r#"{"Event": "Stack", "state": "fail", "cont_capt_frame": 5, "route": ["View"]}"#;
+
+    #[test]
+    fn the_optics_daemons_events_are_pumped_under_the_hand_over() {
+        let dir = std::env::temp_dir().join(format!("front-ev-optics-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (flag, optics) = (dir.join("flag"), dir.join("optics.sock"));
+        std::fs::write(&flag, "").unwrap();
+        let _seen = fake_daemon(&optics, json!([{"Event": "WheelMove", "state": "complete", "position": 1}]), ViewBehavior::default());
+        let (hub, client) = (Arc::new(Hub::default()), Arc::new(Collect(Mutex::new(Vec::new()))));
+        let listener: Arc<dyn Listener> = client.clone();
+        hub.add(Arc::downgrade(&listener));
+        let (none, h) = (dir.join("none.sock"), hub.clone());
+        std::thread::spawn(move || run(flag, none.clone(), none, optics, h, Duration::from_millis(10)));
+        let end = Instant::now() + Duration::from_secs(5);
+        while client.0.lock().unwrap().is_empty() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(client.0.lock().unwrap()[0].contains("WheelMove"));
+    }
 
     fn fail_event() -> Value {
         serde_json::from_str(FAIL).unwrap()

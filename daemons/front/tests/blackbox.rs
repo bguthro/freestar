@@ -941,6 +941,7 @@ fn camera_front_flag(upstream: SocketAddr, system: SocketAddr, stack: &std::path
         stack_routes: here.join("stack-routes.json"),
         stack: stack.to_path_buf(),
         view: view.to_path_buf(),
+        optics: view.with_extension("optics"),
         handover_flag: flag.clone(),
         ..Default::default()
     };

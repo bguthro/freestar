@@ -246,7 +246,15 @@ fn stack_routes_file_has_the_methods_the_daemons_answer() {
         "stop_polar_align", "stop_record_avi",
     ];
     assert_eq!(of("view"), view);
-    assert_eq!(routes.len(), stack.len() + view.len(), "no other backend names");
+    let mut optics = vec![
+        "close_focuser", "close_wheel", "get_connected_focuser", "get_connected_wheels", "get_focuser_position", "get_focuser_setting",
+        "get_focuser_state", "get_focuser_value", "get_wheel_position", "get_wheel_setting", "get_wheel_slot_name", "get_wheel_state",
+        "move_focuser", "open_focuser", "open_wheel", "set_focuser_setting", "set_focuser_value", "set_wheel_position", "set_wheel_setting",
+        "set_wheel_slot_name", "set_wheel_unidirection", "stop_focuser",
+    ];
+    optics.sort();
+    assert_eq!(of("optics"), optics);
+    assert_eq!(routes.len(), stack.len() + view.len() + optics.len(), "no other backend names");
 }
 
 const STACK_ROUTES: &str = r#"{"version":1,"routes":{"iscope_start_stack":"stack","get_stack_state":"stack","iscope_start_view":"view","format_emmc":"stack"}}"#;

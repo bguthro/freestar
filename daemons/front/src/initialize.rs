@@ -66,14 +66,26 @@ fn open_position(stock: SocketAddr) -> u64 {
     if lp { 2 } else { 1 }
 }
 
+/// One wheel method of `freestar-optics`, whose events go on to the clients. With no socket set (unit tests) the stock imager is asked.
+fn wheel_call(hub: &Hub, stock: SocketAddr, method: &str, params: Value) -> Option<Value> {
+    let Some(optics) = hub.optics.get() else { return stock_call(stock, method, params) };
+    let reply = call(optics, method, &params, CALL_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+    for event in reply.get("events").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(line) = event_line(event) {
+            hub.send(event, line);
+        }
+    }
+    Some(reply["result"].clone())
+}
+
 /// Move the filter wheel (0 closed, 1 open, 2 light-pollution filter) and wait until it says it is there.
-pub(crate) fn wheel(stock: SocketAddr, position: u64) -> bool {
-    if stock_call(stock, "set_wheel_position", json!([position])).is_none() {
+pub(crate) fn wheel(hub: &Hub, stock: SocketAddr, position: u64) -> bool {
+    if wheel_call(hub, stock, "set_wheel_position", json!([position])).is_none() {
         return false;
     }
     let end = Instant::now() + WHEEL_LIMIT;
     loop {
-        if stock_call(stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()) == Some(position) {
+        if wheel_call(hub, stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()) == Some(position) {
             return true;
         }
         if Instant::now() >= end {
@@ -190,13 +202,13 @@ impl Sequence {
             // stock announces the dark before it closes the wheel, and the app shows its progress from that
             self.event(stack_ev::dark_library_progress(0, 0.0));
         }
-        let closed = wheel(self.stock, 0);
+        let closed = wheel(&self.hub, self.stock, 0);
         if closed && dark_needed && !self.canceled() {
             let exposure = self.params["exposure_ms"].as_u64().unwrap_or(DEFAULT_EXPOSURE_MS);
             self.hub.hold_dark_complete();
             self.job("start_create_dark", json!({"exposure_ms": exposure, "count": DARK_FRAMES}), "stop_create_dark");
         }
-        let open = wheel(self.stock, open_at);
+        let open = wheel(&self.hub, self.stock, open_at);
         self.hub.release();
         if self.canceled() {
             return;
@@ -281,12 +293,12 @@ pub(crate) fn hot_pixels(request: &Value, stack: &Path, prelude: &[(PathBuf, Val
     }
     let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops, params: Value::Null, plan_cancels: None, dither: None };
     let work = move || {
-        let was = stock_call(stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()).unwrap_or_else(|| open_position(stock));
-        let closed = wheel(stock, 0);
+        let was = wheel_call(&sequence.hub, stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()).unwrap_or_else(|| open_position(stock));
+        let closed = wheel(&sequence.hub, stock, 0);
         if closed && !sequence.canceled() {
             sequence.job("start_create_hpc", json!({}), "stop_create_hpc");
         }
-        let back = wheel(stock, was);
+        let back = wheel(&sequence.hub, stock, was);
         if !closed || !back {
             crate::warn_once("hot-pixels", "the filter wheel did not move for the hot-pixel run");
         }
@@ -336,7 +348,7 @@ pub(crate) fn start_view(request: &Value, stack: &Path, view: &Path, stock: Sock
     let prepare = || {
         if params["mode"] == "scenery" {
             stock_call(stock, "scope_set_track_state", json!(false));
-            wheel(stock, 1);
+            wheel(hub, stock, 1);
         }
     };
     if hub.restarting() {

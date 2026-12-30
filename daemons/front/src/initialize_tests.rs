@@ -764,3 +764,43 @@ fn a_hot_pixel_run_whose_wheel_will_not_close_starts_no_job_and_says_so() {
     assert_eq!(w.log(), vec!["wheel 0", "wheel 1"]);
     assert_eq!(seen(&lines), vec!["CreateHPC fail"]);
 }
+
+/// A fake `freestar-optics`: a wheel that is where it was last sent, and each request noted.
+fn fake_optics(name: &str) -> (std::path::PathBuf, Arc<Mutex<Vec<String>>>) {
+    let sock = std::env::temp_dir().join(format!("fs-optics-{name}-{}.sock", std::process::id()));
+    let _ = std::fs::remove_file(&sock);
+    let l = UnixListener::bind(&sock).unwrap();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let s = seen.clone();
+    std::thread::spawn(move || {
+        let mut at = 1;
+        for c in l.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(&c).read_line(&mut line);
+            let q: Value = serde_json::from_str(line.trim()).unwrap();
+            s.lock().unwrap().push(format!("{} {}", q["method"].as_str().unwrap(), q["params"]));
+            let reply = if q["method"] == "set_wheel_position" {
+                at = q["params"][0].as_u64().unwrap();
+                json!({"code": 0, "result": 0, "events": [{"Event": "WheelMove", "state": "start"}]})
+            } else {
+                json!({"code": 0, "result": at, "events": []})
+            };
+            writeln!(&c, "{reply}").unwrap();
+        }
+    });
+    (sock, seen)
+}
+
+#[test]
+fn the_wheel_is_moved_by_the_optics_daemon_and_its_events_reach_the_app() {
+    let (sock, seen) = fake_optics("wheel");
+    let hub = Arc::new(Hub::default());
+    hub.optics.set(sock).unwrap();
+    let client = Arc::new(Lines(Mutex::new(Vec::new())));
+    let listener: Arc<dyn Listener> = client.clone();
+    hub.add(Arc::downgrade(&listener));
+    // stock at an address nothing answers on: it must not be asked
+    assert!(wheel(&hub, "127.0.0.1:1".parse().unwrap(), 2));
+    assert_eq!(*seen.lock().unwrap(), ["set_wheel_position [2]", "get_wheel_position {}"]);
+    assert!(client.0.lock().unwrap().iter().any(|l| l.contains("\"Event\":\"WheelMove\"")));
+}

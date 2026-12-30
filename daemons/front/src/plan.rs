@@ -371,7 +371,7 @@ fn compose_via(stack: &Path, name: &str, since: f64) {
 /// The runner's reach on the unit.
 pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAddr, hub: &Arc<Hub>) -> Env {
     let (v, s, h) = (view.to_path_buf(), stack.to_path_buf(), hub.clone());
-    let (v2, s2, h2, s3) = (v.clone(), s.clone(), hub.clone(), s.clone());
+    let (v2, s2, h2, s3, h3) = (v.clone(), s.clone(), hub.clone(), s.clone(), hub.clone());
     Env {
         view: view.to_path_buf(),
         stack: stack.to_path_buf(),
@@ -392,7 +392,7 @@ pub(crate) fn live_env(view: &Path, stack: &Path, mount: Mount, stock: SocketAdd
             initialize::auto_focus(&s2, stock, &h2)
         }),
         end_stack: Arc::new(move || {
-            initialize::wheel(stock, 1);
+            initialize::wheel(&h3, stock, 1);
         }),
         compose: Arc::new(move |name: &str, since: f64| compose_via(&s3, name, since)),
         pause: Duration::from_millis(500),

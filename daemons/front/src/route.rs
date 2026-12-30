@@ -15,6 +15,7 @@ use std::path::Path;
 pub enum Backend {
     Stack,
     View,
+    Optics,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,7 +78,7 @@ impl Routes {
     }
 
     /// Adds the camera hand-over's route file. A missing or malformed file (or one that is not version 1, or names a backend other than
-    /// `stack` or `view`) adds nothing, with one warning: no method then goes to a daemon.
+    /// `stack`, `view` or `optics`) adds nothing, with one warning: no method then goes to a daemon.
     pub fn with_stack_routes(mut self, path: &Path) -> Routes {
         let parsed = std::fs::read_to_string(path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))
@@ -239,7 +240,8 @@ fn parse_stack_routes(text: &str) -> Result<HashMap<String, Backend>, &'static s
         .map(|(m, b)| match b.as_str() {
             Some("stack") => Ok((m.clone(), Backend::Stack)),
             Some("view") => Ok((m.clone(), Backend::View)),
-            _ => Err("names a backend other than stack or view"),
+            Some("optics") => Ok((m.clone(), Backend::Optics)),
+            _ => Err("names a backend other than stack, view or optics"),
         })
         .collect()
 }

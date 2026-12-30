@@ -26,6 +26,7 @@ pub struct Config {
     pub stack_routes: PathBuf,
     pub stack: PathBuf,
     pub view: PathBuf,
+    pub optics: PathBuf,
     pub handover_flag: PathBuf,
     /// Debug only: while this file exists when the front starts, the decrypted session is recorded (bodies included) under `record_dir`.
     pub record_flag: PathBuf,
@@ -47,6 +48,7 @@ impl Default for Config {
             stack_routes: PathBuf::from(STACK_ROUTES),
             stack: PathBuf::from(STACK_SOCKET),
             view: PathBuf::from(VIEW_SOCKET),
+            optics: PathBuf::from(OPTICS_SOCKET),
             handover_flag: PathBuf::from(HANDOVER_FLAG),
             record_flag: PathBuf::from(RECORD_FLAG),
             record_dir: PathBuf::from(RECORD_DIR),
@@ -68,6 +70,7 @@ pub const CLASSIFICATION: &str = "/usr/share/freestar/system-classification.json
 pub const STACK_ROUTES: &str = "/usr/share/freestar/stack-routes.json";
 pub const STACK_SOCKET: &str = "/run/freestar/stack.sock";
 pub const VIEW_SOCKET: &str = "/run/freestar/view.sock";
+pub const OPTICS_SOCKET: &str = "/run/freestar/optics.sock";
 pub const HANDOVER_FLAG: &str = "/home/pi/freestar/camera-handover";
 
 /// The debug recording of the session: its flag file and its directory (`handover.sh record`).
@@ -126,6 +129,7 @@ pub fn read(path: &Path) -> Config {
         ("stack_routes", &mut c.stack_routes),
         ("stack", &mut c.stack),
         ("view", &mut c.view),
+        ("optics", &mut c.optics),
         ("handover_flag", &mut c.handover_flag),
         ("record_flag", &mut c.record_flag),
         ("record_dir", &mut c.record_dir),

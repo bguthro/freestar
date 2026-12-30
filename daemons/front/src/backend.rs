@@ -236,6 +236,20 @@ pub fn fill_camera_settings_line(line: &str) -> Option<String> {
     if added { serde_json::to_string(&v).ok() } else { None }
 }
 
+/// The line to deliver in place of stock's `get_device_state` reply under the hand-over, whose `focuser` member stock cannot fill: it has
+/// no focuser. None for any other line, or while `freestar-optics` does not answer.
+pub(crate) fn focuser_line(line: &str, optics: &Path) -> Option<String> {
+    let mut v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
+    if v.get("method").and_then(Value::as_str) != Some("get_device_state") || v.get("code").and_then(Value::as_i64) != Some(0) {
+        return None;
+    }
+    let member = v.get_mut("result")?.get_mut("focuser")?;
+    let ask = |method: &str| call(optics, method, &json!({}), Duration::from_secs(1)).ok().filter(|r| r["code"] == 0).map(|r| r["result"].clone());
+    let state = ask("get_focuser_state")?;
+    *member = json!({"state": state["state"], "max_step": state["max_step_range"], "step": ask("get_focuser_position")?});
+    serde_json::to_string(&v).ok()
+}
+
 /// The line to deliver in place of stock's `get_device_state` reply whose `mount.equ_mode` differs from the guider's (D95). The guider
 /// is asked only for such a reply; stock's line stays when it does not say.
 pub fn mount_mode_line(line: &str, equatorial: impl FnOnce() -> Option<bool>) -> Option<String> {
@@ -254,6 +268,28 @@ pub fn mount_mode_line(line: &str, equatorial: impl FnOnce() -> Option<bool>) ->
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn device_states_focuser_is_the_optics_daemons() {
+        let sock = std::env::temp_dir().join(format!("fs-focuser-line-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Write};
+            for c in l.incoming().flatten() {
+                let mut line = String::new();
+                let _ = BufReader::new(&c).read_line(&mut line);
+                let q: Value = serde_json::from_str(line.trim()).unwrap();
+                let result = if q["method"] == "get_focuser_state" { json!({"state": "idle", "max_step_range": 2600}) } else { json!(1563) };
+                writeln!(&c, "{}", json!({"code": 0, "result": result})).unwrap();
+            }
+        });
+        let line = r#"{"method":"get_device_state","code":0,"id":1,"result":{"focuser":{"state":"close"},"mount":{}}}"#;
+        let v: Value = serde_json::from_str(&focuser_line(line, &sock).unwrap()).unwrap();
+        assert_eq!(v["result"]["focuser"], json!({"state": "idle", "max_step": 2600, "step": 1563}));
+        assert_eq!(focuser_line(r#"{"method":"get_view_state","code":0,"result":{}}"#, &sock), None);
+        assert_eq!(focuser_line(line, Path::new("/nonexistent.sock")), None);
+    }
+
     #[test]
     fn device_states_mount_mode_is_the_guiders() {
         let line = r#"{"method":"get_device_state","code":0,"id":1,"result":{"mount":{"equ_mode":false,"close":true}}}"#;

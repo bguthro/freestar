@@ -78,12 +78,14 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
     let active = Arc::new(AtomicUsize::new(0));
     let drainers = Arc::new(AtomicUsize::new(0));
     let routes = Arc::new(Routes::load(&cfg.classification, &cfg.to_stock).with_stack_routes(&cfg.stack_routes));
-    let camera = CameraPaths { flag: cfg.handover_flag.clone(), stack: cfg.stack.clone(), view: cfg.view.clone() };
+    let camera = CameraPaths { flag: cfg.handover_flag.clone(), stack: cfg.stack.clone(), view: cfg.view.clone(), optics: cfg.optics.clone() };
     let hub = Arc::new(Hub::default());
     let _ = hub.stock.set(cfg.upstream);
+    let _ = hub.optics.set(cfg.optics.clone());
     {
         let (flag, stack, view, hub, every) = (cfg.handover_flag.clone(), cfg.stack.clone(), cfg.view.clone(), hub.clone(), opts.event_poll);
-        if let Err(e) = std::thread::Builder::new().name("front-events".into()).spawn(move || events::run(flag, stack, view, hub, every)) {
+        let optics = cfg.optics.clone();
+        if let Err(e) = std::thread::Builder::new().name("front-events".into()).spawn(move || events::run(flag, stack, view, optics, hub, every)) {
             crate::warn_once("events", &format!("no thread for camera events: {e}"));
         }
     }
@@ -528,6 +530,9 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                                 crate::backend::merged_view_state_line(&text, &c.stack, &c.view).or_else(|| crate::backend::fill_camera_settings_line(&text))
                             });
                             let text = merged.as_deref().unwrap_or(&text);
+                            // stock has no focuser to report while the hand-over is on
+                            let focused = sh.dispatch.handover().and_then(|c| crate::backend::focuser_line(text, &c.optics));
+                            let text = focused.as_deref().unwrap_or(text);
                             // stock's mount mode is not the guider's after a switch it did not see; a short wait, this thread carries every reply
                             let moded = sh.dispatch.handover().and_then(|_| crate::backend::mount_mode_line(text, || crate::mount::Mount(GUIDER.0, Duration::from_secs(1)).mode()));
                             sh.to_client(moded.as_deref().unwrap_or(text)).is_some()
