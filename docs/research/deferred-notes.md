@@ -916,6 +916,8 @@ Later that night: 16 goto-then-move trials and a 45-minute dithered stack on bui
 
 2026-12-30: the mount ignores a new rate while a timed move is running, and the next `:MT` runs at the old rate (`../validation/guider-on-unit.md`). That fits the size of the stray. What was running that night is not known: the guider's requests in the ten minutes before show no timed or speed move, and the serial bytes are not logged. Read in the code, not tried: `scope_axis_rate` (`axis.rs`) re-sends rate and move while running, so a changed rate would not take until the axis is stopped; the joystick sends the same shape, as stock does.
 
+A lead, not tried: 8.5 minutes before the stray, opening the arm sent `:R9#` `:Mn#` `:Q#` (`scope_move_to_horizon`); then came three gotos, and the stray step held the first `:Rvr` since. Mount firmware 2.3.9 (`:GV#`). Try `:R9#` then a slow `:Rvr` and `:MT` on the base, with and without the move and stop between, and after a goto.
+
 **Deferred.** 2026-12-26
 
 **Why.** seen once; not reproduced that night
