@@ -27,3 +27,9 @@ def test_the_unit_is_the_hand_overs_and_is_ready_only_once_it_listens():
     assert re.search(r"^TimeoutStopSec=30$", t, re.M)
     assert "[Install]" not in t, "only the hand-over starts it"
     assert "freestar-opticsd" not in BUILD.split("systemctl enable")[1].split("'")[0]
+
+
+def test_the_crate_cross_compiles_like_the_others():
+    # without the linker the armhf build fails at the link, and without the pin it builds with whatever rustc the image has
+    for name in (".cargo/config.toml", "rust-toolchain.toml"):
+        assert (REPO / "daemons/optics" / name).read_text() == (REPO / "daemons/camera" / name).read_text(), name
