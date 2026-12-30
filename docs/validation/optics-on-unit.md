@@ -28,3 +28,4 @@ out of the stock world was run through a runtime unit override (gone at a reboot
 - The LP filter switched from the app made a sound from the scope (the owner): the wheel moves. Afterwards the daemon read position 1, LP off.
 - Manual focus from the app reached the daemon: the position and `eaf.xml` went from 1563 to 1543. No sound was heard; moves that small
   pulse the motor for some tens of milliseconds. **Still not shown:** that the focuser motor turns.
+- A later manual focus move from the app made the motor click (the owner): the focuser turns. It ended at 1563, mid-travel.
