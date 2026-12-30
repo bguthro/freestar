@@ -67,6 +67,11 @@ impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
         EafFocuser { eaf, store, slack: Duration::from_secs(2), settle: Duration::from_millis(850), cancel: Arc::default() }
     }
 
+    /// Stock's stored backlash, in steps.
+    pub fn backlash(&mut self) -> u32 {
+        self.store.backlash()
+    }
+
     /// The setting-up of `eaf.md`, "Open": the driver chip's control lines, with ENABLE (10) high so the motor is off. Stock does it once
     /// it opens the node; with stock locked out nobody else does.
     pub fn open(&mut self) -> Result<(), &'static str> {
@@ -510,6 +515,13 @@ mod tests {
         let p = xml("focal", "<config>\n<factory_focal_pos type=\"9\">1563</factory_focal_pos>\n<focal_pos type=\"9\">1601</focal_pos>\n</config>\n");
         assert_eq!(focal_pos(&p), Some(1601));
         std::fs::remove_file(p).unwrap();
+    }
+
+    #[test]
+    fn the_service_sees_the_stored_backlash() {
+        let (mut f, ..) = rig(Some(1000), None, false);
+        f.store.backlash = 7;
+        assert_eq!(f.backlash(), 7);
     }
 
     #[test]

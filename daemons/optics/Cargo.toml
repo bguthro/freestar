@@ -11,6 +11,9 @@ path = "src/lib.rs"
 
 [dependencies]
 libc = "0.2"
+serde_json = "1"
+freestar-events = { path = "../events" }
+freestar-sdnotify = { path = "../sdnotify" }
 
 [profile.release]
 opt-level = 3
@@ -18,3 +21,6 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+[[bin]]
+name = "freestar-opticsd"
+path = "src/bin/opticsd.rs"
