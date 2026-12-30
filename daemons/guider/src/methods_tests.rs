@@ -320,6 +320,11 @@ fn move_to_horizon_climbs_at_rate_9_stops_at_zero_altitude_and_reports_the_event
     assert_eq!(l.iter().filter(|c| *c == ":Q#").count(), 1);
     let q = l.iter().position(|c| c == ":Q#").unwrap();
     assert_eq!(l[..q].iter().filter(|c| *c == ":GDd#").count(), 4, "stopped on the poll that read 0.5863, not before");
+    // D92: the mount keeps `:R9#`'s top rate, and a timed move whose own rate command is lost would run at it (4 degrees in 1 s)
+    let idle = l.iter().rposition(|c| c == ":GU#").unwrap();
+    let slow: Vec<_> = l.iter().enumerate().filter(|(_, c)| c.starts_with(":Rv")).collect();
+    assert_eq!(slow.iter().map(|(_, c)| c.as_str()).collect::<Vec<_>>(), [":Rvr1.00#", ":Rvd1.00#"]);
+    assert!(slow.iter().all(|(i, _)| *i > q) && idle > q, "sent once the arm has stopped, not while it moves: {l:?}");
 }
 
 #[test]

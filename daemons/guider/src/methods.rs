@@ -463,6 +463,12 @@ impl Guider {
                 eprintln!("freestar-guider: {} not done after {} ms, status {last}", w.name, t0.elapsed().as_millis());
                 let _ = mount.send_only(":Q#");
             }
+            // the arm was opened at the top rate (`:R9#`), which the mount keeps: leave both axes slow, so a timed move whose own
+            // rate command is lost goes nowhere much (D92). Sent once idle: a rate sent during a move is ignored.
+            if w.climb == Some(true) && !stopped() {
+                let _ = mount.send_only(":Rvr1.00#");
+                let _ = mount.send_only(":Rvd1.00#");
+            }
             if state == "complete" && w.tracking_on {
                 check_tracking(&mount, &events, !stopped());
             }

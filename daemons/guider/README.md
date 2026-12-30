@@ -32,7 +32,7 @@ the stock `-H` go-home, and the compass heading as a first guess for `:SZ#` (`sc
 `scope_park` (with its `ScopeHome` events), `scope_goto` (with `ScopeGoto`/`ScopeTrack` events; `:CE#` before it while the charger is online, else `:CD#`; no `:SZ#`, see `scope_sync`; a goto is complete once `:GU#` has `N` and neither the goto nor the backlash code),
 `clear_az_state` (answered 0, nothing to forget here; the app repeats it until answered when it leaves polar alignment), `scope_set_eq_mode`, `scope_set_location`, `scope_get_location`, `scope_get_time`, `scope_set_time`, `scope_sync` (also sets the mount's azimuth, see below),
 `scope_set_track_mode`, `scope_set_slew_rate`, and the beep and guide-rate answers (207 and 210). Added after the first run on the unit: `scope_speed_move` as the app's joystick (`percent`, `level`,
-`angle`, `dur_sec`; percent 0 stops), `scope_move_to_horizon` (the app's "open arm", with `ScopeMoveToHorizon` events; it reads the altitude first and
+`angle`, `dur_sec`; percent 0 stops), `scope_move_to_horizon` (the app's "open arm", with `ScopeMoveToHorizon` events; once the arm has opened it sets both axes to 1x, so a lost rate command cannot leave the top rate in force (D92: host-tested, not yet on the unit; an aborted opening is left as it is); it reads the altitude first and
 moves nothing if the arm is already open), `pi_set_time`, `set_user_location` and `get_user_location` (the app sends them at every connect),
 `scope_get_ra_dec`, `scope_get_axle_coord`, `get_flip_calibration` and `flip_calibration` (a cached false and a no-op that succeeds), and
 `scope_set_track_state` in the app's object form `{"tracking": bool}`. Anything else is `103 method not found`, which is also what the stock
