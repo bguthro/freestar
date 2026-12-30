@@ -36,3 +36,8 @@ out of the stock world was run through a runtime unit override (gone at a reboot
 1563 (stock's `focal_pos`). The owner heard the same sound as at a reboot. Homing is now on by default; on this unit also set in `optics.json`.
 
 2026-12-30, build 0.4.0-32-g5bde87d: the first homing from a real reboot. The mark was written as the unit came up, no cut-move marker was left, and the focuser read 1563.
+
+## A star autofocus on the sky (2026-12-30, build 0.4.0-32-g5bde87d, hand-over on)
+
+`start_auto_focuse` through the front, on M34 after a goto, the daemon moving the focuser: a sweep of 1403 to 1803, settled at 1599 in 28 s,
+`AutoFocus` `complete`. The same night the app's polar alignment and a mosaic ran with the daemon in place.

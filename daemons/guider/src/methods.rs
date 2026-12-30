@@ -835,8 +835,10 @@ impl Handler for Guider {
                         m.send_only(abort).map_err(fail)?; // a rate this small is an axis abort, not a move
                         continue;
                     }
-                    m.send_only(&format!(":Rv{rate}{:.2}#", v.abs())).map_err(fail)?;
-                    m.send_only(&format!(":MT{}{dur:02}#", if v < 0.0 { minus } else { plus })).map_err(fail)?;
+                    let (rate_cmd, move_cmd) = (format!(":Rv{rate}{:.2}#", v.abs()), format!(":MT{}{dur:02}#", if v < 0.0 { minus } else { plus }));
+                    eprintln!("freestar-guider: fine move sends {rate_cmd} {move_cmd}"); // D92: a lost rate shows against this
+                    m.send_only(&rate_cmd).map_err(fail)?;
+                    m.send_only(&move_cmd).map_err(fail)?;
                 }
                 // wait for the stop (the handler replies after it); give up a few seconds after the move should have ended
                 let t0 = Instant::now();

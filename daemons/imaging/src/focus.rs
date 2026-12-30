@@ -57,6 +57,7 @@ pub fn measure(frame: &Frame) -> Option<Measure> {
         .filter_map(|s| hfd(&plane, (s.x - 0.5) / 2.0, (s.y - 0.5) / 2.0))
         .collect();
     if sizes.len() < MIN_STARS {
+        eprintln!("focus: {} stars measured, {MIN_STARS} needed", sizes.len()); // D94: why a position was skipped
         return None;
     }
     sizes.sort_by(f64::total_cmp);

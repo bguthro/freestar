@@ -32,3 +32,12 @@ Also seen that night, not polar alignment's:
 - After a power cycle in EQ the guider says `eq`, and the stock imager's own `get_device_state` says `equ_mode: false`; the unit's LED
   showed alt-az. A park to EQ sent again did not change stock's value. The app, behind the front, showed EQ (D95's fix).
 
+
+## On the sky, 2026-12-30 (the maintainer's unit)
+
+Build 0.4.0-32-g5bde87d, hand-over on, EQ on a wedge, the wedge already aligned by its owner. A full run driven by a test client through the
+front: the goto, both turns and the figures, with no knob turned. A `{"restart": false}` reading a few minutes later answered `complete`
+with both figures under half a degree. This is the first run to solve on this unit. It does not settle which way each figure moves (D09).
+
+Seen on the way: the front closes a client that sends nothing, so a test client must send heartbeats as the app does, or it misses the
+events while the run goes on.
