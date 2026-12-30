@@ -22,3 +22,9 @@ out of the stock world was run through a runtime unit override (gone at a reboot
 - After the install the scope was off the network for about 20 minutes: the journal shows the access point dropping it twice in the first
   minute of the boot (the second time reason 15, the key handshake timing out), before the daemon had started. Later SSH stalled before its
   greeting while HTTP and discovery answered, after a large journal search over SSH; the cause was not found. A power cycle cleared it.
+
+## The app's controls (2026-12-29, same build, arm open)
+
+- The LP filter switched from the app made a sound from the scope (the owner): the wheel moves. Afterwards the daemon read position 1, LP off.
+- Manual focus from the app reached the daemon: the position and `eaf.xml` went from 1563 to 1543. No sound was heard; moves that small
+  pulse the motor for some tens of milliseconds. **Still not shown:** that the focuser motor turns.
