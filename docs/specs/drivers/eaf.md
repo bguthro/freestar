@@ -278,6 +278,10 @@ An open driver doesn't need to reproduce the log text. Nothing parses it
 
 ## Consumers
 
+**Saved position** (READ 2026-12-29, the same binary): the logical position is kept in memory and written to
+`/home/pi/.ZWO/eaf.xml` (`position`) about a second after it last changed; `backlash` and `direction` are read from the same file
+at open. The maximum is 2600. On the unit the file holds position 1563 and direction 1, and no `backlash`.
+
 `zwoair_imager` (v3.5.0 READ; v3.2.0 has the same device path, all eight ioctl
 numbers and the same speed table, READ by byte search; holds `/dev/eaf-misc`
 open at idle, OBSERVED 2026-12-02):

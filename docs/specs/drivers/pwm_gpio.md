@@ -38,7 +38,32 @@ S50 channel roles (pins from [observations](observations-2026-12.md#seestar-gpio
 | 5 | GPIO2_C2 (DT active-low) | **dew heater** | READ: `Heater_Init` sets channel 5 to mode 2, then STOP |
 | 7 | GPIO2_C4 (Linux GPIO 84) | named `esp` by the imager; **ESP32-S3 mount controller enable**: released, the controller stops answering (see [Open questions](#open-questions)); `out hi` at boot, not re-driven after a module reload | READ (name table), OBSERVED 2026-12-02 and 2026-12-03 |
 | 10 | GPIO3_A0 | named `reset` by the imager; an input, high at idle | READ (name), OBSERVED; probably the reset button (INFERRED) |
-| 0, 6, 8, 9, 11, 12, 13 | see observations | **unresolved** | |
+| 8, 9, 12 | see observations | **filter wheel** (below): 9 and 8 drive the motor, 12 selects the second stage of a move | READ (the imager's move function), 2026-12-29; not yet driven by open code |
+| 0, 6, 11, 13 | see observations | **unresolved** | |
+
+## Filter wheel (S50)
+
+READ 2026-12-29 from `zwoair_imager` v3.5.0 (sha256 `00134ab9…`), its one-step wheel function and its callers. The user-space
+library sets a channel to mode 1 and then its level. Positions: 0 dark, 1 IR-cut, 2 light-pollution. There is no position sensor:
+the position is remembered in memory only, and every move starts by driving to a known end.
+
+**One pulse** (`select`, `direction`):
+
+1. channel 12 = `select`; wait 200 ms;
+2. channel 9 = `direction`; channel 8 = not `direction`; wait 440 ms;
+3. channel 9 = 0; channel 8 = 0.
+
+**A move:**
+
+| target | pulses (`select`, `direction`) |
+|---|---|
+| 0 | (0, 0) (the second argument is INFERRED: check by the picture going dark) |
+| 1 | (0, 1), then (1, 1) |
+| 2 | (0, 1), then (1, 0) |
+
+Opening the wheel moves it to position 1. A move is refused while one runs or for a position over 2. What channel 12 switches
+mechanically is **unresolved**. The imager moves the wheel itself in its view, stack, calibration, autofocus and goto functions
+and on a setting change (READ, callers by name).
 
 ## Loading
 
