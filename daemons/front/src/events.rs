@@ -294,6 +294,9 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
     for socket in [stack, view] {
         let events = relay(socket, hub);
         sent += events.len();
+        if events.iter().any(|e| e["Event"] == "AutoFocus" && e["state"] == "complete") {
+            record_focus(hub);
+        }
         if socket == stack && events.iter().any(ends_continuous_capture) {
             // as stock does: the run is over, so the next stack is an ordinary one
             // on a thread of its own: a stock that is slow to answer must not hold up the events
@@ -317,6 +320,21 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
         }
     }
     sent
+}
+
+/// An autofocus of ours found the focus: stock keeps it (`focal_pos`), which is where the next boot's homing returns to. On a thread of
+/// its own: a slow stock must not hold up the events.
+fn record_focus(hub: &Arc<Hub>) {
+    let (Some(stock), Some(optics)) = (hub.stock.get().copied(), hub.optics.get().cloned()) else { return };
+    let tell = move || {
+        let at = call(&optics, "get_focuser_position", &json!({}), CALL_TIMEOUT).ok().and_then(|r| r["result"].as_i64());
+        if at.and_then(|p| crate::initialize::stock_call(stock, "set_setting", json!({"focal_pos": p}))).is_none() {
+            crate::warn_once("focal-pos", "the focus position was not recorded; the next start returns to the one before");
+        }
+    };
+    if std::thread::Builder::new().name("front-focal-pos".into()).spawn(tell).is_err() {
+        crate::warn_once("focal-pos", "the focus position was not recorded; the next start returns to the one before");
+    }
 }
 
 /// The pump thread's body: every `every`, if the hand-over flag exists, one pass. Never returns.
@@ -483,6 +501,39 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(client.0.lock().unwrap()[0].contains("WheelMove"));
+    }
+
+    #[test]
+    fn a_completed_autofocus_is_recorded_as_stocks_focus_position() {
+        use std::io::{BufRead, BufReader, Write};
+        let dir = std::env::temp_dir().join(format!("front-ev-focal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (stack, view, optics) = (dir.join("stack.sock"), dir.join("view.sock"), dir.join("optics.sock"));
+        let _stack = fake_daemon(&stack, json!([{"Event": "AutoFocus", "state": "complete", "position": 1610}]), ViewBehavior::default());
+        let l = std::os::unix::net::UnixListener::bind(&optics).unwrap();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let _ = BufReader::new(&c).read_line(&mut String::new());
+                let _ = writeln!(&c, r#"{{"code":0,"result":1610}}"#);
+            }
+        });
+        let stock = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let hub = Arc::new(Hub::default());
+        hub.stock.set(stock.local_addr().unwrap()).unwrap();
+        hub.optics.set(optics).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (c, _) = stock.accept().unwrap();
+            let mut line = String::new();
+            let _ = BufReader::new(&c).read_line(&mut line);
+            let q: Value = serde_json::from_str(line.trim()).unwrap();
+            let _ = write!(&c, "{}\r\n", json!({"id": q["id"], "code": 0, "result": 0}));
+            let _ = tx.send(q);
+        });
+        pump_once(&stack, &view, &hub);
+        let q = rx.recv_timeout(Duration::from_secs(5)).expect("stock was not told");
+        assert_eq!((&q["method"], &q["params"]), (&json!("set_setting"), &json!({"focal_pos": 1610})));
     }
 
     fn fail_event() -> Value {

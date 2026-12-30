@@ -4,3 +4,4 @@
 pub mod focuser;
 pub mod wheel;
 pub mod service;
+pub mod client;
