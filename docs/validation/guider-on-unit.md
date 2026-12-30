@@ -286,3 +286,15 @@ the sequence. None of these commands sent a reply.
 
 Not tried: the arm (`:Rvd`), tracking on (and whether `:Qe#` disturbs it), a change of direction during a move.
 
+### A lost rate after the arm has opened makes a 4 degree move (2026-12-30)
+
+Also suggested by another developer. Base measured; `w`/`e` as sent.
+
+| Sent | Seen |
+|---|---|
+| `:R9#`, `:Rvr4`, 150 ms, `#:MTw01#` | the split rate was dropped: **4.9 degrees** in 1 s |
+| the same with 50 ms | 4x, 65" |
+| arm opened (`:R9#` `:Mn#` `:Q#`), a goto, then `:MTw01#` with no `:Rvr` | **4.34 degrees** in 1 s: the goto does not reset the rate |
+
+The control (`:Rvd1440#` in place of `:R9#`) gave no result: its goto was a long slew that was still running when the move was sent.
+
