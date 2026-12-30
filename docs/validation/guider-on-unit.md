@@ -271,3 +271,18 @@ LAN, so the source address was real, and signed the challenge as seestar_alp doe
 The unit was then set back to `open` (its previous `guider.json`) and 4030 answered without a handshake. The 9.75 encrypted-RPC key
 envelope is not built: the reply is `0`, which seestar_alp accepts. Not exercised: seestar_alp's own client code (a script with the
 same signing steps was used).
+
+## A rate change during a timed move is ignored (2026-12-30)
+
+Raw commands over the serial bridge, base axis only, EQ mode, arm closed, tracking off; rates read from `:GDr#`. Another developer reported
+the sequence. None of these commands sent a reply.
+
+| Sent | Seen |
+|---|---|
+| `:Rvr4#` `:MTe03#` | 4x for 3 s, 183" |
+| `:Rvr64#` `:MTe02#`, after it ended `:Rvr4#` `:MTe03#` | 64x for 2 s, then 4x for 3 s: the new rate took |
+| `:Rvr64#` `:MTw06#`, 1.5 s in `:Rvr4#` `:MTw03#` | **64x until 3 s after the second move**, 4569": the rate was ignored, the new duration was not |
+| `:Rvr64#` `:MTw06#`, 1.5 s in `:Qe#` `:Rvr4#` `:MTw03#` | 64x, then 4x for 3 s, 1644": stopping first works |
+
+Not tried: the arm (`:Rvd`), tracking on (and whether `:Qe#` disturbs it), a change of direction during a move.
+

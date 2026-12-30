@@ -914,6 +914,8 @@ Tags: night. Status: open.
 
 Later that night: 16 goto-then-move trials and a 45-minute dithered stack on build 965, which ends the dithering on a stray, showed no repeat.
 
+2026-12-30: the mount ignores a new rate while a timed move is running, and the next `:MT` runs at the old rate (`../validation/guider-on-unit.md`). That fits the size of the stray. What was running that night is not known: the guider's requests in the ten minutes before show no timed or speed move, and the serial bytes are not logged. Read in the code, not tried: `scope_axis_rate` (`axis.rs`) re-sends rate and move while running, so a changed rate would not take until the axis is stopped; the joystick sends the same shape, as stock does.
+
 **Deferred.** 2026-12-26
 
 **Why.** seen once; not reproduced that night
