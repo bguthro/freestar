@@ -6,6 +6,7 @@ use serde_json::Value;
 
 pub mod goto;
 pub mod guiding;
+pub mod optics;
 pub mod polar;
 pub mod stack;
 pub mod system;
@@ -36,6 +37,11 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         ("view::save_image", view::save_image("complete", 800, Some("2026-01-01-000000.jpg"))),
         ("view::disk_space", view::disk_space(42)),
         ("view::focuser_move", view::focuser_move("complete", 30, 1580)),
+        ("optics::focuser_move", optics::focuser_move("working", 0, 1500, None)),
+        ("optics::focuser_move", optics::focuser_move("fail", 400, 1510, Some(("fail to operate", 207)))),
+        ("optics::wheel_move", optics::wheel_move("start", None, None)),
+        ("optics::wheel_move", optics::wheel_move("complete", Some(1), None)),
+        ("optics::wheel_move", optics::wheel_move("fail", None, Some(("fail to operate", 207)))),
         ("view::avi_record", view::avi_record("working", 0, Some(0), false, None)),
         ("view::avi_record", view::avi_record("fail", 0, None, false, None)),
         ("view::avi_record", view::avi_record("cancel", 9000, Some(90), true, Some((9.0, "2026-01-01-000000.mp4")))),

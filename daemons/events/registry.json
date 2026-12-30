@@ -315,12 +315,12 @@
   "reason": "we do not have a target name accepted or matched during a view yet"
  },
  "control/WheelMove": {
-  "status": "stock",
-  "reason": "stock still runs this function under the hand-over and the front relays its event: the filter wheel"
+  "status": "ours",
+  "owner": "optics"
  },
  "control/WheelSlotNum": {
-  "status": "stock",
-  "reason": "stock still runs this function under the hand-over and the front relays its event: the filter wheel"
+  "status": "not-applicable",
+  "reason": "stock sends it from open_wheel, which is freestar-optics's under the hand-over; no consumer in the app is established"
  },
  "guider/AppState": {
   "status": "to-build",
