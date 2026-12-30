@@ -236,6 +236,24 @@ pub fn fill_camera_settings_line(line: &str) -> Option<String> {
     if added { serde_json::to_string(&v).ok() } else { None }
 }
 
+/// The line to deliver in place of a stock reply that carries `stack_lenhance` under the hand-over: stock is not told of the setting
+/// (`route.rs`), so `freestar-optics` has it. None for any other line, or while the daemon does not answer.
+pub(crate) fn lp_line(line: &str, optics: &Path) -> Option<String> {
+    if !line.contains("\"stack_lenhance\"") {
+        return None;
+    }
+    let mut v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
+    let at = match v.get("method").and_then(Value::as_str) {
+        Some("get_setting") => "/result/stack_lenhance",
+        Some("get_device_state") => "/result/setting/stack_lenhance",
+        _ => return None,
+    };
+    let member = v.pointer_mut(at)?;
+    let ask = call(optics, "get_setting", &json!({}), Duration::from_secs(1)).ok().filter(|r| r["code"] == 0)?;
+    *member = json!(ask["result"]["stack_lenhance"].as_bool()?);
+    serde_json::to_string(&v).ok()
+}
+
 /// The line to deliver in place of stock's `get_device_state` reply under the hand-over, whose `focuser` member stock cannot fill: it has
 /// no focuser. None for any other line, or while `freestar-optics` does not answer.
 pub(crate) fn focuser_line(line: &str, optics: &Path) -> Option<String> {
@@ -288,6 +306,29 @@ mod tests {
         assert_eq!(v["result"]["focuser"], json!({"state": "idle", "max_step": 2600, "step": 1563}));
         assert_eq!(focuser_line(r#"{"method":"get_view_state","code":0,"result":{}}"#, &sock), None);
         assert_eq!(focuser_line(line, Path::new("/nonexistent.sock")), None);
+    }
+
+    #[test]
+    fn stocks_light_pollution_setting_is_replaced_by_the_optics_daemons() {
+        let sock = std::env::temp_dir().join(format!("fs-lp-line-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Write};
+            for c in l.incoming().flatten() {
+                let _ = BufReader::new(&c).read_line(&mut String::new());
+                writeln!(&c, r#"{{"code":0,"result":{{"stack_lenhance":true}}}}"#).unwrap();
+            }
+        });
+        for (line, at) in [
+            (r#"{"method":"get_setting","code":0,"result":{"stack_lenhance":false}}"#, "/result/stack_lenhance"),
+            (r#"{"method":"get_device_state","code":0,"result":{"setting":{"stack_lenhance":false}}}"#, "/result/setting/stack_lenhance"),
+        ] {
+            let v: Value = serde_json::from_str(&lp_line(line, &sock).unwrap()).unwrap();
+            assert_eq!(v.pointer(at), Some(&json!(true)));
+        }
+        assert_eq!(lp_line(r#"{"method":"get_setting","code":0,"result":{}}"#, &sock), None);
+        assert_eq!(lp_line(r#"{"method":"get_setting","code":0,"result":{"stack_lenhance":false}}"#, Path::new("/nonexistent.sock")), None);
     }
 
     #[test]

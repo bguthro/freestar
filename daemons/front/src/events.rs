@@ -283,6 +283,10 @@ pub(crate) fn relay(socket: &Path, hub: &Hub) -> Vec<Value> {
     let Ok(reply) = call(socket, "poll_events", &json!({}), CALL_TIMEOUT) else { return vec![] };
     let mut events = reply.get("result").and_then(Value::as_array).cloned().unwrap_or_default();
     events.retain(|event| event_line(event).map(|line| hub.send(event, line)).is_some());
+    // here and not in the pump: a job that has ended drains the queue itself
+    if events.iter().any(|e| e["Event"] == "AutoFocus" && e["state"] == "complete") {
+        record_focus(hub);
+    }
     events
 }
 
@@ -294,9 +298,6 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
     for socket in [stack, view] {
         let events = relay(socket, hub);
         sent += events.len();
-        if events.iter().any(|e| e["Event"] == "AutoFocus" && e["state"] == "complete") {
-            record_focus(hub);
-        }
         if socket == stack && events.iter().any(ends_continuous_capture) {
             // as stock does: the run is over, so the next stack is an ordinary one
             // on a thread of its own: a stock that is slow to answer must not hold up the events
@@ -324,7 +325,7 @@ pub(crate) fn pump_once(stack: &Path, view: &Path, hub: &Arc<Hub>) -> usize {
 
 /// An autofocus of ours found the focus: stock keeps it (`focal_pos`), which is where the next boot's homing returns to. On a thread of
 /// its own: a slow stock must not hold up the events.
-fn record_focus(hub: &Arc<Hub>) {
+fn record_focus(hub: &Hub) {
     let (Some(stock), Some(optics)) = (hub.stock.get().copied(), hub.optics.get().cloned()) else { return };
     let tell = move || {
         let at = call(&optics, "get_focuser_position", &json!({}), CALL_TIMEOUT).ok().and_then(|r| r["result"].as_i64());
@@ -509,7 +510,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("front-ev-focal-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let (stack, view, optics) = (dir.join("stack.sock"), dir.join("view.sock"), dir.join("optics.sock"));
+        let (stack, optics) = (dir.join("stack.sock"), dir.join("optics.sock"));
         let _stack = fake_daemon(&stack, json!([{"Event": "AutoFocus", "state": "complete", "position": 1610}]), ViewBehavior::default());
         let l = std::os::unix::net::UnixListener::bind(&optics).unwrap();
         std::thread::spawn(move || {
@@ -531,7 +532,8 @@ mod tests {
             let _ = write!(&c, "{}\r\n", json!({"id": q["id"], "code": 0, "result": 0}));
             let _ = tx.send(q);
         });
-        pump_once(&stack, &view, &hub);
+        // a job's own drain (not the pump) records it too: it usually gets there first
+        relay(&stack, &hub);
         let q = rx.recv_timeout(Duration::from_secs(5)).expect("stock was not told");
         assert_eq!((&q["method"], &q["params"]), (&json!("set_setting"), &json!({"focal_pos": 1610})));
     }

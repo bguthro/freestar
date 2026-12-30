@@ -26,6 +26,7 @@ def test_the_unit_is_the_hand_overs_and_is_ready_only_once_it_listens():
     # a move in progress finishes before the daemon goes: a motor is never left driven
     assert re.search(r"^TimeoutStopSec=30$", t, re.M)
     assert "[Install]" not in t, "only the hand-over starts it"
+    assert re.search(r"^ConditionPathExists=/home/pi/freestar/camera-handover$", t, re.M), "stock has the focuser otherwise"
     assert "freestar-opticsd" not in BUILD.split("systemctl enable")[1].split("'")[0]
 
 

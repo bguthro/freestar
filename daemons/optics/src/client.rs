@@ -36,6 +36,11 @@ impl Client {
         self.result("get_focuser_position")?.as_i64()
     }
 
+    /// The app's light-pollution filter (`stack_lenhance`), which the daemon keeps under the hand-over.
+    pub fn lp(&self) -> Option<bool> {
+        self.result("get_setting")?["stack_lenhance"].as_bool()
+    }
+
     /// Starts a move; `quiet` keeps its `FocuserMove` events back (for a sweep that sends its own). False if it was not accepted.
     pub fn start_move(&self, position: i64, quiet: bool) -> bool {
         let end = Instant::now() + BUSY_WAIT;
@@ -124,6 +129,21 @@ mod tests {
         assert_eq!(c.move_and_wait(1200), Ok(()));
         assert_eq!(seen.lock().unwrap().iter().filter(|m| m.starts_with("get_focuser_state")).count(), 3);
         assert_eq!(c.position(), Some(1200));
+    }
+
+    #[test]
+    fn the_light_pollution_setting_is_read_from_the_daemon() {
+        let path = std::env::temp_dir().join(format!("fs-optics-client-lp-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let l = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let _ = BufReader::new(&c).read_line(&mut String::new());
+                writeln!(&c, r#"{{"code":0,"result":{{"stack_lenhance":true}}}}"#).unwrap();
+            }
+        });
+        assert_eq!(Client(path).lp(), Some(true));
+        assert_eq!(Client(PathBuf::from("/nonexistent/optics.sock")).lp(), None);
     }
 
     #[test]

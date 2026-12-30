@@ -772,14 +772,19 @@ fn fake_optics(name: &str) -> (std::path::PathBuf, Arc<Mutex<Vec<String>>>) {
     let l = UnixListener::bind(&sock).unwrap();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let s = seen.clone();
+    let sock_name = name.to_owned();
     std::thread::spawn(move || {
-        let mut at = 1;
+        let (mut at, mut busy) = (1, sock_name.contains("busy"));
         for c in l.incoming().flatten() {
             let mut line = String::new();
             let _ = BufReader::new(&c).read_line(&mut line);
             let q: Value = serde_json::from_str(line.trim()).unwrap();
             s.lock().unwrap().push(format!("{} {}", q["method"].as_str().unwrap(), q["params"]));
-            let reply = if q["method"] == "set_wheel_position" {
+            let reply = if q["method"] == "set_wheel_position" && std::mem::take(&mut busy) {
+                json!({"code": 203})
+            } else if q["method"] == "get_setting" {
+                json!({"code": 0, "result": {"stack_lenhance": true}, "events": []})
+            } else if q["method"] == "set_wheel_position" {
                 at = q["params"][0].as_u64().unwrap();
                 json!({"code": 0, "result": 0, "events": [{"Event": "WheelMove", "state": "start"}]})
             } else {
@@ -803,4 +808,24 @@ fn the_wheel_is_moved_by_the_optics_daemon_and_its_events_reach_the_app() {
     assert!(wheel(&hub, "127.0.0.1:1".parse().unwrap(), 2));
     assert_eq!(*seen.lock().unwrap(), ["set_wheel_position [2]", "get_wheel_position {}"]);
     assert!(client.0.lock().unwrap().iter().any(|l| l.contains("\"Event\":\"WheelMove\"")));
+}
+
+#[test]
+fn a_wheel_still_moving_is_waited_for() {
+    let (sock, seen) = fake_optics("busy-wheel");
+    let hub = Arc::new(Hub::default());
+    hub.optics.set(sock).unwrap();
+    assert!(wheel(&hub, "127.0.0.1:1".parse().unwrap(), 0));
+    assert_eq!(seen.lock().unwrap().iter().filter(|r| r.starts_with("set_wheel_position")).count(), 2);
+}
+
+#[test]
+fn the_light_pollution_filter_is_the_optics_daemons_and_stock_is_not_told() {
+    let (sock, seen) = fake_optics("lp");
+    let hub = Arc::new(Hub::default());
+    hub.optics.set(sock).unwrap();
+    let nobody = "127.0.0.1:1".parse().unwrap();
+    assert_eq!(open_position(&hub, nobody), 2);
+    set_lp(&hub, nobody, false);
+    assert_eq!(seen.lock().unwrap().last().unwrap(), r#"set_setting {"stack_lenhance":false}"#);
 }

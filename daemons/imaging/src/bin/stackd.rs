@@ -249,7 +249,11 @@ fn main() -> ExitCode {
     .with_dbe(|| dbe_enabled("127.0.0.1:4700", Duration::from_secs(2)))
     .with_quality(|d| d.quality())
     .with_save_flags(|| save_flags("127.0.0.1:4700", Duration::from_secs(2)))
-    .with_lp_filter(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)))
+    // under the hand-over the wheel is freestar-optics's and stock is not told of the setting
+    .with_lp_filter(|| {
+        let optics = freestar_optics::client::Client(freestar_optics::client::SOCKET.into());
+        optics.lp().unwrap_or_else(|| lp_filter_on("127.0.0.1:4700", Duration::from_secs(2)))
+    })
     .with_stack_exposure(|| stack_exposure("127.0.0.1:4700", Duration::from_secs(2)))
     .with_camera_cancel(move || {
         if let Some(s) = live.lock().unwrap_or_else(|e| e.into_inner()).take() {

@@ -4,6 +4,8 @@ Description=Freestar: the filter wheel and the focuser (not started at boot: onl
 # daemon moves it.
 After=freestar-camera.service home-pi.mount freestar-stock-world.service
 Before=freestar-stackd.service freestar-viewd.service
+# Without the hand-over the stock imager has the focuser.
+ConditionPathExists=/home/pi/freestar/camera-handover
 
 [Service]
 # Ready once its socket listens: its clients start after it.

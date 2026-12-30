@@ -350,3 +350,12 @@ fn a_missing_or_malformed_route_file_sends_nothing_to_stack() {
     let r = routes(SMALL, &[]).with_stack_routes(std::path::Path::new("/nonexistent/stack-routes.json"));
     assert_eq!(r.target_with(r#"{"id":1,"method":"iscope_start_stack"}"#, true), Stock);
 }
+
+#[test]
+fn the_light_pollution_setting_alone_is_the_optics_daemons() {
+    let r = routes_with_stack(include_str!("../stack-routes.json"));
+    let set = |params: serde_json::Value| r.stack_backend(&serde_json::json!({"method": "set_setting", "params": params}));
+    assert_eq!(set(serde_json::json!({"stack_lenhance": true})), Some(Backend::Optics));
+    assert_eq!(set(serde_json::json!({"isp_gain": 80})), Some(Backend::View));
+    assert_eq!(set(serde_json::json!({"stack_lenhance": true, "lang": "de"})), None);
+}

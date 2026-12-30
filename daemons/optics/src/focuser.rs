@@ -60,11 +60,18 @@ pub struct EafFocuser<E: Eaf, S: PositionStore> {
     pub settle: Duration,
     /// Set by another thread to end the move in progress. The owner clears it before it starts one.
     pub cancel: Arc<AtomicBool>,
+    /// Set when the train of a move has ended; the hold follows.
+    pub arrived: Arc<AtomicBool>,
+    /// Set by another thread whose move waits: the hold ends.
+    pub hurry: Arc<AtomicBool>,
+    /// Holds "from to" while a train runs, so that a daemon that dies then can put the position right. Under `/run`: after a reboot the
+    /// driver has forgotten the train.
+    pub marker: Option<PathBuf>,
 }
 
 impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
     pub fn new(eaf: E, store: S) -> Self {
-        EafFocuser { eaf, store, slack: Duration::from_secs(2), settle: Duration::from_millis(850), cancel: Arc::default() }
+        EafFocuser { eaf, store, slack: Duration::from_secs(2), settle: Duration::from_millis(850), cancel: Arc::default(), arrived: Arc::default(), hurry: Arc::default(), marker: None }
     }
 
     /// Stock's stored backlash, in steps.
@@ -75,12 +82,28 @@ impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
     /// The setting-up of `eaf.md`, "Open": the driver chip's control lines, with ENABLE (10) high so the motor is off. Stock does it once
     /// it opens the node; with stock locked out nobody else does.
     pub fn open(&mut self) -> Result<(), &'static str> {
+        self.finish_cut_move();
         self.eaf.input(8)?;
         for channel in [2, 4, 5, 6, 7, 9, 10, 11, 12] {
             self.eaf.output(channel)?;
             self.eaf.set_level(channel, u32::from(matches!(channel, 9 | 10 | 12)))?;
         }
         Ok(())
+    }
+
+    /// A train the last run of this daemon started and never saved: stop it and keep the steps it took.
+    fn finish_cut_move(&mut self) {
+        let Some(marker) = &self.marker else { return };
+        let Ok(text) = std::fs::read_to_string(marker) else { return };
+        let mut n = text.split_whitespace().filter_map(|w| w.parse::<i64>().ok());
+        if let (Some(from), Some(to)) = (n.next(), n.next()) {
+            let done = (self.eaf.stop(STEP).unwrap_or(0) as i64).min((to - from).abs());
+            let (at, level) = if to > from { (from + done, DIR_HIGHER) } else { (from - done, 1 - DIR_HIGHER) };
+            if self.store.save(at.clamp(MIN_POSITION, MAX_POSITION), level).is_err() {
+                return;
+            }
+        }
+        let _ = std::fs::remove_file(marker);
     }
 
     /// Runs one train; the caller powers the stepper down afterwards whatever happened.
@@ -105,24 +128,35 @@ impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
             }
             std::thread::sleep(Duration::from_millis(2));
         }
-        std::thread::sleep(self.settle);
+        self.arrived.store(true, Ordering::SeqCst);
+        let held = Instant::now();
+        while held.elapsed() < self.settle && !self.hurry.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(2));
+        }
         Ok(())
     }
 
-    /// Steps from `from` to `to`, saving where it got to.
-    fn travel(&mut self, from: i64, to: i64, period_ns: u32) -> Result<(), &'static str> {
+    /// Steps from `from` to `to`, saving where it got to. `at` is where the motor really is, when that is not `from` (homing).
+    fn travel(&mut self, from: i64, to: i64, at: i64, period_ns: u32) -> Result<(), &'static str> {
         let higher = to > from;
         let level = if higher { DIR_HIGHER } else { 1 - DIR_HIGHER };
         let backlash = if self.store.direction().is_some_and(|last| last != level) { self.store.backlash() } else { 0 };
+        if let Some(marker) = &self.marker {
+            let end = (at + to - from).clamp(MIN_POSITION, MAX_POSITION);
+            let _ = std::fs::write(marker, format!("{at} {end}"));
+        }
         let result = self.run(level, from.abs_diff(to) as u32, period_ns, backlash);
         // Whatever happened, stop the train and power the stepper down; the steps really taken are what the position becomes.
         let done = self.eaf.stop(STEP).unwrap_or(0) as i64;
         let _ = self.eaf.set_level(ENABLE, 1);
         let reached = match &result {
             Ok(()) => to,
-            Err(_) => from + if higher { done } else { -done },
+            Err(_) => (at + if higher { done } else { -done }).clamp(MIN_POSITION, MAX_POSITION),
         };
         let saved = self.store.save(reached, level);
+        if let (Some(marker), Ok(())) = (&self.marker, &saved) {
+            let _ = std::fs::remove_file(marker);
+        }
         result?;
         saved
     }
@@ -141,7 +175,7 @@ impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
         if from == position {
             return Ok(());
         }
-        self.travel(from, position, PERIOD_NS)
+        self.travel(from, position, from, PERIOD_NS)
     }
 
     /// Finds zero against the end stop, as stock does once a boot (`eaf.md`, "Homing"): the whole travel downward twice, then back to
@@ -151,10 +185,11 @@ impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
             .filter(|p| (MIN_POSITION..=MAX_POSITION).contains(p))
             .or_else(|| self.store.load())
             .ok_or("focuser position unknown")?;
-        for _ in 0..2 {
-            self.travel(MAX_POSITION, MIN_POSITION, HOMING_PERIOD_NS)?;
+        let was = self.store.load().unwrap_or(MAX_POSITION);
+        for at in [was, MIN_POSITION] {
+            self.travel(MAX_POSITION, MIN_POSITION, at, HOMING_PERIOD_NS)?;
         }
-        self.travel(MIN_POSITION, back.clamp(MIN_POSITION, MAX_POSITION), PERIOD_NS)
+        self.travel(MIN_POSITION, back.clamp(MIN_POSITION, MAX_POSITION), MIN_POSITION, PERIOD_NS)
     }
 }
 
@@ -185,7 +220,7 @@ pub fn focal_pos(path: &Path) -> Option<i64> {
 impl PositionStore for EafXml {
     fn load(&mut self) -> Option<i64> {
         let text = std::fs::read_to_string(&self.0).ok()?;
-        field(&text, "position")?.2.parse().ok()
+        field(&text, "position")?.2.parse().ok().filter(|p| (MIN_POSITION..=MAX_POSITION).contains(p))
     }
 
     fn backlash(&mut self) -> u32 {
@@ -213,6 +248,9 @@ impl PositionStore for EafXml {
         let tmp = self.0.with_extension("xml.freestar");
         std::fs::write(&tmp, out).map_err(|_| "focuser position file not writable")?;
         if let Ok(meta) = std::fs::metadata(&self.0) {
+            // stock runs as pi and writes this file too
+            use std::os::unix::fs::MetadataExt;
+            let _ = std::os::unix::fs::chown(&tmp, Some(meta.uid()), Some(meta.gid()));
             let _ = std::fs::set_permissions(&tmp, meta.permissions());
         }
         std::fs::rename(&tmp, &self.0).map_err(|_| "focuser position file not writable")
@@ -579,5 +617,83 @@ mod tests {
         let mut x = EafXml(p.clone());
         assert_eq!((x.backlash(), x.direction()), (15, Some(1)));
         std::fs::remove_file(p).unwrap();
+    }
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("freestar-optics-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_move_cut_short_by_the_daemon_dying_is_corrected_at_the_next_open() {
+        // the kernel train outlives the process; STOP says how far it got
+        let dir = scratch("unfinished");
+        let marker = dir.join("moving");
+        std::fs::write(&marker, "500 2600").unwrap();
+        let (mut f, log, saved) = rig(Some(500), Some(1300), false);
+        f.marker = Some(marker.clone());
+        f.open().unwrap();
+        assert_eq!(*saved.borrow(), [(1800, 0)]);
+        assert!(!marker.exists());
+        // stopped before ENABLE goes high: a pulse counted after that would not move the motor
+        assert_eq!(log.borrow()[0], "stop 3");
+    }
+
+    #[test]
+    fn a_move_leaves_no_mark_once_its_position_is_saved() {
+        let dir = scratch("mark");
+        let marker = dir.join("moving");
+        let (mut f, _, _) = rig(Some(1563), None, false);
+        f.marker = Some(marker.clone());
+        f.move_to(1663).unwrap();
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_failed_homing_pass_keeps_the_position_the_motor_really_has() {
+        // nothing moved: the lens is still at 1563, not at the far end the pass assumes
+        let (mut f, _, saved) = rig(Some(1563), None, true);
+        assert!(f.home(Some(1563)).is_err());
+        assert_eq!(saved.borrow().last(), Some(&(1563, 1)));
+        let (mut f, _, saved) = rig(Some(1563), Some(1000), false);
+        assert!(f.home(Some(1563)).is_err());
+        assert_eq!(saved.borrow().last(), Some(&(563, 1)));
+    }
+
+    #[test]
+    fn a_position_outside_the_travel_in_the_file_is_not_believed() {
+        let dir = scratch("range");
+        let file = dir.join("eaf.xml");
+        std::fs::write(&file, "<config><position type=\"int\">9999</position></config>").unwrap();
+        assert_eq!(EafXml(file).load(), None);
+    }
+
+    #[test]
+    fn saving_keeps_the_files_owner_so_stock_can_still_write_it() {
+        use std::os::unix::fs::MetadataExt;
+        let dir = scratch("owner");
+        let file = dir.join("eaf.xml");
+        std::fs::write(&file, "<config><position type=\"int\">1</position><direction type=\"int\">0</direction></config>").unwrap();
+        // a group of ours that is not the folder's: a new file would get the folder's
+        let mut groups = [0 as libc::gid_t; 64];
+        let n = unsafe { libc::getgroups(64, groups.as_mut_ptr()) };
+        let folder = std::fs::metadata(&dir).unwrap().gid();
+        let other = *groups[..n as usize].iter().find(|g| **g != folder).expect("a second group");
+        std::os::unix::fs::chown(&file, None, Some(other)).unwrap();
+        EafXml(file.clone()).save(2, 0).unwrap();
+        assert_eq!(std::fs::metadata(&file).unwrap().gid(), other);
+    }
+
+    #[test]
+    fn the_hold_after_a_move_ends_early_when_the_next_move_waits() {
+        let (mut f, _, _) = rig(Some(1500), None, false);
+        f.settle = Duration::from_secs(30);
+        f.hurry.store(true, Ordering::SeqCst);
+        let began = Instant::now();
+        f.move_to(1600).unwrap();
+        assert!(began.elapsed() < Duration::from_secs(5));
+        assert!(f.arrived.load(Ordering::SeqCst));
     }
 }

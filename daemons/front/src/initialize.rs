@@ -59,10 +59,10 @@ pub(crate) fn stock_call(stock: SocketAddr, method: &str, params: Value) -> Opti
     None
 }
 
-/// Where the wheel belongs when it is not closed: the light-pollution filter while the app has it on (`stack_lenhance`, which the
-/// stock imager keeps), else the open position.
-fn open_position(stock: SocketAddr) -> u64 {
-    let lp = stock_call(stock, "get_setting", json!({})).is_some_and(|v| v["stack_lenhance"] == true);
+/// Where the wheel belongs when it is not closed: the light-pollution filter while the app has it on (`stack_lenhance`, which
+/// `freestar-optics` keeps), else the open position.
+fn open_position(hub: &Hub, stock: SocketAddr) -> u64 {
+    let lp = wheel_call(hub, stock, "get_setting", json!({})).is_some_and(|v| v["stack_lenhance"] == true);
     if lp { 2 } else { 1 }
 }
 
@@ -78,12 +78,21 @@ fn wheel_call(hub: &Hub, stock: SocketAddr, method: &str, params: Value) -> Opti
     Some(reply["result"].clone())
 }
 
+/// Switch the light-pollution filter, as the app's setting does.
+pub(crate) fn set_lp(hub: &Hub, stock: SocketAddr, on: bool) {
+    wheel_call(hub, stock, "set_setting", json!({"stack_lenhance": on}));
+}
+
 /// Move the filter wheel (0 closed, 1 open, 2 light-pollution filter) and wait until it says it is there.
 pub(crate) fn wheel(hub: &Hub, stock: SocketAddr, position: u64) -> bool {
-    if wheel_call(hub, stock, "set_wheel_position", json!([position])).is_none() {
-        return false;
-    }
     let end = Instant::now() + WHEEL_LIMIT;
+    // refused while the wheel is still on another move: ask again
+    while wheel_call(hub, stock, "set_wheel_position", json!([position])).is_none() {
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(STEP);
+    }
     loop {
         if wheel_call(hub, stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()) == Some(position) {
             return true;
@@ -169,7 +178,7 @@ impl Sequence {
         // dimmed). The `View` needs every member: one without `mode` or `cam_id` threw the app out of the view (release 446).
         self.event(view_ev::continuous_exposure("cancel", 0, 0.0));
         // asked before the wheel moves: stock reports the filter from where the wheel is, so once it is closed it says the filter is off
-        let open_at = open_position(self.stock);
+        let open_at = open_position(&self.hub, self.stock);
         // with the target of the view it follows: the app takes its title from this event ("Unknown Target" without one)
         let name = &self.params["target_name"];
         if name.as_str().is_some_and(|n| !n.is_empty()) {
@@ -293,7 +302,7 @@ pub(crate) fn hot_pixels(request: &Value, stack: &Path, prelude: &[(PathBuf, Val
     }
     let sequence = Sequence { stack: stack.to_path_buf(), stock, hub: hub.clone(), stops, params: Value::Null, plan_cancels: None, dither: None };
     let work = move || {
-        let was = wheel_call(&sequence.hub, stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()).unwrap_or_else(|| open_position(stock));
+        let was = wheel_call(&sequence.hub, stock, "get_wheel_position", json!({})).and_then(|v| v.as_u64()).unwrap_or_else(|| open_position(&sequence.hub, stock));
         let closed = wheel(&sequence.hub, stock, 0);
         if closed && !sequence.canceled() {
             sequence.job("start_create_hpc", json!({}), "stop_create_hpc");

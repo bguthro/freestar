@@ -533,6 +533,8 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                             // stock has no focuser to report while the hand-over is on
                             let focused = sh.dispatch.handover().and_then(|c| crate::backend::focuser_line(text, &c.optics));
                             let text = focused.as_deref().unwrap_or(text);
+                            let lp = sh.dispatch.handover().and_then(|c| crate::backend::lp_line(text, &c.optics));
+                            let text = lp.as_deref().unwrap_or(text);
                             // stock's mount mode is not the guider's after a switch it did not see; a short wait, this thread carries every reply
                             let moded = sh.dispatch.handover().and_then(|_| crate::backend::mount_mode_line(text, || crate::mount::Mount(GUIDER.0, Duration::from_secs(1)).mode()));
                             sh.to_client(moded.as_deref().unwrap_or(text)).is_some()

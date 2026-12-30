@@ -19,6 +19,8 @@ pub trait FocusMotor: Send {
     fn move_to(&mut self, position: i64) -> Result<(), &'static str>;
     fn home(&mut self, focus: Option<i64>) -> Result<(), &'static str>;
     fn cancel(&self) -> Arc<AtomicBool>;
+    /// `arrived`: the train of the move in progress has ended. `hurry`: the next move waits, so the hold after it may end.
+    fn hold_flags(&self) -> (Arc<AtomicBool>, Arc<AtomicBool>);
 }
 
 impl<E: Eaf + Send, S: PositionStore + Send> FocusMotor for EafFocuser<E, S> {
@@ -39,6 +41,9 @@ impl<E: Eaf + Send, S: PositionStore + Send> FocusMotor for EafFocuser<E, S> {
     }
     fn cancel(&self) -> Arc<AtomicBool> {
         self.cancel.clone()
+    }
+    fn hold_flags(&self) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
+        (self.arrived.clone(), self.hurry.clone())
     }
 }
 
@@ -155,9 +160,15 @@ struct State {
     /// Where it is going while it moves; stock reports that as the position from the start of the move.
     focus_to: Option<i64>,
     homing: bool,
+    /// Counts the focuser moves, so that a move overtaken during its hold leaves the next one's state alone.
+    focus_move: u64,
     backlash: u32,
     wheel_at: Option<u32>,
     wheel_moving: bool,
+    /// The last position the wheel was sent to.
+    wheel_to: u32,
+    /// The light-pollution filter is the open position in use (the app's `stack_lenhance`, which stock is not told of).
+    lp: bool,
     pending: Vec<Value>,
     settings: Value,
 }
@@ -180,6 +191,8 @@ pub struct Optics {
     focus: Arc<Mutex<Box<dyn FocusMotor>>>,
     wheel: Arc<Mutex<Box<dyn WheelMotor>>>,
     cancel: Arc<AtomicBool>,
+    arrived: Arc<AtomicBool>,
+    hurry: Arc<AtomicBool>,
     file: PathBuf,
 }
 
@@ -195,9 +208,10 @@ fn first(params: &Value) -> &Value {
 impl Optics {
     /// `file` keeps the settings (`/home/pi/freestar/optics.json`).
     pub fn new(mut focus: Box<dyn FocusMotor>, wheel: Box<dyn WheelMotor>, file: PathBuf) -> Self {
-        let state = State { focus_at: focus.position(), backlash: focus.backlash(), settings: load(&file), ..State::default() };
+        let state = State { wheel_to: 1, focus_at: focus.position(), backlash: focus.backlash(), settings: load(&file), ..State::default() };
         let cancel = focus.cancel();
-        Optics { state: Arc::new(Mutex::new(state)), focus: Arc::new(Mutex::new(focus)), wheel: Arc::new(Mutex::new(wheel)), cancel, file }
+        let (arrived, hurry) = focus.hold_flags();
+        Optics { state: Arc::new(Mutex::new(state)), focus: Arc::new(Mutex::new(focus)), wheel: Arc::new(Mutex::new(wheel)), cancel, arrived, hurry, file }
     }
 
     /// What stock does when it opens them: the focuser's control lines, its homing once a boot (only when switched on; `mark` says it has
@@ -218,7 +232,9 @@ impl Optics {
         if let Err(e) = motor.open() {
             eprintln!("freestar-opticsd: the focuser's lines were not set: {e}");
         }
+        let at = motor.position();
         drop(motor);
+        lock(&self.state).focus_at = at;
         if home {
             std::thread::spawn(move || {
                 let mut motor = lock(&focus);
@@ -250,7 +266,10 @@ impl Optics {
 
     /// Starts the wheel toward `target` and returns its `start` event.
     fn move_wheel(&self, s: &mut State, target: u32) -> Value {
-        (s.wheel_moving, s.wheel_at) = (true, None);
+        (s.wheel_moving, s.wheel_at, s.wheel_to) = (true, None, target);
+        if target != 0 {
+            s.lp = target == 2;
+        }
         let event = wheel_move("start", None, None);
         s.push(event.clone());
         let (wheel, state) = (self.wheel.clone(), self.state.clone());
@@ -279,21 +298,34 @@ impl Optics {
         let quiet = params.get("quiet") == Some(&json!(true));
         let to = step.clamp(MIN_POSITION, MAX_POSITION);
         let mut s = lock(&self.state);
-        if s.focus_to.is_some() || s.homing {
+        // a move that only holds still (its train has ended) is overtaken, as stock accepts the next one then
+        if s.homing || (s.focus_to.is_some() && !self.arrived.load(Ordering::SeqCst)) {
             return Err(203);
         }
-        let from = s.focus_at.ok_or(207)?;
+        let from = s.focus_position().ok_or(207)?;
         s.focus_to = Some(to);
+        s.focus_move += 1;
+        let this = s.focus_move;
         self.cancel.store(false, Ordering::SeqCst);
+        self.arrived.store(false, Ordering::SeqCst);
+        self.hurry.store(true, Ordering::SeqCst);
+        let hurry = self.hurry.clone();
         let (focus, state) = (self.focus.clone(), self.state.clone());
         std::thread::spawn(move || {
             let began = Instant::now();
             let mut motor = lock(&focus);
+            // the move before has let go; this one holds in full unless another is asked
+            if lock(&state).focus_move == this {
+                hurry.store(false, Ordering::SeqCst);
+            }
             let result = motor.move_to(to);
             let at = motor.position();
             let canceled = motor.cancel().load(Ordering::SeqCst);
             let mut s = lock(&state);
-            (s.focus_at, s.focus_to) = (at, None);
+            s.focus_at = at;
+            if s.focus_move == this {
+                s.focus_to = None;
+            }
             if let Err(e) = result {
                 eprintln!("freestar-opticsd: the focuser: {e}");
             }
@@ -310,6 +342,26 @@ impl Optics {
         let events = if quiet { vec![] } else { vec![focuser_move("working", 0, from, None)] };
         let result = if ret { json!({"step": to}) } else { json!(0) };
         Ok((result, events))
+    }
+
+    /// The app's light-pollution filter. A closed wheel (darks) stays closed, and goes there when it is opened again.
+    fn set_lp(&self, on: bool) -> Result<(Value, Vec<Value>), i64> {
+        let target = if on { 2 } else { 1 };
+        for _ in 0..100 {
+            let mut s = lock(&self.state);
+            s.lp = on;
+            if s.wheel_to == 0 || (s.wheel_to == target && (s.wheel_moving || s.wheel_at == Some(target))) {
+                return Ok((json!(0), vec![]));
+            }
+            if !s.wheel_moving {
+                let event = self.move_wheel(&mut s, target);
+                s.pending.retain(|e| *e != event);
+                return Ok((json!(0), vec![event]));
+            }
+            drop(s);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Err(203)
     }
 
     /// Changes the settings and keeps them. The file is written beside and renamed over, so it is never half written.
@@ -334,7 +386,8 @@ impl Optics {
             }
             "get_focuser_state" => {
                 let s = lock(&self.state);
-                let word = if s.focus_to.is_some() || s.homing { "moving" } else { "idle" };
+                let moving = s.homing || (s.focus_to.is_some() && !self.arrived.load(Ordering::SeqCst));
+                let word = if moving { "moving" } else { "idle" };
                 ok(json!({"state": word, "name": "ZWO GPIO EAF", "id": 0, "max_step_range": MAX_POSITION}))
             }
             "move_focuser" => self.move_focuser(params),
@@ -381,6 +434,8 @@ impl Optics {
                 s.pending.retain(|e| *e != event);
                 Ok((json!(0), vec![event]))
             }
+            "get_setting" => ok(json!({"stack_lenhance": lock(&self.state).lp})),
+            "set_setting" => self.set_lp(params.get("stack_lenhance").and_then(Value::as_bool).ok_or(109)?),
             "get_wheel_position" => ok(lock(&self.state).wheel_at.map_or(json!(-1), |p| json!(p))),
             "get_wheel_state" => {
                 let s = lock(&self.state);
@@ -440,8 +495,14 @@ mod tests {
         log: Log,
         gate: Receiver<()>,
         cancel: Arc<AtomicBool>,
+        arrived: Arc<AtomicBool>,
+        hurry: Arc<AtomicBool>,
+        hold: Arc<AtomicBool>,
     }
     impl FocusMotor for FakeFocus {
+        fn hold_flags(&self) -> (Arc<AtomicBool>, Arc<AtomicBool>) {
+            (self.arrived.clone(), self.hurry.clone())
+        }
         fn position(&mut self) -> Option<i64> {
             Some(self.at)
         }
@@ -460,6 +521,10 @@ mod tests {
                 return Err("focuser stopped");
             }
             self.at = position;
+            self.arrived.store(true, Ordering::SeqCst);
+            while self.hold.load(Ordering::SeqCst) && !self.hurry.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
             Ok(())
         }
         fn home(&mut self, focus: Option<i64>) -> Result<(), &'static str> {
@@ -494,6 +559,7 @@ mod tests {
         focus_go: Sender<()>,
         wheel_go: Sender<()>,
         wheel_fail: Arc<AtomicBool>,
+        hold: Arc<AtomicBool>,
         dir: PathBuf,
     }
 
@@ -508,10 +574,11 @@ mod tests {
         let (focus_go, f_gate) = channel();
         let (wheel_go, w_gate) = channel();
         let wheel_fail: Arc<AtomicBool> = Default::default();
-        let focus = FakeFocus { at: 1563, log: log.clone(), gate: f_gate, cancel: Default::default() };
+        let hold: Arc<AtomicBool> = Default::default();
+        let focus = FakeFocus { at: 1563, log: log.clone(), gate: f_gate, cancel: Default::default(), arrived: Default::default(), hurry: Default::default(), hold: hold.clone() };
         let wheel = FakeWheel { log: log.clone(), gate: w_gate, fail: wheel_fail.clone() };
         let optics = Optics::new(Box::new(focus), Box::new(wheel), dir.join("optics.json"));
-        Rig { optics, log, focus_go, wheel_go, wheel_fail, dir }
+        Rig { optics, log, focus_go, wheel_go, wheel_fail, hold, dir }
     }
 
     impl Rig {
@@ -697,6 +764,52 @@ mod tests {
         }
         assert!(mark.exists());
         assert_eq!(std::fs::metadata(mark.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o777);
+    }
+
+    #[test]
+    fn the_light_pollution_setting_moves_the_wheel_and_is_the_last_open_position() {
+        let r = rig("lp", None);
+        for _ in 0..4 {
+            r.wheel_go.send(()).unwrap();
+        }
+        assert_eq!(r.ok("get_setting", json!({})), json!({"stack_lenhance": false}));
+        r.ok("set_setting", json!({"stack_lenhance": true}));
+        r.events(1);
+        assert_eq!(r.ok("get_setting", json!({})), json!({"stack_lenhance": true}));
+        assert!(r.log.lock().unwrap().contains(&"wheel 2".to_string()));
+        // closed for darks: the setting is kept for the way back and the wheel stays closed
+        r.ok("set_wheel_position", json!([0]));
+        r.ok("set_setting", json!({"stack_lenhance": false}));
+        r.ok("set_setting", json!({"stack_lenhance": true}));
+        assert_eq!(r.ok("get_setting", json!({})), json!({"stack_lenhance": true}));
+        while !r.optics.idle() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(r.log.lock().unwrap().iter().filter(|l| l.starts_with("wheel")).count(), 2);
+        // the app's own wheel control sets it too
+        r.ok("set_wheel_position", json!([1]));
+        assert_eq!(r.ok("get_setting", json!({})), json!({"stack_lenhance": false}));
+        assert_eq!(r.code("set_setting", json!({"stack_lenhance": "yes"})), 109);
+    }
+
+    #[test]
+    fn a_focuser_move_is_taken_while_the_last_one_still_holds() {
+        let r = rig("hold", None);
+        r.hold.store(true, Ordering::SeqCst);
+        r.ok("move_focuser", json!({"step": 1600}));
+        // the train ends; the hold goes on
+        r.focus_go.send(()).unwrap();
+        while r.ok("get_focuser_state", json!({}))["state"] != "idle" {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        r.ok("move_focuser", json!({"step": 1700}));
+        assert_eq!(r.ok("get_focuser_position", json!({})), 1700);
+        r.focus_go.send(()).unwrap();
+        r.hold.store(false, Ordering::SeqCst);
+        while !r.optics.idle() {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(r.ok("get_focuser_position", json!({})), 1700);
     }
 
     #[test]

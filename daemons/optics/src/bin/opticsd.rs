@@ -76,7 +76,10 @@ fn main() -> ExitCode {
         Err(e) => return fail(&format!("cannot bind {}: {e}", control.display())),
     };
     let _ = std::fs::set_permissions(&control, std::fs::Permissions::from_mode(0o660));
-    let optics = Optics::new(Box::new(EafFocuser::new(eaf, EafXml("/home/pi/.ZWO/eaf.xml".into()))), Box::new(Wheel::new(gpio)), settings);
+    let mut focuser = EafFocuser::new(eaf, EafXml("/home/pi/.ZWO/eaf.xml".into()));
+    let _ = std::fs::create_dir_all("/run/freestar");
+    focuser.marker = Some("/run/freestar/focuser-moving".into());
+    let optics = Optics::new(Box::new(focuser), Box::new(Wheel::new(gpio)), settings);
     optics.start(Path::new("/tmp/zwo/eaf_inited"), focal_pos(Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")));
     let _ = listener.set_nonblocking(true);
     freestar_sdnotify::ready();

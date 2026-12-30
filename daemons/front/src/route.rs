@@ -137,6 +137,11 @@ impl Routes {
         if crate::mosaic::asks_estimate(req).is_some() {
             return Some(Backend::View);
         }
+        // the light-pollution filter is a wheel position: stock, told of it, would move the wheel itself
+        let only = |key: &str| req.get("params").and_then(Value::as_object).is_some_and(|p| p.len() == 1 && p.contains_key(key));
+        if method == "set_setting" && only("stack_lenhance") {
+            return Some(Backend::Optics);
+        }
         // of the settings only the view's are the camera's, and each only on its own: anything else is stock's to store
         const VIEW_SETTINGS: [&str; 5] = ["rtsp_roi_index", "ae_bri_percent", "manual_exp", "isp_exp_ms", "isp_gain"];
         if method == "set_setting" && !req.get("params").and_then(Value::as_object).is_some_and(|p| p.len() == 1 && p.keys().all(|k| VIEW_SETTINGS.contains(&k.as_str()))) {

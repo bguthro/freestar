@@ -5,7 +5,7 @@ use crate::events::Hub;
 use crate::goto::{self, Outcome};
 use crate::mount::Mount;
 use serde_json::{json, Value};
-use crate::initialize::{self, stock_call};
+use crate::initialize;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -301,7 +301,7 @@ impl Runner {
 /// opening steps run before the frames. Returns once frames are being stacked; false if they never were or the plan was told to stop.
 fn stack_item(item: &Item, until: f64, view: &Path, stack: &Path, stock: SocketAddr, hub: &Arc<Hub>) -> bool {
     let cancels = hub.plan_cancels.load(Ordering::SeqCst);
-    stock_call(stock, "set_setting", json!({"stack_lenhance": item.lp}));
+    initialize::set_lp(hub, stock, item.lp);
     let request = json!({"id": 0, "method": "iscope_start_stack", "params": {"restart": true, "exposure_ms": item.exposure_ms, "target_name": item.name, "until": until}});
     let prelude = [(view.to_path_buf(), json!({"id": 0, "method": "iscope_stop_view"}))];
     let started = initialize::begin(&request, stack, &prelude, stock, hub, None)
