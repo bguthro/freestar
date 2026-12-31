@@ -1069,3 +1069,12 @@ Tags: indoors, night, owner. Status: open.
 optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az.
 
 **Picked up in** Task 6 of `docs/superpowers/plans/2026-12-31-alpaca-stage1.md`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
+
+## D109 · Alpaca camera: known limits
+
+Tags: host, indoors. Status: open.
+
+**Item.** An Alpaca exposure takes about twice its length, as `freestar-camerad`'s `capture` drops the first sensor frame. Between the steps of
+an app plan the camera is free, so an Alpaca exposure can take it and delay the plan's next frame.
+
+**Picked up in** `daemons/camera/src/capture.rs` and `daemons/alpaca/src/camera.rs`. **Evidence:** reading the code; not measured on a unit.

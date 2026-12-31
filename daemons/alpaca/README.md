@@ -3,7 +3,8 @@
 Freestar's own ASCOM Alpaca server, from the public specification (https://ascom-standards.org/api/); nothing from ZWO's server. Design:
 `docs/superpowers/specs/2026-12-31-alpaca-design.md`.
 
-**Status: stage 1 (telescope) built and host-tested; in the image, started by the camera hand-over; run indoors on the unit (`docs/validation/alpaca-on-unit.md`).**
+**Status: the telescope is run indoors on a unit (`docs/validation/alpaca-on-unit.md`); the camera, focuser, filter wheel and dew heater
+switch are built and host-tested only.**
 
     freestar-alpaca [--config FILE] [--control SOCKET] [--http ADDR:PORT] [--discovery ADDR:PORT]
 
@@ -11,8 +12,8 @@ Freestar's own ASCOM Alpaca server, from the public specification (https://ascom
   client set moving. It is kept in `/home/pi/freestar/alpaca.json` with the guide rates, the site's elevation and the device's id.
 - **Taking over.** At start it asks the stock imager (loopback 4700) whether its own Alpaca server is on; if so it tells stock to switch
   it off and turns ours on. Turning the hand-over off later leaves stock's switch off.
-- **Control socket** `/run/freestar-alpaca/alpaca.sock` (0660): `get_setting` and `set_setting {"alpaca_enable":bool}`, one JSON line each way.
-- **Network, while on:** HTTP on TCP 11111 (`/management/...`, `/api/v1/telescope/0/...`), discovery on UDP 32227. No authentication, as
+- **Control socket** `/run/freestar-alpaca/alpaca.sock` (0660): `get_setting` (`alpaca_enable`, `exposing`) and `set_setting {"alpaca_enable":bool}`, one JSON line each way.
+- **Network, while on:** HTTP on TCP 11111 (`/management/...`, `/api/v1/<telescope|camera|focuser|filterwheel|switch>/0/...`), discovery on UDP 32227. No authentication, as
   Alpaca has none. At most 16 connections; requests are limited to 8 KiB and 10 s.
 
 ## The telescope
@@ -30,3 +31,24 @@ alt-az slews, `FindHome`, `SetPark`, pier side, rate offsets.
 - **Site and clock** are the app's: the Sun guard rests on them. A write that matches (0.5 degrees, 60 s) is accepted, another refused, and
   neither reaches the mount. `SiteElevation` is only stored.
 - **Switch off** stops what Alpaca set moving, leaves the app's motion alone, and starts nothing until it is on again.
+
+## The camera
+
+`ICameraV3`, a client of `freestar-camerad` (`src/camera.rs`). 1080 x 1920 pixels of 2.9 um, turned as the saved FITS files are (GRBG: sensor
+type RGGB with `BayerOffsetX` 1), 12 bits shifted left by 4. Exposures to 600 s, gain on the app's 0 to 400 scale (default 80), subframes, no
+binning, abort. The image is sent as `ImageBytes` (UInt16), or as JSON to a client that does not ask for that.
+
+- **The app has priority where it already is.** While its view or a stack holds the camera (camerad does not answer a ping within 1 s),
+  `StartExposure` is refused. While an Alpaca exposure runs, the front answers the app's camera requests busy. Between the steps of an app
+  plan the camera is free, and an exposure can take it.
+- **`Light` false** turns the filter wheel to the dark slot and back.
+- An exposure takes about twice its length: the camera daemon drops its first frame.
+- Abort, the last client's disconnect and the switch off cut the camera connection and put the wheel back.
+- The sensor temperature is the stock imager's reading; there is no cooler.
+
+## The focuser, filter wheel and dew heater
+
+- **Focuser** (`IFocuserV3`): absolute, 0 to 2600, over `freestar-opticsd`. No temperature compensation.
+- **Filter wheel** (`IFilterWheelV2`): `Dark`, `IR cut`, `Light pollution`; position -1 while it turns.
+- **Switch** (`ISwitchV2`): one, the dew heater, 0 to 100 percent (0 is off). It is the stock imager's output, so the app's heater control
+  shows the same state. Nothing turns it off when a client leaves.
