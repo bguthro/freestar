@@ -112,6 +112,8 @@ Tags: night, owner. Status: partly done. Was row 29 of the old table.
 
 Night 2026-12-22: a second 76 minute run, 380 of 390 stacked, memory level (`validation/night-2026-12-22.md`).
 
+Night 2026-12-30: view plans ran from evening to the park with no daemon restart, `stackd` at 172 MB after (`validation/night-2026-12-30.md`). Driven by a test client; the app on it through a whole night stays open.
+
 **Deferred.** 2026-12-14
 
 **Why.** needs the owner and a night
@@ -696,6 +698,8 @@ Tags: night. Status: partly done. Was row 86 of the old table.
 
 Night 2026-12-22: a two item plan with autofocus completed on the sky, with camerad killed during the second item; the plan restarted the stack itself (`validation/night-2026-12-22.md`).
 
+Night 2026-12-30: two plans with autofocus per target, one replacing the other, ran to `viewplan_gohome` over a whole night (`validation/night-2026-12-30.md`).
+
 **Deferred.** 2026-12-17
 
 **Why.** Design `2026-12-16-view-plan-design.md`: none needed for the first night
@@ -733,6 +737,8 @@ Tags: night, owner. Status: partly done. Was row 89 of the old table.
 **Item.** The `.jpg` and `_thn.jpg` beside a stack are BUILT 2026-12-20 and SEEN ON THE SKY the same night (a stop that saves took 13.1 s and answered 0; the files were written beside the `.fit`); the wheel stays at the filter after a plan (stock's wheel after a plan was not recorded, so it is left alone rather than guessed). The `Unknown` name is FIXED 2026-12-17, host-tested: the front remembers the name of the latest `iscope_start_view` and gives it to a stack that arrives without one (the plan names its own)
 
 Night 2026-12-22: after a plan without LP the wheel ended at 1.
+
+Night 2026-12-30: after a plan that ended on items without LP the wheel was at 1.
 
 **Deferred.** 2026-12-17
 
@@ -937,6 +943,8 @@ A lead, not tried: 8.5 minutes before the stray, opening the arm sent `:R9#` `:M
 Tags: night, host. Status: open.
 
 **Item.** In a view plan with autofocus on, the sweep ended `no star is detected` on NGC 2903 and on M97: fewer than 3 positions had the 5 measurable stars `focus::measure` asks for. The focus stayed where it was, and NGC 2903 then stacked 157 frames with none dropped.
+
+2026-12-30: stars per short position, by field: NGC 2903 1 to 4, M42 2 to 4, M51 0 to 4, M101 3 to 4, M3 3, M74 1 to 4, M97 3 to 4. A nebula (M42) is short too, so it is not only galaxy fields.
 
 **Deferred.** 2026-12-27
 
