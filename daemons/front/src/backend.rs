@@ -272,6 +272,16 @@ pub(crate) fn alpaca_line(line: &str, alpaca: &Path) -> Option<String> {
     serde_json::to_string(&v).ok()
 }
 
+/// The answers to a camera-taking request while an Alpaca client is exposing: busy, before anything stops the view or waits on the
+/// camera. None lets it go on, as it does when the daemon does not answer.
+pub(crate) fn alpaca_busy(alpaca: &Path, items: &[(PathBuf, Value)], prelude: &[(PathBuf, Value)]) -> Option<Vec<String>> {
+    let takes = !prelude.is_empty() || items.iter().any(|(_, r)| matches!(r["method"].as_str(), Some("iscope_start_view" | "start_polar_align" | "set_view_plan")));
+    if !takes || call(alpaca, "get_setting", &json!({}), Duration::from_secs(1)).ok()?["result"]["exposing"] != true {
+        return None;
+    }
+    Some(items.iter().filter_map(|(_, r)| crate::goto::answer(r, json!({"code": 268, "error": "operation is in progress"}))).flatten().collect())
+}
+
 /// The line to deliver in place of stock's `get_device_state` reply under the hand-over, whose `focuser` member stock cannot fill: it has
 /// no focuser. None for any other line, or while `freestar-optics` does not answer.
 pub(crate) fn focuser_line(line: &str, optics: &Path) -> Option<String> {
@@ -324,6 +334,32 @@ mod tests {
         assert_eq!(v["result"]["focuser"], json!({"state": "idle", "max_step": 2600, "step": 1563}));
         assert_eq!(focuser_line(r#"{"method":"get_view_state","code":0,"result":{}}"#, &sock), None);
         assert_eq!(focuser_line(line, Path::new("/nonexistent.sock")), None);
+    }
+
+    #[test]
+    fn the_apps_camera_starts_answer_busy_while_an_alpaca_exposure_runs() {
+        let sock = std::env::temp_dir().join(format!("fs-alpaca-busy-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let exposing = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let now = exposing.clone();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&c).read_line(&mut line).unwrap();
+                writeln!(&c, r#"{{"code":0,"result":{{"alpaca_enable":true,"exposing":{}}}}}"#, now.load(std::sync::atomic::Ordering::SeqCst)).unwrap();
+            }
+        });
+        let item = |m: &str| vec![(PathBuf::from("/x"), json!({"id": 5, "method": m}))];
+        for (method, prelude) in [("iscope_start_view", vec![]), ("start_polar_align", vec![]), ("set_view_plan", vec![]), ("iscope_start_stack", item("iscope_stop_view"))] {
+            let lines = alpaca_busy(&sock, &item(method), &prelude).unwrap_or_else(|| panic!("{method}"));
+            let v: Value = serde_json::from_str(&lines[0]).unwrap();
+            assert_eq!((v["id"].clone(), v["method"].clone(), v["code"].clone()), (json!(5), json!(method), json!(268)), "{method}");
+        }
+        assert_eq!(alpaca_busy(&sock, &item("iscope_stop_view"), &[]), None);
+        exposing.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(alpaca_busy(&sock, &item("iscope_start_view"), &[]), None);
+        assert_eq!(alpaca_busy(Path::new("/nonexistent.sock"), &item("iscope_start_view"), &[]), None);
     }
 
     #[test]
