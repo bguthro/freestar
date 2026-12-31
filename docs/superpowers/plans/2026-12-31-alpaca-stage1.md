@@ -60,18 +60,28 @@ If answer 1 is yes and it keeps tracking, Task 2 sends `:Mg` instead of timing m
 - Produces on 4400: `scope_pulse_guide {"direction":"north"|"south"|"east"|"west","ms":1..=10000,"rate":0.1..=1.0}` replies `0` at once;
   `scope_get_pulse_guiding` replies `{"ra":bool,"dec":bool}` (true until the motion of a pulse in that sky direction has ended).
 
-Behavior: each motor keeps a signed time still to run; a new pulse adds to it, so RA and Dec pulses run together and a second pulse the same
-way extends the first. Both motors' rates are sent only while both are idle (the mount ignores a rate during a move). Each motion is a timed
-move of `ceil(seconds) + 1` as a safety net, ended by `:Qe#` / `:Qn#` at its time. In EQ (`G` in `:GU#`) east is motor 0 and north motor 1. In
-alt-az the motor times come from `horizontal(t, lat, lon, ra + dRA, dec + dDec) - horizontal(t, lat, lon, ra, dec)` divided by the rate.
-Directions and command shapes follow Task 1.
+Behavior (ruled after Task 1, `docs/validation/pulse-guide-on-unit.md`): each motor keeps a signed amount still to move on the sky; a new pulse
+adds to it, so RA and Dec pulses run together and a second pulse the same way extends the first. Rates are sent only for a motor that is idle. Each
+motion is a timed move of `ceil(seconds) + 1` as a safety net, ended by `:Qe#` / `:Qn#` at its time. Pulses need tracking on (207 otherwise).
+
+| | motor command for a pulse of guide rate g | time |
+|---|---|---|
+| wedge (`G`), north / south | `:Rvd<g>#` `n` / `s` | ms |
+| wedge, east | `:Rvr<1-g>#` `e` | ms |
+| wedge, west | `:Rvr<2+g>#` `e` | ms |
+| alt-az, both motors | `:Rv?2.00#`, direction by sign | `|delta| / (2 x sidereal)` |
+
+In alt-az the delta per motor is `horizontal(t, lat, lon, ra + dRA, dec + dDec) - horizontal(t, lat, lon, ra, dec)`. In the wedge, opposite RA
+pulses still pending replace each other (the later one wins: the two use one motor direction at different rates).
 
 - [ ] **Step 1: Write the failing tests** (on `FakeMount`, short pulses):
-  - `a_short_pulse_is_a_rate_a_move_and_a_stop`: EQ, `east` 200 ms at 0.5: log is `:Rvr0.50#`, `:Rvd0.50#`, `:MTe02#`, then `:Qe#` between 180 and 300 ms later; no `:MS#`.
+  - `a_short_pulse_is_a_rate_a_move_and_a_stop`: EQ, `east` 200 ms at 0.5: log is `:Rvr0.50#`, `:MTe02#`, then `:Qe#` between 180 and 300 ms later; no `:MS#`.
+  - `west_runs_the_same_way_faster`: `west` 200 ms at 0.5: `:Rvr2.50#`, `:MTe02#`, `:Qe#`.
   - `a_20ms_pulse_still_moves`: log has the `:MT` and the `:Qe#`.
   - `ra_and_dec_pulses_run_together`: `east` 500 then `north` 200: `:Qn#` comes before `:Qe#`; both flags true in between.
   - `a_second_pulse_the_same_way_extends_it`: `east` 300 twice: one `:Qe#`, at about 600 ms.
-  - `alt_az_splits_north_into_both_motors`: made-up site and time; both motors run, times within 5% of the `horizontal` difference.
+  - `alt_az_splits_north_into_both_motors`: made-up site and time; both motors at 2.00x, times within 5% of the `horizontal` difference.
+  - `refused_when_not_tracking`: 207, nothing written.
   - `refused_while_another_motion_runs`: during a goto, a park or an axis rate: 207. And `scope_goto` during a pulse stops the pulse first (`:Q..` before `:Sr`).
   - `refused_near_the_sun_and_with_the_clock_unset`: 207, nothing written.
   - `refused_when_the_azimuth_motor_would_need_10_times_the_pulse` (near the zenith): 207.
@@ -107,7 +117,8 @@ Directions and command shapes follow Task 1.
 - Consumes: Task 3's `Request`, `reply`, errors; guider methods `scope_get_status`, `scope_get_track_state`, `scope_get_track_mode`, `scope_set_track_state`, `scope_set_track_mode`, `scope_goto`, `scope_sync`, `scope_abort_slew`, `scope_park`, `scope_move_to_horizon`, `scope_axis_rate`, `scope_get_axis_rates`, `scope_get_time`, `scope_set_time`, `scope_get_location`, `scope_set_location`, `scope_pulse_guide`, `scope_get_pulse_guiding`.
 - Produces: `/api/v1/telescope/0/<member>`, `InterfaceVersion` 3 (N.I.N.A. and Stellarium use it; V4 adds nothing they need).
 
-Fixed values: `AlignmentMode` AltAz(0) or Polar(1) from `G`; `EquatorialSystem` 1; `Slewing` = status lacks `N` or a `MoveAxis` rate is set; `AtPark` and `AtHome` = `H`; `Unpark` opens the arm; `ApertureDiameter` 0.05 m, `FocalLength` 0.25 m, `SiteElevation` 0 (settable, kept); guide rates in degrees per second, 0.1 to 1.0 x sidereal; `CanSlew`, `CanSlewAsync`, `CanSync`, `CanPark`, `CanUnpark`, `CanSetTracking`, `CanPulseGuide`, `CanSetGuideRates`, `CanMoveAxis(0|1)` true; alt-az slews, `SetPark`, `FindHome`, pier side and refraction settings false or NotImplemented. A target slew while parked or not tracking is an error.
+Fixed values: `AlignmentMode` AltAz(0) or Polar(1) from `G`; `EquatorialSystem` 1; `Slewing` = status lacks `N` or a `MoveAxis` rate is set; `AtPark` and `AtHome` = `H`; `Unpark` opens the arm; `ApertureDiameter` 0.05 m, `FocalLength` 0.25 m, `SiteElevation` 0 (settable, kept); guide rates in degrees per second, 0.1 to 1.0 x sidereal; `CanSlew`, `CanSlewAsync`, `CanSync`, `CanPark`, `CanUnpark`, `CanSetTracking`, `CanPulseGuide`, `CanSetGuideRates`, `CanMoveAxis(0|1)` true (the daemon turns tracking off while a `MoveAxis` rate runs and back on after: with it on, the mount does not move the
+tracking axis as told); alt-az slews, `SetPark`, `FindHome`, pier side and refraction settings false or NotImplemented. A target slew while parked or not tracking is an error.
 
 - [ ] **Step 1: Failing tests:**
   - `reads_come_from_the_guider_status` (RA, Dec, Alt, Az, SiderealTime, Slewing, Tracking, AtPark, AlignmentMode).

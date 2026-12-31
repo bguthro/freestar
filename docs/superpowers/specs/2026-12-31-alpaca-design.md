@@ -54,7 +54,8 @@ A `MoveAxis` rate is stopped if the client sends nothing for 30 s, since an HTTP
 `IsPulseGuiding`, settable guide rates (default 0.5 x sidereal). Rules, from what is reported of ZWO's server (dithers on one axis only; small goto
 offsets leaving the mount still, https://github.com/cstovi/NINA_SeeDither):
 
-- A pulse moves the mount for its own length at the guide rate, however short: never turned into a goto.
+- A pulse moves the pointing by what its own length at the guide rate would, however short: never turned into a goto. The motor may run at
+  another rate for another length: the mount does not add a slow move to tracking (`docs/validation/pulse-guide-on-unit.md`).
 - A right ascension pulse and a declination pulse may run at once; neither replaces the other.
 - Both axes work in EQ and in alt-az (there North and East are turned into azimuth and altitude rates from where the mount points).
 - The guider's existing guard against a runaway step (D92) covers pulses.
