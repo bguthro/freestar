@@ -89,6 +89,8 @@ Guards:
 - **Never near the Sun.** The pointing is checked with `scope_goto`'s test before a rate starts and before every re-send.
 - **Not below the horizon.** At altitude 0 or less: in alt-az a downward arm rate stops and upward is allowed; on a wedge neither axis is
   the altitude, so every rate stops and is refused (a goto or park still moves the mount).
+- **The last stop.** When the last rate ends with tracking off, `:Q#` follows the axis stop: after tracking has been on, the axis stop alone leaves
+  the mount reporting a move (seen on the unit).
 - **A lease.** A rate lapses if its client does not renew it within 10 s, and stops when the client's connection closes (the server
   also closes a silent non-loopback connection after 15 s).
 - If the guider itself dies, the mount stops within 2 s: every timed move is 2 s.

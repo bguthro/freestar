@@ -1,0 +1,21 @@
+# `freestar-alpaca` on the unit
+
+2026-12-31, indoors, on a wedge, release 0.5.0-11. The maintainer's S50.
+
+## Seen
+- The front's `set_setting {"alpaca_enable"}` turns it on and off; `get_setting` and `get_device_state` say so. Off: nothing listens on 11111 or 32227.
+- Discovery answers `{"AlpacaPort":11111}`; the management calls and the telescope reads answer.
+- Parked: `MoveAxis`, a slew and `PulseGuide` are refused (0x408). A different site or time is refused (0x401).
+- `Unpark` opened the arm (to declination 2.5) in about 17 s.
+- `PulseGuide`, 2 s at 0.5 x sidereal: north and south +/-15" in declination, east and west +/-15" in the RA coordinate, as read from the mount.
+- The guider's `scope_abort_slew` (the app's stop) ended an Alpaca `MoveAxis`; the mount stayed still for the 9 s watched.
+
+## Found
+- After tracking had been on and was switched off, an axis move ended by `:Qn#` left the mount reporting a move (status digit 3) with the motor
+  stopped, for minutes; `:Te#` was refused (207) and slews, parks and rates with it. `:Q#` cleared it. Either direction, with 1 s or 10 s between
+  `:Td#` and the move. `:Q#` after the stop, then `:Te#`, worked. Every `MoveAxis` does this, so the guider now sends `:Q#` (commit after
+  0.5.0-11; not yet run on the unit).
+
+## Not yet checked
+- The silent-client stop, the switch off during a move, a slew and a park through Alpaca (the run was blocked by the finding above).
+- ConformU, Stellarium, pulses under stars, alt-az.

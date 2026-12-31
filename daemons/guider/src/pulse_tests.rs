@@ -254,6 +254,7 @@ fn a_renewal_keeps_a_rate_going_and_never_starts_one() {
     assert_eq!(call(&g, "scope_axis_rate", json!({"axis": 1, "rate": 2.0 * rate, "renew": true})).unwrap_err().0, 207);
     // the app's stop: the client's next renewal must not undo it
     call(&g, "scope_abort_slew", Value::Null).unwrap();
+    wait(50);
     let before = moves(&log).len();
     assert_eq!(renew().unwrap_err().0, 207);
     assert_eq!(moves(&log).len(), before);
@@ -295,4 +296,23 @@ fn a_full_guide_rate_is_refused_for_wedge_ra_only() {
     assert_eq!(at("west").unwrap_err().0, 204);
     assert!(moves(&log).is_empty(), "{:?}", moves(&log));
     at("north").unwrap();
+}
+
+// seen on the unit: with tracking off, a rate ended by `:Qn#` leaves the mount reporting a move until `:Q#`
+#[test]
+fn the_last_rate_to_stop_with_tracking_off_ends_with_a_full_stop() {
+    let rate = 10.0 * crate::axis::SIDEREAL_DEG_S;
+    for (status, full) in [("nNG018000270#", true), ("NG018100271#", false)] {
+        let (g, log) = guider(status);
+        let set = |axis: i64, r: f64| call(&g, "scope_axis_rate", json!({"axis": axis, "rate": r})).unwrap();
+        set(0, rate);
+        set(1, rate);
+        set(0, 0.0);
+        wait(50);
+        assert!(!moves(&log).contains(&":Q#".to_string()), "the other axis still runs");
+        set(1, 0.0);
+        wait(50);
+        let m = moves(&log);
+        assert_eq!(m.last() == Some(&":Q#".to_string()), full, "{status}: {m:?}");
+    }
 }

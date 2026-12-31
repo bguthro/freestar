@@ -196,6 +196,7 @@ impl Drive {
             if r[a] == 0.0 {
                 if old[a] != 0.0 {
                     self.mount.send_only(stop).map_err(|e| e.failure())?;
+                    self.settle(r);
                 }
                 continue;
             }
@@ -205,6 +206,14 @@ impl Drive {
             self.mount.send_only(&format!(":MT{dir}{MOVE_SECS:02}#")).map_err(|e| e.failure())?;
         }
         Ok(())
+    }
+
+    /// Once no rate is left and tracking is off, `:Q#` as well: after tracking has been on, `:Qn#` / `:Qe#` alone leave the mount
+    /// reporting a move, refusing `:Te#` (seen on the unit, `docs/validation/alpaca-on-unit.md`). Not sent while it tracks.
+    fn settle(&self, left: [f64; 2]) {
+        if left == [0.0, 0.0] && self.mount.status().is_ok_and(|s| s.contains('n')) {
+            let _ = self.mount.send_only(":Q#");
+        }
     }
 
     /// Re-send every period while a rate runs; stop on a lapsed lease, the Sun, the horizon or a mount error.
@@ -262,6 +271,9 @@ impl Drive {
         }
         if old[1] != 0.0 {
             let _ = self.mount.send_only(":Qn#");
+        }
+        if old != [0.0, 0.0] {
+            self.settle([0.0, 0.0]);
         }
     }
 
