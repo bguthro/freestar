@@ -97,6 +97,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D99 | host, indoors | A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`) | open | 2026-12-28 |
 | D100 | day, night, owner | App checks under the hand-over: photo, recording and zoom on the newer video path, the focus box, the stack sliders | open | 2026-12-29 |
 | D102 | indoors | freestar-optics: minor review findings (boot wheel race, cleanup if it dies, restart during darks, backlash on stop) | open | 2026-12-29 |
+| D103 | night, owner | The stargazing screen's Mark button does nothing under the hand-over (labels on our stacks are not built) | open | 2026-12-30 |
 
 ## Done
 

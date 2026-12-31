@@ -978,3 +978,15 @@ Tags: day, night, owner. Status: open.
 - A focuser stop during backlash pulses saves the new direction with the backlash only partly taken up (no backlash is set on the S50 seen).
 
 **Picked up in.** `daemons/optics`.
+
+## D103 · The app's Mark button (object labels on the picture)
+
+Tags: night, owner. Status: open.
+
+**Item.** On the stargazing screen the app has a "Mark" button, which on stock labels the known objects on the picture. Under the hand-over it does nothing (seen 2026-12-30). The stack reports `can_annotate`, but the annotation requests are not routed to our daemons: they go to the stock imager, which has no camera and never saw our picture. Which requests the button sends has not been read.
+
+**Deferred.** 2026-12-30
+
+**Why.** a feature of its own, not built yet
+
+**Picked up in.** record what the button sends (`handover.sh record on`; it restarts the front, so not during a run), then a design. Our stacks are already plate solved, which places the labels.
