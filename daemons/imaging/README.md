@@ -55,7 +55,7 @@ median, is dropped as `poor_quality` (`frame_errcode` 263, counted in `dropped_f
 `MyWorks/<target>/Stacked_<n>_<target>_<exposure>s_<filter>_<first stamp>.fit`, as stock does, with a `.jpg` and a `_thn.jpg` beside it (the image filer's stretch;
 `_thn.jpg` follows its `thumbnails` setting). Which sub-frames are saved follows the app's two stack flags, read from stock's `get_setting` when a stack starts:
 a frame that stacked is saved if `save_discrete_ok_frame` or `save_discrete_frame` is on, one that did not (poor quality, no solve, not GRBG) only if
-`save_discrete_frame` is on; flags that cannot be read keep every frame. It answers on a Unix socket (default
+`save_discrete_frame` is on; flags that cannot be read keep every frame. Each saved sub-frame gets a `.jpg` and `_thn.jpg` beside it, as stock does (the app previews from them), written behind the stack at a low priority (host-tested; its cost on the unit is not yet measured). It answers on a Unix socket (default
 `/run/freestar/stack.sock`): `iscope_start_stack`, `iscope_stop_stack`, `get_stack_state` (it names the stack's `target_name`), `save_stack`, `solve_frame` (one frame, for the
 front's goto and polar alignment: `{ra, dec, roll}` of date; a `wide` solve searches the whole sky), `find_disc` (where the Moon's bright disc is in the frame the view daemon saved, for the
 front's Moon centering: `{found, cx, cy, area, touches_edge, width, height}`; the frame is used up; `disc.rs`), `start_auto_focuse`, `mount_moving` `{moving}` (the front around a

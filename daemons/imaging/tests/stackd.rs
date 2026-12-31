@@ -83,7 +83,20 @@ fn a_stack_grows_saves_its_sub_frames_and_is_saved_when_stopped() {
     }
     let gain_card = "GAIN    =                   80";
     assert!(head.contains(gain_card), "stack header carries stock gain, as stock files do");
-    let subs = names(&dir.join("MyWorks/TestField_sub"));
+    let sub_dir = dir.join("MyWorks/TestField_sub");
+    let mut subs = names(&sub_dir);
+    subs.retain(|n| n.ends_with(".fit"));
+    // stock writes a picture and a thumbnail beside each sub-frame too, and the app previews from them; they follow the frame
+    for n in &subs {
+        for tail in [".jpg", "_thn.jpg"] {
+            let p = sub_dir.join(format!("{}{tail}", n.trim_end_matches(".fit")));
+            let until = std::time::Instant::now() + Duration::from_secs(10);
+            while !std::fs::read(&p).is_ok_and(|b| b.ends_with(&[0xff, 0xd9])) {
+                assert!(std::time::Instant::now() < until, "no picture {}", p.display());
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
     let sub = std::fs::read(dir.join("MyWorks/TestField_sub").join(&subs[0])).unwrap();
     assert!(String::from_utf8_lossy(&sub[..2880]).contains(gain_card), "sub-frame header carries stock gain");
     for card in ["FILTER  = 'IRCUT   '", "OBJECT  = 'TestField'", "INSTRUME= 'Seestar S50'"] {
@@ -96,7 +109,7 @@ fn a_stack_grows_saves_its_sub_frames_and_is_saved_when_stopped() {
     let polled = svc.call("poll_events", &json!({}), 7)["result"].as_array().unwrap().len();
     assert!(polled >= 4, "start, frames, stop: {polled}");
     assert_eq!(svc.call("poll_events", &json!({}), 8)["result"], json!([]), "events are drained once");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -115,7 +128,7 @@ fn clear_save_and_restart_behave() {
     svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "A", "exposure_ms": 10}), 7);
     wait_for(&svc, 1);
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -127,7 +140,7 @@ fn a_catalog_name_with_a_space_is_a_target() {
     wait_for(&svc, 1);
     svc.shutdown();
     assert!(dir.join("MyWorks/NGC 7000_sub").exists(), "the album folder keeps the name as the app wrote it");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -150,7 +163,7 @@ fn bad_targets_exposures_and_an_unsolved_frame_are_handled() {
     assert!(stop["events"][0].get("file_name").is_none(), "nothing stacked, nothing saved");
     assert!(names(&dir.join("MyWorks/B_sub")).len() >= 2, "sub-frames are kept even when they do not solve");
     assert_eq!(svc.call("nope", &json!({}), 4)["code"], 103);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 fn wait_event(svc: &StackService, name: &str, state: &str) -> serde_json::Value {
@@ -204,7 +217,7 @@ fn a_dark_run_writes_a_master_in_the_library_and_a_stack_uses_it() {
     svc.call("iscope_start_stack", &json!({"target_name": "X", "exposure_ms": 10, "use_dark": false}), 9);
     assert!(svc.call("get_stack_state", &json!({}), 10)["result"]["dark"].is_null());
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -221,7 +234,7 @@ fn a_single_exposure_is_saved_and_a_dark_run_can_be_stopped() {
     wait_event(&svc, "DarkLibrary", "cancel");
     assert!(!dir.join("darklibrary").exists(), "a stopped run writes no master");
     assert_eq!(svc.call("start_single_expose", &json!({"exposure_ms": 0}), 4)["code"], 207);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -252,7 +265,7 @@ fn a_camera_that_dies_mid_stack_fails_the_stack_and_keeps_what_it_has() {
     assert_eq!(svc.call("save_stack", &json!({}), 4)["code"], 0, "what was stacked can still be saved");
     assert_eq!(svc.call("iscope_start_stack", &json!({"target_name": "Die", "exposure_ms": 10, "restart": false}), 5)["code"], 0, "and a new start is allowed");
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -282,7 +295,7 @@ fn a_camera_that_dies_mid_stack_saves_what_it_stacked_without_being_asked() {
         std::thread::sleep(Duration::from_millis(50));
     }
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -304,7 +317,7 @@ fn resuming_a_stopped_stack_at_another_exposure_starts_a_new_one_after_saving_th
     svc.shutdown();
     let saved: Vec<String> = names(&dir.join("MyWorks").join("Resume")).into_iter().filter(|n| n.starts_with("Stacked_")).collect();
     assert!(!saved.is_empty(), "the old stack was not saved");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -324,7 +337,7 @@ fn a_slow_solve_does_not_keep_the_state_from_being_read() {
     assert!(t.elapsed() < Duration::from_millis(300), "the state read waited {:?} for the solve", t.elapsed());
     assert_eq!(state["code"], 0);
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 fn line(text: &str, prefix: &str) -> f64 {
@@ -348,7 +361,7 @@ fn a_stack_records_frames_and_timings() {
     assert_eq!(line(&text, "freestar_stack_frames "), n);
     assert!(!text.contains("TestField"), "no target names in metrics");
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -409,7 +422,7 @@ fn a_failed_camera_and_a_dark_run_are_counted() {
     wait_event(&svc, "DarkLibrary", "complete");
     assert_eq!(line(&reg.render(), "freestar_dark_runs_total{result=\"ok\"}"), 1.0);
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -434,7 +447,7 @@ fn scraping_while_stacking_changes_nothing() {
     assert_eq!(line(&reg.render(), "freestar_stack_frames_total{result=\"stacked\",reason=\"\"}"), n, "every stacked frame counted once");
     assert_eq!(names(&dir.join("MyWorks/Scrape")).iter().filter(|n| n.ends_with(".fit")).count(), 1, "one stack file");
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 /// A collector that answers 200 to every request and keeps the bodies it was sent.
@@ -515,7 +528,7 @@ fn a_stack_exports_a_trace_per_frame() {
     let all: String = bodies.lock().unwrap().concat();
     assert!(!all.contains("SecretTarget") && !all.contains("TestField"), "no target name in a span");
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -543,7 +556,7 @@ fn a_failed_camera_marks_the_capture_span() {
     assert_eq!(failed.len(), 1, "{spans:?}");
     assert_eq!(failed[0]["status"]["message"], "camera failed");
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1086,7 +1099,7 @@ fn the_camera_is_free_by_the_time_a_jobs_last_event_is_seen() {
         wait_last_event_tight(&svc, "DarkLibrary");
     }
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1222,7 +1235,7 @@ fn the_stacked_picture_is_written_for_the_app_and_removed_with_the_stack() {
     assert!(rgb.iter().any(|v| *v > 0));
     assert_eq!(svc.call("clear_stack", &json!({}), 3)["code"], 0);
     assert!(!file.exists(), "a cleared stack has no picture");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1249,7 +1262,7 @@ fn the_apps_dbe_setting_removes_the_background_gradient_from_its_picture() {
         svc.call("iscope_stop_stack", &json!({}), 2);
         let (w, h, rgb) = picture(&file);
         let green = |x: usize| (0..h).map(|y| f64::from(rgb[(y * w + x) * 3 + 1])).sum::<f64>() / h as f64;
-        std::fs::remove_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
         (green(w - 20) - green(20)).abs()
     };
     let (off, on) = (slope(false), slope(true));
@@ -1285,7 +1298,7 @@ fn a_saved_frame_is_solved_from_the_hint_and_answered_in_the_coordinates_of_date
     let roll = freestar_imaging::epoch::roll_of_date(56.75, 24.12, 0.0, now);
     assert!((r["result"]["roll"].as_f64().unwrap() - roll).abs() < 0.001, "{r}");
     assert!(!file.exists(), "a frame is solved once");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1316,7 +1329,7 @@ fn a_wide_solve_uses_the_wide_solver_and_answers_251_without_one() {
     std::fs::write(&file, raw()).unwrap();
     assert_eq!(svc.call("solve_frame", &json!({"ra": 3.8, "dec": 24.2, "exposure_ms": 500}), 3)["code"], 251, "a plain ask still uses the plain solver");
     assert_eq!(*ran.lock().unwrap(), vec!["wide", "plain"]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1333,7 +1346,7 @@ fn an_unsolved_or_missing_frame_answers_251() {
     std::fs::write(&file, [9u8, 0, 9, 0, 1, 0]).unwrap();
     assert_eq!(svc.call("solve_frame", &ask, 3)["code"], 251, "a short file");
     assert_eq!(svc.call("solve_frame", &json!({}), 4)["code"], 207, "no hint");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1353,7 +1366,7 @@ fn with_the_light_pollution_filter_on_the_frames_and_the_stack_are_named_lp() {
         let n = names(d);
         assert!(!n.is_empty() && n.iter().filter(|n| n.ends_with(".fit")).all(|n| n.contains("_LP_")), "{d}: {n:?}");
     }
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1410,8 +1423,8 @@ fn run_with_poor_frames(name: &str, flags: Option<SaveFlags>) -> (usize, u64, u6
     let stop = svc.call("iscope_stop_stack", &json!({}), 2);
     events.extend(svc.call("poll_events", &json!({}), 0)["result"].as_array().unwrap().clone());
     let last = stop["events"].as_array().unwrap().last().unwrap().clone();
-    let subs = names(&dir.join("MyWorks/Q_sub")).len();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let subs = names(&dir.join("MyWorks/Q_sub")).iter().filter(|n| n.ends_with(".fit")).count();
+    let _ = std::fs::remove_dir_all(&dir);
     (subs, last["stacked_frame"].as_u64().unwrap(), last["dropped_frame"].as_u64().unwrap(), events)
 }
 
@@ -1469,7 +1482,7 @@ fn find_disc_reads_the_saved_frame_and_says_where_the_bright_disc_is() {
     assert!(!file.exists(), "the frame is used up, as a solve uses it");
     write(None);
     assert_eq!(svc.call("find_disc", &json!({}), 3)["result"], json!({"found": false}));
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1482,7 +1495,7 @@ fn a_name_with_punctuation_is_a_target_and_one_that_climbs_out_of_the_album_is_n
         wait_for(&svc, 1);
         svc.shutdown();
         assert!(dir.join(format!("MyWorks/{name}_sub")).exists(), "{name}");
-        std::fs::remove_dir_all(&dir).unwrap();
+        let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
     }
     let dir = album("climb");
     let svc = StackService::new(dir.clone(), camera(), solved());
@@ -1518,7 +1531,7 @@ fn a_mosaic_is_composed_in_the_background_and_answered_at_once() {
         assert!(t.elapsed() < Duration::from_secs(20), "the mosaic was never made");
         std::thread::sleep(Duration::from_millis(20));
     }
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1550,7 +1563,7 @@ fn a_poll_whose_client_has_gone_does_not_take_the_events() {
         assert!(reply["result"].as_array().unwrap().len() >= 3, "the events were taken by the poll that nobody read: {reply}");
     });
     let _ = std::fs::remove_file(&sock);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 
@@ -1575,7 +1588,7 @@ fn previews_per_stack(name: &str, exposure_ms: u64) -> (usize, usize) {
     let previews: Vec<_> = spans.iter().filter(|s| s["name"] == "preview").collect();
     let outlived = previews.iter().filter(|p| spans.iter().any(|f| f["spanId"] == p["parentSpanId"] && ends(p) > ends(f))).count();
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
     (previews.len(), outlived)
 }
 
@@ -1627,7 +1640,7 @@ fn frames_exposed_while_the_mount_moves_are_neither_stacked_nor_dropped() {
     assert_eq!(svc.call("mount_moving", &json!({"moving": false}), 4)["code"], 0);
     wait_for(&svc, held + 2);
     svc.call("iscope_stop_stack", &json!({}), 5);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1656,7 +1669,7 @@ fn a_shutdown_waits_for_the_save_of_a_stack_whose_camera_died() {
     svc.shutdown();
     let files = names(&dir.join("MyWorks/D"));
     assert!(files.iter().any(|f| f.ends_with("_thn.jpg")), "{files:?}");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1746,7 +1759,7 @@ fn a_bias_run_writes_the_master_and_get_calib_frame_reports_it() {
     assert_eq!((r["code"].clone(), r["error"].clone()), (json!(105), json!("expected string param")), "there is no object form");
     let r = svc.call("get_calib_frame", &json!("light"), 9);
     assert_eq!((r["code"].clone(), r["error"].clone()), (json!(209), json!("invalid value")));
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1764,7 +1777,7 @@ fn an_automatic_flat_finds_its_exposure_and_is_named_by_the_filter() {
     assert!(head.contains("EXPTIME =              0.00125"), "the exposure that was found: {head}");
     assert!(!dir.join("calibration/flat_IR.fit").exists());
     assert_eq!(svc.call("get_calib_frame", &json!("flat"), 2)["result"]["frame_name"], "calibration/flat_LP.fit");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1801,7 +1814,7 @@ fn a_custom_flat_outside_its_window_fails_and_bad_requests_are_refused() {
     let done = wait_event(&svc, "CreateCalibFrame", "complete");
     assert_eq!(done["adu"], 2500);
     assert!(dir.join("calibration/flat_IR.fit").exists());
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1857,7 +1870,7 @@ fn a_stack_uses_the_flat_until_it_is_switched_off_or_removed() {
     assert_eq!(svc.call("restore_factory_calib_frame", &json!(null), 14)["result"], json!({"value": 1}));
     assert!(!dir.join("calibration/flat_IR.fit").exists());
     assert!(flat_of(&svc, 15).is_null());
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 #[test]
@@ -1874,7 +1887,7 @@ fn a_dark_switched_off_is_not_used_and_is_not_asked_for() {
     assert_eq!(svc.call("prepare_stack", &json!({"exposure_ms": 20}), 6)["result"]["dark"], true);
     assert_eq!(svc.call("get_calib_frame", &json!("dark"), 7)["result"]["enable"], false);
     svc.shutdown();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }
 
 /// A camera looking at a lit panel: the green sites read higher than the red and blue ones, all well inside a bias run's window.

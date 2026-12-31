@@ -645,6 +645,7 @@ impl StackService {
         let dbe = self.dbe.as_ref().is_some_and(|f| f());
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
+            let pictures = sub_pictures();
             let (mut done_frames, mut died_with_frames, mut expired) = (0u32, false, false);
             // the picture for the app: how long the last one took to make, the one being made behind the stack, and whether a frame went without
             let render_took = Arc::new(AtomicU64::new(0));
@@ -787,7 +788,9 @@ impl StackService {
                         // and a nearly full partition is left alone (the stack still goes on).
                         let head = format!("Light_{target}_{exposure_s:.1}s_{filter}");
                         match crate::subframe::save(&sub_dir, &head, &when, &bytes, &*free_space) {
-                            crate::subframe::Saved::Yes => {}
+                            crate::subframe::Saved::Yes(path) => {
+                                let _ = pictures.send(path);
+                            }
                             crate::subframe::Saved::NoRoom => metrics.unsaved("no_room"),
                             crate::subframe::Saved::Failed => metrics.unsaved("write_failed"),
                         }
@@ -973,6 +976,26 @@ impl StackService {
         self.stop();
         self.stop_job();
     }
+}
+
+/// Writes the `.jpg` and `_thn.jpg` stock puts beside each sub-frame, which the app previews from. Behind the stack and at a low
+/// priority, one at a time and from the file, so only names queue up; what is queued is still written after the stack ends.
+fn sub_pictures() -> std::sync::mpsc::Sender<PathBuf> {
+    let (send, queue) = std::sync::mpsc::channel::<PathBuf>();
+    std::thread::spawn(move || {
+        // on Linux this lowers this thread only
+        #[cfg(target_os = "linux")]
+        // SAFETY: no memory is involved.
+        unsafe {
+            libc::nice(10);
+        }
+        for path in queue {
+            if let Ok(fits) = std::fs::read(&path) {
+                write_pictures(&path, &fits);
+            }
+        }
+    });
+    send
 }
 
 /// The image filer's setting for whether `_thn.jpg` files may be written.

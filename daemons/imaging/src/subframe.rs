@@ -2,14 +2,15 @@
 //! Saving a sub-frame to the album without ever filling the partition: a frame is skipped when the room left would drop under a
 //! reserve, and a write that fails leaves no partial file behind (a truncated FITS looks like a frame and is not one).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Free space kept for the stack's own save and for stock, which share the partition.
 pub const RESERVE: u64 = 64 * 1024 * 1024;
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Saved {
-    Yes,
+    /// Written, under this name.
+    Yes(PathBuf),
     NoRoom,
     Failed,
 }
@@ -45,7 +46,7 @@ pub fn save(dir: &Path, name_head: &str, when: &str, bytes: &[u8], free: &dyn Fn
                     let _ = std::fs::remove_file(&path); // we created it just now: a partial file is not a frame
                     return Saved::Failed;
                 }
-                return Saved::Yes;
+                return Saved::Yes(path);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => return Saved::Failed,
@@ -74,7 +75,7 @@ mod tests {
     #[test]
     fn a_frame_is_saved_when_there_is_room() {
         let d = scratch("room");
-        assert_eq!(save(&d, "Light_M42_2.0s_IRCUT", "20261213-010101", b"frame", PLENTY), Saved::Yes);
+        assert!(matches!(save(&d, "Light_M42_2.0s_IRCUT", "20261213-010101", b"frame", PLENTY), Saved::Yes(_)));
         assert_eq!(names(&d), ["Light_M42_2.0s_IRCUT_20261213-010101.fit"]);
     }
 
@@ -82,7 +83,7 @@ mod tests {
     fn a_second_frame_in_the_same_second_gets_a_counter_and_nothing_is_overwritten() {
         let d = scratch("same");
         for _ in 0..3 {
-            assert_eq!(save(&d, "L", "t", b"x", PLENTY), Saved::Yes);
+            assert!(matches!(save(&d, "L", "t", b"x", PLENTY), Saved::Yes(_)));
         }
         assert_eq!(names(&d), ["L_t-1.fit", "L_t-2.fit", "L_t.fit"]);
     }
@@ -99,13 +100,13 @@ mod tests {
     fn a_frame_that_just_fits_is_saved() {
         let d = scratch("fits");
         let exact: &dyn Fn(&Path) -> Option<u64> = &|_| Some(RESERVE + 5);
-        assert_eq!(save(&d, "L", "t", b"frame", exact), Saved::Yes);
+        assert!(matches!(save(&d, "L", "t", b"frame", exact), Saved::Yes(_)));
     }
 
     #[test]
     fn an_unknown_free_size_does_not_stop_the_save() {
         let d = scratch("unknown");
-        assert_eq!(save(&d, "L", "t", b"frame", &|_| None), Saved::Yes);
+        assert!(matches!(save(&d, "L", "t", b"frame", &|_| None), Saved::Yes(_)));
     }
 
     #[test]
