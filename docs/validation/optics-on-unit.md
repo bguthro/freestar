@@ -58,3 +58,6 @@ depend on it: with the camera idle a move to 1900 turned the stars into discs an
 
 **Fixed, build 0.4.0-37-gc99c698, same night.** With the camera idle and stars in view, `set_wheel_position [0]` gave a dark frame and
 `[1]` brought the stars back. `start_create_dark` with the wheel closed then ran to `DarkLibrary complete`.
+
+In a view plan the same night the item with the LP filter moved the wheel to it and back: the sky in its 10 s frames stood 16 to 32 counts above the
+dark level, against 160 to 272 in the IR-cut items before and after (other fields, so only the size of the drop is meant).
