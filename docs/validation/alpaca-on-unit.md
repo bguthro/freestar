@@ -29,6 +29,8 @@ The pulses again, then each through Alpaca:
 - Just after PINS started, two API rescans did not list it; the search from Touch-N-Stars later did. Cause not looked into.
 - Release 0.5.0-22, same day: PINS also listed and connected the camera (1080 x 1920, 2.9 um, RGGB, gain 80), the focuser (read 1554)
   and the filter wheel (read IR cut). No exposure or move was commanded.
+- A 2 s exposure from PINS (not saved) arrived: 1080 x 1920, 16 bit, median 12680, max 44553. It first needed PINS's missing
+  `libOpenCvSharpExtern.so` built on the Pi; that was PINS, not this server.
 
 ## Camera, focuser, filter wheel and dew heater (stage 2)
 2026-12-31, releases 0.5.0-21 and 0.5.0-22, indoors, mount parked, driven over HTTP from another host.
