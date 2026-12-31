@@ -86,7 +86,7 @@ fn scope(f: &Fake, name: &str) -> Arc<Telescope> {
 
 fn ask(t: &Arc<Telescope>, method: &str, member: &str, params: &[(&str, &str)]) -> Result<Reply, u16> {
     let params = params.iter().map(|(k, v)| (k.to_ascii_lowercase(), v.to_string())).collect();
-    t.handle(member, &Request { method: method.into(), path: String::new(), params })
+    t.handle(member, &Request { method: method.into(), path: String::new(), params, imagebytes: false })
 }
 
 fn get(t: &Arc<Telescope>, member: &str) -> Reply {

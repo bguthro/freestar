@@ -16,6 +16,8 @@ pub struct Request {
     pub path: String,
     /// Names in lower case.
     pub params: Vec<(String, String)>,
+    /// The client's `Accept` asks for `ImageBytes`.
+    pub imagebytes: bool,
 }
 
 impl Request {
@@ -86,7 +88,9 @@ pub fn read(r: &mut BufReader<TcpStream>) -> Result<Option<Request>, Bad> {
     let (method, target) = (first.next().ok_or(Bad)?.to_string(), first.next().ok_or(Bad)?);
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let mut params: Vec<_> = form(query).collect();
-    let length = lines.filter_map(|l| l.split_once(':')).find(|(k, _)| k.eq_ignore_ascii_case("content-length")).map(|(_, v)| v.trim().parse::<usize>());
+    let headers: Vec<_> = lines.filter_map(|l| l.split_once(':')).collect();
+    let imagebytes = headers.iter().any(|(k, v)| k.eq_ignore_ascii_case("accept") && v.to_ascii_lowercase().contains("application/imagebytes"));
+    let length = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("content-length")).map(|(_, v)| v.trim().parse::<usize>());
     let length = match length {
         Some(Ok(n)) if n <= LIMIT => n,
         None if method != "PUT" => 0,
@@ -100,7 +104,7 @@ pub fn read(r: &mut BufReader<TcpStream>) -> Result<Option<Request>, Bad> {
         r.consume(n);
     }
     params.extend(form(&String::from_utf8_lossy(&body)));
-    Ok(Some(Request { method, path: path.to_ascii_lowercase(), params }))
+    Ok(Some(Request { method, path: path.to_ascii_lowercase(), params, imagebytes }))
 }
 
 /// Make sure there is something buffered, within the request's deadline.
@@ -113,11 +117,12 @@ fn read_some(r: &mut BufReader<TcpStream>, started: Instant) -> Result<(), Bad> 
     }
 }
 
-pub fn write(s: &mut TcpStream, status: u16, body: &str) -> std::io::Result<()> {
-    let (reason, kind) = match status {
-        200 => ("OK", "application/json"),
-        404 => ("Not Found", "text/plain"),
-        _ => ("Bad Request", "text/plain"),
+pub fn write(s: &mut TcpStream, status: u16, kind: &str, body: &[u8]) -> std::io::Result<()> {
+    let reason = match status {
+        200 => "OK",
+        404 => "Not Found",
+        _ => "Bad Request",
     };
-    write!(s, "HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+    write!(s, "HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n", body.len())?;
+    s.write_all(body)
 }

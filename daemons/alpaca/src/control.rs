@@ -12,7 +12,7 @@ pub fn call(service: &Service, request: &Value) -> Value {
     let method = request["method"].as_str().unwrap_or("");
     let mut reply = json!({"jsonrpc": "2.0", "method": method, "code": 0, "events": [], "id": request["id"]});
     match method {
-        "get_setting" => reply["result"] = json!({"alpaca_enable": service.enabled()}),
+        "get_setting" => reply["result"] = json!({"alpaca_enable": service.enabled(), "exposing": service.exposing()}),
         "set_setting" => match request["params"]["alpaca_enable"].as_bool() {
             Some(on) if service.set_enabled(on).is_ok() => reply["result"] = json!(0),
             Some(_) => (reply["code"], reply["error"]) = (json!(207), json!("fail to operate")),

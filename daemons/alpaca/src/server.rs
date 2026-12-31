@@ -15,8 +15,20 @@ use std::time::Duration;
 const MAX_CONNECTIONS: usize = 16;
 const POLL: Duration = Duration::from_millis(50);
 
-/// The one device behind `/api/v1/telescope/0/`.
+/// One device behind `/api/v1/<type>/0/`.
 pub trait Device: Send + Sync {
+    /// The type in its URL and the type it is listed as.
+    fn kind(&self) -> (&'static str, &'static str) {
+        ("telescope", "Telescope")
+    }
+    /// The camera is taken: the front then keeps the app off it.
+    fn exposing(&self) -> bool {
+        false
+    }
+    /// `imagearray`: the content type and body, built here as it is too large to pass as a value.
+    fn image(&self, _req: &Request) -> Option<(&'static str, Vec<u8>)> {
+        None
+    }
     /// A member's answer, or the HTTP status for a request that is not one (unknown member, unreadable value).
     fn handle(&self, member: &str, req: &Request) -> Result<Reply, u16>;
     /// The switch is going off: stop whatever a client set moving.
@@ -36,13 +48,13 @@ pub struct Service {
     store: Arc<Store>,
     http: SocketAddr,
     discovery: SocketAddr,
-    device: Arc<dyn Device>,
+    devices: Arc<[Arc<dyn Device>]>,
     running: Mutex<Option<Running>>,
 }
 
 impl Service {
-    pub fn new(store: Arc<Store>, http: SocketAddr, discovery: SocketAddr, device: Arc<dyn Device>) -> Arc<Service> {
-        Arc::new(Service { store, http, discovery, device, running: Mutex::new(None) })
+    pub fn new(store: Arc<Store>, http: SocketAddr, discovery: SocketAddr, devices: Vec<Arc<dyn Device>>) -> Arc<Service> {
+        Arc::new(Service { store, http, discovery, devices: devices.into(), running: Mutex::new(None) })
     }
 
     pub fn enabled(&self) -> bool {
@@ -76,15 +88,20 @@ impl Service {
         Ok(())
     }
 
+    /// Whether a camera exposure of ours is running.
+    pub fn exposing(&self) -> bool {
+        self.devices.iter().any(|d| d.exposing())
+    }
+
     pub fn set_enabled(&self, on: bool) -> std::io::Result<()> {
         let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         if on && running.is_none() {
-            self.device.allow_motion();
+            self.devices.iter().for_each(|d| d.allow_motion());
             *running = Some(self.listen()?);
         }
         if !on {
             if let Some(r) = running.take() {
-                self.device.stop_motion();
+                self.devices.iter().for_each(|d| d.stop_motion());
                 r.stop.store(true, Ordering::SeqCst);
                 for t in r.threads {
                     let _ = t.join();
@@ -105,8 +122,8 @@ impl Service {
         let ports = (tcp.local_addr()?.port(), udp.local_addr()?.port());
         let stop = Arc::new(AtomicBool::new(false));
         let connections: Arc<Mutex<Vec<(u64, TcpStream)>>> = Arc::default();
-        let (s, c, device, id) = (stop.clone(), connections.clone(), self.device.clone(), self.store.get().unique_id);
-        let accept = std::thread::Builder::new().name("alpaca-http".into()).spawn(move || accept(tcp, s, c, device, id))?;
+        let (s, c, devices, id) = (stop.clone(), connections.clone(), self.devices.clone(), self.store.get().unique_id);
+        let accept = std::thread::Builder::new().name("alpaca-http".into()).spawn(move || accept(tcp, s, c, devices, id))?;
         let s = stop.clone();
         let discovery = std::thread::Builder::new().name("alpaca-discovery".into()).spawn(move || {
             let mut buf = [0u8; 64];
@@ -122,7 +139,7 @@ impl Service {
     }
 }
 
-fn accept(tcp: TcpListener, stop: Arc<AtomicBool>, connections: Arc<Mutex<Vec<(u64, TcpStream)>>>, device: Arc<dyn Device>, id: String) {
+fn accept(tcp: TcpListener, stop: Arc<AtomicBool>, connections: Arc<Mutex<Vec<(u64, TcpStream)>>>, devices: Arc<[Arc<dyn Device>]>, id: String) {
     let mut next = 0;
     while !stop.load(Ordering::SeqCst) {
         let Ok((stream, _)) = tcp.accept() else {
@@ -138,47 +155,69 @@ fn accept(tcp: TcpListener, stop: Arc<AtomicBool>, connections: Arc<Mutex<Vec<(u
         next += 1;
         open.push((next, copy));
         drop(open);
-        let (me, connections, device, id) = (next, connections.clone(), device.clone(), id.clone());
+        let (me, connections, devices, id) = (next, connections.clone(), devices.clone(), id.clone());
         let _ = std::thread::Builder::new().name("alpaca-conn".into()).spawn(move || {
-            serve(stream, device.as_ref(), &id);
+            serve(stream, &devices, &id);
             connections.lock().unwrap_or_else(|e| e.into_inner()).retain(|(n, _)| *n != me);
         });
     }
 }
 
-fn serve(stream: TcpStream, device: &dyn Device, id: &str) {
+fn serve(stream: TcpStream, devices: &[Arc<dyn Device>], id: &str) {
     let Ok(mut out) = stream.try_clone() else { return };
     let mut input = BufReader::new(stream);
     loop {
-        let (status, body) = match http::read(&mut input) {
-            Ok(Some(req)) => answer(&req, device, id),
+        let (status, kind, body) = match http::read(&mut input) {
+            Ok(Some(req)) => answer(&req, devices, id),
             Ok(None) => return,
             Err(http::Bad) => {
-                let _ = http::write(&mut out, 400, "bad request");
+                let _ = http::write(&mut out, 400, "text/plain", b"bad request");
                 let _ = out.shutdown(Shutdown::Both);
                 return;
             }
         };
-        if http::write(&mut out, status, &body).is_err() {
+        // a client that stops reading does not hold the connection
+        let _ = out.set_write_timeout(Some(http::IDLE));
+        if http::write(&mut out, status, kind, &body).is_err() {
             return;
         }
     }
 }
 
-fn answer(req: &Request, device: &dyn Device, id: &str) -> (u16, String) {
+fn answer(req: &Request, devices: &[Arc<dyn Device>], id: &str) -> (u16, &'static str, Vec<u8>) {
+    const JSON: &str = "application/json; charset=utf-8";
     let transaction = req.param("clienttransactionid").and_then(|v| v.parse().ok()).unwrap_or(0);
-    let ok = |v| (200, envelope(&Ok(v), transaction));
+    let ok = |v| (200, JSON, envelope(&Ok(v), transaction).into_bytes());
+    let refused = |status, text: &str| (status, "text/plain", text.as_bytes().to_vec());
     match req.path.as_str() {
         "/management/apiversions" => ok(json!([1])),
         "/management/v1/description" => ok(json!({"ServerName": "Freestar Alpaca", "Manufacturer": "Freestar", "ManufacturerVersion": env!("CARGO_PKG_VERSION"), "Location": ""})),
-        "/management/v1/configureddevices" => ok(json!([{"DeviceName": "Seestar S50", "DeviceType": "Telescope", "DeviceNumber": 0, "UniqueID": id}])),
-        path => match path.strip_prefix("/api/v1/") {
-            None => (404, "not found".into()),
-            Some(rest) => match rest.strip_prefix("telescope/0/").map(|member| device.handle(member, req)) {
-                Some(Ok(reply)) => (200, envelope(&reply, transaction)),
-                Some(Err(status)) => (status, "bad request".into()),
-                None => (400, "no such device".into()),
-            },
-        },
+        "/management/v1/configureddevices" => {
+            let listed: Vec<_> = devices
+                .iter()
+                .map(|d| {
+                    let (url, kind) = d.kind();
+                    // the telescope keeps the ID it had when it was the only device
+                    let unique = if url == "telescope" { id.to_string() } else { format!("{id}-{url}") };
+                    json!({"DeviceName": "Seestar S50", "DeviceType": kind, "DeviceNumber": 0, "UniqueID": unique})
+                })
+                .collect();
+            ok(json!(listed))
+        }
+        path => {
+            let Some((url, member)) = path.strip_prefix("/api/v1/").and_then(|r| r.split_once("/0/")) else {
+                return refused(if path.starts_with("/api/v1/") { 400 } else { 404 }, "not found");
+            };
+            let Some(device) = devices.iter().find(|d| d.kind().0 == url) else { return refused(400, "no such device") };
+            if member == "imagearray" && req.method == "GET" {
+                if let Some((kind, body)) = device.image(req) {
+                    return (200, kind, body);
+                }
+            }
+            match device.handle(member, req) {
+                Ok(reply) => (200, JSON, envelope(&reply, transaction).into_bytes()),
+                Err(status) => refused(status, "bad request"),
+            }
+        }
     }
 }

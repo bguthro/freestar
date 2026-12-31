@@ -35,7 +35,7 @@ fn config(name: &str) -> PathBuf {
 }
 
 fn service(path: &std::path::Path, device: Arc<Nothing>) -> Arc<Service> {
-    Service::new(Arc::new(freestar_alpaca::config::Store::load(path)), "127.0.0.1:0".parse().unwrap(), "127.0.0.1:0".parse().unwrap(), device)
+    Service::new(Arc::new(freestar_alpaca::config::Store::load(path)), "127.0.0.1:0".parse().unwrap(), "127.0.0.1:0".parse().unwrap(), vec![device])
 }
 
 /// Sends `raw` and returns the status and body.
@@ -147,7 +147,7 @@ fn junk_requests_get_400_and_others_are_still_served() {
 fn the_control_call_turns_it_on_and_reports_it() {
     let s = service(&config("control"), Arc::default());
     let call = |v| freestar_alpaca::control::call(&s, &v);
-    assert_eq!(call(json!({"id": 1, "method": "get_setting"}))["result"], json!({"alpaca_enable": false}));
+    assert_eq!(call(json!({"id": 1, "method": "get_setting"}))["result"], json!({"alpaca_enable": false, "exposing": false}));
     assert_eq!(call(json!({"id": 2, "method": "set_setting", "params": {"alpaca_enable": true}}))["code"], 0);
     assert!(s.ports().is_some());
     assert_eq!(call(json!({"id": 3, "method": "set_setting", "params": {"alpaca_enable": 1}}))["code"], 106);
@@ -192,4 +192,50 @@ fn a_stock_server_that_is_off_leaves_the_switch_as_it_was() {
     // and while stock does not answer, it is asked again later
     let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     assert!(!s.take_over(&freestar_alpaca::guider::Guider::new(gone)));
+}
+
+struct Imaging;
+
+impl Device for Imaging {
+    fn kind(&self) -> (&'static str, &'static str) {
+        ("camera", "Camera")
+    }
+    fn handle(&self, _: &str, _: &Request) -> Result<Reply, u16> {
+        Ok(Ok(json!("camera")))
+    }
+    fn stop_motion(&self) {}
+    fn exposing(&self) -> bool {
+        true
+    }
+    fn image(&self, req: &Request) -> Option<(&'static str, Vec<u8>)> {
+        Some(if req.imagebytes { ("application/imagebytes", vec![0, 1, 2, 255]) } else { ("application/json", b"{}".to_vec()) })
+    }
+}
+
+#[test]
+fn each_device_is_listed_and_answered_on_its_own_path_and_an_image_is_bytes() {
+    let store = Arc::new(freestar_alpaca::config::Store::load(&config("two")));
+    let local = "127.0.0.1:0".parse().unwrap();
+    let s = Service::new(store, local, local, vec![Arc::new(Nothing::default()), Arc::new(Imaging)]);
+    s.set_enabled(true).unwrap();
+    let port = s.ports().unwrap().0;
+    let ask = |path: &str, accept: &str| {
+        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(c, "GET {path} HTTP/1.1\r\nAccept: {accept}\r\nConnection: close\r\n\r\n").unwrap();
+        c.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut all = Vec::new();
+        c.read_to_end(&mut all).unwrap();
+        let at = all.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        (String::from_utf8_lossy(&all[..at]).into_owned(), all[at + 4..].to_vec())
+    };
+    let devices: Value = serde_json::from_slice(&ask("/management/v1/configureddevices", "*/*").1).unwrap();
+    let devices = devices["Value"].as_array().unwrap();
+    assert_eq!(devices.iter().map(|d| d["DeviceType"].as_str().unwrap()).collect::<Vec<_>>(), ["Telescope", "Camera"]);
+    assert_ne!(devices[0]["UniqueID"], devices[1]["UniqueID"]);
+    let body: Value = serde_json::from_slice(&ask("/api/v1/camera/0/name", "*/*").1).unwrap();
+    assert_eq!(body["Value"], json!("camera"));
+    let (head, body) = ask("/api/v1/camera/0/imagearray", "application/imagebytes, application/json");
+    assert!(head.contains("Content-Type: application/imagebytes"), "{head}");
+    assert_eq!(body, [0, 1, 2, 255]);
+    assert!(s.exposing());
 }

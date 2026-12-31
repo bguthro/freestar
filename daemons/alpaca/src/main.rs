@@ -35,7 +35,7 @@ fn main() -> ExitCode {
     };
     let store = Arc::new(Store::load(&config));
     let telescope = Telescope::new(std::net::SocketAddr::from(([127, 0, 0, 1], 4400)), store.clone());
-    let service = Service::new(store, http, discovery, Arc::new(telescope));
+    let service = Service::new(store, http, discovery, vec![Arc::new(telescope)]);
     let listener = match freestar_alpaca::control::bind(&control) {
         Ok(l) => l,
         Err(e) => {
