@@ -20,7 +20,9 @@ pub trait Device: Send + Sync {
     /// A member's answer, or the HTTP status for a request that is not one (unknown member, unreadable value).
     fn handle(&self, member: &str, req: &Request) -> Result<Reply, u16>;
     /// The switch is going off: stop whatever a client set moving.
+    /// The switch went off: stop what a client set moving, and start nothing more until `allow_motion`.
     fn stop_motion(&self);
+    fn allow_motion(&self) {}
 }
 
 struct Running {
@@ -77,6 +79,7 @@ impl Service {
     pub fn set_enabled(&self, on: bool) -> std::io::Result<()> {
         let mut running = self.running.lock().unwrap_or_else(|e| e.into_inner());
         if on && running.is_none() {
+            self.device.allow_motion();
             *running = Some(self.listen()?);
         }
         if !on {

@@ -1044,3 +1044,19 @@ axis lands about 2 x 15" x s off what was asked (east short, west long). In alt-
 **Why.** found while measuring for Alpaca pulse guiding, which compensates for it itself; dithers only need to differ, so no night was lost
 
 **Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`), `axis.rs`; reuse `pulse.rs`'s rule. Evidence: `docs/validation/pulse-guide-on-unit.md`.
+
+## D107 · Alpaca server: the minor findings of the stage 1 review
+
+Tags: indoors, host. Status: open.
+
+**Item.** Left from the review of stage 1 (2026-12-31), none of which moves the mount wrongly:
+- A hung guider queues requests, 5 s each; after a guider restart the first request fails once.
+- 16 idle connections lock everyone out for up to 30 s; no write timeout.
+- ASCOM: `Tracking` may read false during a slew; an `Unpark` right after `Park` may get 203; an aborted or failed synchronous slew returns success.
+- At start, stock's switch left on turns ours on even if the user turned ours off meanwhile.
+- A daemon that dies during `MoveAxis` leaves tracking off (the guider ends the rate).
+- `Unpark` opens the arm with no Sun check, as the app's does.
+- `handover.sh on` does not check that `freestar-alpaca` is up.
+- Same-direction pulses add up without a limit (each timed move is capped at 99 s); a write error on the second motor leaves the first marked active.
+
+**Picked up in** stage 2 of the Alpaca plan, or with ConformU's findings. **Evidence:** `daemons/alpaca/`, `daemons/guider/src/pulse.rs`.

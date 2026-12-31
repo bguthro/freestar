@@ -19,6 +19,14 @@ Freestar's own ASCOM Alpaca server, from the public specification (https://ascom
 
 `ITelescopeV3`, a client of the guider on `127.0.0.1:4400` (`src/telescope.rs`, `src/guider.rs`). Coordinates of date. A slew is a plain mount
 slew. `Unpark` opens the arm. While parked, slews, syncs, `MoveAxis`, `PulseGuide` and `AbortSlew` are refused. `PulseGuide` passes to the
-guider's `scope_pulse_guide` with the guide rate of its axis (0.1 to 1 x sidereal, default 0.5). While a `MoveAxis` rate runs tracking is off
-(the mount does not move the tracking axis as told with it on) and put back after; `Tracking` reads as it was before. The daemon renews a rate
-every 4 s and stops it when the client has asked nothing for 30 s. Not implemented: alt-az slews, `FindHome`, `SetPark`, pier side, rate offsets.
+guider's `scope_pulse_guide` with the guide rate of its axis (default 0.5 x sidereal; 0.1 to 0.9 in RA, to 1 in declination). Not implemented:
+alt-az slews, `FindHome`, `SetPark`, pier side, rate offsets.
+
+- **`MoveAxis`.** Tracking is off while a rate runs (the mount does not move the tracking axis as told with it on) and put back after;
+  `Tracking` reads as it was. The rate belongs to the `ClientID` that set it: another client's `MoveAxis` is refused (its stop is not). It is
+  renewed every 4 s and stopped after 30 s without a request from that client. A renewal cannot restart a rate: one ended by the app or a guard
+  stays ended, and tracking then stays off.
+- **Several clients.** Each `ClientID` connects and disconnects by itself; a disconnect stops only its own rate.
+- **Site and clock** are the app's: the Sun guard rests on them. A write that matches (0.5 degrees, 60 s) is accepted, another refused, and
+  neither reaches the mount. `SiteElevation` is only stored.
+- **Switch off** stops what Alpaca set moving, leaves the app's motion alone, and starts nothing until it is on again.

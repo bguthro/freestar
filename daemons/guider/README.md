@@ -73,7 +73,7 @@ app's joystick (`scope_speed_move`, a timed move) into a rate the guider keeps g
 | method | params | reply |
 |---|---|---|
 | `scope_get_axis_rates` | none | `{"axes":[{"min","max"},{"min","max"}],"renew_sec":10}`, degrees per second (1x to 400x sidereal) |
-| `scope_axis_rate` | `{"axis":0\|1,"rate":deg/s}` | `0`. Axis 0 is the base, 1 the arm; rate 0 stops that axis only; sending a rate again renews it. 204 outside the range; 207 if another connection holds non-zero rates, if another motion runs (`mount is busy: <name>`) or near the Sun (`too close to the sun`); 270 for a downward arm rate at or below the horizon |
+| `scope_axis_rate` | `{"axis":0\|1,"rate":deg/s}` | `0`. Axis 0 is the base, 1 the arm; rate 0 stops that axis only; sending a rate again renews it; with `"renew":true` it only renews the rate still in force and never starts one (207 once anything has ended it). 204 outside the range; 207 if another connection holds non-zero rates, if another motion runs (`mount is busy: <name>`) or near the Sun (`too close to the sun`); 270 for a downward arm rate at or below the horizon |
 | `scope_get_status` | none | `{"status"(:GU),"alt","az","ra","dec","rates":[r0,r1],"stopped"}`; `stopped` says why the last rate ended by itself (`lapsed`, `too close to the sun`, `below horizon`, `client closed`, `mount`) |
 
 Mount commands are the ones `scope_fine_move` sends: per axis `:Rvr<x>#` / `:Rvd<x>#` (multiples of sidereal) and a 2 s timed
@@ -101,13 +101,16 @@ For an Alpaca client's `PulseGuide`. Code: `src/pulse.rs`; tests: `src/pulse_tes
 
 | method | params | reply |
 |---|---|---|
-| `scope_pulse_guide` | `{"direction":"north"\|"south"\|"east"\|"west","ms":1..10000,"rate":0.1..1}` (rate in multiples of sidereal) | `0` at once; 204 outside the ranges; 207 not tracking, another motion running, near the Sun or the zenith, clock or site unset |
+| `scope_pulse_guide` | `{"direction":"north"\|"south"\|"east"\|"west","ms":1..10000,"rate":0.1..1}` (rate in multiples of sidereal) | `0` at once; 204 outside the ranges, or above 0.9 for east and west in the wedge; 207 not tracking, another motion running, near the Sun or the zenith, clock or site unset |
 | `scope_get_pulse_guiding` | none | `{"ra":bool,"dec":bool}` |
 
 A pulse moves the pointing as `ms` at `rate` would; the motor may run at another rate for another time, because the mount does not add a slow
 move, or a wedge-mode RA move, to tracking (`docs/validation/pulse-guide-on-unit.md`). Wedge: declination at `rate`; east `e` at `1 - rate`,
 west `e` at `2 + rate`. Alt-az: the movement is split between the two motors, each at 2x. RA and Dec pulses run together, a second pulse the
 same way adds to the first, and any other motion, stop or tracking change ends a pulse first.
+
+A goto, park, move, abort or rate stops a pulse, one still being checked included (207 `stopped`). After a motor stops, the next pulse waits
+200 ms before giving it a rate.
 
 ## The serial bridge
 

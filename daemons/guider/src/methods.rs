@@ -269,8 +269,18 @@ impl Guider {
         self
     }
 
-    /// Under `motion`: no movement is running and no axis rate has started since the first check (review R08).
+    /// Under `motion`, before another motion starts: `still_idle`, and no pulse either. A pulse asked for while this one waited
+    /// for the lock ends here.
     fn idle_under_motion(&self) -> Result<(), Failure> {
+        self.still_idle()?;
+        if self.pulser.stop() {
+            self.stopping.store(true, Ordering::SeqCst);
+        }
+        Ok(())
+    }
+
+    /// Under `motion`: no movement is running and no axis rate has started since the first check (review R08).
+    fn still_idle(&self) -> Result<(), Failure> {
         if self.moving.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
             return Err((203, "equipment is moving".into()));
         }
@@ -340,8 +350,9 @@ impl Guider {
         if !self.mount.is_connected() {
             return Err((315, "mount is not connected".into()));
         }
+        let epoch = self.pulser.epoch();
         let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
-        self.idle_under_motion()?;
+        self.still_idle()?;
         let status = self.mount.status().map_err(fail)?;
         // during a pulse the mount reports a move, and "not tracking"
         if !self.pulser.active() {
@@ -363,6 +374,10 @@ impl Guider {
         // degrees of RA coordinate and of declination, as ASCOM's guide rates are
         let amount = rate * crate::axis::SIDEREAL_DEG_S * ms as f64 / 1000.0;
         let wedge = status.contains('G');
+        // the wedge's east runs `e` at 1 - rate, and a rate of 0 was never measured
+        if wedge && ra_sign != 0.0 && rate > 0.9 {
+            return Err((204, "out of limit".into()));
+        }
         let motors = if wedge {
             [ra_sign * amount, dec_sign * amount]
         } else {
@@ -376,15 +391,17 @@ impl Guider {
             }
             [az, alt1 - alt0]
         };
-        self.pulser.start(Movement { motors, sky: [ra_sign != 0.0, dec_sign != 0.0] }, rate, wedge).map_err(fail)?;
+        if !self.pulser.start(Movement { motors, sky: [ra_sign != 0.0, dec_sign != 0.0] }, rate, wedge, epoch).map_err(fail)? {
+            return Err((207, "stopped".into()));
+        }
         Ok(Success::new("0"))
     }
 
     /// Anything else that moves the mount, stops it or changes how it moves ends a pulse first.
     fn stop_pulses_for(&self, req: &Request) {
         let other = matches!(req.method.as_str(), "scope_abort_slew" | "scope_move" | "scope_speed_move" | "scope_axis_rate" | "scope_set_track_state" | "scope_set_track_mode" | "scope_set_eq_mode" | "scope_sync");
-        if other || Self::moves_the_mount(req) {
-            self.pulser.stop();
+        if (other || Self::moves_the_mount(req)) && self.pulser.stop() {
+            self.stopping.store(true, Ordering::SeqCst);
         }
     }
 
@@ -402,6 +419,14 @@ impl Guider {
                 }
                 if !self.mount.is_connected() {
                     return Err((315, "mount is not connected".into()));
+                }
+                // a client keeping its rate alive: it refreshes the lease of a rate still in force and can never start one, so a
+                // stop by someone else, or by a guard, stays a stop
+                if o.get("renew").and_then(|v| v.as_bool()) == Some(true) {
+                    return d.renew(conn, axis as usize, rate).map(|_| Success::new("0"));
+                }
+                if rate == 0.0 {
+                    self.stopping.store(true, Ordering::SeqCst); // a park sent while the motor slows would be dropped
                 }
                 // exclusive with the guider's other motion: a rate does not start while one runs. `motion` is held until the rate counts as
                 // running, so a goto cannot begin in the gap while the guard reads the mount (review R08)

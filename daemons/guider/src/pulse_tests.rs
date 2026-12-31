@@ -17,6 +17,11 @@ const WEDGE: &str = "NG018100281#";
 const ALTAZ: &str = "NhZ018101221#";
 
 fn guider_at(status: &str, ra: &str, dec: &str) -> (Guider, Log) {
+    slow_guider(status, ra, dec, 0)
+}
+
+/// The same with a mount that takes `delay_ms` to report its status.
+fn slow_guider(status: &str, ra: &str, dec: &str, delay_ms: u64) -> (Guider, Log) {
     let script: Vec<(String, String)> = [(":GR#", ra), (":GD#", dec), (":GFR2#", "0#"), (":GFD2#", "-921600#"), (":GU#", status), (":GA#", "+40*00:00#"), (":GZ#", "180*00:00#")]
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -35,6 +40,9 @@ fn guider_at(status: &str, ra: &str, dec: &str) -> (Guider, Log) {
             while let Some(i) = pending.find('#') {
                 let cmd: String = pending.drain(..=i).collect();
                 l.lock().unwrap().push((Instant::now(), cmd.clone()));
+                if cmd == ":GU#" {
+                    wait(delay_ms);
+                }
                 if let Some((_, r)) = script.iter().find(|(k, _)| *k == cmd) {
                     let _ = b.write_all(r.as_bytes());
                 }
@@ -233,4 +241,58 @@ fn refused_while_axis_rates_run() {
     let (g, _log) = guider(WEDGE);
     call(&g, "scope_axis_rate", json!({"axis": 1, "rate": 10.0 * crate::axis::SIDEREAL_DEG_S})).unwrap();
     assert_eq!(pulse(&g, "east", 500).unwrap_err().0, 207);
+}
+
+#[test]
+fn a_renewal_keeps_a_rate_going_and_never_starts_one() {
+    let (g, log) = guider(WEDGE);
+    let rate = 10.0 * crate::axis::SIDEREAL_DEG_S;
+    let renew = || call(&g, "scope_axis_rate", json!({"axis": 1, "rate": rate, "renew": true}));
+    assert_eq!(renew().unwrap_err().0, 207, "nothing is running");
+    call(&g, "scope_axis_rate", json!({"axis": 1, "rate": rate})).unwrap();
+    renew().unwrap();
+    assert_eq!(call(&g, "scope_axis_rate", json!({"axis": 1, "rate": 2.0 * rate, "renew": true})).unwrap_err().0, 207);
+    // the app's stop: the client's next renewal must not undo it
+    call(&g, "scope_abort_slew", Value::Null).unwrap();
+    let before = moves(&log).len();
+    assert_eq!(renew().unwrap_err().0, 207);
+    assert_eq!(moves(&log).len(), before);
+}
+
+#[test]
+fn a_goto_that_arrives_while_a_pulse_is_being_checked_still_stops_it() {
+    let (g, log) = slow_guider(WEDGE, "03:11:16#", "+45*00:00#", 100);
+    let g = Arc::new(g);
+    let other = g.clone();
+    let t = std::thread::spawn(move || {
+        let _ = pulse(&other, "east", 2000); // refused or stopped: either will do
+    });
+    wait(30);
+    let _ = call(&g, "scope_goto", json!([3.0, 45.0]));
+    t.join().unwrap();
+    let m = moves(&log);
+    let target = m.iter().position(|c| c.starts_with(":Sr")).expect("goto sent");
+    let started = m.iter().position(|c| c.starts_with(":MT"));
+    assert!(started.is_none_or(|s| s < target && m[s..target].contains(&":Qe#".into())), "{m:?}");
+}
+
+#[test]
+fn a_reversal_after_a_pulse_has_ended_waits_for_the_motor_to_stop() {
+    let (g, log) = guider(WEDGE);
+    pulse(&g, "east", 50).unwrap();
+    wait(100);
+    pulse(&g, "west", 50).unwrap();
+    wait(200);
+    let gap = between(&log, ":Qe#", ":Rvr2.50#");
+    assert!(gap >= 190, "{gap} ms after the stop");
+}
+
+#[test]
+fn a_full_guide_rate_is_refused_for_wedge_ra_only() {
+    let (g, log) = guider(WEDGE);
+    let at = |d: &str| call(&g, "scope_pulse_guide", json!({"direction": d, "ms": 50, "rate": 1.0}));
+    assert_eq!(at("east").unwrap_err().0, 204);
+    assert_eq!(at("west").unwrap_err().0, 204);
+    assert!(moves(&log).is_empty(), "{:?}", moves(&log));
+    at("north").unwrap();
 }

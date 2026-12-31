@@ -6,6 +6,7 @@ use crate::guider::Guider;
 use crate::http::Request;
 use crate::server::Device;
 use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -21,7 +22,14 @@ const RATES: [(u64, &str); 3] = [(0, "sidereal"), (1, "lunar"), (2, "solar")];
 
 #[derive(Default)]
 struct State {
-    connected: bool,
+    /// The `ClientID`s that are connected.
+    clients: HashSet<u64>,
+    /// The `ClientID` that started the axis rates: only its requests keep them alive, and no other may move meanwhile.
+    mover: u64,
+    /// The switch is off: nothing starts.
+    off: bool,
+    /// Until when a slew, park or pulse started here may still be running.
+    ours: Option<Instant>,
     target: [Option<f64>; 2],
     settle: u64,
     last_moving: Option<Instant>,
@@ -36,6 +44,8 @@ pub struct Telescope {
     guider: Guider,
     store: Arc<Store>,
     state: Mutex<State>,
+    /// Held while motion is started, renewed or stopped, so no two interleave.
+    ops: Mutex<()>,
     renewing: AtomicBool,
     renew: Duration,
     silence: Duration,
@@ -85,6 +95,21 @@ fn within(v: f64, lo: f64, hi: f64, what: &str) -> Result<f64, No> {
     }
 }
 
+fn client(req: &Request) -> u64 {
+    req.param("ClientID").and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+}
+
+/// Seconds since 1970 of `YYYY-MM-DDTHH:MM:SSZ` (days from civil, Hinnant).
+fn unix(iso: &str) -> Option<i64> {
+    let n: Vec<i64> = iso.split(['-', 'T', ':', 'Z']).filter(|x| !x.is_empty()).map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    let [y, m, d, h, min, s] = n[..] else { return None };
+    let y = y - i64::from(m <= 2);
+    let yoe = y.rem_euclid(400);
+    let doy = (153 * ((m + 9) % 12) + 2) / 5 + d - 1;
+    let days = y.div_euclid(400) * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
+    Some(days * 86_400 + h * 3600 + min * 60 + s)
+}
+
 /// `2026-12-31T5:4:3` as `2026-12-31T05:04:03Z`.
 fn iso(utc: &str) -> Option<String> {
     let (date, time) = utc.trim_end_matches('Z').split_once('T')?;
@@ -100,11 +125,30 @@ impl Telescope {
     }
 
     pub fn with_timing(guider: SocketAddr, store: Arc<Store>, renew: Duration, silence: Duration) -> Arc<Telescope> {
-        Arc::new(Telescope { guider: Guider::new(guider), store, state: Mutex::default(), renewing: AtomicBool::new(false), renew, silence })
+        Arc::new(Telescope { guider: Guider::new(guider), store, state: Mutex::default(), ops: Mutex::default(), renewing: AtomicBool::new(false), renew, silence })
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Before anything that starts motion.
+    fn motion(&self) -> Result<MutexGuard<'_, ()>, No> {
+        let ops = self.ops();
+        if self.lock().off {
+            return error(NOT_CONNECTED, "Alpaca is switched off");
+        }
+        Ok(ops)
+    }
+
+    fn ops(&self) -> MutexGuard<'_, ()> {
+        self.ops.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A motion of ours may run for up to `for_` from now.
+    fn started(&self, for_: Duration) {
+        let mut s = self.lock();
+        s.ours = s.ours.max(Some(Instant::now() + for_));
     }
 
     fn call(&self, method: &str, params: Value) -> Result<Value, No> {
@@ -147,8 +191,12 @@ impl Telescope {
 
     fn slewing(&self) -> Result<bool, No> {
         // a pulse is a move to the mount, but not a slew
-        let busy = self.moving_axes() || (self.call("scope_is_moving", Value::Null)?.as_str() != Some("none") && !self.pulsing()?);
+        let still = self.call("scope_is_moving", Value::Null)?.as_str() == Some("none");
+        let busy = self.moving_axes() || (!still && !self.pulsing()?);
         let mut s = self.lock();
+        if still {
+            s.ours = None; // what moves next is not ours unless we start it
+        }
         if busy {
             s.last_moving = Some(Instant::now());
         }
@@ -170,7 +218,6 @@ impl Telescope {
         let started = Instant::now();
         while started.elapsed() < LONG {
             std::thread::sleep(Duration::from_millis(250));
-            self.lock().last_request = Some(Instant::now());
             if done(self)? {
                 return Ok(Value::Null);
             }
@@ -190,12 +237,15 @@ impl Telescope {
     }
 
     fn slew(&self, at: [f64; 2], wait: bool) -> Result<Value, No> {
+        let ops = self.motion()?;
         self.not_parked()?;
         if !self.tracking()? {
             return error(INVALID_OPERATION, "not tracking");
         }
         self.call("scope_goto", json!([at[0], at[1]]))?;
+        self.started(LONG);
         self.lock().target = [Some(at[0]), Some(at[1])];
+        drop(ops);
         if wait {
             return self.wait(|t| Ok(!t.slewing()?));
         }
@@ -218,12 +268,17 @@ impl Telescope {
         Ok((a["min"].as_f64().unwrap_or(0.0), a["max"].as_f64().unwrap_or(0.0)))
     }
 
-    fn move_axis(self: &Arc<Self>, axis: i64, rate: f64) -> Result<Value, No> {
+    fn move_axis(self: &Arc<Self>, axis: i64, rate: f64, who: u64) -> Result<Value, No> {
         if !(0..=1).contains(&axis) {
             return error(INVALID_VALUE, "no such axis");
         }
+        // a stop passes even with the switch off
+        let _ops = if rate != 0.0 { self.motion()? } else { self.ops() };
         self.not_parked()?;
         if rate != 0.0 {
+            if self.moving_axes() && self.lock().mover != who {
+                return error(INVALID_OPERATION, "another client is moving the telescope");
+            }
             let (lo, hi) = self.axis_range(axis)?;
             within(rate.abs(), lo, hi, "Rate")?;
         }
@@ -239,6 +294,10 @@ impl Telescope {
             }
             self.lock().was_tracking = on;
         }
+        if rate == 0.0 {
+            // forgotten first: a stop that fails is then not renewed, and the guider drops it in 10 s
+            self.lock().rate[a] = 0.0;
+        }
         if let Err(e) = self.call("scope_axis_rate", json!({"axis": axis, "rate": rate})) {
             if !self.moving_axes() {
                 self.restore_tracking();
@@ -248,6 +307,9 @@ impl Telescope {
         let stopped = {
             let mut s = self.lock();
             s.rate[a] = rate;
+            if rate != 0.0 {
+                (s.mover, s.last_request) = (who, Some(Instant::now()));
+            }
             s.rate == [0.0, 0.0]
         };
         if stopped {
@@ -265,32 +327,41 @@ impl Telescope {
         }
     }
 
-    /// The guider drops a rate that is not renewed; renew while the client still talks to us, stop when it does not.
+    /// The guider drops a rate that is not renewed; renew while the client still talks to us, stop when it does not. A renewal
+    /// never starts a rate: one the guider refuses was ended by someone else (the app, a guard) and stays ended.
     fn renew_loop(self: Arc<Self>) {
         let mut renewed = Instant::now();
         loop {
             std::thread::sleep(self.renew.min(Duration::from_millis(100)));
+            let _ops = self.ops();
             let (rate, quiet) = {
                 let s = self.lock();
                 (s.rate, s.last_request.is_none_or(|t| t.elapsed() > self.silence))
             };
             if rate == [0.0, 0.0] {
-                break;
+                // under `ops`, so a rate that starts now finds no loop and makes one
+                self.renewing.store(false, Ordering::SeqCst);
+                return;
             }
             if quiet {
                 self.stop_axes();
-                break;
-            }
-            if renewed.elapsed() >= self.renew {
+            } else if renewed.elapsed() >= self.renew {
                 renewed = Instant::now();
                 for (axis, r) in rate.iter().enumerate().filter(|(_, r)| **r != 0.0) {
-                    let _ = self.guider.call("scope_axis_rate", json!({"axis": axis, "rate": r}));
+                    if self.guider.call("scope_axis_rate", json!({"axis": axis, "rate": r, "renew": true})).is_err() {
+                        let mut s = self.lock();
+                        s.rate[axis] = 0.0;
+                        // tracking stays off: whatever ended the rate (a park, a guard) may want it so
+                        if s.rate == [0.0, 0.0] {
+                            s.was_tracking = false;
+                        }
+                    }
                 }
             }
         }
-        self.renewing.store(false, Ordering::SeqCst);
     }
 
+    /// Under `ops`.
     fn stop_axes(&self) {
         let rate = std::mem::take(&mut self.lock().rate);
         for axis in (0..2).filter(|a| rate[*a] != 0.0) {
@@ -311,7 +382,9 @@ impl Telescope {
 
     fn set_guide_rate(&self, req: &Request, name: &str, ra: bool) -> Result<Value, No> {
         let x = float(req, name)? / SIDEREAL_DEG_S;
-        let x = within(x, 0.1 - 1e-6, 1.0 + 1e-6, name)?.clamp(0.1, 1.0);
+        // a full sidereal east in the wedge would be a rate of 0 to the mount, which was never measured
+        let top = if ra { 0.9 } else { 1.0 };
+        let x = within(x, 0.1 - 1e-6, top + 1e-6, name)?.clamp(0.1, top);
         self.store.update(|c| if ra { c.guide_rate_ra = x } else { c.guide_rate_dec = x }).map_err(|_| Error(INVALID_OPERATION, "the rate could not be saved".into()))?;
         Ok(Value::Null)
     }
@@ -371,7 +444,7 @@ impl Telescope {
                 2 => json!([]),
                 _ => return error(INVALID_VALUE, "no such axis"),
             },
-            "doesrefraction" | "sideofpier" => return error(NOT_IMPLEMENTED, "not implemented"),
+            "doesrefraction" | "sideofpier" | "destinationsideofpier" => return error(NOT_IMPLEMENTED, "not implemented"),
             _ => return Err(No::Http),
         })
     }
@@ -379,6 +452,7 @@ impl Telescope {
     fn put(self: &Arc<Self>, member: &str, req: &Request) -> Result<Value, No> {
         match member {
             "abortslew" => {
+                let _ops = self.ops();
                 self.not_parked()?;
                 self.stop_axes();
                 self.done("scope_abort_slew", Value::Null)
@@ -405,6 +479,7 @@ impl Telescope {
             }
             "tracking" => {
                 let on = boolean(req, "Tracking")?;
+                let _ops = if on { self.motion()? } else { self.ops() };
                 if on {
                     self.not_parked()?;
                 }
@@ -419,23 +494,36 @@ impl Telescope {
                 }
             }
             "park" => {
+                let ops = self.motion()?;
                 if self.parked()? {
                     return Ok(Value::Null);
                 }
                 self.stop_axes();
-                self.call("scope_park", json!({}))?;
+                // the guider refuses a park while the mount is still stopping, which it would not notice
+                let asked = Instant::now();
+                loop {
+                    match self.call("scope_park", json!({})) {
+                        Err(No::Alpaca(e)) if e.1.contains("(203)") && asked.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(250)),
+                        other => break other.map(drop)?,
+                    };
+                }
+                self.started(LONG);
+                drop(ops);
                 self.wait(Telescope::parked)
             }
             "unpark" => {
+                let ops = self.motion()?;
                 if !self.parked()? {
                     return Ok(Value::Null);
                 }
                 self.call("scope_move_to_horizon", Value::Null)?;
+                self.started(LONG);
+                drop(ops);
                 self.wait(|t| Ok(!t.parked()? && !t.slewing()?))
             }
             "moveaxis" => {
                 let (axis, rate) = (integer(req, "Axis")?, float(req, "Rate")?);
-                self.move_axis(axis, rate)
+                self.move_axis(axis, rate, client(req))
             }
             "pulseguide" => {
                 let direction = match integer(req, "Direction")? {
@@ -447,24 +535,29 @@ impl Telescope {
                 };
                 let ms = integer(req, "Duration")?;
                 let ms = u64::try_from(ms).ok().filter(|v| *v <= 10_000).ok_or_else(|| No::Alpaca(Error(INVALID_VALUE, "Duration is out of range".into())))?;
+                let _ops = self.motion()?;
                 self.not_parked()?;
                 if ms == 0 {
                     return Ok(Value::Null);
                 }
                 let c = self.store.get();
                 let rate = if matches!(direction, "east" | "west") { c.guide_rate_ra } else { c.guide_rate_dec };
-                self.done("scope_pulse_guide", json!({"direction": direction, "ms": ms, "rate": rate}))
+                self.call("scope_pulse_guide", json!({"direction": direction, "ms": ms, "rate": rate}))?;
+                self.started(Duration::from_millis(ms + 500));
+                Ok(Value::Null)
             }
             "guideraterightascension" => self.set_guide_rate(req, "GuideRateRightAscension", true),
             "guideratedeclination" => self.set_guide_rate(req, "GuideRateDeclination", false),
+            // the Sun guard rests on the mount's site and clock, which are the app's to set: a matching value is taken as said, a
+            // different one refused, and neither is written
             "sitelatitude" | "sitelongitude" => {
-                let [mut lat, mut lon] = self.location()?;
-                if member == "sitelatitude" {
-                    lat = within(float(req, "SiteLatitude")?, -90.0, 90.0, "SiteLatitude")?;
-                } else {
-                    lon = within(float(req, "SiteLongitude")?, -180.0, 180.0, "SiteLongitude")?;
+                let lat = member == "sitelatitude";
+                let (name, limit) = if lat { ("SiteLatitude", 90.0) } else { ("SiteLongitude", 180.0) };
+                let v = within(float(req, name)?, -limit, limit, name)?;
+                if (v - self.location()?[usize::from(!lat)]).abs() > 0.5 {
+                    return error(INVALID_VALUE, "that is not the site the telescope has; set it in the Seestar app");
                 }
-                self.done("scope_set_location", json!([lat, lon]))
+                Ok(Value::Null)
             }
             "siteelevation" => {
                 let v = within(float(req, "SiteElevation")?, -300.0, 10_000.0, "SiteElevation")?;
@@ -472,11 +565,14 @@ impl Telescope {
                 Ok(Value::Null)
             }
             "utcdate" => {
-                let Some(utc) = iso(text(req, "UTCDate")?) else { return error(INVALID_VALUE, "not a UTC date") };
-                let offset = self.call("scope_get_time", Value::Null)?[1].clone();
-                self.done("scope_set_time", json!({"utc": utc.trim_end_matches('Z'), "offset": offset}))
+                let Some(given) = iso(text(req, "UTCDate")?).and_then(|u| unix(&u)) else { return error(INVALID_VALUE, "not a UTC date") };
+                let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as i64);
+                if (given - now).abs() > 60 {
+                    return error(INVALID_VALUE, "that is not the telescope's time; set it in the Seestar app");
+                }
+                Ok(Value::Null)
             }
-            "declinationrate" | "rightascensionrate" | "doesrefraction" | "sideofpier" | "findhome" | "setpark" | "slewtoaltaz" | "slewtoaltazasync" | "synctoaltaz" | "destinationsideofpier" => {
+            "declinationrate" | "rightascensionrate" | "doesrefraction" | "sideofpier" | "findhome" | "setpark" | "slewtoaltaz" | "slewtoaltazasync" | "synctoaltaz" => {
                 error(NOT_IMPLEMENTED, "not implemented")
             }
             _ => Err(No::Http),
@@ -490,16 +586,26 @@ impl Telescope {
         }
         // the members every device answers whether it is connected or not
         match (member, get) {
-            ("connected", true) => return Ok(json!(self.lock().connected)),
+            ("connected", true) => return Ok(json!(!self.lock().clients.is_empty())),
             ("connected", false) => {
                 let on = boolean(req, "Connected")?;
                 if on && self.guider.call("scope_get_status", Value::Null).is_err() {
                     return error(NOT_CONNECTED, "the guider does not answer");
                 }
-                if !on {
-                    self.stop_axes();
+                let who = client(req);
+                if on {
+                    self.lock().clients.insert(who);
+                } else {
+                    let _ops = self.ops();
+                    let mover = {
+                        let mut s = self.lock();
+                        s.clients.remove(&who);
+                        s.mover == who
+                    };
+                    if mover {
+                        self.stop_axes();
+                    }
                 }
-                self.lock().connected = on;
                 return Ok(Value::Null);
             }
             ("name", true) => return Ok(json!("Seestar S50")),
@@ -512,7 +618,7 @@ impl Telescope {
             ("commandblind" | "commandbool" | "commandstring", false) => return error(NOT_IMPLEMENTED, "not implemented"),
             _ => {}
         }
-        if !self.lock().connected {
+        if self.lock().clients.is_empty() {
             return error(NOT_CONNECTED, "not connected");
         }
         if get {
@@ -525,7 +631,12 @@ impl Telescope {
 
 impl Device for Arc<Telescope> {
     fn handle(&self, member: &str, req: &Request) -> Result<Reply, u16> {
-        self.lock().last_request = Some(Instant::now());
+        {
+            let mut s = self.lock();
+            if s.rate == [0.0, 0.0] || s.mover == client(req) {
+                s.last_request = Some(Instant::now());
+            }
+        }
         match self.member(member, req) {
             Ok(v) => Ok(Ok(v)),
             Err(No::Alpaca(e)) => Ok(Err(e)),
@@ -534,8 +645,20 @@ impl Device for Arc<Telescope> {
     }
 
     fn stop_motion(&self) {
+        let _ops = self.ops();
+        let ours = {
+            let mut s = self.lock();
+            s.off = true;
+            s.ours.take().is_some_and(|until| until > Instant::now()) || s.rate != [0.0, 0.0]
+        };
         self.stop_axes();
-        // ends a slew and, in the guider, a pulse
-        let _ = self.guider.call("scope_abort_slew", Value::Null);
+        // ends a slew and, in the guider, a pulse; the app's own motion is left alone
+        if ours {
+            let _ = self.guider.call("scope_abort_slew", Value::Null);
+        }
+    }
+
+    fn allow_motion(&self) {
+        self.lock().off = false;
     }
 }

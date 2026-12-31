@@ -101,6 +101,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D106 | indoors, night | Wedge mode: our fine moves (dither, goto correction) do not move the tracking axis as asked | open | 2026-12-31 |
+| D107 | indoors, host | Alpaca server: the minor findings of the stage 1 review | open | 2026-12-31 |
 
 ## Done
 

@@ -180,6 +180,16 @@ impl Drive {
         Ok(())
     }
 
+    /// Refresh the lease of the rate `conn` holds on `axis`, only if it is still `rate`.
+    pub fn renew(&self, conn: u64, axis: usize, rate: f64) -> Result<(), Failure> {
+        let mut s = self.lock();
+        if rate == 0.0 || s.owner != Some(conn) || (s.rate[axis] - rate).abs() > 1e-12 {
+            return Err((207, "that rate is not running".into()));
+        }
+        s.renewed = Some(Instant::now());
+        Ok(())
+    }
+
     /// The commands for rates `r`; `old` is what was in force, so only an axis that has just gone to zero is stopped.
     fn send(&self, r: [f64; 2], old: [f64; 2]) -> Result<(), Failure> {
         for (a, (letter, plus, minus, stop)) in [('r', 'e', 'w', ":Qe#"), ('d', 'n', 's', ":Qn#")].into_iter().enumerate() {

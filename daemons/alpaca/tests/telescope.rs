@@ -195,7 +195,7 @@ fn move_axis_is_renewed_and_stops_after_the_client_goes_quiet() {
     assert_eq!((value(&t, "slewing"), value(&t, "tracking")), (json!(true), json!(true)));
     std::thread::sleep(Duration::from_millis(1000));
     let sent = f.sent();
-    assert!(sent.iter().filter(|c| **c == rate(0.5)).count() >= 2, "not renewed: {sent:?}");
+    assert!(sent.iter().filter(|c| c.1 == json!({"axis": 0, "rate": 0.5, "renew": true})).count() >= 2, "not renewed: {sent:?}");
     assert_eq!(&sent[sent.len() - 2..], [rate(0.0), ("scope_set_track_state".to_string(), json!(true))]);
     assert_eq!(value(&t, "slewing"), json!(false));
 }
@@ -249,4 +249,139 @@ fn park_and_unpark_wait_for_the_arm() {
     put(&t, "park", &[]).unwrap();
     assert_eq!(value(&t, "atpark"), json!(true));
     assert_eq!(f.sent()[0].0, "scope_park");
+}
+
+const AXIS: (&str, &str) = ("Axis", "0");
+
+fn rates(f: &Fake) -> Vec<Value> {
+    f.sent().into_iter().filter(|(m, _)| m == "scope_axis_rate").map(|(_, p)| p).collect()
+}
+
+fn pause(ms: u64) {
+    std::thread::sleep(Duration::from_millis(ms));
+}
+
+#[test]
+fn a_renewal_says_it_is_one_and_a_refused_one_ends_the_rate() {
+    let f = fake();
+    let t = scope(&f, "renew");
+    put(&t, "moveaxis", &[AXIS, ("Rate", "0.5")]).unwrap();
+    pause(250);
+    assert_eq!(rates(&f)[1], json!({"axis": 0, "rate": 0.5, "renew": true}));
+    // someone else (the app) stopped it: the guider refuses the renewal, and the rate is not asked again
+    f.refuse("scope_axis_rate", 207, "that rate is not running");
+    pause(250);
+    let n = rates(&f).len();
+    for _ in 0..3 {
+        pause(100);
+        assert_eq!(value(&t, "slewing"), json!(false));
+    }
+    assert_eq!(rates(&f).len(), n);
+}
+
+#[test]
+fn only_the_client_that_moves_keeps_its_rate_alive_and_another_cannot_move() {
+    let f = fake();
+    let t = scope(&f, "owner");
+    let (a, b) = (("ClientID", "11"), ("ClientID", "22"));
+    for c in [a, b] {
+        put(&t, "connected", &[c, ("Connected", "True")]).unwrap();
+    }
+    put(&t, "moveaxis", &[a, AXIS, ("Rate", "0.5")]).unwrap();
+    assert_eq!(code(put(&t, "moveaxis", &[b, ("Axis", "1"), ("Rate", "0.5")])), INVALID_OPERATION);
+    // another client disconnecting stops nothing and disconnects nobody else
+    put(&t, "connected", &[("ClientID", "0"), ("Connected", "False")]).unwrap();
+    put(&t, "connected", &[b, ("Connected", "False")]).unwrap();
+    assert!(ask(&t, "GET", "rightascension", &[a]).unwrap().is_ok());
+    assert!(!rates(&f).iter().any(|p| p["rate"] == 0.0));
+    put(&t, "connected", &[b, ("Connected", "True")]).unwrap();
+    // b keeps reading; a has gone silent
+    for _ in 0..8 {
+        pause(100);
+        ask(&t, "GET", "rightascension", &[b]).unwrap().unwrap();
+    }
+    assert!(rates(&f).iter().any(|p| p["rate"] == 0.0), "{:?}", rates(&f));
+}
+
+#[test]
+fn after_the_switch_is_off_nothing_starts_until_it_is_on_again() {
+    let f = fake();
+    let t = scope(&f, "switched");
+    t.stop_motion();
+    let at = [("RightAscension", "5"), ("Declination", "0")];
+    for (member, params) in [("moveaxis", &[AXIS, ("Rate", "0.5")][..]), ("slewtocoordinatesasync", &at[..]), ("pulseguide", &[("Direction", "0"), ("Duration", "100")][..]), ("park", &[][..])] {
+        assert_eq!(code(put(&t, member, params)), NOT_CONNECTED, "{member}");
+    }
+    assert!(f.sent().is_empty(), "nothing of ours was moving, so nothing is aborted either: {:?}", f.sent());
+    t.allow_motion();
+    put(&t, "moveaxis", &[AXIS, ("Rate", "0.5")]).unwrap();
+}
+
+#[test]
+fn the_switch_off_aborts_our_slew_but_not_one_that_has_ended() {
+    let f = fake();
+    let t = scope(&f, "ours");
+    put(&t, "slewtocoordinatesasync", &[("RightAscension", "5"), ("Declination", "0")]).unwrap();
+    f.set("scope_is_moving", json!("ScopeGoto"));
+    t.stop_motion();
+    assert_eq!(f.sent().last().unwrap().0, "scope_abort_slew");
+    t.allow_motion();
+    put(&t, "slewtocoordinatesasync", &[("RightAscension", "5"), ("Declination", "0")]).unwrap();
+    f.set("scope_is_moving", json!("none"));
+    assert_eq!(value(&t, "slewing"), json!(false));
+    // what moves now is the app's
+    f.set("scope_is_moving", json!("ScopeGoto"));
+    let n = f.sent().len();
+    t.stop_motion();
+    assert_eq!(f.sent().len(), n);
+}
+
+#[test]
+fn a_site_or_clock_that_differs_is_refused_and_neither_is_ever_written() {
+    let f = fake();
+    let t = scope(&f, "site");
+    put(&t, "sitelatitude", &[("SiteLatitude", "45.01")]).unwrap();
+    put(&t, "sitelongitude", &[("SiteLongitude", "10.0")]).unwrap();
+    assert_eq!(code(put(&t, "sitelongitude", &[("SiteLongitude", "-10.0")])), INVALID_VALUE);
+    assert_eq!(code(put(&t, "sitelatitude", &[("SiteLatitude", "46")])), INVALID_VALUE);
+    let at = |ahead: u64| {
+        let s = std::time::UNIX_EPOCH.elapsed().unwrap().as_secs() + ahead;
+        // civil date from days since 1970 (Hinnant), for the test only
+        let z = (s / 86_400) as i64 + 719_468;
+        let doe = z % 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
+        format!("{}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z", yoe + z / 146_097 * 400 + i64::from(m <= 2), s / 3600 % 24, s / 60 % 60, s % 60)
+    };
+    put(&t, "utcdate", &[("UTCDate", &at(0))]).unwrap();
+    assert_eq!(code(put(&t, "utcdate", &[("UTCDate", &at(7200))])), INVALID_VALUE);
+    assert!(f.sent().is_empty(), "{:?}", f.sent());
+}
+
+#[test]
+fn park_asks_again_while_the_mount_is_still_stopping() {
+    let f = fake();
+    let t = scope(&f, "park-busy");
+    f.refuse("scope_park", 203, "equipment is moving");
+    let answers = f.answers.clone();
+    std::thread::spawn(move || {
+        pause(600);
+        let mut a = answers.lock().unwrap();
+        a.remove("scope_park");
+        a.insert("scope_get_status".into(), Ok(json!({"status": "nNHG010404000"})));
+    });
+    put(&t, "park", &[]).unwrap();
+    assert!(f.sent().iter().filter(|c| c.0 == "scope_park").count() >= 2);
+}
+
+#[test]
+fn ra_guides_below_sidereal_and_the_pier_side_of_a_destination_is_not_implemented() {
+    let f = fake();
+    let t = scope(&f, "conform");
+    let sidereal = 15.041_067 / 3600.0;
+    assert_eq!(code(put(&t, "guideraterightascension", &[("GuideRateRightAscension", &format!("{sidereal}"))])), INVALID_VALUE);
+    put(&t, "guideratedeclination", &[("GuideRateDeclination", &format!("{sidereal}"))]).unwrap();
+    assert_eq!(code(get(&t, "destinationsideofpier")), 0x400);
 }

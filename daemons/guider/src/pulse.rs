@@ -41,6 +41,10 @@ struct State {
     /// Until when each sky direction (RA, declination) is moving.
     sky: [Option<Instant>; 2],
     thread: bool,
+    /// When each motor was last told to stop: it takes no new rate until `SETTLE` later.
+    stopped: [Option<Instant>; 2],
+    /// Counts `stop()`: a pulse asked for before one does not start after it.
+    epoch: u64,
 }
 
 pub struct Pulser {
@@ -84,9 +88,17 @@ impl Pulser {
         (on(0), on(1))
     }
 
-    /// Add `m` to what each motor still has to move, at guide rate `rate` (multiples of sidereal).
-    pub fn start(self: &Arc<Self>, m: Movement, rate: f64, wedge: bool) -> Result<(), MountError> {
+    /// Taken before the checks for a pulse, and handed to `start`.
+    pub fn epoch(&self) -> u64 {
+        self.lock().epoch
+    }
+
+    /// Add `m` to what each motor still has to move, at guide rate `rate` (multiples of sidereal). `Ok(false)`: stopped since `epoch`.
+    pub fn start(self: &Arc<Self>, m: Movement, rate: f64, wedge: bool, epoch: u64) -> Result<bool, MountError> {
         let mut s = self.lock();
+        if s.epoch != epoch {
+            return Ok(false);
+        }
         let mut latest = None;
         for a in 0..2 {
             if m.motors[a] == 0.0 {
@@ -103,7 +115,7 @@ impl Pulser {
                 if run.command != new || amount == 0.0 {
                     self.mount.send_only(STOP[a])?;
                     s.motors[a] = None;
-                    std::thread::sleep(SETTLE);
+                    s.stopped[a] = Some(Instant::now());
                 }
             }
             if amount == 0.0 {
@@ -111,6 +123,9 @@ impl Pulser {
             }
             let time = Duration::from_secs_f64(amount.abs() / speed.abs());
             if s.motors[a].is_none() {
+                if let Some(t) = s.stopped[a] {
+                    std::thread::sleep(SETTLE.saturating_sub(t.elapsed()));
+                }
                 self.mount.send_only(&new.0)?;
             }
             self.mount.send_only(&format!(":MT{}{:02}#", new.1, (time.as_secs_f64().ceil() as u64 + 1).min(99)))?;
@@ -133,7 +148,7 @@ impl Pulser {
             }
         }
         self.wake.notify_all();
-        Ok(())
+        Ok(true)
     }
 
     /// End each motor's move at its time.
@@ -153,21 +168,27 @@ impl Pulser {
                 if s.motors[a].as_ref().is_some_and(|r| r.end <= Instant::now()) {
                     let _ = self.mount.send_only(STOP[a]); // the timed move ends it anyway
                     s.motors[a] = None;
+                    s.stopped[a] = Some(Instant::now());
                 }
             }
         }
     }
 
-    /// Stop every pulse now.
-    pub fn stop(&self) {
+    /// Stop every pulse now; true if one was moving.
+    pub fn stop(&self) -> bool {
         let mut s = self.lock();
+        s.epoch += 1;
+        let mut moving = false;
         for a in 0..2 {
             if s.motors[a].take().is_some() {
                 let _ = self.mount.send_only(STOP[a]);
+                s.stopped[a] = Some(Instant::now());
+                moving = true;
             }
         }
         s.sky = [None, None];
         self.wake.notify_all();
+        moving
     }
 }
 
