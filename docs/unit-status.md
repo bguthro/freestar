@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.4.0-34-g92f1c21**, installed 2026-12-30 by the updater (outside; confirmed, services active). It logs each fine-move mount command (D92) and the star count of an autofocus position it cannot measure (D94). Parked, EQ mode. Before it on the same night ([`validation/night-2026-12-30.md`](validation/night-2026-12-30.md)): a polar alignment, a star autofocus and an M45 mosaic.
+**Build 0.4.0-37-gc99c698**, installed 2026-12-30 by the updater (outside; confirmed, services active). The wheel daemon powers the sensor for each move: before it the wheel did not turn with the camera idle. Seen: wheel closed and open with the camera idle, a dark run.
+
+Before it: **build 0.4.0-34-g92f1c21**, installed 2026-12-30 by the updater (outside; confirmed, services active). It logs each fine-move mount command (D92) and the star count of an autofocus position it cannot measure (D94). Parked, EQ mode. Before it on the same night ([`validation/night-2026-12-30.md`](validation/night-2026-12-30.md)): a polar alignment, a star autofocus and an M45 mosaic.
 
 Before it: **build 0.4.0-32-g5bde87d**, installed 2026-12-30 by the updater (indoors; confirmed, services active). It has the D92 guard (both axes at 1x once the arm has opened; seen) and homing on by default, seen at this boot (the mark written, the focuser at 1563). Parked, arm closed, in EQ mode.
 

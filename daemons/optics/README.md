@@ -2,7 +2,7 @@
 
 The only mover of the filter wheel and the focuser while the camera hand-over is on (design:
 `docs/superpowers/specs/2026-12-29-optics-design.md`). The stock world has no focuser node then; `handover.sh` starts and stops the daemon.
-**Status: built and tested on the host; on a unit the app's filter and focus controls homing at boot and a star autofocus on the sky have been seen; the wheel did not turn with the camera idle until the daemon powered the sensor for each move, not yet seen in a build (`docs/validation/optics-on-unit.md`). Not yet seen: a dark run.**
+**Status: built and tested on the host; on a unit the app's filter and focus controls homing at boot and a star autofocus on the sky have been seen; the wheel turning with the camera idle (the daemon powers the sensor for each move) and a dark run have been seen (`docs/validation/optics-on-unit.md`).**
 
 - **Socket** `/run/freestar/optics.sock` (mode 0660, group `pi`): one JSON request and reply per connection, as the view daemon's. The front
   sends it the app's wheel and focuser methods (`daemons/front/stack-routes.json`), and `poll_events` drains `WheelMove` and `FocuserMove`.

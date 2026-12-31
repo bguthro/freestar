@@ -16,13 +16,19 @@ impl Traced {
     }
 }
 
+/// Asked several times a second during a slew: logged only when refused, or they use up the journal's budget for this daemon
+/// and the lines that matter are dropped (D80).
+const POLLS: &[&str] = &["scope_get_equ_coord", "scope_get_ra_dec", "scope_is_moving", "test_connection"];
+
 impl Traced {
     fn log(&self, req: &Request, out: &Result<Success, Failure>) {
         let code = match out {
             Ok(_) => 0,
             Err((c, _)) => *c,
         };
-        (self.sink)(format!("{} -> {}", req.method, code));
+        if code != 0 || !POLLS.contains(&req.method.as_str()) {
+            (self.sink)(format!("{} -> {}", req.method, code));
+        }
     }
 }
 
@@ -40,11 +46,7 @@ impl Handler for Traced {
 
     fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure> {
         let out = self.inner.call(req, hub);
-        let code = match &out {
-            Ok(_) => 0,
-            Err((c, _)) => *c,
-        };
-        (self.sink)(format!("{} -> {}", req.method, code));
+        self.log(req, &out);
         out
     }
 }

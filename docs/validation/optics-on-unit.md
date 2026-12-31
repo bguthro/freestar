@@ -55,3 +55,6 @@ had not turned, while every move answered success (there is no position sensor).
 
 So the earlier entries above that answer a wheel command with no view running do not show that the wheel turned. The focuser does not
 depend on it: with the camera idle a move to 1900 turned the stars into discs and the move back made them sharp.
+
+**Fixed, build 0.4.0-37-gc99c698, same night.** With the camera idle and stars in view, `set_wheel_position [0]` gave a dark frame and
+`[1]` brought the stars back. `start_create_dark` with the wheel closed then ran to `DarkLibrary complete`.

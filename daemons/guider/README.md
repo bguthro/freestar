@@ -125,7 +125,7 @@ refuses a goto (found on the unit, 2026-12-08). It retries every 10 s while the 
 unit's file only.
 
 `/home/pi/freestar/guider.json` (all members optional): `device` (default `/dev/ttyS3`), `mount_name` (default
-`Seestar S50`), `admission` (`open` or `signed`), `public_key` (absolute path of the PEM a `signed` bridge checks against), `site` (`{"lat":..,"lon":..}`, see Start-up), `trace` (`true` logs each 4400 request as `method -> code` to the journal, never parameters). Arguments: `--listen`, `--control`, `--bridge`, `--config`.
+`Seestar S50`), `admission` (`open` or `signed`), `public_key` (absolute path of the PEM a `signed` bridge checks against), `site` (`{"lat":..,"lon":..}`, see Start-up), `trace` (`true` logs each 4400 request as `method -> code` to the journal, never parameters; successful status polls are left out, so they do not use up the journal rate limit). Arguments: `--listen`, `--control`, `--bridge`, `--config`.
 
 ## Build and test
 
