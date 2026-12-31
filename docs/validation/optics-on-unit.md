@@ -41,3 +41,17 @@ out of the stock world was run through a runtime unit override (gone at a reboot
 
 `start_auto_focuse` through the front, on M34 after a goto, the daemon moving the focuser: a sweep of 1403 to 1803, settled at 1599 in 28 s,
 `AutoFocus` `complete`. The same night the app's polar alignment and a mosaic ran with the daemon in place.
+
+## The wheel needs the sensor's power (2026-12-30, build 0.4.0-34-g92f1c21, hand-over on, stars in view)
+
+A dark run failed `light_in_dark` twice. 2 s exposures showed the same stars with the wheel "closed", "open" and on the filter: the wheel
+had not turned, while every move answered success (there is no position sensor). The daemon's pulses were on the lines as intended.
+
+| Wheel command | Camera | Seen in the next frame |
+|---|---|---|
+| any, from the daemon or from stock | idle | no change |
+| open, then close, from the daemon | live view streaming | stars, then dark |
+| open, from the daemon | idle, the sensor held on through `power/control` | stars |
+
+So the earlier entries above that answer a wheel command with no view running do not show that the wheel turned. The focuser does not
+depend on it: with the camera idle a move to 1900 turned the stars into discs and the move back made them sharp.

@@ -3,6 +3,7 @@
 //! move starts by driving to a known end, and the position is only remembered. Only channels 8, 9 and 12 are ever touched: channel 7 on
 //! the same device powers the mount controller.
 
+use std::path::Path;
 use std::time::Duration;
 
 pub const SELECT: u32 = 12;
@@ -12,6 +13,24 @@ pub const DRIVE_BACK: u32 = 8;
 /// A channel of the GPIO device as an output at a level.
 pub trait Gpio {
     fn set(&mut self, channel: u32, level: u32) -> Result<(), &'static str>;
+    /// Hold the motor's supply on, or let it go. The S50's wheel only turns while the image sensor is powered (seen on the unit,
+    /// 2026-12-30): without it the lines toggle and nothing moves.
+    fn power(&mut self, on: bool) -> Result<(), &'static str>;
+}
+
+/// The sensor driver's devices: writing `power/control` through runtime PM powers the sensor without streaming from it.
+const SENSOR: &str = "/sys/bus/i2c/drivers/imx462";
+
+fn sensor_power(driver: &Path, on: bool) -> Result<(), &'static str> {
+    let mut found = false;
+    for device in std::fs::read_dir(driver).map_err(|_| "no sensor to power the wheel")?.flatten() {
+        let control = device.path().join("power/control");
+        if control.is_file() {
+            std::fs::write(control, if on { "on" } else { "auto" }).map_err(|_| "cannot power the sensor for the wheel")?;
+            found = true;
+        }
+    }
+    found.then_some(()).ok_or("no sensor to power the wheel")
 }
 
 pub struct Wheel<G: Gpio> {
@@ -39,13 +58,21 @@ impl<G: Gpio> Wheel<G> {
             _ => return Err("no such wheel position"),
         };
         self.position = None;
+        self.gpio.power(true)?;
+        let driven = self.drive(pulses);
+        let off = self.gpio.power(false);
+        driven.and(off)?;
+        self.position = Some(target);
+        Ok(())
+    }
+
+    fn drive(&mut self, pulses: &[(u32, u32)]) -> Result<(), &'static str> {
         for &(select, direction) in pulses {
             let result = self.pulse(select, direction);
             // Released whatever happened: the motor is never left driven.
             let released = self.gpio.set(DRIVE, 0).and(self.gpio.set(DRIVE_BACK, 0));
             result.and(released)?;
         }
-        self.position = Some(target);
         Ok(())
     }
 
@@ -73,6 +100,10 @@ impl PwmGpio {
 }
 
 impl Gpio for PwmGpio {
+    fn power(&mut self, on: bool) -> Result<(), &'static str> {
+        sensor_power(Path::new(SENSOR), on)
+    }
+
     fn set(&mut self, channel: u32, level: u32) -> Result<(), &'static str> {
         use std::os::fd::AsRawFd;
         for (request, value) in [(SET_MODE, 1), (SET_LEVEL, level)] {
@@ -105,6 +136,14 @@ mod tests {
                 Ok(())
             }
         }
+        fn power(&mut self, on: bool) -> Result<(), &'static str> {
+            self.log.push(format!("power {}", if on { "on" } else { "off" }));
+            if self.fail_at == Some(self.log.len() - 1) {
+                Err("power failed")
+            } else {
+                Ok(())
+            }
+        }
     }
 
     fn rig(fail_at: Option<usize>) -> Wheel<Fake> {
@@ -117,15 +156,48 @@ mod tests {
     #[test]
     fn each_target_runs_its_pulses() {
         for (target, want) in [
-            (0, vec!["12 0", "9 0", "8 1", "9 0", "8 0"]),
-            (1, vec!["12 0", "9 1", "8 0", "9 0", "8 0", "12 1", "9 1", "8 0", "9 0", "8 0"]),
-            (2, vec!["12 0", "9 1", "8 0", "9 0", "8 0", "12 1", "9 0", "8 1", "9 0", "8 0"]),
+            (0, vec!["power on", "12 0", "9 0", "8 1", "9 0", "8 0", "power off"]),
+            (1, vec!["power on", "12 0", "9 1", "8 0", "9 0", "8 0", "12 1", "9 1", "8 0", "9 0", "8 0", "power off"]),
+            (2, vec!["power on", "12 0", "9 1", "8 0", "9 0", "8 0", "12 1", "9 0", "8 1", "9 0", "8 0", "power off"]),
         ] {
             let mut w = rig(None);
             w.move_to(target).unwrap();
             assert_eq!(w.gpio.log, want, "to {target}");
             assert_eq!(w.position(), Some(target));
         }
+    }
+
+    #[test]
+    fn the_sensor_is_powered_around_a_move_and_released_after_a_failed_one() {
+        // the wheel's motor is dead unless the sensor has power
+        let mut w = rig(None);
+        w.move_to(0).unwrap();
+        assert_eq!((w.gpio.log.first().unwrap().as_str(), w.gpio.log.last().unwrap().as_str()), ("power on", "power off"));
+        w.gpio.log.clear();
+        w.gpio.fail_at = Some(2);
+        assert!(w.move_to(2).is_err());
+        assert_eq!(w.gpio.log.last().unwrap(), "power off");
+    }
+
+    #[test]
+    fn a_wheel_that_cannot_be_powered_is_not_driven_and_says_so() {
+        let mut w = rig(Some(0));
+        assert!(w.move_to(1).is_err());
+        assert_eq!((w.gpio.log, w.position), (vec!["power on".to_string()], None));
+    }
+
+    #[test]
+    fn sensor_power_is_held_through_runtime_pm() {
+        let d = std::env::temp_dir().join(format!("freestar-sensor-power-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("5-001a/power")).unwrap();
+        std::fs::write(d.join("5-001a/power/control"), "auto").unwrap();
+        sensor_power(&d, true).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("5-001a/power/control")).unwrap(), "on");
+        sensor_power(&d, false).unwrap();
+        assert_eq!(std::fs::read_to_string(d.join("5-001a/power/control")).unwrap(), "auto");
+        std::fs::remove_dir_all(&d).unwrap();
+        assert!(sensor_power(&d, true).is_err(), "no sensor: not silently a success");
     }
 
     #[test]
@@ -140,9 +212,9 @@ mod tests {
         let mut w = rig(None);
         w.move_to(1).unwrap();
         w.gpio.log.clear();
-        w.gpio.fail_at = Some(2);
+        w.gpio.fail_at = Some(3);
         assert!(w.move_to(2).is_err());
-        assert_eq!(w.gpio.log[w.gpio.log.len() - 2..], ["9 0", "8 0"]);
+        assert_eq!(w.gpio.log[w.gpio.log.len() - 3..], ["9 0", "8 0", "power off"]);
         assert_eq!(w.position(), None);
     }
 

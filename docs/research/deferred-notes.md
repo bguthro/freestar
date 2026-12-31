@@ -870,7 +870,7 @@ Again the same night: M81 0 to 1 pixel per 10 s over three minutes; M35 2 to 5 p
 
 Measured 2026-12-23 (`docs/validation/night-2026-12-22.md`): on M35 a smooth swing of period 12 to 14 minutes, on M81 a steady 0.2 px/s. Next: the same field twice an hour apart, and the stock imager on the same field, to tell the drive from ours.
 
-2026-12-30, EQ on an aligned wedge (`docs/validation/night-2026-12-30.md`): 10 s frames of an M45 mosaic trailed 15 to 30" off and on, in changing directions, with little net drift.
+2026-12-30, EQ on an aligned wedge (`docs/validation/night-2026-12-30.md`): 10 s frames of an M45 mosaic trailed 15 to 30" off and on, in changing directions, with little net drift. A 10 minute stack on the same field right after (55 frames) did not show it again (3.4 half-resolution pixels at most).
 
 ## D86 · Signed update packages from the prebuilt-image build
 

@@ -61,6 +61,10 @@ the position is remembered in memory only, and every move starts by driving to a
 | 1 | (0, 1), then (1, 1) |
 | 2 | (0, 1), then (1, 0) |
 
+**The motor turns only while the image sensor is powered** (OBSERVED 2026-12-30: with the sensor runtime-suspended the lines toggle
+and the wheel stays put; with it streaming, or only runtime-resumed, the same pulses move it). The imager keeps the camera open, so
+it never meets this. Stock's own timing, read back from the lines during its moves, is 100 ms after `select` and 300 ms of drive.
+
 Opening the wheel moves it to position 1. A move is refused while one runs or for a position over 2. What channel 12 switches
 mechanically is **unresolved**. The imager moves the wheel itself in its view, stack, calibration, autofocus and goto functions
 and on a setting change (READ, callers by name).
