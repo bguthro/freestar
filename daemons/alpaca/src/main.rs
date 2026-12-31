@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `freestar-alpaca [--config FILE] [--control SOCKET] [--http ADDR:PORT] [--discovery ADDR:PORT]`
+use freestar_alpaca::camera::Camera;
 use freestar_alpaca::config::Store;
+use freestar_alpaca::focuser::Focuser;
 use freestar_alpaca::guider::Guider;
-use freestar_alpaca::server::Service;
+use freestar_alpaca::server::{Device, Service};
+use freestar_alpaca::switch::Switch;
 use freestar_alpaca::telescope::Telescope;
+use freestar_alpaca::wheel::Wheel;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -35,7 +39,17 @@ fn main() -> ExitCode {
     };
     let store = Arc::new(Store::load(&config));
     let telescope = Telescope::new(std::net::SocketAddr::from(([127, 0, 0, 1], 4400)), store.clone());
-    let service = Service::new(store, http, discovery, vec![Arc::new(telescope)]);
+    // the stock imager's loopback port: the dew heater and the sensor temperature are still its own
+    let stock = std::net::SocketAddr::from(([127, 0, 0, 1], 4700));
+    let optics = PathBuf::from("/run/freestar/optics.sock");
+    let devices: Vec<Arc<dyn Device>> = vec![
+        Arc::new(telescope),
+        Arc::new(Camera::new("/run/freestar/camera.sock".into(), optics.clone(), stock)),
+        Arc::new(Focuser::new(optics.clone())),
+        Arc::new(Wheel::new(optics)),
+        Arc::new(Switch::new(stock)),
+    ];
+    let service = Service::new(store, http, discovery, devices);
     let listener = match freestar_alpaca::control::bind(&control) {
         Ok(l) => l,
         Err(e) => {
@@ -50,7 +64,7 @@ fn main() -> ExitCode {
     let takeover = service.clone();
     std::thread::spawn(move || {
         // the stock imager may still be starting; after five minutes give up (a server of its own that is on keeps the port)
-        let stock = Guider::new(std::net::SocketAddr::from(([127, 0, 0, 1], 4700)));
+        let stock = Guider::new(stock);
         for _ in 0..60 {
             if takeover.take_over(&stock) {
                 break;

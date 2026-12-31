@@ -28,17 +28,7 @@ impl Guider {
             *link = None;
         }
         let reply = reply.ok_or(Error(NOT_CONNECTED, "the guider does not answer".into()))?;
-        let code = reply["code"].as_i64().unwrap_or(-1);
-        if code == 0 {
-            return Ok(reply["result"].clone());
-        }
-        let number = match code {
-            103 => NOT_IMPLEMENTED,
-            104 | 108 | 204 | 209 => INVALID_VALUE,
-            315 => NOT_CONNECTED,
-            _ => INVALID_OPERATION,
-        };
-        Err(Error(number, format!("{} ({code})", reply["error"].as_str().unwrap_or("refused"))))
+        result(reply)
     }
 
     fn exchange(&self, link: &mut Option<(BufReader<TcpStream>, u64)>, method: &str, params: Value) -> Option<Value> {
@@ -69,4 +59,19 @@ impl Guider {
             }
         }
     }
+}
+
+/// A daemon's reply as the Alpaca result or error it stands for.
+pub(crate) fn result(reply: Value) -> Reply {
+    let code = reply["code"].as_i64().unwrap_or(-1);
+    if code == 0 {
+        return Ok(reply["result"].clone());
+    }
+    let number = match code {
+        103 => NOT_IMPLEMENTED,
+        104 | 108 | 204 | 209 => INVALID_VALUE,
+        315 => NOT_CONNECTED,
+        _ => INVALID_OPERATION,
+    };
+    Err(Error(number, format!("{} ({code})", reply["error"].as_str().unwrap_or("refused"))))
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The telescope (ASCOM `ITelescopeV3`), answered from the guider. Slews are plain mount slews, coordinates are of date.
 use crate::alpaca::{Error, Reply, INVALID_OPERATION, INVALID_VALUE, INVALID_WHILE_PARKED, NOT_CONNECTED, NOT_IMPLEMENTED};
+use crate::common::{boolean, client, error, float, integer, text, within, No};
 use crate::config::Store;
 use crate::guider::Guider;
 use crate::http::Request;
@@ -51,54 +52,6 @@ pub struct Telescope {
     silence: Duration,
 }
 
-/// Why a request is not answered with a value: an Alpaca error, or a request that cannot be read (HTTP 400).
-enum No {
-    Alpaca(Error),
-    Http,
-}
-
-impl From<Error> for No {
-    fn from(e: Error) -> No {
-        No::Alpaca(e)
-    }
-}
-
-fn error<T>(number: u32, text: &str) -> Result<T, No> {
-    Err(No::Alpaca(Error(number, text.into())))
-}
-
-fn text<'a>(req: &'a Request, name: &str) -> Result<&'a str, No> {
-    req.param(name).ok_or(No::Http)
-}
-
-fn float(req: &Request, name: &str) -> Result<f64, No> {
-    text(req, name)?.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or(No::Http)
-}
-
-fn integer(req: &Request, name: &str) -> Result<i64, No> {
-    text(req, name)?.trim().parse().map_err(|_| No::Http)
-}
-
-fn boolean(req: &Request, name: &str) -> Result<bool, No> {
-    match text(req, name)?.trim().to_ascii_lowercase().as_str() {
-        "true" => Ok(true),
-        "false" => Ok(false),
-        _ => Err(No::Http),
-    }
-}
-
-fn within(v: f64, lo: f64, hi: f64, what: &str) -> Result<f64, No> {
-    if (lo..=hi).contains(&v) {
-        Ok(v)
-    } else {
-        error(INVALID_VALUE, &format!("{what} is out of range"))
-    }
-}
-
-fn client(req: &Request) -> u64 {
-    req.param("ClientID").and_then(|v| v.trim().parse().ok()).unwrap_or(0)
-}
-
 /// Seconds since 1970 of `YYYY-MM-DDTHH:MM:SSZ` (days from civil, Hinnant).
 fn unix(iso: &str) -> Option<i64> {
     let n: Vec<i64> = iso.split(['-', 'T', ':', 'Z']).filter(|x| !x.is_empty()).map(|x| x.parse().ok()).collect::<Option<_>>()?;
@@ -111,7 +64,7 @@ fn unix(iso: &str) -> Option<i64> {
 }
 
 /// `2026-12-31T5:4:3` as `2026-12-31T05:04:03Z`.
-fn iso(utc: &str) -> Option<String> {
+pub(crate) fn iso(utc: &str) -> Option<String> {
     let (date, time) = utc.trim_end_matches('Z').split_once('T')?;
     let d: Vec<u32> = date.split('-').map(|x| x.parse().ok()).collect::<Option<_>>()?;
     let t: Vec<u32> = time.split(':').map(|x| x.split('.').next().and_then(|x| x.parse().ok())).collect::<Option<_>>()?;

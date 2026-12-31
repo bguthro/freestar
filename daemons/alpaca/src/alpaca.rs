@@ -17,8 +17,12 @@ pub type Reply = Result<Value, Error>;
 
 static SERVER_TRANSACTION: AtomicU32 = AtomicU32::new(0);
 
+pub fn server_transaction() -> u32 {
+    SERVER_TRANSACTION.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 pub fn envelope(reply: &Reply, client_transaction: u32) -> String {
-    let server = SERVER_TRANSACTION.fetch_add(1, Ordering::Relaxed) + 1;
+    let server = server_transaction();
     let (number, message) = reply.as_ref().err().map_or((0, ""), |e| (e.0, e.1.as_str()));
     let mut v = json!({"ClientTransactionID": client_transaction, "ServerTransactionID": server, "ErrorNumber": number, "ErrorMessage": message});
     if let Ok(value) = reply {
