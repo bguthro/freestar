@@ -2,6 +2,7 @@
 //! `DEC`, `DATE-OBS`); the plate solution of the reference frame is written as a WCS when there is one.
 
 use crate::debayer::Rgb;
+use crate::annotate::Wcs;
 use crate::register::Pose;
 use crate::error::StackError;
 use std::path::Path;
@@ -58,20 +59,19 @@ pub fn to_bytes_with(rgb: &Rgb, meta: &Meta, sky: &Sky) -> Vec<u8> {
         cards.push(card_str("OBJECT", o, "Name of the object of interest"));
     }
     if let Some(p) = &sky.pose {
-        // pixel (x, y), zero-based and top row first (the order the data is written in), is FITS pixel (x + 1, y + 1); the center is the reference pixel. The pose
-        // convention is `register::pixel_to_sky`'s: xi = -s (u cos r - v sin r), eta = -s (u sin r + v cos r), v pointing down.
-        let (s, r) = (p.scale_arcsec_per_px / 3600.0, p.roll_deg.to_radians());
+        // pixel (x, y), zero-based and top row first (the order the data is written in), is FITS pixel (x + 1, y + 1); the center is the reference pixel.
+        let wcs = wcs_of(p, rgb.width, rgb.height);
         cards.extend([
             card_str("CTYPE1", "RA---TAN", "WCS projection type for this axis"),
             card_str("CTYPE2", "DEC--TAN", "WCS projection type for this axis"),
             card_float("CRVAL1", p.ra_deg, "RA of the reference pixel, degrees"),
             card_float("CRVAL2", p.dec_deg, "Dec of the reference pixel, degrees"),
-            card_float("CRPIX1", (rgb.width as f64 + 1.0) / 2.0, "reference pixel, axis 1"),
-            card_float("CRPIX2", (rgb.height as f64 + 1.0) / 2.0, "reference pixel, axis 2"),
-            card_float("CD1_1", -s * r.cos(), "degrees per pixel"),
-            card_float("CD1_2", s * r.sin(), "degrees per pixel"),
-            card_float("CD2_1", -s * r.sin(), "degrees per pixel"),
-            card_float("CD2_2", -s * r.cos(), "degrees per pixel"),
+            card_float("CRPIX1", wcs.crpix.0, "reference pixel, axis 1"),
+            card_float("CRPIX2", wcs.crpix.1, "reference pixel, axis 2"),
+            card_float("CD1_1", wcs.cd[0], "degrees per pixel"),
+            card_float("CD1_2", wcs.cd[1], "degrees per pixel"),
+            card_float("CD2_1", wcs.cd[2], "degrees per pixel"),
+            card_float("CD2_2", wcs.cd[3], "degrees per pixel"),
             card_int("IMAGEW", rgb.width as i64, "image width, pixels"),
             card_int("IMAGEH", rgb.height as i64, "image height, pixels"),
         ]);
@@ -102,6 +102,20 @@ pub fn to_bytes_with(rgb: &Rgb, meta: &Meta, sky: &Sky) -> Vec<u8> {
 
 fn card_bool(key: &str, v: bool, comment: &str) -> String {
     format!("{key:<8}= {:>20} / {comment}", if v { "T" } else { "F" })
+}
+
+/// The plate solution of a `width` by `height` picture at `pose`, in `register::pixel_to_sky`'s convention: xi = -s (u cos r - v sin r),
+/// eta = -s (u sin r + v cos r), v pointing down, the center the reference pixel.
+pub fn wcs_of(pose: &Pose, width: usize, height: usize) -> Wcs {
+    let (s, r) = (pose.scale_arcsec_per_px / 3600.0, pose.roll_deg.to_radians());
+    Wcs {
+        width,
+        height,
+        ra_deg: pose.ra_deg,
+        dec_deg: pose.dec_deg,
+        crpix: ((width as f64 + 1.0) / 2.0, (height as f64 + 1.0) / 2.0),
+        cd: [-s * r.cos(), s * r.sin(), -s * r.sin(), -s * r.cos()],
+    }
 }
 
 fn card_int(key: &str, v: i64, comment: &str) -> String {

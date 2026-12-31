@@ -1535,6 +1535,26 @@ fn a_saved_picture_in_the_album_is_labeled_and_nothing_outside_it_is_read() {
 }
 
 #[test]
+fn the_live_stacks_picture_is_labeled_when_no_file_is_named() {
+    let dir = album("annotate-live");
+    let m81: Solve = Box::new(|_, _, _| Ok(Pose { ra_deg: 148.8882, dec_deg: 69.0653, roll_deg: 0.0, scale_arcsec_per_px: 2.39 }));
+    let svc = StackService::new(dir.clone(), camera(), m81);
+    // what the app's live screen sends: "the latest picture"
+    let latest = json!({"img_id": 65535});
+    assert_eq!(svc.call("get_annotate_result", &latest, 1)["code"], 207, "nothing stacked yet");
+    assert_eq!(svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "Live", "exposure_ms": 10}), 2)["code"], 0);
+    wait_for(&svc, 1);
+    let r = svc.call("get_annotate_result", &latest, 3);
+    assert_eq!(r["code"], 0, "{r}");
+    assert_eq!((r["result"]["image_size"].clone(), r["result"]["image_id"].clone()), (json!([1080, 1920]), json!(65535)));
+    assert!(r["result"]["annotations"].as_array().unwrap().iter().any(|a| a["names"][0] == "NGC 3031"), "{r}");
+    svc.call("iscope_stop_stack", &json!({}), 4);
+    // the picture stays on the screen after the stop, and so do its labels
+    assert_eq!(svc.call("get_annotate_result", &json!({}), 5)["code"], 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_mosaic_is_composed_in_the_background_and_answered_at_once() {
     use freestar_imaging::debayer::Rgb;
     use freestar_imaging::fits::{to_bytes_with, Meta, Sky};

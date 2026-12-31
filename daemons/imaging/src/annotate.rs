@@ -7,15 +7,38 @@ use serde_json::{json, Value};
 /// Bright stars with a name (`data/stars.csv`, from HYG, CC BY-SA 4.0; see `data/HYG-LICENSE.md`).
 const STARS: &str = include_str!("../../solver/data/stars.csv");
 
-/// The reply of `get_annotate_result` for a file that starts with `head`: the picture's size and the catalog objects whose center is inside it, or `None`
-/// without a plate solution. The CD matrix is used as it is (either parity, any reference pixel); SIP distortion is not.
+/// Where a picture's pixels are on the sky: a gnomonic projection about the reference pixel `crpix` (FITS, from 1), with the CD matrix in degrees per pixel.
+pub struct Wcs {
+    pub width: usize,
+    pub height: usize,
+    pub ra_deg: f64,
+    pub dec_deg: f64,
+    pub crpix: (f64, f64),
+    /// `CD1_1`, `CD1_2`, `CD2_1`, `CD2_2`.
+    pub cd: [f64; 4],
+}
+
+/// The reply of `get_annotate_result` for a file that starts with `head`, or `None` without a plate solution.
 pub fn annotate(head: &[u8]) -> Option<Value> {
     let (cards, _) = crate::mosaic::cards(head)?;
     let number = |key: &str| cards.iter().find(|(k, _)| k == key).and_then(|(_, v)| v.parse::<f64>().ok()).filter(|v| v.is_finite());
-    let (width, height) = (number("NAXIS1")?, number("NAXIS2")?);
-    let (ra0, dec0) = (number("CRVAL1")?.to_radians(), number("CRVAL2")?.to_radians());
-    let (crpix1, crpix2) = (number("CRPIX1")?, number("CRPIX2")?);
-    let (a, b, c, d) = (number("CD1_1")?, number("CD1_2")?, number("CD2_1")?, number("CD2_2")?);
+    label(&Wcs {
+        width: number("NAXIS1")? as usize,
+        height: number("NAXIS2")? as usize,
+        ra_deg: number("CRVAL1")?,
+        dec_deg: number("CRVAL2")?,
+        crpix: (number("CRPIX1")?, number("CRPIX2")?),
+        cd: [number("CD1_1")?, number("CD1_2")?, number("CD2_1")?, number("CD2_2")?],
+    })
+}
+
+/// The picture's size and the bright stars and catalog objects whose center is inside it. The CD matrix is used as it is (either parity, any reference
+/// pixel); SIP distortion is not.
+pub fn label(wcs: &Wcs) -> Option<Value> {
+    let (width, height) = (wcs.width as f64, wcs.height as f64);
+    let (ra0, dec0) = (wcs.ra_deg.to_radians(), wcs.dec_deg.to_radians());
+    let (crpix1, crpix2) = wcs.crpix;
+    let [a, b, c, d] = wcs.cd;
     let det = a * d - b * c;
     if det == 0.0 {
         return None;
@@ -54,7 +77,7 @@ pub fn annotate(head: &[u8]) -> Option<Value> {
         Some(json!({"type": "ngc", "names": names, "pixelx": x, "pixely": y, "radius": radius, "ra_dec_j2000": [o.ra_deg, o.dec_deg]}))
     });
     let annotations: Vec<Value> = stars.chain(deep_sky).collect();
-    Some(json!({"image_size": [width as u64, height as u64], "annotations": annotations, "wide_cam": false}))
+    Some(json!({"image_size": [wcs.width, wcs.height], "annotations": annotations, "wide_cam": false}))
 }
 
 /// `NGC0224` as `NGC 224`.
