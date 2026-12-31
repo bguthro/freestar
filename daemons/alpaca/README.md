@@ -9,7 +9,9 @@ Freestar's own ASCOM Alpaca server, from the public specification (https://ascom
 
 - **Switch.** Nothing listens on the network until it is turned on. Off closes the listeners and every open connection, after stopping what a
   client set moving. It is kept in `/home/pi/freestar/alpaca.json` with the guide rates, the site's elevation and the device's id.
-- **Control socket** `/run/freestar/alpaca.sock` (0660): `get_setting` and `set_setting {"alpaca_enable":bool}`, one JSON line each way.
+- **Taking over.** At start it asks the stock imager (loopback 4700) whether its own Alpaca server is on; if so it tells stock to switch
+  it off and turns ours on. Turning the hand-over off later leaves stock's switch off.
+- **Control socket** `/run/freestar-alpaca/alpaca.sock` (0660): `get_setting` and `set_setting {"alpaca_enable":bool}`, one JSON line each way.
 - **Network, while on:** HTTP on TCP 11111 (`/management/...`, `/api/v1/telescope/0/...`), discovery on UDP 32227. No authentication, as
   Alpaca has none. At most 16 connections; requests are limited to 8 KiB and 10 s.
 

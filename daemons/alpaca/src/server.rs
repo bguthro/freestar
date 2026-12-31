@@ -2,6 +2,7 @@
 //! The listeners the switch opens and closes: the HTTP API on TCP and discovery on UDP.
 use crate::alpaca::{envelope, Reply};
 use crate::config::Store;
+use crate::guider::Guider;
 use crate::http::{self, Request};
 use serde_json::json;
 use std::io::BufReader;
@@ -49,6 +50,20 @@ impl Service {
     /// The bound TCP and UDP ports while listening.
     pub fn ports(&self) -> Option<(u16, u16)> {
         self.running.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|r| r.ports)
+    }
+
+    /// Under the hand-over stock is no longer told of the switch, so a server of its own left on is switched off and ours takes its place.
+    /// True once stock has answered and, if the switch is on, we are listening; false to try again.
+    pub fn take_over(&self, stock: &Guider) -> bool {
+        let Ok(setting) = stock.call("get_setting", serde_json::Value::Null) else { return false };
+        if setting["alpaca_enable"] == true {
+            // stock takes up to 30 s to answer this, longer than the client waits; the next round sees whether it took
+            let _ = stock.call("set_setting", json!({"alpaca_enable": false}));
+            if self.store.update(|c| c.enabled = true).is_err() {
+                return false;
+            }
+        }
+        self.resume().is_ok()
     }
 
     /// At start: listen if the switch was left on.

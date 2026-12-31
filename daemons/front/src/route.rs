@@ -16,6 +16,8 @@ pub enum Backend {
     Stack,
     View,
     Optics,
+    /// `freestar-alpaca`: only the app's "Seestar Alpaca" switch, not a name the route file takes.
+    Alpaca,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +143,10 @@ impl Routes {
         let only = |key: &str| req.get("params").and_then(Value::as_object).is_some_and(|p| p.len() == 1 && p.contains_key(key));
         if method == "set_setting" && only("stack_lenhance") {
             return Some(Backend::Optics);
+        }
+        // stock, told of it, would start its own Alpaca server
+        if method == "set_setting" && only("alpaca_enable") {
+            return Some(Backend::Alpaca);
         }
         // of the settings only the view's are the camera's, and each only on its own: anything else is stock's to store
         const VIEW_SETTINGS: [&str; 5] = ["rtsp_roi_index", "ae_bri_percent", "manual_exp", "isp_exp_ms", "isp_gain"];

@@ -254,6 +254,24 @@ pub(crate) fn lp_line(line: &str, optics: &Path) -> Option<String> {
     serde_json::to_string(&v).ok()
 }
 
+/// The line to deliver in place of stock's `get_setting` or `get_device_state` reply under the hand-over: the "Seestar Alpaca" switch is
+/// `freestar-alpaca`'s, and stock is not told of it. None for any other line, or while the daemon does not answer.
+pub(crate) fn alpaca_line(line: &str, alpaca: &Path) -> Option<String> {
+    if !line.contains("\"get_setting\"") && !line.contains("\"get_device_state\"") {
+        return None;
+    }
+    let mut v: Value = serde_json::from_str(line.trim_end_matches(['\r', '\n'])).ok()?;
+    let at = match v.get("method").and_then(Value::as_str) {
+        Some("get_setting") => "/result",
+        Some("get_device_state") => "/result/setting",
+        _ => return None,
+    };
+    let setting = v.pointer_mut(at)?.as_object_mut()?;
+    let ask = call(alpaca, "get_setting", &json!({}), Duration::from_secs(1)).ok().filter(|r| r["code"] == 0)?;
+    setting.insert("alpaca_enable".into(), json!(ask["result"]["alpaca_enable"].as_bool()?));
+    serde_json::to_string(&v).ok()
+}
+
 /// The line to deliver in place of stock's `get_device_state` reply under the hand-over, whose `focuser` member stock cannot fill: it has
 /// no focuser. None for any other line, or while `freestar-optics` does not answer.
 pub(crate) fn focuser_line(line: &str, optics: &Path) -> Option<String> {
@@ -306,6 +324,32 @@ mod tests {
         assert_eq!(v["result"]["focuser"], json!({"state": "idle", "max_step": 2600, "step": 1563}));
         assert_eq!(focuser_line(r#"{"method":"get_view_state","code":0,"result":{}}"#, &sock), None);
         assert_eq!(focuser_line(line, Path::new("/nonexistent.sock")), None);
+    }
+
+    #[test]
+    fn stocks_alpaca_switch_is_replaced_by_the_alpaca_daemons() {
+        let sock = std::env::temp_dir().join(format!("fs-alpaca-line-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        std::thread::spawn(move || {
+            use std::io::{BufRead, BufReader, Write};
+            for c in l.incoming().flatten() {
+                let _ = BufReader::new(&c).read_line(&mut String::new());
+                writeln!(&c, r#"{{"code":0,"result":{{"alpaca_enable":true}}}}"#).unwrap();
+            }
+        });
+        for (line, at) in [
+            (r#"{"method":"get_setting","code":0,"result":{"alpaca_enable":false}}"#, "/result/alpaca_enable"),
+            (r#"{"method":"get_device_state","code":0,"result":{"setting":{"alpaca_enable":false}}}"#, "/result/setting/alpaca_enable"),
+        ] {
+            let v: Value = serde_json::from_str(&alpaca_line(line, &sock).unwrap()).unwrap();
+            assert_eq!(v.pointer(at), Some(&json!(true)));
+        }
+        // stock leaves it out when it cannot tell; ours can
+        let v: Value = serde_json::from_str(&alpaca_line(r#"{"method":"get_setting","code":0,"result":{}}"#, &sock).unwrap()).unwrap();
+        assert_eq!(v["result"]["alpaca_enable"], json!(true));
+        assert_eq!(alpaca_line(r#"{"method":"get_view_state","code":0,"result":{}}"#, &sock), None);
+        assert_eq!(alpaca_line(r#"{"method":"get_setting","code":0,"result":{}}"#, Path::new("/nonexistent.sock")), None);
     }
 
     #[test]

@@ -152,3 +152,44 @@ fn the_control_call_turns_it_on_and_reports_it() {
     assert!(s.ports().is_some());
     assert_eq!(call(json!({"id": 3, "method": "set_setting", "params": {"alpaca_enable": 1}}))["code"], 106);
 }
+
+/// A stand-in for the stock imager's loopback 4700: says whether its Alpaca is on and records what it is told.
+fn stock(on: bool) -> (std::net::SocketAddr, Arc<std::sync::Mutex<Vec<String>>>) {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let told: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let t = told.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut out = s.try_clone().unwrap();
+            for line in BufReader::new(s).lines().map_while(Result::ok) {
+                let v: Value = serde_json::from_str(&line).unwrap();
+                if v["method"] == "set_setting" {
+                    t.lock().unwrap().push(v["params"].to_string());
+                }
+                let _ = write!(out, "{}\r\n", json!({"code": 0, "result": {"alpaca_enable": on}, "id": v["id"]}));
+            }
+        }
+    });
+    (addr, told)
+}
+
+#[test]
+fn a_stock_server_left_on_is_switched_off_and_ours_takes_its_place() {
+    let (addr, told) = stock(true);
+    let s = service(&config("takeover"), Arc::default());
+    assert!(s.take_over(&freestar_alpaca::guider::Guider::new(addr)));
+    assert_eq!(*told.lock().unwrap(), [r#"{"alpaca_enable":false}"#]);
+    assert!(s.enabled() && s.ports().is_some());
+}
+
+#[test]
+fn a_stock_server_that_is_off_leaves_the_switch_as_it_was() {
+    let (addr, told) = stock(false);
+    let s = service(&config("takeover-off"), Arc::default());
+    assert!(s.take_over(&freestar_alpaca::guider::Guider::new(addr)));
+    assert!(told.lock().unwrap().is_empty() && !s.enabled());
+    // and while stock does not answer, it is asked again later
+    let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    assert!(!s.take_over(&freestar_alpaca::guider::Guider::new(gone)));
+}

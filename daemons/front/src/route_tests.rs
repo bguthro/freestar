@@ -359,3 +359,12 @@ fn the_light_pollution_setting_alone_is_the_optics_daemons() {
     assert_eq!(set(serde_json::json!({"isp_gain": 80})), Some(Backend::View));
     assert_eq!(set(serde_json::json!({"stack_lenhance": true, "lang": "de"})), None);
 }
+
+#[test]
+fn the_alpaca_switch_alone_is_the_alpaca_daemons_under_the_hand_over_only() {
+    let r = routes_with_stack(include_str!("../stack-routes.json"));
+    let set = |params: serde_json::Value| r.stack_backend(&serde_json::json!({"method": "set_setting", "params": params}));
+    assert_eq!(set(serde_json::json!({"alpaca_enable": true})), Some(Backend::Alpaca));
+    assert_eq!(set(serde_json::json!({"alpaca_enable": true, "lang": "de"})), None);
+    assert_ne!(r.target_with(r#"{"id":1,"method":"set_setting","params":{"alpaca_enable":true}}"#, false), Target::Stack(Backend::Alpaca));
+}
