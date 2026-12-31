@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.4.0-44-g0584d46**, installed 2026-12-31 by the updater (outside, parked; confirmed, services active). Each saved sub-frame gets its `.jpg` and `_thn.jpg` (seen: a 12 frame identity stack with the arm closed, pictures 3.2 to 3.6 s after each `.fit`; test files removed). A frame trailed beyond an elongation of 3 is dropped from the first (not yet seen on the sky). Open check: the app's previews of sub-frames.
+**Build 0.4.0-48-g8657ea9**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). `freestar-stackd` answers the album's Mark button (compared with stock: [`validation/annotate-on-unit.md`](validation/annotate-on-unit.md)); new stacks carry zero SIP terms. Open check: the app's album screen.
+
+Before it: **build 0.4.0-44-g0584d46**, installed 2026-12-31 by the updater (outside, parked; confirmed, services active). Each saved sub-frame gets its `.jpg` and `_thn.jpg` (seen: a 12 frame identity stack with the arm closed, pictures 3.2 to 3.6 s after each `.fit`; test files removed). A frame trailed beyond an elongation of 3 is dropped from the first (not yet seen on the sky). Open check: the app's previews of sub-frames.
 
 Before it: **build 0.4.0-38-gc5cfee6**, installed 2026-12-30: successful mount polls are no longer logged. It ran a night of view plans ([`validation/night-2026-12-30.md`](validation/night-2026-12-30.md)).
 
