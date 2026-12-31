@@ -5,17 +5,20 @@ Status: draft, for the owner's approval.
 ## Why
 
 ZWO has stopped developing its Alpaca support (the owner's account), and its server cannot use the camera while Freestar owns it (inferred, not
-tried). The owner wants Stellarium and N.I.N.A. to drive the scope.
+tried). The owner wants Stellarium and N.I.N.A. to drive the scope, with dew heater control, and with dithering that works: a complaint about
+ZWO's server.
 
 ## Goals
 
 - Stellarium (26.4 or later, its own Alpaca telescope client) points the scope.
 - N.I.N.A. runs a session: find the server, slew, focus, choose a filter, take exposures, plate solve and center with its own solver.
+- N.I.N.A. dithers with its Direct Guider, and every dither moves the mount by what was asked, on both axes.
+- N.I.N.A. switches the dew heater and sets its power.
 - The app's "Seestar Alpaca" switch (`alpaca_enable`) turns ours on and off and reads back the true state.
 - The phone app keeps working.
 
-Not goals: ZWO's server's extra pages and update mechanism; dome, rotator, cover, safety monitor, weather and switch devices; guiding through
-`PulseGuide`; a web setup page. Not an anti-goal to add a device later.
+Not goals: ZWO's server's extra pages and update mechanism; dome, rotator, cover, safety monitor and weather devices; closed-loop guiding (no
+guide camera); a web setup page. Not an anti-goal to add a device later.
 
 ## Approaches
 
@@ -44,8 +47,23 @@ hand-over starts.
 
 **Telescope** (stage 1). Coordinates of date (`equTopocentric`), as the mount reports. Slew, sync, abort, tracking on and off (sidereal, solar,
 lunar), park, unpark (opens the arm to the horizon), `MoveAxis` (the guider's per-axis rates), site, time, sidereal time, alignment mode. A slew is
-a plain mount slew with no plate solve; N.I.N.A. centers with its own. The guider's Sun guard applies to every motion. No `PulseGuide`.
+a plain mount slew with no plate solve; N.I.N.A. centers with its own. The guider's Sun guard applies to every motion.
 A `MoveAxis` rate is stopped if the client sends nothing for 30 s, since an HTTP client that dies gives no sign.
+
+**Dithering: `PulseGuide`** (stage 1, part of the telescope). N.I.N.A.'s Direct Guider dithers by pulsing the mount. `PulseGuide`,
+`IsPulseGuiding`, settable guide rates (default 0.5 x sidereal). Rules, from what is reported of ZWO's server (dithers on one axis only; small goto
+offsets leaving the mount still, https://github.com/cstovi/NINA_SeeDither):
+
+- A pulse moves the mount for its own length at the guide rate, however short: never turned into a goto.
+- A right ascension pulse and a declination pulse may run at once; neither replaces the other.
+- Both axes work in EQ and in alt-az (there North and East are turned into azimuth and altitude rates from where the mount points).
+- The guider's existing guard against a runaway step (D92) covers pulses.
+- **Done means measured:** on a unit, under stars, pulses in all four directions at several lengths, the movement read by plate solving each
+  frame, and a N.I.N.A. sequence with dithering whose frame offsets go both ways on both axes. Smallest step the mount really makes, and backlash
+  on reversing, are reported as found.
+
+**Switch** (stage 2). One switch: the dew heater, off or 0 to 100 percent. Stock still drives the output under the hand-over, so the daemon asks it
+(`pi_output_set2`, `pi_output_get2`), and the app's own heater control shows the same state.
 
 **Camera** (stage 2). IMX462 Bayer frames, 1080 x 1920, 2.9 um, as the saved FITS files have them (GRBG, 12 bits shifted left by 4), sent as
 Alpaca `ImageBytes`. Exposures to 600 s, gain on stock's 0 to 400 scale, subframes, no binning, abort. A dark (`Light` false) closes the wheel and
@@ -72,8 +90,8 @@ go-ahead and a safe arm), then Stellarium (stage 1) and N.I.N.A. (stage 2) on a 
 
 ## Stages
 
-1. The daemon, discovery, the app's switch and the telescope. Stellarium works.
-2. Camera, focuser, filter wheel, and the arbitration. N.I.N.A. works.
+1. The daemon, discovery, the app's switch and the telescope, with `PulseGuide`. Stellarium works.
+2. Camera, focuser, filter wheel, dew heater switch, and the arbitration. N.I.N.A. works, dithering included.
 
 ## Left to the builder
 
@@ -84,4 +102,4 @@ metrics.
 
 - The switch is off until turned on.
 - "Whoever is using the camera keeps it", rather than one side always winning.
-- Switch devices (the dew heater) are left out.
+- Dithering is only called fixed after the night measurement above.
