@@ -22,5 +22,11 @@ The pulses again, then each through Alpaca:
 - A synchronous slew 3 degrees in declination arrived within 1" (30" in the RA coordinate, as read).
 - `Park` closed the arm, tracking off.
 
+## N.I.N.A. (PINS) connects
+2026-12-31, release 0.5.0-12, mount parked. PINS 3.3.0.1069-nightly on a Raspberry Pi 5, same LAN.
+- A mount search in Touch-N-Stars listed `Seestar S50` from discovery; connecting succeeded. PINS read parked, not tracking, not slewing,
+  and pulse guide, slew and park as available. No motion was commanded.
+- Just after PINS started, two API rescans did not list it; the search from Touch-N-Stars later did. Cause not looked into.
+
 ## Not yet checked
 ConformU, Stellarium, pulses under stars (smallest step, backlash), alt-az.
