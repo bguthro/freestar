@@ -1,11 +1,15 @@
 # The maintainer's unit
 
 What is installed on the maintainer's own S50 and what is still to be checked there. This is one scope's state, not the project's: the
-project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-30.**
+project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2026-12-31.**
 
 ## What is installed
 
-**Build 0.4.0-37-gc99c698**, installed 2026-12-30 by the updater (outside; confirmed, services active). The wheel daemon powers the sensor for each move: before it the wheel did not turn with the camera idle. Seen: wheel closed and open with the camera idle, a dark run.
+**Build 0.4.0-44-g0584d46**, installed 2026-12-31 by the updater (outside, parked; confirmed, services active). Each saved sub-frame gets its `.jpg` and `_thn.jpg` (seen: a 12 frame identity stack with the arm closed, pictures 3.2 to 3.6 s after each `.fit`; test files removed). A frame trailed beyond an elongation of 3 is dropped from the first (not yet seen on the sky). Open check: the app's previews of sub-frames.
+
+Before it: **build 0.4.0-38-gc5cfee6**, installed 2026-12-30: successful mount polls are no longer logged. It ran a night of view plans ([`validation/night-2026-12-30.md`](validation/night-2026-12-30.md)).
+
+Before it: **build 0.4.0-37-gc99c698**, installed 2026-12-30 by the updater (outside; confirmed, services active). The wheel daemon powers the sensor for each move: before it the wheel did not turn with the camera idle. Seen: wheel closed and open with the camera idle, a dark run.
 
 Before it: **build 0.4.0-34-g92f1c21**, installed 2026-12-30 by the updater (outside; confirmed, services active). It logs each fine-move mount command (D92) and the star count of an autofocus position it cannot measure (D94). Parked, EQ mode. Before it on the same night ([`validation/night-2026-12-30.md`](validation/night-2026-12-30.md)): a polar alignment, a star autofocus and an M45 mosaic.
 
