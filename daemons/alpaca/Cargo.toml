@@ -1,0 +1,25 @@
+[package]
+name = "freestar-alpaca"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "Freestar's ASCOM Alpaca server (TCP 11111, discovery on UDP 32227)"
+
+[lib]
+name = "freestar_alpaca"
+path = "src/lib.rs"
+
+[[bin]]
+name = "freestar-alpaca"
+path = "src/main.rs"
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+freestar-sdnotify = { path = "../sdnotify" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
