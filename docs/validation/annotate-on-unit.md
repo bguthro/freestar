@@ -10,3 +10,10 @@ for the same saved stacks.
 
 Freestar answered in 0.3 s or less. Before this build, stock was also shown to label a copy of the M81 stack once zero SIP terms were added,
 placing M81 and M82 as ours does. The owner then tapped Mark in the app's album and saw it work.
+
+## Bright stars (build 0.4.0-51-gff6ef0b)
+
+On stock's M42 stack the same stars are placed within 1 pixel of stock's. Differences in naming only: stock calls 42 Ori also `c Ori`, names
+θ² Ori "Mizan Batil II", and lists the Trapezium's A, C and D separately where ours lists θ1 Ori once. Stock's replies for these pictures held no
+constellation entry. M81 and M13 hold no named star to magnitude 7.
+
