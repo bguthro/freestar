@@ -868,6 +868,8 @@ Again the same night: M81 0 to 1 pixel per 10 s over three minutes; M35 2 to 5 p
 
 Measured 2026-12-23 (`docs/validation/night-2026-12-22.md`): on M35 a smooth swing of period 12 to 14 minutes, on M81 a steady 0.2 px/s. Next: the same field twice an hour apart, and the stock imager on the same field, to tell the drive from ours.
 
+2026-12-30, EQ on an aligned wedge (`docs/validation/night-2026-12-30.md`): 10 s frames of an M45 mosaic trailed 15 to 30" off and on, in changing directions, with little net drift.
+
 ## D86 · Signed update packages from the prebuilt-image build
 
 Tags: host, owner. Status: open.
@@ -959,18 +961,6 @@ Tags: day, night, owner. Status: open.
 **Why.** stage 4 closed on the plan's proofs; these go past them
 
 **Picked up in.** an app session with the owner; the sliders need a clear night.
-
-## D101 · A joined mosaic picture from the sky
-
-Tags: night. Status: open.
-
-**Item.** A mosaic start has run on the sky, and the compositor is host-tested and was run on saved frames; a mosaic run from the app to its joined picture, with the corner, seam and exposure fixes, has not been seen on the sky.
-
-**Deferred.** 2026-12-29
-
-**Why.** stage 4 closed on the plan's proofs; no clear night since the fixes
-
-**Picked up in.** `daemons/front/src/mosaic.rs` and `daemons/imaging/src/mosaic.rs`; spec `docs/superpowers/specs/2026-12-21-mosaic-design.md`.
 
 ## D102 · freestar-optics: minor review findings
 

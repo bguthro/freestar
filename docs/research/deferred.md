@@ -22,6 +22,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | id | tags | item | status | since |
 |---|---|---|---|---|
+| D101 A joined mosaic picture from the sky | 2026-12-29 | seen 2026-12-30: 8 tiles on M45 joined into one picture with no sky step between them; started through the front, not from the app's screen (D100); trailed frames in one tile are D83 | `docs/validation/night-2026-12-30.md` |
 | D02 | day, night, owner | Moon button: works on the sky; zoom in the Moon view left | partly done | 2026-12-20 |
 | D03 | night | Guider sets the mount's azimuth at a sync (built, seen once; more nights) | partly done | 2026-12-21 |
 | D04 | night, owner | Moon button and the compass: out-of-level scope, calibration lost after reboots | open | 2026-12-21 |
@@ -95,7 +96,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
 | D99 | host, indoors | A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`) | open | 2026-12-28 |
 | D100 | day, night, owner | App checks under the hand-over: photo, recording and zoom on the newer video path, the focus box, the stack sliders | open | 2026-12-29 |
-| D101 | night | A joined mosaic picture from the sky | open | 2026-12-29 |
 | D102 | indoors | freestar-optics: minor review findings (boot wheel race, cleanup if it dies, restart during darks, backlash on stop) | open | 2026-12-29 |
 
 ## Done

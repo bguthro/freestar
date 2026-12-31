@@ -24,7 +24,7 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | **Stage 4: imaging** | **done, closed 2026-12-29**, below; what it left is in the deferred list | [`superpowers/plans/2026-12-11-imaging-stage4.md`](superpowers/plans/2026-12-11-imaging-stage4.md) |
 | Telemetry (Prometheus metrics and OTLP traces) | done, proven on the unit | [`validation/telemetry-on-unit.md`](validation/telemetry-on-unit.md), [`../daemons/telemetry/README.md`](../daemons/telemetry/README.md) |
 | Power status (battery and charger) | done, proven on the unit: stock reports the real battery, charger state and temperature; gauges on one metrics port (9479); an opt-in low-battery park (`freestar-system --park-below`, off by default), proven with a faked gauge. Open: the kernel status file can lag the charger chip | [`validation/power-status-on-unit.md`](validation/power-status-on-unit.md) |
-| Stage 5: focus, filter wheel, polar alignment, mosaic, scheduler | view plans built, a two-item plan run on the sky; star auto-focus run on the sky; the filter wheel and focuser have a daemon of our own under the hand-over (built and host-tested; the app controls and homing seen on a unit; a dark run and an autofocus not yet); a mosaic is a plan of its centers joined into one picture (built and tested on the host, not yet seen on the sky; stock's own mosaic is a planned path on a rotated canvas, not panels); polar alignment run on the sky (4h below) | [`validation/view-plan-on-unit.md`](validation/view-plan-on-unit.md), [`validation/night-2026-12-18.md`](validation/night-2026-12-18.md) |
+| Stage 5: focus, filter wheel, polar alignment, mosaic, scheduler | view plans built, a two-item plan run on the sky; star auto-focus run on the sky; the filter wheel and focuser have a daemon of our own under the hand-over (built and host-tested; the app controls and homing seen on a unit; a star autofocus on the sky seen, a dark run not yet); a mosaic is a plan of its centers joined into one picture (seen on the sky 2026-12-30, started through the front; stock's own mosaic is a planned path on a rotated canvas, not panels); polar alignment run on the sky (4h below) | [`validation/view-plan-on-unit.md`](validation/view-plan-on-unit.md), [`validation/night-2026-12-18.md`](validation/night-2026-12-18.md) |
 | Stage 6: Bluetooth, ISP/GPU/Wi-Fi vendor modules | not started; separate, very large | [`research/imager-roadmap.md`](research/imager-roadmap.md) |
 
 ### Stage 4 phases
@@ -68,7 +68,7 @@ picked up. The ones that matter most now:
 
 - Photometry (the app's star-mode screen): deferred, not built; its methods go to the stock imager.
 - Polar alignment (4h): run on the sky; which way each figure moves is not confirmed (D09).
-- Left by stage 4: calibration frames from the app and a stack with a flat (D39, D87), app checks on the newer video path (D100), a joined mosaic picture from the sky (D101).
+- Left by stage 4: calibration frames from the app and a stack with a flat (D39, D87), app checks on the newer video path (D100).
 - Guest mode, master/client identity and the `Client` events.
 - Bias, flats and calibration-frame methods; special stacking modes and AVI recording.
 - Stock's bright stars still peak higher than ours, after sharpening.

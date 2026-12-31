@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.4.0-32-g5bde87d**, installed 2026-12-30 by the updater (indoors; confirmed, services active). It has the D92 guard (both axes at 1x once the arm has opened; seen) and homing on by default, seen at this boot (the mark written, the focuser at 1563). Parked, arm closed, in EQ mode.
+**Build 0.4.0-34-g92f1c21**, installed 2026-12-30 by the updater (outside; confirmed, services active). It logs each fine-move mount command (D92) and the star count of an autofocus position it cannot measure (D94). Parked, EQ mode. Before it on the same night ([`validation/night-2026-12-30.md`](validation/night-2026-12-30.md)): a polar alignment, a star autofocus and an M45 mosaic.
+
+Before it: **build 0.4.0-32-g5bde87d**, installed 2026-12-30 by the updater (indoors; confirmed, services active). It has the D92 guard (both axes at 1x once the arm has opened; seen) and homing on by default, seen at this boot (the mark written, the focuser at 1563). Parked, arm closed, in EQ mode.
 
 Before it: **build 0.4.0-20-gf4bada1** (that commit is `1ec5e8f` since a history rewrite the same day), installed 2026-12-29 by the updater (indoors; confirmed, services active; power-cycled once after SSH stalled). It has `freestar-opticsd` (the filter wheel and focuser under the hand-over), homing on in `optics.json` (first run heard 2026-12-29). Focuser moves and wheel commands answered ([`validation/optics-on-unit.md`](validation/optics-on-unit.md)). The wheel and focuser were heard moving from the app's controls. Open checks: a dark run; an autofocus; hand-over off and on.
 
