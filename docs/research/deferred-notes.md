@@ -995,6 +995,8 @@ Tags: night, owner. Status: open.
 
 **Item.** On the stargazing screen the app has a "Mark" button, which on stock labels the known objects on the picture. Under the hand-over it does nothing (seen 2026-12-30). The stack reports `can_annotate`, but the annotation requests are not routed to our daemons: they go to the stock imager, which has no camera and never saw our picture. Which requests the button sends has not been read.
 
+2026-12-31, recorded: the album's Mark button sends `get_annotate_result {"file_path": "MyWorks/..."}`. The front passes it to stock, which answered 220 for our stacks because they had no SIP terms; with zero terms (now written) stock labeled a copy of our M81 stack correctly (M81, M82), running `plot-constellations_my` (NGC, bright stars, constellations). Freestar's own answer to the method is still to be built; the live screen's button has not been recorded.
+
 **Deferred.** 2026-12-30
 
 **Why.** a feature of its own, not built yet
