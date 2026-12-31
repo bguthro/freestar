@@ -3,7 +3,7 @@
 Freestar's own ASCOM Alpaca server, from the public specification (https://ascom-standards.org/api/); nothing from ZWO's server. Design:
 `docs/superpowers/specs/2026-12-31-alpaca-design.md`.
 
-**Status: being built (stage 1 plan). Discovery, management, the switch and the telescope are host-tested; it is not yet in the image or run on a unit.**
+**Status: stage 1 (telescope) built and host-tested; in the image, started by the camera hand-over; not yet run on a unit.**
 
     freestar-alpaca [--config FILE] [--control SOCKET] [--http ADDR:PORT] [--discovery ADDR:PORT]
 

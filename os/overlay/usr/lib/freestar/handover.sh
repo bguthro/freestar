@@ -24,8 +24,8 @@ RECORD_FLAG=${RECORD_FLAG:-/run/freestar/record-session}
 ENABLED=${ENABLED:-/home/pi/freestar/enabled}
 PENDING=${PENDING:-/run/freestar/system/pending}
 STOCK=freestar-stock-world.service
-OWNERS="freestar-viewd.service freestar-stackd.service freestar-opticsd.service freestar-camerad.service"
-DAEMONS="freestar-camerad.service freestar-opticsd.service freestar-stackd.service freestar-viewd.service"
+OWNERS="freestar-viewd.service freestar-stackd.service freestar-opticsd.service freestar-camerad.service freestar-alpaca.service"
+DAEMONS="freestar-camerad.service freestar-opticsd.service freestar-stackd.service freestar-viewd.service freestar-alpaca.service"
 
 # Only act on a unit that is running: systemctl from a start hook must not wait on a transaction that has nothing to do.
 active() { systemctl is-active --quiet "$1"; }

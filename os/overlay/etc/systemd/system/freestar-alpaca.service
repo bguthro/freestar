@@ -1,0 +1,18 @@
+[Unit]
+Description=Freestar: the ASCOM Alpaca server (not started at boot: only the camera hand-over starts it)
+# No install section: freestar-handover starts it. It listens on the network only while the app's Alpaca switch is on.
+After=home-pi.mount freestar-guider.service freestar-stock-world.service
+# Without the hand-over the stock imager has its own server and switch.
+ConditionPathExists=/home/pi/freestar/camera-handover
+
+[Service]
+# Ready once its control socket listens.
+Type=notify
+# Anyone on the network can reach it: no privilege. Ports are above 1024; the front, also pi, opens the socket.
+User=pi
+NoNewPrivileges=yes
+ProtectSystem=full
+RuntimeDirectory=freestar-alpaca
+ExecStart=/usr/lib/freestar/freestar-alpaca
+Restart=on-failure
+RestartSec=2

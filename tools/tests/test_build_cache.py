@@ -9,7 +9,7 @@ TARGET_DIRS = re.findall(r"--target-dir (/build/rust[a-z-]*)\)", BUILD)
 
 def test_cargo_output_lives_in_a_persistent_volume():
     assert "-v freestar-rust-target:/rust-target" in BUILD
-    assert len(TARGET_DIRS) == 11
+    assert len(TARGET_DIRS) == 12
     # /build is wiped at the start of every run, so each target dir is a link into the volume
     assert re.search(r"ln -s /rust-target/\$d /build/\$d", BUILD)
     for d in TARGET_DIRS:

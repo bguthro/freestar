@@ -162,7 +162,7 @@ def handover(tmp_path, op, **kw):
 
 
 STOCK, CAMERAD = "freestar-stock-world.service", "freestar-camerad.service"
-DAEMONS = "freestar-camerad.service freestar-opticsd.service freestar-stackd.service freestar-viewd.service"
+DAEMONS = "freestar-camerad.service freestar-opticsd.service freestar-stackd.service freestar-viewd.service freestar-alpaca.service"
 
 
 def test_on_and_off_are_idempotent_and_leave_no_flag(tmp_path):
@@ -195,7 +195,7 @@ def test_off_stops_the_daemons_and_gives_the_stock_world_its_camera_back(tmp_pat
     (tmp_path / "calls").unlink()
     p, calls = handover(tmp_path, "off")
     assert p.returncode == 0, p.stderr
-    assert calls == ["stop freestar-viewd.service freestar-stackd.service freestar-opticsd.service freestar-camerad.service", f"restart {STOCK}"], calls
+    assert calls == ["stop freestar-viewd.service freestar-stackd.service freestar-opticsd.service freestar-camerad.service freestar-alpaca.service", f"restart {STOCK}"], calls
 
 
 def test_on_is_refused_without_a_freestar_boot_or_with_an_unconfirmed_release(tmp_path):
@@ -238,7 +238,7 @@ def test_the_camera_owner_takes_the_camera_from_the_stock_world_unless_the_flag_
 
 def test_the_stock_world_takes_the_camera_back_unless_the_flag_is_set(tmp_path):
     p, calls = handover(tmp_path, "release", active=(CAMERAD, "freestar-stackd.service"))
-    assert p.returncode == 0 and calls == ["stop freestar-viewd.service freestar-stackd.service freestar-opticsd.service freestar-camerad.service"], (p.stderr, calls)
+    assert p.returncode == 0 and calls == ["stop freestar-viewd.service freestar-stackd.service freestar-opticsd.service freestar-camerad.service freestar-alpaca.service"], (p.stderr, calls)
     (tmp_path / "calls").unlink()
     p, calls = handover(tmp_path, "release", active=())
     assert p.returncode == 0 and calls == []
