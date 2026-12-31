@@ -199,13 +199,15 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
         install -m 0644 /os/mpp/NOTICE "$1"/usr/share/doc/freestar-mpp/NOTICE
         install -m 0644 /os/mpp/pin.env "$1"/usr/share/doc/freestar-mpp/pin.env
       fi
-      # olive-solve (Apache-2.0) wants its LICENSE and NOTICE with the binary; OpenNGC (CC BY-SA 4.0) its attribution.
+      # olive-solve (Apache-2.0) wants its LICENSE and NOTICE with the binary; OpenNGC and the HYG star table (CC BY-SA 4.0) their attribution.
       install -D -m 0644 /daemons/solver/licenses/olive-solve-LICENSE.md \
         "$1"/usr/share/doc/freestar-solver/LICENSE.md
       install -D -m 0644 /daemons/solver/licenses/olive-solve-NOTICE \
         "$1"/usr/share/doc/freestar-solver/NOTICE
       install -D -m 0644 /daemons/solver/data/OPENNGC-LICENSE.md \
         "$1"/usr/share/doc/freestar-solver/OPENNGC-LICENSE.md
+      install -D -m 0644 /daemons/solver/data/HYG-LICENSE.md \
+        "$1"/usr/share/doc/freestar-solver/HYG-LICENSE.md
       # The method classification, read by freestar-system and freestar-front alike.
       install -D -m 0644 /daemons/system/classification.json \
         "$1"/usr/share/freestar/system-classification.json

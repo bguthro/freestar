@@ -126,4 +126,4 @@ since `tetra3` has no `build.rs`; no `[patch]` is needed.
 `freestar-solver` is GPL-3.0-or-later. olive-solve is Apache-2.0: its `LICENSE.md` and `NOTICE` are copied unmodified
 from the pinned revision into `licenses/olive-solve-LICENSE.md` and `licenses/olive-solve-NOTICE`. The image installs
 them, with `data/OPENNGC-LICENSE.md`, into `/usr/share/doc/freestar-solver/` (`LICENSE.md`, `NOTICE`,
-`OPENNGC-LICENSE.md`, mode 0644).
+`OPENNGC-LICENSE.md`, `HYG-LICENSE.md` for the star table `freestar-stackd` embeds, mode 0644).

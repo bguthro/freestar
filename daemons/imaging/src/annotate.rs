@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Labeling a saved picture (the album's Mark button): the catalog objects that fall inside it, from the plate solution in its header (design
+//! Labeling a saved picture (the album's Mark button): the bright stars and catalog objects that fall inside it, from the plate solution in its header (design
 //! `2026-12-31-annotate-design.md`).
 use freestar_solver::annotate::catalog;
 use serde_json::{json, Value};
+
+/// Bright stars with a name (`data/stars.csv`, from HYG, CC BY-SA 4.0; see `data/HYG-LICENSE.md`).
+const STARS: &str = include_str!("../../solver/data/stars.csv");
 
 /// The reply of `get_annotate_result` for a file that starts with `head`: the picture's size and the catalog objects whose center is inside it, or `None`
 /// without a plate solution. The CD matrix is used as it is (either parity, any reference pixel); SIP distortion is not.
@@ -18,31 +21,39 @@ pub fn annotate(head: &[u8]) -> Option<Value> {
         return None;
     }
     let scale_deg = det.abs().sqrt();
-    let annotations: Vec<Value> = catalog()
-        .iter()
-        .filter_map(|o| {
-            let (ra, dec) = (o.ra_deg.to_radians(), o.dec_deg.to_radians());
-            let (sd, cd) = dec.sin_cos();
-            let (s0, c0) = dec0.sin_cos();
-            let (sa, ca) = (ra - ra0).sin_cos();
-            let toward = s0 * sd + c0 * cd * ca;
-            // far objects project onto the picture from behind
-            if toward < 0.5 {
-                return None;
-            }
-            let (xi, eta) = ((cd * sa / toward).to_degrees(), ((c0 * sd - s0 * cd * ca) / toward).to_degrees());
-            // FITS pixels count from 1, the reply's from 0
-            let (x, y) = (crpix1 + (d * xi - b * eta) / det - 1.0, crpix2 + (a * eta - c * xi) / det - 1.0);
-            if !(0.0..width).contains(&x) || !(0.0..height).contains(&y) {
-                return None;
-            }
-            let mut names = vec![spaced(&o.name)];
-            names.extend(o.common_names.iter().cloned());
-            names.extend(o.messier.map(|m| format!("M {m}")));
-            let radius = o.major_arcmin.unwrap_or(0.0) / 120.0 / scale_deg;
-            Some(json!({"type": "ngc", "names": names, "pixelx": x, "pixely": y, "radius": radius, "ra_dec_j2000": [o.ra_deg, o.dec_deg]}))
-        })
-        .collect();
+    // Where a place on the sky (J2000, degrees) falls in the picture, if it does.
+    let (s0, c0) = dec0.sin_cos();
+    let inside = |ra_deg: f64, dec_deg: f64| {
+        let (sd, cd) = dec_deg.to_radians().sin_cos();
+        let (sa, ca) = (ra_deg.to_radians() - ra0).sin_cos();
+        let toward = s0 * sd + c0 * cd * ca;
+        // far objects project onto the picture from behind
+        if toward < 0.5 {
+            return None;
+        }
+        let (xi, eta) = ((cd * sa / toward).to_degrees(), ((c0 * sd - s0 * cd * ca) / toward).to_degrees());
+        // FITS pixels count from 1, the reply's from 0
+        let (x, y) = (crpix1 + (d * xi - b * eta) / det - 1.0, crpix2 + (a * eta - c * xi) / det - 1.0);
+        ((0.0..width).contains(&x) && (0.0..height).contains(&y)).then_some((x, y))
+    };
+    // bright stars first, as stock lists them
+    let stars = STARS.lines().skip(1).filter_map(|line| {
+        let mut f = line.split(';');
+        let (proper, designation) = (f.next()?, f.next()?);
+        let (ra, dec): (f64, f64) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?);
+        let (x, y) = inside(ra, dec)?;
+        let names: Vec<&str> = [proper, designation].into_iter().filter(|n| !n.is_empty()).collect();
+        Some(json!({"type": "star", "name": names[0], "names": names, "pixelx": x, "pixely": y, "ra_dec_j2000": [ra, dec]}))
+    });
+    let deep_sky = catalog().iter().filter_map(|o| {
+        let (x, y) = inside(o.ra_deg, o.dec_deg)?;
+        let mut names = vec![spaced(&o.name)];
+        names.extend(o.common_names.iter().cloned());
+        names.extend(o.messier.map(|m| format!("M {m}")));
+        let radius = o.major_arcmin.unwrap_or(0.0) / 120.0 / scale_deg;
+        Some(json!({"type": "ngc", "names": names, "pixelx": x, "pixely": y, "radius": radius, "ra_dec_j2000": [o.ra_deg, o.dec_deg]}))
+    });
+    let annotations: Vec<Value> = stars.chain(deep_sky).collect();
     Some(json!({"image_size": [width as u64, height as u64], "annotations": annotations, "wide_cam": false}))
 }
 
@@ -125,6 +136,28 @@ mod tests {
         h[i] = b'X';
         assert_eq!(annotate(&h), None);
         assert_eq!(annotate(b"not a fits file"), None);
+    }
+
+    #[test]
+    fn named_stars_in_the_field_come_first_with_stocks_members() {
+        // Hatysa (iota Orionis) at the center
+        let h = String::from_utf8(header(-1.0)).unwrap().replace("148.8882", "83.8583 ").replace("69.0653", "-5.9099");
+        let r = annotate(h.as_bytes()).unwrap();
+        let first = &r["annotations"][0];
+        assert_eq!((&first["type"], &first["name"]), (&json!("star"), &json!("Hatysa")));
+        assert_eq!(first["names"], json!(["Hatysa", "ι Ori / 44 Ori"]));
+        assert!(first.get("radius").is_none());
+        let (x, y) = at(first);
+        assert!((x - 539.5).abs() < 3.0 && (y - 959.5).abs() < 3.0, "{x} {y}");
+        assert!(named(&r, "NGC 1980").is_some(), "deep-sky objects are still listed");
+    }
+
+    #[test]
+    fn a_star_with_no_proper_name_is_named_by_its_designation() {
+        let h = String::from_utf8(header(-1.0)).unwrap().replace("148.8882", "83.8465 ").replace("69.0653", "-4.8384");
+        let r = annotate(h.as_bytes()).unwrap();
+        let star = named(&r, "42 Ori").expect("42 Ori");
+        assert_eq!((&star["name"], &star["names"]), (&json!("42 Ori"), &json!(["42 Ori"])));
     }
 
     #[test]

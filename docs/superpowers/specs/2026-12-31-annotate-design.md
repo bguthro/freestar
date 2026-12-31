@@ -14,7 +14,10 @@ is inside the picture. No solving, no camera, no thread. SIP distortion in a sto
 **Errors** (stock's codes): no `file_path` 207 (we cache no live result); not a string 105; a path outside `MyWorks`, a missing file or a file with no
 plate solution 220.
 
-**Later, not now.** Bright stars and constellation lines (need catalog data and its license), the live stacking screen's button (`start_annotate`,
+**Stars (added the same day).** From HYG (CC BY-SA 4.0, like OpenNGC): a proper name, Bayer letter or Flamsteed number, magnitude 7 or brighter,
+generated into `daemons/solver/data/stars.csv`. They come first, as `{"type": "star", "name", "names", "pixelx", "pixely", "ra_dec_j2000"}`.
+
+**Later, not now.** Constellation lines (stock gave none for any picture compared; the S50 field is narrow), the live stacking screen's button (`start_annotate`,
 the `Annotate` event; not yet recorded).
 
 **Approaches considered.** Writing SIP terms so stock labels our files (done too, but it needs stock); running stock's plot tool from our daemon
