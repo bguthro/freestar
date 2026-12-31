@@ -42,8 +42,8 @@ binning, abort. The image is sent as `ImageBytes` (UInt16), or as JSON to a clie
   `StartExposure` is refused. While an Alpaca exposure runs, the front answers the app's camera requests busy. Between the steps of an app
   stack start (dark, autofocus, stack) or plan the camera is free, and an exposure can take it: do not expose while the app is starting one.
 - **`Light` false** turns the filter wheel to the dark slot and back.
-- An exposure takes about twice its length (the camera daemon drops its first frame): set the client's camera timeout to more than the
-  longest exposure.
+- An exposure takes its time plus about 1.5 s (seen on the unit at 1, 5 and 15 s). Right after an abort the next `StartExposure` waits for the
+  sensor to stop (up to 1.8 s seen).
 - Abort, the last client's disconnect and the switch off cut the camera connection and put the wheel back.
 - The sensor temperature is the stock imager's reading; there is no cooler.
 

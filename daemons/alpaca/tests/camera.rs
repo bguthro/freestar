@@ -18,6 +18,8 @@ enum Camerad {
     Held,
     /// The exposure never ends.
     Long,
+    /// `Long`, and after a capture is given up the sensor takes a while to stop.
+    SlowStop,
     Refuses,
     /// Answers a ping, then another client is ahead: the capture is never taken up.
     Queued,
@@ -107,6 +109,9 @@ fn one(mut s: UnixStream, camerad: Camerad, log: &Mutex<Vec<String>>) {
     }
     let v: Value = serde_json::from_str(&line).unwrap();
     if v["cmd"] == "ping" {
+        if camerad == Camerad::SlowStop && log.lock().unwrap().iter().any(|l| l == "given up") {
+            std::thread::sleep(Duration::from_millis(1800));
+        }
         let _ = writeln!(s, "{}", json!({"ok": true}));
         return;
     }
@@ -121,7 +126,7 @@ fn one(mut s: UnixStream, camerad: Camerad, log: &Mutex<Vec<String>>) {
         Camerad::Refuses => {
             let _ = writeln!(s, "{}", json!({"ok": false, "reason": "capture_failed"}));
         }
-        Camerad::Long => {
+        Camerad::Long | Camerad::SlowStop => {
             // until the client hangs up
             let _ = s.read(&mut [0u8; 1]);
             log.lock().unwrap().push("given up".into());
@@ -336,4 +341,16 @@ fn a_refused_exposure_keeps_the_last_image() {
     assert_eq!(expose(&c, "1", "True").unwrap_err().0, freestar_alpaca::alpaca::NOT_CONNECTED);
     assert_eq!(get(&c, "imageready"), json!(true));
     assert!(!c.exposing());
+}
+
+#[test]
+fn an_exposure_right_after_an_abort_waits_for_the_sensor_to_stop() {
+    let f = fakes("slowstop", Camerad::SlowStop);
+    let c = camera(&f);
+    expose(&c, "100", "True").unwrap();
+    until("capturing", || f.log.lock().unwrap().iter().any(|l| l.starts_with("capture")));
+    put(&c, "abortexposure", &[]).unwrap();
+    until("given up", || f.log.lock().unwrap().iter().any(|l| l == "given up"));
+    assert_eq!(expose(&c, "100", "True"), Ok(Value::Null));
+    c.stop_motion();
 }

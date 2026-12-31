@@ -27,6 +27,8 @@ const MAX_SECONDS: f64 = 600.0;
 const MAX_GAIN: i64 = 400;
 /// camerad unanswered this long is in use.
 const HELD: Duration = Duration::from_secs(1);
+/// After we give a capture up, the sensor takes up to this long to stop (1.8 s seen on the unit) and camerad answers nothing meanwhile.
+const STOPPING: Duration = Duration::from_secs(5);
 const WHEEL: Duration = Duration::from_secs(5);
 const DARK_SLOT: i64 = 0;
 const IR_CUT_SLOT: i64 = 1;
@@ -72,6 +74,8 @@ struct State {
     failed: String,
     /// The switch is off.
     off: bool,
+    /// When a capture was last given up.
+    given_up: Option<Instant>,
 }
 
 struct Inner {
@@ -100,7 +104,8 @@ impl Inner {
     /// The camera is free when camerad answers a ping; the app's view or a stack keeps it waiting.
     fn free(&self) -> Result<(), Error> {
         let mut s = UnixStream::connect(&self.camerad).map_err(|_| refused(NOT_CONNECTED, "the camera daemon does not answer"))?;
-        let _ = s.set_read_timeout(Some(HELD));
+        let ours = self.state().given_up.is_some_and(|t| t.elapsed() < STOPPING);
+        let _ = s.set_read_timeout(Some(if ours { STOPPING } else { HELD }));
         let _ = s.set_write_timeout(Some(HELD));
         let mut line = String::new();
         let answered = writeln!(s, "{}", json!({"cmd": "ping"})).is_ok() && BufReader::new(s.take(1024)).read_line(&mut line).is_ok_and(|n| n > 0);
@@ -166,7 +171,7 @@ impl Inner {
         if !(&mut r).take(64).read_line(&mut head).is_ok_and(|n| n > 0) {
             return Err(refused(INVALID_OPERATION, APP_HAS_IT));
         }
-        // camerad drops its first frame, so a long exposure takes twice its time
+        // room to spare: on the unit an exposure takes its time plus about 1.5 s
         r.get_ref().set_read_timeout(Some(Duration::from_secs_f64(2.0 * seconds + 30.0))).map_err(failed)?;
         head.clear();
         (&mut r).take(4096).read_line(&mut head).map_err(failed)?;
@@ -215,10 +220,14 @@ impl Inner {
 
     /// Give up the exposure and wait until the camera and the wheel are back.
     fn abort(&self) {
-        if let Some(job) = self.state().job.as_mut() {
-            job.cancel = true;
-            if let Some(link) = &job.link {
-                let _ = link.shutdown(Shutdown::Both);
+        {
+            let state = &mut *self.state();
+            if let Some(job) = state.job.as_mut() {
+                job.cancel = true;
+                if let Some(link) = &job.link {
+                    let _ = link.shutdown(Shutdown::Both);
+                    state.given_up = Some(Instant::now());
+                }
             }
         }
         let end = Instant::now() + 2 * WHEEL;
@@ -231,7 +240,7 @@ impl Inner {
 impl Camera {
     pub fn new(camerad: PathBuf, optics: PathBuf, stock: SocketAddr) -> Camera {
         let frame = Frame { x: 0, y: 0, width: WIDTH, height: HEIGHT };
-        let state = State { gain: 80, frame, job: None, status: IDLE, image: None, failed: String::new(), off: false };
+        let state = State { gain: 80, frame, job: None, status: IDLE, image: None, failed: String::new(), off: false, given_up: None };
         Camera { inner: Arc::new(Inner { camerad, optics, state: Mutex::new(state) }), stock: Guider::new(stock), common: Common::new("camera", 3) }
     }
 

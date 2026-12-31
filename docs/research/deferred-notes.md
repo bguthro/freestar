@@ -1074,10 +1074,11 @@ optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az.
 
 Tags: host, indoors. Status: open.
 
-**Item.** An Alpaca exposure takes about twice its length, as `freestar-camerad`'s `capture` drops the first sensor frame. Between the steps of
+**Item.** Between the steps of
 an app stack start (wheel, dark, autofocus, stack) or plan the camera is free, so an Alpaca exposure can take it and the app's step fails.
 From the stage 2 review, also: an app batch answered busy gets separate replies, not an array (as the goto busy answer does); the app can
 still move the wheel and focuser during an Alpaca exposure; a dead stock imager reads "the guider does not answer" on the heater and
 temperature; 16 connections in all may be short for several clients on five devices.
 
-**Picked up in** `daemons/camera/src/capture.rs` and `daemons/alpaca/src/camera.rs`. **Evidence:** reading the code; not measured on a unit.
+**Picked up in** `daemons/alpaca/src/camera.rs` and `daemons/front/src/backend.rs`. **Evidence:** reading the code. The doubled exposure time first listed here was wrong: on the unit (2026-12-31) an exposure takes its time
+plus about 1.5 s.
