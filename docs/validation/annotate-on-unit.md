@@ -9,4 +9,4 @@ for the same saved stacks.
 | a stack Freestar wrote before the SIP terms (M81, M13) | 220 `fail to read file` | M81 and M82; M13, NGC 6207 and IC 4617 |
 
 Freestar answered in 0.3 s or less. Before this build, stock was also shown to label a copy of the M81 stack once zero SIP terms were added,
-placing M81 and M82 as ours does. The app's screen: see D103.
+placing M81 and M82 as ours does. The owner then tapped Mark in the app's album and saw it work.
