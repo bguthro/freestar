@@ -29,7 +29,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D05 | indoors | Stock imager crashes (the 12-20 crash not reproduced; get_focuser_caps refused) | partly done | 2026-12-20 |
 | D06 | night | Frame quality gate: tune the thresholds on the sky | partly done | 2026-12-20 |
 | D08 | night, owner | Photometry screen: no daemon handles its nine methods | open | 2026-12-20 |
-| D09 | night | Polar alignment: run on the sky; which way each figure moves is not confirmed | partly done | 2026-12-20 |
+| D09 | night | Polar alignment: the one-star form and resuming a paused run are not done | partly done | 2026-12-20 |
 | D10 | night, owner | Hours-long hand-over runs with stars | partly done | 2026-12-14 |
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |

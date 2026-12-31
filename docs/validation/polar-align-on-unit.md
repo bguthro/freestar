@@ -41,3 +41,6 @@ with both figures under half a degree. This is the first run to solve on this un
 
 Seen on the way: the front closes a client that sends nothing, so a test client must send heartbeats as the app does, or it misses the
 events while the run goes on.
+
+**The figures' direction is confirmed** (the maintainer, 2026-12-30, turning the wedge's knobs from the app on this unit): each figure
+moved as the app's arrow said.

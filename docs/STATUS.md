@@ -38,7 +38,7 @@ Design: [`docs/superpowers/specs/2026-11-13-freestar-design.md`](superpowers/spe
 | 4e dark library, single exposures, bias and flat frames | darks and single exposures built, proven on the unit; bias and flat frames (made, applied in the stack, the four calibration-frame methods) built; made and loaded by a stack on a unit, with stock's own `get_calib_frame` answer seen ([`validation/calib-frames-on-unit.md`](validation/calib-frames-on-unit.md)); run through the front but not yet from the app, and no stacked picture with a flat yet; the hot-pixel map built, made on a unit and seen filling pixels in a replayed stack |
 | 4f recording and streams | the scenery view streams over RTSP and records mp4, seen on the unit; AVI and planet recording are left out |
 | 4g auto-focus | done, run on the sky in a star-rich field ([`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)); a focus in a sparse patch completed ([`validation/night-2026-12-20.md`](validation/night-2026-12-20.md)) |
-| 4h polar alignment | wired to the app from a recording of a stock alignment and tested on the host; run once on the sky on a contributor's unit, where the error came down as the knobs were turned ([`validation/polar-align-on-unit.md`](validation/polar-align-on-unit.md)); the direction each figure moves is not yet confirmed ([`design`](superpowers/specs/2026-12-23-polar-alignment-design.md)) |
+| 4h polar alignment | wired to the app from a recording of a stock alignment and tested on the host; run once on the sky on a contributor's unit, where the error came down as the knobs were turned ([`validation/polar-align-on-unit.md`](validation/polar-align-on-unit.md)); each figure moves the way the app's arrow says (2026-12-30) ([`design`](superpowers/specs/2026-12-23-polar-alignment-design.md)) |
 | 4i goto centering and runs | goto centering proven on the sky, including recovery from a pointing 6 hours wrong; a view plan and a mosaic start ran on the sky |
 | 4z switch-over | **done, closed 2026-12-28**: the front answers the camera methods from the stack and view daemons while stock runs without the camera; the app has run it, and a reboot and a daemon crash were survived ([`validation/handover-on-unit.md`](validation/handover-on-unit.md), [`validation/app-run.md`](validation/app-run.md)), and switching it off returns stock with its camera, also for a 25-minute stock mosaic on the sky ([`validation/night-2026-12-18.md`](validation/night-2026-12-18.md)). Off by default (`/usr/lib/freestar/handover.sh on`) |
 
@@ -67,7 +67,6 @@ Everything decided "not now" is in **[`research/deferred.md`](research/deferred.
 picked up. The ones that matter most now:
 
 - Photometry (the app's star-mode screen): deferred, not built; its methods go to the stock imager.
-- Polar alignment (4h): run on the sky; which way each figure moves is not confirmed (D09).
 - Left by stage 4: calibration frames from the app and a stack with a flat (D39, D87), app checks on the newer video path (D100).
 - Guest mode, master/client identity and the `Client` events.
 - Bias, flats and calibration-frame methods; special stacking modes and AVI recording.
