@@ -276,7 +276,11 @@ impl Telescope {
 
     fn restore_tracking(&self) {
         if std::mem::take(&mut self.lock().was_tracking) {
-            let _ = self.guider.call("scope_set_track_state", json!(true));
+            // right after an axis stops the mount is still slowing and the guider refuses (0.5 s was enough on the unit)
+            let end = Instant::now() + Duration::from_secs(3);
+            while self.guider.call("scope_set_track_state", json!(true)).is_err() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(200));
+            }
         }
     }
 

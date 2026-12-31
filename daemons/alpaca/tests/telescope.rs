@@ -385,3 +385,21 @@ fn ra_guides_below_sidereal_and_the_pier_side_of_a_destination_is_not_implemente
     put(&t, "guideratedeclination", &[("GuideRateDeclination", &format!("{sidereal}"))]).unwrap();
     assert_eq!(code(get(&t, "destinationsideofpier")), 0x400);
 }
+
+#[test]
+fn tracking_is_asked_for_again_while_the_mount_is_still_stopping_after_an_axis_rate() {
+    let f = fake();
+    let t = scope(&f, "trackback");
+    put(&t, "moveaxis", &[("Axis", "0"), ("Rate", "1.5")]).unwrap();
+    // as seen on the unit: for a moment after the stop the guider refuses
+    f.refuse("scope_set_track_state", 207, "fail to operate");
+    let answers = f.answers.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(400));
+        answers.lock().unwrap().remove("scope_set_track_state");
+    });
+    put(&t, "moveaxis", &[("Axis", "0"), ("Rate", "0")]).unwrap();
+    let on = f.sent().into_iter().filter(|c| *c == ("scope_set_track_state".to_string(), json!(true))).count();
+    assert!(on >= 2, "tracking was asked for {on} time(s)");
+    assert!(!f.answers.lock().unwrap().contains_key("scope_set_track_state"), "it gave up while the guider still refused");
+}
