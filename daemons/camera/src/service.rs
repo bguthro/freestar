@@ -431,7 +431,16 @@ fn serve_one<D: Device>(
             }
             // a capture is a span; a ping or a bad line is not worth one
             let mut span = tracer.filter(|_| matches!(parsed, Ok(Request::Capture { .. }))).map(|t| t.root("capture"));
-            let reply = handle(open, line.trim());
+            // an exposure in flight is given up when the client leaves, so the next client is not kept waiting for it
+            let watch = stream.try_clone().ok();
+            let mut watched = || {
+                let mut dev = open()?;
+                if let Some(watch) = watch.as_ref().and_then(|w| w.try_clone().ok()) {
+                    dev.set_abort(Box::new(move || peer_gone(&watch)));
+                }
+                Ok(dev)
+            };
+            let reply = handle(&mut watched, line.trim());
             if let (Some(sp), Ok(Request::Capture { exposure_us, gain, count })) = (span.as_mut(), &parsed) {
                 sp.attr_int("exposure_us", *exposure_us as i64);
                 sp.attr_int("gain", i64::from(*gain));
@@ -828,6 +837,18 @@ mod tests {
         let mut head = String::new();
         BufReader::new(client.try_clone().unwrap()).read_line(&mut head).unwrap();
         // the header is out and the next exposure is under way; the client leaves, and the camera must come free long before it ends
+        std::thread::sleep(Duration::from_millis(100));
+        drop(client);
+        let t = std::time::Instant::now();
+        service.join().unwrap();
+        assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_capture_whose_client_left_is_given_up() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(Slow { abort: None, frames: 0 }), server, &|| false, None, None));
+        writeln!(client, r#"{{"cmd":"capture","exposure_us":10000,"gain":0}}"#).unwrap();
         std::thread::sleep(Duration::from_millis(100));
         drop(client);
         let t = std::time::Instant::now();
