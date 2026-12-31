@@ -19,11 +19,16 @@ name = "freestar-alpaca"
 version = "0.1.0"
 dependencies = [
  "freestar-sdnotify",
+ "freestar-sun",
  "serde_json",
 ]
 
 [[package]]
 name = "freestar-sdnotify"
+version = "0.1.0"
+
+[[package]]
+name = "freestar-sun"
 version = "0.1.0"
 
 [[package]]

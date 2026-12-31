@@ -35,7 +35,7 @@ fn config(name: &str) -> PathBuf {
 }
 
 fn service(path: &std::path::Path, device: Arc<Nothing>) -> Arc<Service> {
-    Service::new(path, "127.0.0.1:0".parse().unwrap(), "127.0.0.1:0".parse().unwrap(), device)
+    Service::new(Arc::new(freestar_alpaca::config::Store::load(path)), "127.0.0.1:0".parse().unwrap(), "127.0.0.1:0".parse().unwrap(), device)
 }
 
 /// Sends `raw` and returns the status and body.

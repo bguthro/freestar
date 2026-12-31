@@ -1,12 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The listeners the switch opens and closes: the HTTP API on TCP and discovery on UDP.
 use crate::alpaca::{envelope, Reply};
-use crate::config::Config;
+use crate::config::Store;
 use crate::http::{self, Request};
 use serde_json::json;
 use std::io::BufReader;
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
-use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -31,8 +30,7 @@ struct Running {
 }
 
 pub struct Service {
-    path: PathBuf,
-    config: Mutex<Config>,
+    store: Arc<Store>,
     http: SocketAddr,
     discovery: SocketAddr,
     device: Arc<dyn Device>,
@@ -40,17 +38,12 @@ pub struct Service {
 }
 
 impl Service {
-    pub fn new(path: &Path, http: SocketAddr, discovery: SocketAddr, device: Arc<dyn Device>) -> Arc<Service> {
-        let config = Config::load(path);
-        Arc::new(Service { path: path.into(), config: Mutex::new(config), http, discovery, device, running: Mutex::new(None) })
-    }
-
-    pub fn config(&self) -> Config {
-        self.config.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    pub fn new(store: Arc<Store>, http: SocketAddr, discovery: SocketAddr, device: Arc<dyn Device>) -> Arc<Service> {
+        Arc::new(Service { store, http, discovery, device, running: Mutex::new(None) })
     }
 
     pub fn enabled(&self) -> bool {
-        self.config().enabled
+        self.store.get().enabled
     }
 
     /// The bound TCP and UDP ports while listening.
@@ -83,9 +76,7 @@ impl Service {
                 }
             }
         }
-        let mut c = self.config.lock().unwrap_or_else(|e| e.into_inner());
-        c.enabled = on;
-        c.save(&self.path)
+        self.store.update(|c| c.enabled = on)
     }
 
     fn listen(&self) -> std::io::Result<Running> {
@@ -96,7 +87,7 @@ impl Service {
         let ports = (tcp.local_addr()?.port(), udp.local_addr()?.port());
         let stop = Arc::new(AtomicBool::new(false));
         let connections: Arc<Mutex<Vec<(u64, TcpStream)>>> = Arc::default();
-        let (s, c, device, id) = (stop.clone(), connections.clone(), self.device.clone(), self.config().unique_id);
+        let (s, c, device, id) = (stop.clone(), connections.clone(), self.device.clone(), self.store.get().unique_id);
         let accept = std::thread::Builder::new().name("alpaca-http".into()).spawn(move || accept(tcp, s, c, device, id))?;
         let s = stop.clone();
         let discovery = std::thread::Builder::new().name("alpaca-discovery".into()).spawn(move || {

@@ -1,21 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `freestar-alpaca [--config FILE] [--control SOCKET] [--http ADDR:PORT] [--discovery ADDR:PORT]`
-use freestar_alpaca::alpaca::Reply;
-use freestar_alpaca::http::Request;
-use freestar_alpaca::server::{Device, Service};
+use freestar_alpaca::config::Store;
+use freestar_alpaca::server::Service;
+use freestar_alpaca::telescope::Telescope;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
-
-/// Until the telescope is built (stage 1, task 4).
-struct NoDevice;
-
-impl Device for NoDevice {
-    fn handle(&self, _member: &str, _req: &Request) -> Result<Reply, u16> {
-        Err(400)
-    }
-    fn stop_motion(&self) {}
-}
 
 fn main() -> ExitCode {
     let mut config = PathBuf::from("/home/pi/freestar/alpaca.json");
@@ -42,7 +32,9 @@ fn main() -> ExitCode {
         eprintln!("freestar-alpaca: bad address");
         return ExitCode::from(2);
     };
-    let service = Service::new(&config, http, discovery, Arc::new(NoDevice));
+    let store = Arc::new(Store::load(&config));
+    let telescope = Telescope::new(std::net::SocketAddr::from(([127, 0, 0, 1], 4400)), store.clone());
+    let service = Service::new(store, http, discovery, Arc::new(telescope));
     let listener = match freestar_alpaca::control::bind(&control) {
         Ok(l) => l,
         Err(e) => {

@@ -1,0 +1,541 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! The telescope (ASCOM `ITelescopeV3`), answered from the guider. Slews are plain mount slews, coordinates are of date.
+use crate::alpaca::{Error, Reply, INVALID_OPERATION, INVALID_VALUE, INVALID_WHILE_PARKED, NOT_CONNECTED, NOT_IMPLEMENTED};
+use crate::config::Store;
+use crate::guider::Guider;
+use crate::http::Request;
+use crate::server::Device;
+use serde_json::{json, Value};
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+const SIDEREAL_DEG_S: f64 = 15.041_067 / 3600.0;
+const VALUE_NOT_SET: u32 = 0x402;
+const ACTION_NOT_IMPLEMENTED: u32 = 0x40C;
+/// A sync slew, a park or an unpark gives up after this.
+const LONG: Duration = Duration::from_secs(120);
+/// ASCOM `DriveRates` 0, 1, 2 against the guider's names.
+const RATES: [(u64, &str); 3] = [(0, "sidereal"), (1, "lunar"), (2, "solar")];
+
+#[derive(Default)]
+struct State {
+    connected: bool,
+    target: [Option<f64>; 2],
+    settle: u64,
+    last_moving: Option<Instant>,
+    /// The `MoveAxis` rates in force, degrees per second.
+    rate: [f64; 2],
+    /// Whether tracking was on when the first of them started.
+    was_tracking: bool,
+    last_request: Option<Instant>,
+}
+
+pub struct Telescope {
+    guider: Guider,
+    store: Arc<Store>,
+    state: Mutex<State>,
+    renewing: AtomicBool,
+    renew: Duration,
+    silence: Duration,
+}
+
+/// Why a request is not answered with a value: an Alpaca error, or a request that cannot be read (HTTP 400).
+enum No {
+    Alpaca(Error),
+    Http,
+}
+
+impl From<Error> for No {
+    fn from(e: Error) -> No {
+        No::Alpaca(e)
+    }
+}
+
+fn error<T>(number: u32, text: &str) -> Result<T, No> {
+    Err(No::Alpaca(Error(number, text.into())))
+}
+
+fn text<'a>(req: &'a Request, name: &str) -> Result<&'a str, No> {
+    req.param(name).ok_or(No::Http)
+}
+
+fn float(req: &Request, name: &str) -> Result<f64, No> {
+    text(req, name)?.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or(No::Http)
+}
+
+fn integer(req: &Request, name: &str) -> Result<i64, No> {
+    text(req, name)?.trim().parse().map_err(|_| No::Http)
+}
+
+fn boolean(req: &Request, name: &str) -> Result<bool, No> {
+    match text(req, name)?.trim().to_ascii_lowercase().as_str() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(No::Http),
+    }
+}
+
+fn within(v: f64, lo: f64, hi: f64, what: &str) -> Result<f64, No> {
+    if (lo..=hi).contains(&v) {
+        Ok(v)
+    } else {
+        error(INVALID_VALUE, &format!("{what} is out of range"))
+    }
+}
+
+/// `2026-12-31T5:4:3` as `2026-12-31T05:04:03Z`.
+fn iso(utc: &str) -> Option<String> {
+    let (date, time) = utc.trim_end_matches('Z').split_once('T')?;
+    let d: Vec<u32> = date.split('-').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+    let t: Vec<u32> = time.split(':').map(|x| x.split('.').next().and_then(|x| x.parse().ok())).collect::<Option<_>>()?;
+    (d.len() == 3 && t.len() == 3).then(|| format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", d[0], d[1], d[2], t[0], t[1], t[2]))
+}
+
+impl Telescope {
+    pub fn new(guider: SocketAddr, store: Arc<Store>) -> Arc<Telescope> {
+        // the guider drops a rate not renewed in 10 s; a client that asks nothing for 30 s is taken for dead
+        Telescope::with_timing(guider, store, Duration::from_secs(4), Duration::from_secs(30))
+    }
+
+    pub fn with_timing(guider: SocketAddr, store: Arc<Store>, renew: Duration, silence: Duration) -> Arc<Telescope> {
+        Arc::new(Telescope { guider: Guider::new(guider), store, state: Mutex::default(), renewing: AtomicBool::new(false), renew, silence })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn call(&self, method: &str, params: Value) -> Result<Value, No> {
+        Ok(self.guider.call(method, params)?)
+    }
+
+    fn done(&self, method: &str, params: Value) -> Result<Value, No> {
+        self.call(method, params)?;
+        Ok(Value::Null)
+    }
+
+    fn status(&self) -> Result<Value, No> {
+        self.call("scope_get_status", Value::Null)
+    }
+
+    fn gu(&self) -> Result<String, No> {
+        Ok(self.status()?["status"].as_str().unwrap_or("").to_string())
+    }
+
+    fn parked(&self) -> Result<bool, No> {
+        Ok(self.gu()?.contains('H'))
+    }
+
+    fn not_parked(&self) -> Result<(), No> {
+        if self.parked()? {
+            return error(INVALID_WHILE_PARKED, "the telescope is parked");
+        }
+        Ok(())
+    }
+
+    fn pulsing(&self) -> Result<bool, No> {
+        let p = self.call("scope_get_pulse_guiding", Value::Null)?;
+        Ok(p["ra"] == true || p["dec"] == true)
+    }
+
+    fn moving_axes(&self) -> bool {
+        let s = self.lock();
+        s.rate != [0.0, 0.0]
+    }
+
+    fn slewing(&self) -> Result<bool, No> {
+        // a pulse is a move to the mount, but not a slew
+        let busy = self.moving_axes() || (self.call("scope_is_moving", Value::Null)?.as_str() != Some("none") && !self.pulsing()?);
+        let mut s = self.lock();
+        if busy {
+            s.last_moving = Some(Instant::now());
+        }
+        Ok(busy || s.last_moving.is_some_and(|t| t.elapsed() < Duration::from_secs(s.settle)))
+    }
+
+    fn tracking(&self) -> Result<bool, No> {
+        {
+            let s = self.lock();
+            if s.rate != [0.0, 0.0] {
+                return Ok(s.was_tracking);
+            }
+        }
+        // during a pulse the mount says it is not tracking
+        Ok(!self.gu()?.contains('n') || self.pulsing()?)
+    }
+
+    fn wait(&self, done: impl Fn(&Telescope) -> Result<bool, No>) -> Result<Value, No> {
+        let started = Instant::now();
+        while started.elapsed() < LONG {
+            std::thread::sleep(Duration::from_millis(250));
+            self.lock().last_request = Some(Instant::now());
+            if done(self)? {
+                return Ok(Value::Null);
+            }
+        }
+        error(INVALID_OPERATION, "the mount did not finish in time")
+    }
+
+    fn equatorial(&self, req: &Request) -> Result<[f64; 2], No> {
+        Ok([within(float(req, "RightAscension")?, 0.0, 23.999_999_999, "RightAscension")?, within(float(req, "Declination")?, -90.0, 90.0, "Declination")?])
+    }
+
+    fn target(&self) -> Result<[f64; 2], No> {
+        match self.lock().target {
+            [Some(ra), Some(dec)] => Ok([ra, dec]),
+            _ => error(VALUE_NOT_SET, "no target is set"),
+        }
+    }
+
+    fn slew(&self, at: [f64; 2], wait: bool) -> Result<Value, No> {
+        self.not_parked()?;
+        if !self.tracking()? {
+            return error(INVALID_OPERATION, "not tracking");
+        }
+        self.call("scope_goto", json!([at[0], at[1]]))?;
+        self.lock().target = [Some(at[0]), Some(at[1])];
+        if wait {
+            return self.wait(|t| Ok(!t.slewing()?));
+        }
+        Ok(Value::Null)
+    }
+
+    fn sync(&self, at: [f64; 2]) -> Result<Value, No> {
+        self.not_parked()?;
+        if !self.tracking()? {
+            return error(INVALID_OPERATION, "not tracking");
+        }
+        self.call("scope_sync", json!([at[0], at[1]]))?;
+        self.lock().target = [Some(at[0]), Some(at[1])];
+        Ok(Value::Null)
+    }
+
+    fn axis_range(&self, axis: i64) -> Result<(f64, f64), No> {
+        let r = self.call("scope_get_axis_rates", Value::Null)?;
+        let a = &r["axes"][axis as usize];
+        Ok((a["min"].as_f64().unwrap_or(0.0), a["max"].as_f64().unwrap_or(0.0)))
+    }
+
+    fn move_axis(self: &Arc<Self>, axis: i64, rate: f64) -> Result<Value, No> {
+        if !(0..=1).contains(&axis) {
+            return error(INVALID_VALUE, "no such axis");
+        }
+        self.not_parked()?;
+        if rate != 0.0 {
+            let (lo, hi) = self.axis_range(axis)?;
+            within(rate.abs(), lo, hi, "Rate")?;
+        }
+        let a = axis as usize;
+        if !self.moving_axes() {
+            if rate == 0.0 {
+                return Ok(Value::Null);
+            }
+            // with tracking on the mount does not move its tracking axis as told (docs/validation/pulse-guide-on-unit.md)
+            let on = self.tracking()?;
+            if on {
+                self.call("scope_set_track_state", json!(false))?;
+            }
+            self.lock().was_tracking = on;
+        }
+        if let Err(e) = self.call("scope_axis_rate", json!({"axis": axis, "rate": rate})) {
+            if !self.moving_axes() {
+                self.restore_tracking();
+            }
+            return Err(e);
+        }
+        let stopped = {
+            let mut s = self.lock();
+            s.rate[a] = rate;
+            s.rate == [0.0, 0.0]
+        };
+        if stopped {
+            self.restore_tracking();
+        } else if !self.renewing.swap(true, Ordering::SeqCst) {
+            let me = self.clone();
+            std::thread::spawn(move || me.renew_loop());
+        }
+        Ok(Value::Null)
+    }
+
+    fn restore_tracking(&self) {
+        if std::mem::take(&mut self.lock().was_tracking) {
+            let _ = self.guider.call("scope_set_track_state", json!(true));
+        }
+    }
+
+    /// The guider drops a rate that is not renewed; renew while the client still talks to us, stop when it does not.
+    fn renew_loop(self: Arc<Self>) {
+        let mut renewed = Instant::now();
+        loop {
+            std::thread::sleep(self.renew.min(Duration::from_millis(100)));
+            let (rate, quiet) = {
+                let s = self.lock();
+                (s.rate, s.last_request.is_none_or(|t| t.elapsed() > self.silence))
+            };
+            if rate == [0.0, 0.0] {
+                break;
+            }
+            if quiet {
+                self.stop_axes();
+                break;
+            }
+            if renewed.elapsed() >= self.renew {
+                renewed = Instant::now();
+                for (axis, r) in rate.iter().enumerate().filter(|(_, r)| **r != 0.0) {
+                    let _ = self.guider.call("scope_axis_rate", json!({"axis": axis, "rate": r}));
+                }
+            }
+        }
+        self.renewing.store(false, Ordering::SeqCst);
+    }
+
+    fn stop_axes(&self) {
+        let rate = std::mem::take(&mut self.lock().rate);
+        for axis in (0..2).filter(|a| rate[*a] != 0.0) {
+            let _ = self.guider.call("scope_axis_rate", json!({"axis": axis, "rate": 0.0}));
+        }
+        if rate != [0.0, 0.0] {
+            self.restore_tracking();
+        }
+    }
+
+    fn location(&self) -> Result<[f64; 2], No> {
+        let v = self.call("scope_get_location", Value::Null)?;
+        match (v[0].as_f64(), v[1].as_f64()) {
+            (Some(lat), Some(lon)) => Ok([lat, lon]),
+            _ => error(INVALID_OPERATION, "the mount has no site"),
+        }
+    }
+
+    fn set_guide_rate(&self, req: &Request, name: &str, ra: bool) -> Result<Value, No> {
+        let x = float(req, name)? / SIDEREAL_DEG_S;
+        let x = within(x, 0.1 - 1e-6, 1.0 + 1e-6, name)?.clamp(0.1, 1.0);
+        self.store.update(|c| if ra { c.guide_rate_ra = x } else { c.guide_rate_dec = x }).map_err(|_| Error(INVALID_OPERATION, "the rate could not be saved".into()))?;
+        Ok(Value::Null)
+    }
+
+    fn get(&self, member: &str, req: &Request) -> Result<Value, No> {
+        let status = |k: &str| -> Result<Value, No> { Ok(self.status()?[k].clone()) };
+        Ok(match member {
+            "rightascension" => status("ra")?,
+            "declination" => status("dec")?,
+            "altitude" => status("alt")?,
+            "azimuth" => status("az")?,
+            "alignmentmode" => json!(u8::from(self.gu()?.contains('G'))),
+            "athome" | "atpark" => json!(self.parked()?),
+            "slewing" => json!(self.slewing()?),
+            "tracking" => json!(self.tracking()?),
+            "ispulseguiding" => json!(self.pulsing()?),
+            "equatorialsystem" => json!(1),
+            "aperturediameter" => json!(0.05),
+            "aperturearea" => json!(std::f64::consts::PI * 0.025 * 0.025),
+            "focallength" => json!(0.25),
+            "canpark" | "canunpark" | "canpulseguide" | "cansetguiderates" | "cansettracking" | "canslew" | "canslewasync" | "cansync" => json!(true),
+            "canfindhome" | "cansetdeclinationrate" | "cansetpark" | "cansetpierside" | "cansetrightascensionrate" | "canslewaltaz" | "canslewaltazasync" | "cansyncaltaz" => json!(false),
+            "canmoveaxis" => json!((0..=1).contains(&integer(req, "Axis")?)),
+            "declinationrate" | "rightascensionrate" => json!(0.0),
+            "guideraterightascension" => json!(self.store.get().guide_rate_ra * SIDEREAL_DEG_S),
+            "guideratedeclination" => json!(self.store.get().guide_rate_dec * SIDEREAL_DEG_S),
+            "targetrightascension" | "targetdeclination" => match self.lock().target[usize::from(member == "targetdeclination")] {
+                Some(v) => json!(v),
+                None => return error(VALUE_NOT_SET, "no target is set"),
+            },
+            "slewsettletime" => json!(self.lock().settle),
+            "sitelatitude" => json!(self.location()?[0]),
+            "sitelongitude" => json!(self.location()?[1]),
+            "siteelevation" => json!(self.store.get().site_elevation),
+            "siderealtime" => {
+                let now = std::time::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_secs_f64());
+                json!(freestar_sun::sidereal_hours(now, self.location()?[1]))
+            }
+            "utcdate" => {
+                let t = self.call("scope_get_time", Value::Null)?;
+                match t[0].as_str().and_then(iso) {
+                    Some(t) => json!(t),
+                    None => return error(INVALID_OPERATION, "the mount has no time"),
+                }
+            }
+            "trackingrate" => {
+                let t = self.call("scope_get_track_mode", Value::Null)?;
+                let name = t["name"].as_str().unwrap_or("").to_ascii_lowercase();
+                json!(RATES.iter().find(|r| r.1 == name).map_or(0, |r| r.0))
+            }
+            "trackingrates" => json!([0, 1, 2]),
+            "axisrates" => match integer(req, "Axis")? {
+                a @ 0..=1 => {
+                    let (lo, hi) = self.axis_range(a)?;
+                    json!([{"Minimum": lo, "Maximum": hi}])
+                }
+                2 => json!([]),
+                _ => return error(INVALID_VALUE, "no such axis"),
+            },
+            "doesrefraction" | "sideofpier" => return error(NOT_IMPLEMENTED, "not implemented"),
+            _ => return Err(No::Http),
+        })
+    }
+
+    fn put(self: &Arc<Self>, member: &str, req: &Request) -> Result<Value, No> {
+        match member {
+            "abortslew" => {
+                self.not_parked()?;
+                self.stop_axes();
+                self.done("scope_abort_slew", Value::Null)
+            }
+            "slewtocoordinates" | "slewtocoordinatesasync" => self.slew(self.equatorial(req)?, !member.ends_with("async")),
+            "slewtotarget" | "slewtotargetasync" => self.slew(self.target()?, !member.ends_with("async")),
+            "synctocoordinates" => self.sync(self.equatorial(req)?),
+            "synctotarget" => self.sync(self.target()?),
+            "targetrightascension" => {
+                let v = within(float(req, "TargetRightAscension")?, 0.0, 23.999_999_999, "TargetRightAscension")?;
+                self.lock().target[0] = Some(v);
+                Ok(Value::Null)
+            }
+            "targetdeclination" => {
+                let v = within(float(req, "TargetDeclination")?, -90.0, 90.0, "TargetDeclination")?;
+                self.lock().target[1] = Some(v);
+                Ok(Value::Null)
+            }
+            "slewsettletime" => {
+                let v = integer(req, "SlewSettleTime")?;
+                let v = u64::try_from(v).ok().filter(|v| *v <= 600).ok_or_else(|| No::Alpaca(Error(INVALID_VALUE, "SlewSettleTime is out of range".into())))?;
+                self.lock().settle = v;
+                Ok(Value::Null)
+            }
+            "tracking" => {
+                let on = boolean(req, "Tracking")?;
+                if on {
+                    self.not_parked()?;
+                }
+                self.stop_axes();
+                self.done("scope_set_track_state", json!(on))
+            }
+            "trackingrate" => {
+                let n = integer(req, "TrackingRate")?;
+                match RATES.iter().find(|r| r.0 as i64 == n) {
+                    Some(r) => self.done("scope_set_track_mode", json!([r.1])),
+                    None => error(INVALID_VALUE, "no such tracking rate"),
+                }
+            }
+            "park" => {
+                if self.parked()? {
+                    return Ok(Value::Null);
+                }
+                self.stop_axes();
+                self.call("scope_park", json!({}))?;
+                self.wait(Telescope::parked)
+            }
+            "unpark" => {
+                if !self.parked()? {
+                    return Ok(Value::Null);
+                }
+                self.call("scope_move_to_horizon", Value::Null)?;
+                self.wait(|t| Ok(!t.parked()? && !t.slewing()?))
+            }
+            "moveaxis" => {
+                let (axis, rate) = (integer(req, "Axis")?, float(req, "Rate")?);
+                self.move_axis(axis, rate)
+            }
+            "pulseguide" => {
+                let direction = match integer(req, "Direction")? {
+                    0 => "north",
+                    1 => "south",
+                    2 => "east",
+                    3 => "west",
+                    _ => return error(INVALID_VALUE, "no such direction"),
+                };
+                let ms = integer(req, "Duration")?;
+                let ms = u64::try_from(ms).ok().filter(|v| *v <= 10_000).ok_or_else(|| No::Alpaca(Error(INVALID_VALUE, "Duration is out of range".into())))?;
+                self.not_parked()?;
+                if ms == 0 {
+                    return Ok(Value::Null);
+                }
+                let c = self.store.get();
+                let rate = if matches!(direction, "east" | "west") { c.guide_rate_ra } else { c.guide_rate_dec };
+                self.done("scope_pulse_guide", json!({"direction": direction, "ms": ms, "rate": rate}))
+            }
+            "guideraterightascension" => self.set_guide_rate(req, "GuideRateRightAscension", true),
+            "guideratedeclination" => self.set_guide_rate(req, "GuideRateDeclination", false),
+            "sitelatitude" | "sitelongitude" => {
+                let [mut lat, mut lon] = self.location()?;
+                if member == "sitelatitude" {
+                    lat = within(float(req, "SiteLatitude")?, -90.0, 90.0, "SiteLatitude")?;
+                } else {
+                    lon = within(float(req, "SiteLongitude")?, -180.0, 180.0, "SiteLongitude")?;
+                }
+                self.done("scope_set_location", json!([lat, lon]))
+            }
+            "siteelevation" => {
+                let v = within(float(req, "SiteElevation")?, -300.0, 10_000.0, "SiteElevation")?;
+                self.store.update(|c| c.site_elevation = v).map_err(|_| Error(INVALID_OPERATION, "the elevation could not be saved".into()))?;
+                Ok(Value::Null)
+            }
+            "utcdate" => {
+                let Some(utc) = iso(text(req, "UTCDate")?) else { return error(INVALID_VALUE, "not a UTC date") };
+                let offset = self.call("scope_get_time", Value::Null)?[1].clone();
+                self.done("scope_set_time", json!({"utc": utc.trim_end_matches('Z'), "offset": offset}))
+            }
+            "declinationrate" | "rightascensionrate" | "doesrefraction" | "sideofpier" | "findhome" | "setpark" | "slewtoaltaz" | "slewtoaltazasync" | "synctoaltaz" | "destinationsideofpier" => {
+                error(NOT_IMPLEMENTED, "not implemented")
+            }
+            _ => Err(No::Http),
+        }
+    }
+
+    fn member(self: &Arc<Self>, member: &str, req: &Request) -> Result<Value, No> {
+        let get = req.method == "GET";
+        if !get && req.method != "PUT" {
+            return Err(No::Http);
+        }
+        // the members every device answers whether it is connected or not
+        match (member, get) {
+            ("connected", true) => return Ok(json!(self.lock().connected)),
+            ("connected", false) => {
+                let on = boolean(req, "Connected")?;
+                if on && self.guider.call("scope_get_status", Value::Null).is_err() {
+                    return error(NOT_CONNECTED, "the guider does not answer");
+                }
+                if !on {
+                    self.stop_axes();
+                }
+                self.lock().connected = on;
+                return Ok(Value::Null);
+            }
+            ("name", true) => return Ok(json!("Seestar S50")),
+            ("description", true) => return Ok(json!("Seestar S50 mount, Freestar")),
+            ("driverinfo", true) => return Ok(json!("freestar-alpaca")),
+            ("driverversion", true) => return Ok(json!(env!("CARGO_PKG_VERSION"))),
+            ("interfaceversion", true) => return Ok(json!(3)),
+            ("supportedactions", true) => return Ok(json!([])),
+            ("action", false) => return error(ACTION_NOT_IMPLEMENTED, "no actions"),
+            ("commandblind" | "commandbool" | "commandstring", false) => return error(NOT_IMPLEMENTED, "not implemented"),
+            _ => {}
+        }
+        if !self.lock().connected {
+            return error(NOT_CONNECTED, "not connected");
+        }
+        if get {
+            self.get(member, req)
+        } else {
+            self.put(member, req)
+        }
+    }
+}
+
+impl Device for Arc<Telescope> {
+    fn handle(&self, member: &str, req: &Request) -> Result<Reply, u16> {
+        self.lock().last_request = Some(Instant::now());
+        match self.member(member, req) {
+            Ok(v) => Ok(Ok(v)),
+            Err(No::Alpaca(e)) => Ok(Err(e)),
+            Err(No::Http) => Err(400),
+        }
+    }
+
+    fn stop_motion(&self) {
+        self.stop_axes();
+        // ends a slew and, in the guider, a pulse
+        let _ = self.guider.call("scope_abort_slew", Value::Null);
+    }
+}

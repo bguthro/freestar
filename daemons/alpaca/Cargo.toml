@@ -16,6 +16,8 @@ path = "src/main.rs"
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 freestar-sdnotify = { path = "../sdnotify" }
+# sidereal time
+freestar-sun = { path = "../sun" }
 
 [profile.release]
 opt-level = "s"

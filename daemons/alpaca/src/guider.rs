@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! A client of the guider's 4400: one connection, kept, because the guider ties an axis rate to the connection that set it.
+use crate::alpaca::{Error, Reply, INVALID_OPERATION, INVALID_VALUE, NOT_CONNECTED, NOT_IMPLEMENTED};
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const WAIT: Duration = Duration::from_secs(5);
+const MAX_LINE: u64 = 1 << 16;
+
+pub struct Guider {
+    addr: SocketAddr,
+    link: Mutex<Option<(BufReader<TcpStream>, u64)>>,
+}
+
+impl Guider {
+    pub fn new(addr: SocketAddr) -> Guider {
+        Guider { addr, link: Mutex::new(None) }
+    }
+
+    /// The method's result, or the Alpaca error its refusal stands for. A lost connection is reopened on the next call.
+    pub fn call(&self, method: &str, params: Value) -> Reply {
+        let mut link = self.link.lock().unwrap_or_else(|e| e.into_inner());
+        let reply = self.exchange(&mut link, method, params);
+        if reply.is_none() {
+            *link = None;
+        }
+        let reply = reply.ok_or(Error(NOT_CONNECTED, "the guider does not answer".into()))?;
+        let code = reply["code"].as_i64().unwrap_or(-1);
+        if code == 0 {
+            return Ok(reply["result"].clone());
+        }
+        let number = match code {
+            103 => NOT_IMPLEMENTED,
+            104 | 108 | 204 | 209 => INVALID_VALUE,
+            315 => NOT_CONNECTED,
+            _ => INVALID_OPERATION,
+        };
+        Err(Error(number, format!("{} ({code})", reply["error"].as_str().unwrap_or("refused"))))
+    }
+
+    fn exchange(&self, link: &mut Option<(BufReader<TcpStream>, u64)>, method: &str, params: Value) -> Option<Value> {
+        if link.is_none() {
+            let s = TcpStream::connect_timeout(&self.addr, WAIT).ok()?;
+            s.set_write_timeout(Some(WAIT)).ok()?;
+            *link = Some((BufReader::new(s), 0));
+        }
+        let (input, id) = link.as_mut()?;
+        *id += 1;
+        let mut request = json!({"id": *id, "method": method});
+        if !params.is_null() {
+            request["params"] = params;
+        }
+        write!(input.get_ref(), "{request}\r\n").ok()?;
+        let started = Instant::now();
+        loop {
+            let left = WAIT.checked_sub(started.elapsed()).filter(|d| !d.is_zero())?;
+            input.get_ref().set_read_timeout(Some(left)).ok()?;
+            let mut line = String::new();
+            if input.by_ref().take(MAX_LINE).read_line(&mut line).ok()? == 0 {
+                return None;
+            }
+            let v: Value = serde_json::from_str(line.trim()).ok()?;
+            // events come on the same connection; a dispatcher error has a null id
+            if v.get("code").is_some() && (v["id"] == *id || v["id"].is_null()) {
+                return Some(v);
+            }
+        }
+    }
+}

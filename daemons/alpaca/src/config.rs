@@ -2,7 +2,8 @@
 //! What survives a boot: the app's switch, the guide rates, the site's elevation and the device's id.
 use serde_json::{json, Value};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
@@ -40,5 +41,27 @@ impl Config {
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, v.to_string())?;
         std::fs::rename(tmp, path)
+    }
+}
+
+/// The config in memory and where it is kept, shared by the switch and the telescope.
+pub struct Store {
+    path: PathBuf,
+    config: Mutex<Config>,
+}
+
+impl Store {
+    pub fn load(path: &Path) -> Store {
+        Store { path: path.into(), config: Mutex::new(Config::load(path)) }
+    }
+
+    pub fn get(&self) -> Config {
+        self.config.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn update(&self, change: impl FnOnce(&mut Config)) -> std::io::Result<()> {
+        let mut c = self.config.lock().unwrap_or_else(|e| e.into_inner());
+        change(&mut c);
+        c.save(&self.path)
     }
 }

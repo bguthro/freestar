@@ -5,3 +5,5 @@ pub mod config;
 pub mod control;
 pub mod http;
 pub mod server;
+pub mod guider;
+pub mod telescope;
