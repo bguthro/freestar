@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.4.0-53-g2a87bdd**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The live stacking screen's Mark is answered from the stack's reference pose. Open check, at night: tap Mark on a running stack.
+**Build 0.5.0-12-g6a81c0f**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). Our Alpaca server (stage 1, telescope) replaces stock's; its switch is left off. Seen indoors: [`validation/alpaca-on-unit.md`](validation/alpaca-on-unit.md). Open checks: Stellarium, ConformU, pulses under stars.
+
+Before it: **build 0.4.0-53-g2a87bdd**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The live stacking screen's Mark is answered from the stack's reference pose. Open check, at night: tap Mark on a running stack.
 
 Before it: **build 0.4.0-51-gff6ef0b**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The album's labels also name bright stars (compared with stock on its M42 stack).
 

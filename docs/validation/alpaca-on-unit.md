@@ -13,9 +13,14 @@
 ## Found
 - After tracking had been on and was switched off, an axis move ended by `:Qn#` left the mount reporting a move (status digit 3) with the motor
   stopped, for minutes; `:Te#` was refused (207) and slews, parks and rates with it. `:Q#` cleared it. Either direction, with 1 s or 10 s between
-  `:Td#` and the move. `:Q#` after the stop, then `:Te#`, worked. Every `MoveAxis` does this, so the guider now sends `:Q#` (commit after
-  0.5.0-11; not yet run on the unit).
+  `:Td#` and the move. `:Q#` after the stop, then `:Te#`, worked. Every `MoveAxis` does this, so the guider now sends `:Q#`.
+
+## With the fix (release 0.5.0-12, same day)
+The pulses again, then each through Alpaca:
+- A `MoveAxis` whose client went silent stopped by itself; 5 s later it was still, `Slewing` false, tracking back on.
+- The switch turned off during a `MoveAxis`: the mount at rest and tracking, both ports closed; on again, nothing moved.
+- A synchronous slew 3 degrees in declination arrived within 1" (30" in the RA coordinate, as read).
+- `Park` closed the arm, tracking off.
 
 ## Not yet checked
-- The silent-client stop, the switch off during a move, a slew and a park through Alpaca (the run was blocked by the finding above).
-- ConformU, Stellarium, pulses under stars, alt-az.
+ConformU, Stellarium, pulses under stars (smallest step, backlash), alt-az.

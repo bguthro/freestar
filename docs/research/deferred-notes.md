@@ -1060,3 +1060,12 @@ Tags: indoors, host. Status: open.
 - Same-direction pulses add up without a limit (each timed move is capped at 99 s); a write error on the second motor leaves the first marked active.
 
 **Picked up in** stage 2 of the Alpaca plan, or with ConformU's findings. **Evidence:** `daemons/alpaca/`, `daemons/guider/src/pulse.rs`.
+
+## D108 · Alpaca stage 1: the checks not yet made
+
+Tags: indoors, night, owner. Status: open.
+
+**Item.** Stellarium (the owner drives it), ConformU indoors (it slews; a download to agree first), and under stars the smallest pulse the
+optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az.
+
+**Picked up in** Task 6 of `docs/superpowers/plans/2026-12-31-alpaca-stage1.md`. **Evidence:** `docs/validation/alpaca-on-unit.md`.

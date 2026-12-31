@@ -102,6 +102,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D106 | indoors, night | Wedge mode: our fine moves (dither, goto correction) do not move the tracking axis as asked | open | 2026-12-31 |
 | D107 | indoors, host | Alpaca server: the minor findings of the stage 1 review | open | 2026-12-31 |
+| D108 | indoors, night, owner | Alpaca stage 1: Stellarium, ConformU, pulses under stars | open | 2026-12-31 |
 
 ## Done
 
