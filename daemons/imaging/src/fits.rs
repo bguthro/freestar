@@ -75,6 +75,13 @@ pub fn to_bytes_with(rgb: &Rgb, meta: &Meta, sky: &Sky) -> Vec<u8> {
             card_int("IMAGEW", rgb.width as i64, "image width, pixels"),
             card_int("IMAGEH", rgb.height as i64, "image height, pixels"),
         ]);
+        // No distortion is fitted, but stock's annotation (the app's Mark button) refuses a file without these terms (220).
+        for p in ["A", "B", "AP", "BP"] {
+            cards.push(card_int(&format!("{p}_ORDER"), 2, "distortion polynomial order"));
+            for term in ["0_0", "0_1", "0_2", "1_0", "1_1", "2_0"] {
+                cards.push(card_float(&format!("{p}_{term}"), 0.0, "no distortion"));
+            }
+        }
     }
     let mut out = Vec::new();
     for c in &cards {
@@ -229,6 +236,18 @@ mod tests {
             assert!((ra - want_ra).abs() < 1e-9 && (dec - want_dec).abs() < 1e-9, "pixel ({x}, {y}): {ra} {dec} against {want_ra} {want_dec}");
         }
         assert_eq!((num(&h, "IMAGEW"), num(&h, "IMAGEH")), (4.0, 3.0));
+    }
+
+    #[test]
+    fn a_plate_solution_carries_the_zero_distortion_terms_stock_needs_to_label_the_picture() {
+        let h = header(&to_bytes_with(&rgb(), &meta(), &sky()));
+        for p in ["A", "B", "AP", "BP"] {
+            assert_eq!(num(&h, &format!("{p}_ORDER")), 2.0);
+            for term in ["0_0", "0_1", "0_2", "1_0", "1_1", "2_0"] {
+                assert_eq!(num(&h, &format!("{p}_{term}")), 0.0, "{p}_{term}");
+            }
+        }
+        assert!(card(&header(&to_bytes(&rgb(), &meta())), "A_ORDER").is_none(), "no pose, no distortion terms");
     }
 
     #[test]

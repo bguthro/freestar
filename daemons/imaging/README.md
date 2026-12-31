@@ -65,7 +65,7 @@ unit: 35 of 35 frames solved and stacked (2026-12-12), and a 75-minute stack thr
 (2026-12-18). Evidence: `docs/validation/stack-on-unit.md`, `docs/validation/night-2026-12-18.md`.
 
 The saved files carry stock's cards where Freestar has a source for them. A sub-frame has `FILTER` (`IRCUT` or `LP`), `OBJECT`, `INSTRUME`, `EXPOSURE`,
-`GAIN` and the optics; a stack adds the plate solution of its reference frame (`CTYPE`, `CRVAL`, `CRPIX`, the `CD` matrix, no SIP terms).
+`GAIN` and the optics; a stack adds the plate solution of its reference frame (`CTYPE`, `CRVAL`, `CRPIX`, the `CD` matrix, and SIP terms that are all zero: no distortion is fitted, but stock's annotation, the app's Mark button, refuses a file without them; seen on a unit 2026-12-31 on a copy of a stack).
 Never written: the site, `RA`, `DEC` and `DATE-OBS`.
 
 ## Star auto-focus
