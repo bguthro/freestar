@@ -4,6 +4,7 @@ use crate::axis::Drive;
 use crate::guiding::Engine;
 use crate::mount::{Mount, MountError, parse_dms};
 use crate::protocol::{self, Request};
+use crate::pulse::{Movement, Pulser};
 use crate::server::{ConnInfo, Failure, Handler, Hub, Success};
 use freestar_events::guiding as ev;
 use serde_json::Value;
@@ -50,6 +51,8 @@ pub struct Guider {
     pushing: Arc<Mutex<Option<Push>>>,
     /// Asks for a voice prompt by its number.
     sound: Arc<dyn Fn(u32) + Send + Sync>,
+    /// Pulse guiding (`pulse.rs`).
+    pulser: Arc<Pulser>,
 }
 
 /// A manual move: its joystick angle, when its time is up, and the count of stops when it was asked for.
@@ -232,7 +235,8 @@ fn fail(e: MountError) -> Failure {
 impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
         let drive = Drive::new(mount.clone(), Box::new(unix_now));
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stopping: AtomicBool::new(false), stops: Arc::default(), now: Box::new(unix_now), drive, pushing: Arc::default(), sound: Arc::new(|_| {}) }
+        let pulser = Pulser::new(mount.clone());
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stopping: AtomicBool::new(false), stops: Arc::default(), now: Box::new(unix_now), drive, pulser, pushing: Arc::default(), sound: Arc::new(|_| {}) }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
@@ -303,6 +307,84 @@ impl Guider {
             }
             "scope_speed_move" => p.get("percent").and_then(|v| v.as_f64()).is_none_or(|v| v.abs() >= 0.01),
             _ => false,
+        }
+    }
+
+    /// Pulse guiding (a Freestar capability; `pulse.rs`). `None` for any other method.
+    fn pulse_method(&self, req: &Request) -> Option<Result<Success, Failure>> {
+        Some(match req.method.as_str() {
+            "scope_pulse_guide" => self.pulse_guide(&req.params),
+            "scope_get_pulse_guiding" => {
+                let (ra, dec) = self.pulser.guiding();
+                Ok(Success::new(format!("{{\"ra\":{ra},\"dec\":{dec}}}")))
+            }
+            _ => return None,
+        })
+    }
+
+    /// `scope_pulse_guide {direction, ms, rate}`: move the pointing as `ms` at `rate` x sidereal would, and return at once.
+    fn pulse_guide(&self, params: &Value) -> Result<Success, Failure> {
+        let o = object(params)?;
+        let ms = o.get("ms").and_then(|v| v.as_u64()).ok_or((104, "expected int param".to_string()))?;
+        let rate = number(o, "rate")?;
+        let (ra_sign, dec_sign) = match o.get("direction").and_then(|v| v.as_str()) {
+            Some("north") => (0.0, 1.0),
+            Some("south") => (0.0, -1.0),
+            Some("east") => (1.0, 0.0),
+            Some("west") => (-1.0, 0.0),
+            _ => return Err((209, "invalid value".into())),
+        };
+        if !(1..=10_000).contains(&ms) || !(0.1..=1.0).contains(&rate) {
+            return Err((204, "out of limit".into()));
+        }
+        if !self.mount.is_connected() {
+            return Err((315, "mount is not connected".into()));
+        }
+        let _motion = self.motion.lock().unwrap_or_else(|e| e.into_inner());
+        self.idle_under_motion()?;
+        let status = self.mount.status().map_err(fail)?;
+        // during a pulse the mount reports a move, and "not tracking"
+        if !self.pulser.active() {
+            if Self::move_name(&status) != "none" {
+                return Err((207, format!("mount is busy: {}", Self::move_name(&status))));
+            }
+            if status.contains('n') {
+                return Err((207, "not tracking".into()));
+            }
+        }
+        let (ra, dec) = self.mount.equ_coord().map_err(fail)?;
+        let now = (self.now)();
+        if now < MIN_PLAUSIBLE_UNIX {
+            return Err((207, "the clock is not set, so the Sun cannot be placed".into()));
+        }
+        if freestar_sun::near_sun(ra, dec, now) {
+            return Err((207, "too close to the sun".into()));
+        }
+        // degrees of RA coordinate and of declination, as ASCOM's guide rates are
+        let amount = rate * crate::axis::SIDEREAL_DEG_S * ms as f64 / 1000.0;
+        let wedge = status.contains('G');
+        let motors = if wedge {
+            [ra_sign * amount, dec_sign * amount]
+        } else {
+            let (lat, lon) = self.site.lock().unwrap_or_else(|e| e.into_inner()).ok_or((207, "the site is not set".to_string()))?;
+            let (alt0, az0) = freestar_sun::horizontal(now, lat, lon, ra, dec);
+            let (alt1, az1) = freestar_sun::horizontal(now, lat, lon, ra + ra_sign * amount / 15.0, dec + dec_sign * amount);
+            let az = (az1 - az0 + 540.0).rem_euclid(360.0) - 180.0;
+            // near the zenith a small step on the sky is a large turn of the base
+            if az.abs() / (crate::pulse::ALTAZ_X * crate::axis::SIDEREAL_DEG_S) > 10.0 * ms as f64 / 1000.0 {
+                return Err((207, "too close to the zenith".into()));
+            }
+            [az, alt1 - alt0]
+        };
+        self.pulser.start(Movement { motors, sky: [ra_sign != 0.0, dec_sign != 0.0] }, rate, wedge).map_err(fail)?;
+        Ok(Success::new("0"))
+    }
+
+    /// Anything else that moves the mount, stops it or changes how it moves ends a pulse first.
+    fn stop_pulses_for(&self, req: &Request) {
+        let other = matches!(req.method.as_str(), "scope_abort_slew" | "scope_move" | "scope_speed_move" | "scope_axis_rate" | "scope_set_track_state" | "scope_set_track_mode" | "scope_set_eq_mode" | "scope_sync");
+        if other || Self::moves_the_mount(req) {
+            self.pulser.stop();
         }
     }
 
@@ -582,6 +664,7 @@ impl Guider {
 
 impl Handler for Guider {
     fn call_conn(&self, req: &Request, hub: &Hub, conn: &ConnInfo) -> Result<Success, Failure> {
+        self.stop_pulses_for(req);
         if let Some(r) = self.axis_method(req, conn.id) {
             return r;
         }
@@ -594,6 +677,10 @@ impl Handler for Guider {
     }
 
     fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure> {
+        self.stop_pulses_for(req);
+        if let Some(r) = self.pulse_method(req) {
+            return r;
+        }
         if let Some(r) = self.axis_method(req, 0) {
             return r;
         }

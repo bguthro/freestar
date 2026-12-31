@@ -95,6 +95,20 @@ Guards:
 
 Run on a unit 2026-12-17 (release 561): `docs/validation/axis-rates-on-unit.md`.
 
+## Pulse guiding (a Freestar capability)
+
+For an Alpaca client's `PulseGuide`. Code: `src/pulse.rs`; tests: `src/pulse_tests.rs`. Host-tested; **not yet run on a unit**.
+
+| method | params | reply |
+|---|---|---|
+| `scope_pulse_guide` | `{"direction":"north"\|"south"\|"east"\|"west","ms":1..10000,"rate":0.1..1}` (rate in multiples of sidereal) | `0` at once; 204 outside the ranges; 207 not tracking, another motion running, near the Sun or the zenith, clock or site unset |
+| `scope_get_pulse_guiding` | none | `{"ra":bool,"dec":bool}` |
+
+A pulse moves the pointing as `ms` at `rate` would; the motor may run at another rate for another time, because the mount does not add a slow
+move, or a wedge-mode RA move, to tracking (`docs/validation/pulse-guide-on-unit.md`). Wedge: declination at `rate`; east `e` at `1 - rate`,
+west `e` at `2 + rate`. Alt-az: the movement is split between the two motors, each at 2x. RA and Dec pulses run together, a second pulse the
+same way adds to the first, and any other motion, stop or tracking change ends a pulse first.
+
 ## The serial bridge
 
 4030 passes raw bytes between clients and the mount line; 4040 takes `set_settings` and `disconnect`. **With the default

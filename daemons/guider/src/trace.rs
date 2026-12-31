@@ -55,7 +55,7 @@ impl Handler for Traced {
 const METHODS: &[&str] = &[
     "can_goto", "get_app_state", "get_connected", "get_flip_calibration",
     "get_mount_list", "get_pixel_scale", "get_setting", "scan_am5",
-    "scope_abort_slew", "scope_axis_rate", "scope_fine_move", "scope_get_axis_rates",
+    "scope_abort_slew", "scope_axis_rate", "scope_pulse_guide", "scope_get_pulse_guiding", "scope_fine_move", "scope_get_axis_rates",
     "scope_get_axle_coord", "scope_get_beep_volume", "scope_get_cap", "scope_get_equ_coord",
     "scope_get_guide_rate", "scope_get_horiz_coord", "scope_get_location", "scope_get_mode",
     "scope_get_pierside", "scope_get_ra_dec", "scope_get_slew_rate", "scope_get_state",

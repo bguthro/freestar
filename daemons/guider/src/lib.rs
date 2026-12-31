@@ -9,6 +9,7 @@ pub mod limits;
 pub mod methods;
 pub mod mount;
 pub mod protocol;
+pub mod pulse;
 pub mod server;
 pub mod startup;
 pub mod trace;
