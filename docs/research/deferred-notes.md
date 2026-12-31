@@ -1014,3 +1014,18 @@ Tags: night. Status: open.
 **Why.** seen once; the cause is not known (tracking off, or an axis that did not move)
 
 **Picked up in.** `daemons/guider`: log the mount's status letters when a goto ends and a little after; a stack's start could check that the mount reports tracking. Frames to look at: the unit's `MyWorks/M97_sub`.
+
+## D105 · A mosaic and a view plan from the app's screens
+
+Tags: night, owner. Status: open.
+
+**Item.** Stage 5 closed with view plans and a mosaic seen on the sky only when a test client sent what the app sends. The app's plan screen and mosaic
+screen have not driven them under the hand-over, so its requests and what it shows of the progress are unchecked.
+
+**Deferred.** 2026-12-31
+
+**Why.** needs the owner, the app and the sky
+
+**Picked up in.** a night with the app: make a short plan and a small mosaic from its screens, the session recorder on (`handover.sh record on`), and
+compare with `docs/validation/night-2026-12-30.md`.
+
