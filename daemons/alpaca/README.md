@@ -3,8 +3,7 @@
 Freestar's own ASCOM Alpaca server, from the public specification (https://ascom-standards.org/api/); nothing from ZWO's server. Design:
 `docs/superpowers/specs/2026-12-31-alpaca-design.md`.
 
-**Status: the telescope is run indoors on a unit (`docs/validation/alpaca-on-unit.md`); the camera, focuser, filter wheel and dew heater
-switch are built and host-tested only.**
+**Status: all five devices are run indoors on a unit (`docs/validation/alpaca-on-unit.md`); the camera has not been driven by N.I.N.A.**
 
     freestar-alpaca [--config FILE] [--control SOCKET] [--http ADDR:PORT] [--discovery ADDR:PORT]
 

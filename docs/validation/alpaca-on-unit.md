@@ -28,5 +28,17 @@ The pulses again, then each through Alpaca:
   and pulse guide, slew and park as available. No motion was commanded.
 - Just after PINS started, two API rescans did not list it; the search from Touch-N-Stars later did. Cause not looked into.
 
+## Camera, focuser, filter wheel and dew heater (stage 2)
+2026-12-31, releases 0.5.0-21 and 0.5.0-22, indoors, mount parked, driven over HTTP from another host.
+- All five devices are listed. Focuser: moved 30 steps and back. Filter wheel: all three slots and back. Dew heater: 10 then 0, read back.
+- Camera: exposures of 1, 5 and 15 s were ready after 2.6, 6.4 and 16.3 s; 1080 x 1920 `ImageBytes`, downloaded in under 1 s. The signal above
+  the dark level grew with the exposure. The two green phases of the GRBG pattern read alike. A dark frame read flat and the wheel went back.
+  Sensor temperature read.
+- Abort: on 0.5.0-21 a start right after an abort was refused as "the app has the camera" (camerad was silent for up to 1.8 s while the
+  sensor stopped). On 0.5.0-22 four starts right after an abort were all accepted, in 0.7 to 1.3 s.
+- Priority: while an Alpaca exposure ran, the app's `iscope_start_view` was answered 268; while the app viewed, `StartExposure` was refused;
+  after the view stopped it worked.
+
 ## Not yet checked
+The camera from N.I.N.A. itself; red against blue (needs a lit, colored scene or the sky); a subframe; an app stack or plan against an exposure;
 ConformU, Stellarium, pulses under stars (smallest step, backlash), alt-az.
