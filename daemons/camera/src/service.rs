@@ -440,6 +440,10 @@ fn serve_one<D: Device>(
                 }
                 Ok(dev)
             };
+            // a client that must not wait in the queue behind a stream asks to be told that its turn has come
+            if serde_json::from_str::<Value>(line.trim()).is_ok_and(|v| v["ack"] == true) {
+                let _ = writeln!(stream, "{}", json!({"begun": true}));
+            }
             let reply = handle(&mut watched, line.trim());
             if let (Some(sp), Ok(Request::Capture { exposure_us, gain, count })) = (span.as_mut(), &parsed) {
                 sp.attr_int("exposure_us", *exposure_us as i64);
@@ -854,6 +858,21 @@ mod tests {
         let t = std::time::Instant::now();
         service.join().unwrap();
         assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    }
+
+    #[test]
+    fn a_capture_that_asks_is_told_when_it_is_taken_up() {
+        let (mut client, server) = UnixStream::pair().unwrap();
+        let service = std::thread::spawn(move || serve_one(&mut || Ok(Fake { value: 1 }), server, &|| false, None, None));
+        writeln!(client, r#"{{"cmd":"capture","exposure_us":10000,"gain":0,"ack":true}}"#).unwrap();
+        let mut r = BufReader::new(client);
+        let (mut first, mut second) = (String::new(), String::new());
+        r.read_line(&mut first).unwrap();
+        r.read_line(&mut second).unwrap();
+        assert_eq!(serde_json::from_str::<Value>(&first).unwrap(), json!({"begun": true}));
+        assert_eq!(serde_json::from_str::<Value>(&second).unwrap()["ok"], true);
+        r.read_to_end(&mut Vec::new()).unwrap();
+        service.join().unwrap();
     }
 
     /// A collector that answers 200 to every request and keeps the bodies it was sent.

@@ -257,8 +257,8 @@ def test_the_units_use_the_hooks_not_a_static_conflict():
 
 
 def test_the_daemons_the_front_talks_to_run_in_pis_group_so_the_front_can_open_their_sockets():
-    # freestar-front runs as pi; stackd and viewd run as root and make their control sockets 0660
-    for n in ("freestar-stackd.service", "freestar-viewd.service"):
+    # freestar-front and freestar-alpaca run as pi; these run as root and make their sockets 0660
+    for n in ("freestar-stackd.service", "freestar-viewd.service", "freestar-opticsd.service", "freestar-camerad.service"):
         assert re.search(r"^Group=pi$", active((SYSTEMD / n).read_text()), re.M), n
 
 

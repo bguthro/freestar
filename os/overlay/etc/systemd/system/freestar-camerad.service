@@ -12,6 +12,8 @@ After=freestar-camera.service home-pi.mount
 # stock world runs without the camera nodes). Not a static conflict: an empty one in a drop-in cannot clear it.
 
 [Service]
+# camera.sock is 0660: pi can open it (freestar-alpaca)
+Group=pi
 ExecStartPre=+/usr/lib/freestar/handover.sh claim
 EnvironmentFile=-/home/pi/freestar/camerad.env
 ExecStart=/usr/lib/freestar/freestar-camerad --metrics 127.0.0.1:9478 $FREESTAR_CAMERAD_ARGS

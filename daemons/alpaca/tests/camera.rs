@@ -19,9 +19,13 @@ enum Camerad {
     /// The exposure never ends.
     Long,
     Refuses,
+    /// Answers a ping, then another client is ahead: the capture is never taken up.
+    Queued,
 }
 
 struct Fakes {
+    /// Moves of the wheel still to refuse.
+    busy: Arc<std::sync::atomic::AtomicUsize>,
     camerad: PathBuf,
     optics: PathBuf,
     stock: std::net::SocketAddr,
@@ -41,7 +45,9 @@ fn path(name: &str, what: &str) -> PathBuf {
 
 fn fakes(name: &str, camerad: Camerad) -> Fakes {
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
-    let f = Fakes { camerad: path(name, "cam"), optics: path(name, "opt"), stock: "127.0.0.1:0".parse().unwrap(), log: log.clone() };
+    let busy: Arc<std::sync::atomic::AtomicUsize> = Arc::default();
+    let refuse = busy.clone();
+    let f = Fakes { busy, camerad: path(name, "cam"), optics: path(name, "opt"), stock: "127.0.0.1:0".parse().unwrap(), log: log.clone() };
 
     let l = UnixListener::bind(&f.camerad).unwrap();
     let c = log.clone();
@@ -65,6 +71,11 @@ fn fakes(name: &str, camerad: Camerad) -> Fakes {
             let mut line = String::new();
             let _ = BufReader::new(&s).read_line(&mut line);
             let v: Value = serde_json::from_str(&line).unwrap();
+            let back = v["method"] == "set_wheel_position" && v["params"][0] != 0;
+            if back && refuse.fetch_update(std::sync::atomic::Ordering::SeqCst, std::sync::atomic::Ordering::SeqCst, |n| n.checked_sub(1)).is_ok() {
+                let _ = writeln!(&s, "{}", json!({"code": 203, "error": "busy"}));
+                continue;
+            }
             if v["method"] == "set_wheel_position" {
                 wheel = v["params"][0].as_i64().unwrap();
                 c.lock().unwrap().push(format!("wheel {wheel}"));
@@ -100,6 +111,12 @@ fn one(mut s: UnixStream, camerad: Camerad, log: &Mutex<Vec<String>>) {
         return;
     }
     log.lock().unwrap().push(format!("capture {} {}", v["exposure_us"], v["stock_gain"]));
+    if camerad == Camerad::Queued {
+        let _ = s.read(&mut [0u8; 1]);
+        return;
+    }
+    assert_eq!(v["ack"], true);
+    let _ = writeln!(s, "{}", json!({"begun": true}));
     match camerad {
         Camerad::Refuses => {
             let _ = writeln!(s, "{}", json!({"ok": false, "reason": "capture_failed"}));
@@ -258,7 +275,8 @@ fn a_failed_capture_is_an_error_state_not_an_old_image() {
     let c = camera(&f);
     expose(&c, "1", "True").unwrap();
     until("failed", || get(&c, "camerastate") == json!(5));
-    assert_eq!(get(&c, "imageready"), json!(false));
+    // a client that only polls ImageReady must hear of it
+    assert_eq!(c.handle("imageready", &request("GET", &[], false)).unwrap().unwrap_err().0, INVALID_OPERATION);
     let (_, body) = c.image(&request("GET", &[], false)).unwrap();
     assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["ErrorNumber"], json!(INVALID_OPERATION));
     assert!(!c.exposing());
@@ -273,4 +291,49 @@ fn a_frame_outside_the_sensor_or_a_time_out_of_range_is_invalid() {
     put(&c, "startx", &[("StartX", "1000")]).unwrap();
     assert_eq!(expose(&c, "1", "True").unwrap_err().0, INVALID_VALUE);
     assert!(f.log.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_capture_the_app_got_ahead_of_is_given_up_in_seconds() {
+    let f = fakes("queued", Camerad::Queued);
+    let c = camera(&f);
+    let t = Instant::now();
+    expose(&c, "600", "True").unwrap();
+    until("given up", || get(&c, "camerastate") == json!(5));
+    assert!(t.elapsed() < Duration::from_secs(5));
+    assert!(!c.exposing());
+}
+
+#[test]
+fn a_wheel_that_is_busy_is_asked_again_to_open() {
+    let f = fakes("busywheel", Camerad::Works);
+    let c = camera(&f);
+    f.busy.store(2, std::sync::atomic::Ordering::SeqCst);
+    expose(&c, "1", "False").unwrap();
+    until("ready", || get(&c, "imageready") == json!(true));
+    until("wheel back", || f.log.lock().unwrap().last().unwrap() == "wheel 1");
+}
+
+#[test]
+fn the_client_that_started_an_exposure_takes_it_down_by_disconnecting() {
+    let f = fakes("owner", Camerad::Long);
+    let c = camera(&f);
+    assert_eq!(put(&c, "connected", &[("Connected", "True"), ("ClientID", "7")]), Ok(Value::Null));
+    put(&c, "startexposure", &[("Duration", "100"), ("Light", "True"), ("ClientID", "7")]).unwrap();
+    // another client, still connected, must not keep it running
+    put(&c, "connected", &[("Connected", "False"), ("ClientID", "7")]).unwrap();
+    until("given up", || !c.exposing());
+}
+
+#[test]
+fn a_refused_exposure_keeps_the_last_image() {
+    let f = fakes("keeps", Camerad::Works);
+    let c = camera(&f);
+    expose(&c, "1", "True").unwrap();
+    until("ready", || get(&c, "imageready") == json!(true));
+    // the camera daemon goes: the next start is refused and the picture stays
+    std::fs::remove_file(&f.camerad).unwrap();
+    assert_eq!(expose(&c, "1", "True").unwrap_err().0, freestar_alpaca::alpaca::NOT_CONNECTED);
+    assert_eq!(get(&c, "imageready"), json!(true));
+    assert!(!c.exposing());
 }

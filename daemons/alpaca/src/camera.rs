@@ -3,7 +3,7 @@
 //! app's view or a stack holds it, an exposure is refused. A frame is turned as the saved FITS files are: 1080 x 1920, GRBG,
 //! 12 bits shifted left by 4.
 use crate::alpaca::{server_transaction, Error, Reply, INVALID_OPERATION, INVALID_VALUE, NOT_CONNECTED};
-use crate::common::{boolean, error, float, integer, not_implemented, Common, No, VALUE_NOT_SET};
+use crate::common::{boolean, client, error, float, integer, not_implemented, Common, No, VALUE_NOT_SET};
 use crate::daemon;
 use crate::guider::Guider;
 use crate::http::Request;
@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, SocketAddr};
 use std::os::unix::net::UnixStream;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -50,6 +50,10 @@ struct Job {
     link: Option<UnixStream>,
     since: Instant,
     seconds: f64,
+    /// The `ClientID` that started it.
+    client: u64,
+    /// The camera was free: the front keeps the app off it.
+    taken: bool,
 }
 
 struct Image {
@@ -82,6 +86,8 @@ pub struct Camera {
     common: Common,
 }
 
+const APP_HAS_IT: &str = "the app has the camera: close its view or stop its stack first";
+
 fn refused(number: u32, text: &str) -> Error {
     Error(number, text.into())
 }
@@ -101,7 +107,7 @@ impl Inner {
         if answered {
             Ok(())
         } else {
-            Err(refused(INVALID_OPERATION, "the app has the camera: close its view or stop its stack first"))
+            Err(refused(INVALID_OPERATION, APP_HAS_IT))
         }
     }
 
@@ -117,6 +123,29 @@ impl Inner {
         Ok(())
     }
 
+    /// Where the wheel has come to rest; the IR cut slot if it will not say.
+    fn wheel_at(&self) -> Result<i64, Error> {
+        let end = Instant::now() + WHEEL;
+        loop {
+            let at = daemon::call(&self.optics, "get_wheel_position", json!({}))?.as_i64().filter(|at| *at >= 0);
+            if at.is_some() || Instant::now() > end {
+                return Ok(at.unwrap_or(IR_CUT_SLOT));
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    /// The wheel refuses while it is still turning, so it is asked again.
+    fn wheel_back(&self, slot: i64) -> Result<(), Error> {
+        let end = Instant::now() + WHEEL;
+        loop {
+            match self.wheel(slot) {
+                Err(_) if Instant::now() < end => std::thread::sleep(Duration::from_millis(200)),
+                done => return done,
+            }
+        }
+    }
+
     /// The sensor's bytes, or why there are none.
     fn capture(&self, seconds: f64, gain: i64) -> Result<Vec<u8>, Error> {
         let failed = |_| refused(INVALID_OPERATION, "the capture was given up");
@@ -128,12 +157,18 @@ impl Inner {
             job.since = Instant::now();
             state.status = EXPOSING;
         }
-        // camerad drops its first frame, so a long exposure takes twice its time
-        s.set_read_timeout(Some(Duration::from_secs_f64(2.0 * seconds + 30.0))).map_err(failed)?;
         let us = (seconds * 1e6).round() as u64;
-        writeln!(s, "{}", json!({"cmd": "capture", "exposure_us": us, "stock_gain": gain, "count": 1})).map_err(failed)?;
+        writeln!(s, "{}", json!({"cmd": "capture", "exposure_us": us, "stock_gain": gain, "count": 1, "ack": true})).map_err(failed)?;
         let mut r = BufReader::new(s);
+        // taken up at once, or the app got to the camera after our ping: its stream would keep this waiting for as long as it runs
+        r.get_ref().set_read_timeout(Some(HELD * 2)).map_err(failed)?;
         let mut head = String::new();
+        if !(&mut r).take(64).read_line(&mut head).is_ok_and(|n| n > 0) {
+            return Err(refused(INVALID_OPERATION, APP_HAS_IT));
+        }
+        // camerad drops its first frame, so a long exposure takes twice its time
+        r.get_ref().set_read_timeout(Some(Duration::from_secs_f64(2.0 * seconds + 30.0))).map_err(failed)?;
+        head.clear();
         (&mut r).take(4096).read_line(&mut head).map_err(failed)?;
         let head: Value = serde_json::from_str(head.trim()).map_err(|_| refused(INVALID_OPERATION, "the camera gave no frame"))?;
         if head["ok"] != true {
@@ -150,8 +185,7 @@ impl Inner {
         let dark = if light {
             Ok(())
         } else {
-            daemon::call(&self.optics, "get_wheel_position", json!({})).and_then(|at| {
-                let at = at.as_i64().filter(|at| *at >= 0).unwrap_or(IR_CUT_SLOT);
+            self.wheel_at().and_then(|at| {
                 if at != DARK_SLOT {
                     wheel_was = Some(at);
                     self.wheel(DARK_SLOT)?;
@@ -160,23 +194,22 @@ impl Inner {
             })
         };
         let got = dark.and_then(|()| self.capture(seconds, gain));
-        if let Some(slot) = wheel_was {
-            let _ = self.wheel(slot);
-        }
+        let now = SystemTime::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_secs_f64());
+        let back = wheel_was.map_or(Ok(()), |slot| self.wheel_back(slot));
         let mut state = self.state();
         let cancelled = state.job.take().is_some_and(|j| j.cancel);
+        state.status = IDLE;
         match got {
-            _ if cancelled => state.status = IDLE,
-            Ok(sensor) => {
-                let now = SystemTime::UNIX_EPOCH.elapsed().map_or(0.0, |d| d.as_secs_f64());
-                let start = utc((now - seconds) as i64);
-                state.image = Some(Arc::new(Image { sensor, frame, seconds, start }));
-                state.status = IDLE;
-            }
+            _ if cancelled => {}
+            Ok(sensor) => state.image = Some(Arc::new(Image { sensor, frame, seconds, start: utc((now - seconds) as i64) })),
             Err(e) => {
                 state.failed = e.1;
                 state.status = FAILED;
             }
+        }
+        if back.is_err() {
+            state.failed = "the filter wheel did not go back: set it before the next exposure".into();
+            state.status = FAILED;
         }
     }
 
@@ -221,16 +254,21 @@ impl Camera {
             if state.job.is_some() {
                 return error(INVALID_OPERATION, "an exposure is running");
             }
-            state.job = Some(Job { cancel: false, link: None, since: Instant::now(), seconds });
-            state.status = WAITING;
-            state.image = None;
+            state.job = Some(Job { cancel: false, link: None, since: Instant::now(), seconds, client: client(req), taken: false });
             (state.gain, f)
         };
-        if let Err(e) = self.inner.free() {
+        let free = self.inner.free();
+        {
             let mut state = self.inner.state();
-            state.job = None;
-            state.status = IDLE;
-            return Err(e.into());
+            if let Err(e) = free {
+                state.job = None;
+                return Err(e.into());
+            }
+            if let Some(job) = state.job.as_mut() {
+                job.taken = true;
+            }
+            state.status = WAITING;
+            state.image = None;
         }
         let inner = self.inner.clone();
         std::thread::spawn(move || inner.expose(seconds, gain, light, frame));
@@ -318,7 +356,14 @@ impl Camera {
                 Value::Null
             }
             ("camerastate", true) => json!(self.inner.state().status),
-            ("imageready", true) => json!(self.inner.state().image.is_some()),
+            ("imageready", true) => {
+                let state = self.inner.state();
+                // a client that only polls this must hear of a failure
+                if state.status == FAILED && state.image.is_none() {
+                    return error(INVALID_OPERATION, &state.failed);
+                }
+                json!(state.image.is_some())
+            }
             ("percentcompleted", true) => {
                 let state = self.inner.state();
                 let done = |j: &Job| (j.since.elapsed().as_secs_f64() / (2.0 * j.seconds) * 100.0).min(99.0) as i64;
@@ -426,14 +471,19 @@ impl Device for Camera {
 
     fn handle(&self, member: &str, req: &Request) -> Result<Reply, u16> {
         let probe = || {
-            let ok = Path::new(&self.inner.camerad).exists();
-            if ok { Ok(()) } else { error(NOT_CONNECTED, "the camera daemon is not running") }
+            // connecting does not wait for camerad's turn: a held camera still connects
+            UnixStream::connect(&self.inner.camerad).map(drop).or_else(|_| error(NOT_CONNECTED, "the camera daemon does not answer"))
         };
+        // the client that started an exposure takes it with it, whoever else is connected
+        let leaving = member == "connected" && req.method == "PUT" && boolean(req, "Connected").is_ok_and(|c| !c);
+        if leaving && self.inner.state().job.as_ref().is_some_and(|j| j.client == client(req)) {
+            self.inner.abort();
+        }
         self.common.handle(member, req, probe, || self.inner.abort(), |get| self.member(member, get, req))
     }
 
     fn exposing(&self) -> bool {
-        self.inner.state().job.is_some()
+        self.inner.state().job.as_ref().is_some_and(|j| j.taken)
     }
 
     fn image(&self, req: &Request) -> Option<(&'static str, Vec<u8>)> {
