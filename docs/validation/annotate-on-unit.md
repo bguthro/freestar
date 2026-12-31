@@ -11,6 +11,12 @@ for the same saved stacks.
 Freestar answered in 0.3 s or less. Before this build, stock was also shown to label a copy of the M81 stack once zero SIP terms were added,
 placing M81 and M82 as ours does. The owner then tapped Mark in the app's album and saw it work.
 
+## The live stacking screen's button
+
+Recorded indoors on build 0.4.0-51 with a dummy stack (`register: identity`, arm closed): the app's Mark sends `get_annotate_result {"img_id": 65535}`
+three times for three taps and nothing else. The answer from a solved stack (build 0.4.0-53-g2a87bdd) is host-tested only. The dummy stack's dither
+moved the mount a step off its park position; a park restored it.
+
 ## Bright stars (build 0.4.0-51-gff6ef0b)
 
 On stock's M42 stack the same stars are placed within 1 pixel of stock's. Differences in naming only: stock calls 42 Ori also `c Ori`, names

@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.4.0-51-gff6ef0b**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The album's labels also name bright stars (compared with stock on its M42 stack).
+**Build 0.4.0-53-g2a87bdd**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The live stacking screen's Mark is answered from the stack's reference pose. Open check, at night: tap Mark on a running stack.
+
+Before it: **build 0.4.0-51-gff6ef0b**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The album's labels also name bright stars (compared with stock on its M42 stack).
 
 Before it: **build 0.4.0-48-g8657ea9**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). `freestar-stackd` answers the album's Mark button (compared with stock: [`validation/annotate-on-unit.md`](validation/annotate-on-unit.md)); new stacks carry zero SIP terms. Seen by the owner: the labels on the app's album screen.
 
