@@ -13,7 +13,7 @@ use crate::tiles::angular_sep_deg;
 pub const OPENNGC_CSV: &str = include_str!("../data/openngc.csv");
 
 /// One catalog object.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Object {
     /// OpenNGC's name, such as `NGC6514` or `IC0434`.
     pub name: String,
@@ -21,6 +21,11 @@ pub struct Object {
     pub kind: String,
     pub ra_deg: f64,
     pub dec_deg: f64,
+    /// Major axis, arcminutes.
+    pub major_arcmin: Option<f64>,
+    /// Messier number.
+    pub messier: Option<u32>,
+    pub common_names: Vec<String>,
 }
 
 /// An object placed in the frame, in original pixels (x right, y down, pixel centers at integers).
@@ -44,6 +49,7 @@ pub fn load_catalog(csv: &str) -> Vec<Object> {
     let (Some(name), Some(kind), Some(ra), Some(dec)) = (col("Name"), col("Type"), col("RA"), col("Dec")) else {
         return Vec::new();
     };
+    let (major, messier, common) = (col("MajAx"), col("M"), col("Common names"));
     lines
         .filter_map(|line| {
             let fields: Vec<&str> = line.split(';').collect();
@@ -53,6 +59,9 @@ pub fn load_catalog(csv: &str) -> Vec<Object> {
                 kind: field(kind).to_string(),
                 ra_deg: parse_ra(field(ra))?,
                 dec_deg: parse_dec(field(dec))?,
+                major_arcmin: major.and_then(|i| field(i).parse().ok()),
+                messier: messier.and_then(|i| field(i).parse().ok()),
+                common_names: common.map(|i| field(i).split(',').filter(|n| !n.is_empty()).map(str::to_string).collect()).unwrap_or_default(),
             })
         })
         .filter(|o| !o.name.is_empty() && o.kind != "Dup")
@@ -138,7 +147,7 @@ mod tests {
     use super::*;
 
     fn obj(name: &str, ra: f64, dec: f64) -> Object {
-        Object { name: name.into(), kind: "G".into(), ra_deg: ra, dec_deg: dec }
+        Object { name: name.into(), kind: "G".into(), ra_deg: ra, dec_deg: dec, ..Default::default() }
     }
 
     #[test]

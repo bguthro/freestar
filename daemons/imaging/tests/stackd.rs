@@ -1505,6 +1505,36 @@ fn a_name_with_punctuation_is_a_target_and_one_that_climbs_out_of_the_album_is_n
 }
 
 #[test]
+fn a_saved_picture_in_the_album_is_labeled_and_nothing_outside_it_is_read() {
+    use freestar_imaging::debayer::Rgb;
+    use freestar_imaging::fits::{to_bytes_with, Meta, Sky};
+    let dir = album("annotate");
+    let svc = StackService::new(dir.clone(), camera(), solved());
+    let rgb = Rgb { width: 40, height: 60, planes: [vec![900.0; 2400], vec![900.0; 2400], vec![900.0; 2400]] };
+    let meta = Meta { exposure_s: 10.0, gain: 80, stack_count: 3 };
+    let pose = Pose { ra_deg: 148.8882, dec_deg: 69.0653, roll_deg: 0.0, scale_arcsec_per_px: 2.39 };
+    std::fs::create_dir_all(dir.join("MyWorks/M81")).unwrap();
+    std::fs::write(dir.join("MyWorks/M81/a.fit"), to_bytes_with(&rgb, &meta, &Sky { pose: Some(pose), object: None, filter: None })).unwrap();
+    std::fs::write(dir.join("MyWorks/M81/unsolved.fit"), to_bytes_with(&rgb, &meta, &Sky::default())).unwrap();
+    let ask = |params| svc.call("get_annotate_result", &params, 9);
+    let r = ask(json!({"file_path": "MyWorks/M81/a.fit"}));
+    assert_eq!(r["code"], 0, "{r}");
+    assert_eq!(r["result"]["image_size"], json!([40, 60]));
+    assert_eq!(r["result"]["annotations"][0]["names"][0], "NGC 3031");
+    // stock's forms: the name alone, and the name alone in a list
+    assert_eq!(ask(json!("MyWorks/M81/a.fit"))["code"], 0);
+    assert_eq!(ask(json!(["MyWorks/M81/a.fit"]))["code"], 0);
+    // no file named: there is no cached result of a live picture
+    assert_eq!(ask(json!({}))["code"], 207);
+    assert_eq!(ask(json!({"file_path": 3}))["code"], 105);
+    for path in ["MyWorks/M81/gone.fit", "MyWorks/M81/unsolved.fit", "MyWorks/../MyWorks/M81/a.fit", "/etc/passwd"] {
+        let r = ask(json!({"file_path": path}));
+        assert_eq!((r["code"].clone(), r["error"].clone()), (json!(220), json!("fail to read file")), "{path}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_mosaic_is_composed_in_the_background_and_answered_at_once() {
     use freestar_imaging::debayer::Rgb;
     use freestar_imaging::fits::{to_bytes_with, Meta, Sky};

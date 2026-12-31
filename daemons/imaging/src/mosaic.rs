@@ -25,7 +25,7 @@ pub struct Header {
     pub meta: Meta,
 }
 
-fn cards(bytes: &[u8]) -> Option<(Vec<(String, String)>, usize)> {
+pub(crate) fn cards(bytes: &[u8]) -> Option<(Vec<(String, String)>, usize)> {
     let mut out = Vec::new();
     for (i, c) in bytes.chunks(80).enumerate() {
         if c.len() < 80 {

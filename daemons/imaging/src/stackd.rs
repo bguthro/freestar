@@ -482,6 +482,7 @@ impl StackService {
             }
             "get_job_state" => Ok((json!({"working": self.shared.lock().unwrap().working}), vec![])),
             "solve_frame" => self.solve_saved(params).map(|v| (v, vec![])),
+            "get_annotate_result" => self.annotate(params).map(|v| (v, vec![])),
             "find_disc" => self.find_disc().map(|v| (v, vec![])),
             "get_stack_info" => {
                 let s = self.shared.lock().unwrap();
@@ -528,6 +529,7 @@ impl StackService {
                     103 => "method not found",
                     105 => "expected string param",
                     106 => "expected bool param",
+                    220 => "fail to read file",
                     204 => "out of limit",
                     209 => "invalid value",
                     210 => "not supported",
@@ -541,6 +543,20 @@ impl StackService {
             }
         }
         r
+    }
+
+    /// `get_annotate_result {file_path}` (or the name alone): the catalog objects in a picture of the album. There is no live result to answer with.
+    fn annotate(&self, params: &Value) -> Result<Value, i64> {
+        let named = params.get("file_path").or_else(|| params.get(0)).or_else(|| params.as_str().map(|_| params)).ok_or(207)?;
+        let path = std::path::Path::new(named.as_str().filter(|p| !p.is_empty()).ok_or(105)?);
+        // the client names the file, so it may only be one inside the album
+        if !path.starts_with("MyWorks") || !path.components().all(|c| matches!(c, std::path::Component::Normal(_))) {
+            return Err(220);
+        }
+        // the header only: stock's own files have a longer one than ours, and the pixels are not needed
+        let mut head = Vec::new();
+        std::fs::File::open(self.album.join(path)).and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, 10 * 2880), &mut head)).map_err(|_| 220)?;
+        crate::annotate::annotate(&head).ok_or(220)
     }
 
     fn start(&self, params: &Value) -> Result<Vec<Value>, i64> {

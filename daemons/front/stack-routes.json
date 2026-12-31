@@ -11,6 +11,7 @@
     "start_auto_focuse": "stack",
     "stop_auto_focuse": "stack",
     "get_dark_files": "stack",
+    "get_annotate_result": "stack",
     "get_stack_info": "stack",
     "get_stack_state": "stack",
     "save_stack": "stack",

@@ -235,7 +235,7 @@ fn stack_routes_file_has_the_methods_the_daemons_answer() {
     };
     let mut stack = vec![
         "iscope_start_stack", "iscope_stop_stack", "start_create_dark", "stop_create_dark", "stop_exposure", "start_single_expose",
-        "start_exposure", "start_auto_focuse", "stop_auto_focuse", "get_dark_files", "get_stack_info", "get_stack_state", "save_stack",
+        "start_exposure", "start_auto_focuse", "stop_auto_focuse", "get_dark_files", "get_stack_info", "get_stack_state", "save_stack", "get_annotate_result",
         "clear_stack", "start_create_calib_frame", "get_calib_frame", "set_calib_frame", "restore_factory_calib_frame",
         "start_create_hpc",
     ];
