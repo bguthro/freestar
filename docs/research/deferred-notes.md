@@ -66,6 +66,8 @@ Tags: night. Status: partly done. Was row 25 of the old table.
 
 Night 2026-12-22: with deliberate nudges, no nudged frame was rejected (stars seen twice, up to 40 arcseconds), and a stack that began drifting took its trails as the baseline (`validation/night-2026-12-22.md`). The thresholds are relative, so neither is a tuning matter: a jump shows as two stars rather than a long one, and needs a measure of its own.
 
+2026-12-30: a stack of M97 began with the mount still (D104); the first eight frames, streaks 7 to 9 times longer than wide, went in during the warm-up and every star of the stack carried a line. Frames over an elongation of 3 are now dropped from the first (host-tested, not yet on a unit).
+
 **Deferred.** 2026-12-20
 
 **Why.** what stock itself counts as a failed frame is not known, and no poor frame has been seen on the sky
@@ -990,3 +992,15 @@ Tags: night, owner. Status: open.
 **Why.** a feature of its own, not built yet
 
 **Picked up in.** record what the button sends (`handover.sh record on`; it restarts the front, so not during a run), then a design. Our stacks are already plate solved, which places the labels.
+
+## D104 · The mount stood still after a goto
+
+Tags: night. Status: open.
+
+**Item.** 2026-12-30, build 38, EQ, a view plan: the goto to M97 ended normally, the solve synced and a 1 s goto followed, then the autofocus ran. The stack's first frames, from about a minute after that goto, show the stars moving at the sky's full rate: the mount was not following. From the ninth frame (about two minutes after the goto) it tracked and stayed on. No request between changed the tracking state, and no other item of the night did this (M74, M76, M45 and M35 tracked from their first frame).
+
+**Deferred.** 2026-12-30
+
+**Why.** seen once; the cause is not known (tracking off, or an axis that did not move)
+
+**Picked up in.** `daemons/guider`: log the mount's status letters when a goto ends and a little after; a stack's start could check that the mount reports tracking. Frames to look at: the unit's `MyWorks/M97_sub`.

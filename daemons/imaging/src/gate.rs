@@ -12,6 +12,11 @@ pub const MIN_STAR_SHARE: f64 = 0.5;
 /// widen the stars 1.4 to 1.5 times; 1.3 keeps a wide margin over the first and catches the second.
 pub const MAX_SPREAD: f64 = 1.3;
 
+/// A frame whose stars are this many times longer than wide is trailed beyond use, whatever came before it: it is left out even during
+/// the warm-up, or a stack that starts badly takes its trails as the measure (and its first frame as the reference). Seen 2026-12-30:
+/// good frames 1.07 to 1.23, mild trailing up to 2.15, an untracked mount 6.7 to 8.7.
+pub const MAX_ELONGATION: f64 = 3.0;
+
 /// The qualities of the frames accepted so far (the gate never takes a rejected one in).
 #[derive(Default, Clone)]
 pub struct Gate {
@@ -21,7 +26,7 @@ pub struct Gate {
 impl Gate {
     /// True to stack the frame (it joins the history), false to leave it out.
     pub fn judge(&mut self, q: Quality) -> bool {
-        if self.history.len() >= WARMUP && !self.fits(q) {
+        if q.elongation > MAX_ELONGATION || (self.history.len() >= WARMUP && !self.fits(q)) {
             return false;
         }
         self.history.push(q);
@@ -60,9 +65,23 @@ mod tests {
     #[test]
     fn the_first_five_frames_always_pass() {
         let mut g = Gate::default();
-        for (i, frame) in [q(0, 0.0, 0.0), q(3, 9.0, 4.0), q(40, 2.0, 1.1), q(1, 1.0, 1.0), q(90, 2.0, 1.1)].into_iter().enumerate() {
+        for (i, frame) in [q(0, 0.0, 0.0), q(3, 9.0, 2.5), q(40, 2.0, 1.1), q(1, 1.0, 1.0), q(90, 2.0, 1.1)].into_iter().enumerate() {
             assert!(g.judge(frame), "frame {i}");
         }
+    }
+
+    #[test]
+    fn a_trailed_frame_is_rejected_from_the_first_and_never_sets_the_baseline() {
+        // a mount that was not yet tracking when the stack began (2026-12-30, M 97): streaks 7 to 9 times longer than wide
+        let mut g = Gate::default();
+        for _ in 0..8 {
+            assert!(!g.judge(q(3, 5.0, 8.0)), "nothing before it to compare with, and still no use");
+        }
+        for _ in 0..WARMUP {
+            assert!(g.judge(q(16, 0.8, 1.2)), "the warm-up starts at the first good frame");
+        }
+        assert!(!g.judge(q(16, 0.8, 1.7)), "and it is the good frames that set the measure");
+        assert!(Gate::default().judge(q(20, 1.9, 3.0)), "the limit itself passes");
     }
 
     #[test]
