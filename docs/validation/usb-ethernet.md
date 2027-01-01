@@ -68,3 +68,13 @@ the stock imager writes the debugfs `mode` file (the log lines and the file's va
 
 Not looked at: the S30; an adapter of another chipset; how the charger behaves in host mode beyond "it kept charging"; whether
 anything on the unit should be bound to the wired interface only.
+
+## Why the port stays a device under Freestar (2027-01-01, maintainer's unit)
+
+A powered USB-C hub with an Ethernet port was attached: the port stayed a device and the unit charged through it. Writing `host` to the
+controller's debugfs `mode` again changed nothing and logged nothing. The cause, read in the public source (`drivers/usb/dwc3/core.c`):
+the device tree names the controller `rockchip,rk3399-dwc3` as well, which selects the runtime-PM role path (`en_runtime`). With a cable
+present and the controller connected as a device, that path returns unless the PHY's cable detection says host (`USB-HOST`), which it
+does not with this hub. So the kernel is already dual-role with xHCI, and the request is dropped, not unsupported. Either of these should
+let it through (neither tried): a change of the project's own in that path, or the device-tree property `firefly,force_set_dr_mode`, which
+turns the runtime path off.
