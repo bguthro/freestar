@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 /// How long a daemon may take: stackd reads a request for 5 s, and a camera method can wait on the worker.
@@ -272,10 +273,17 @@ pub(crate) fn alpaca_line(line: &str, alpaca: &Path) -> Option<String> {
     serde_json::to_string(&v).ok()
 }
 
+/// Between the steps of a stack start or a plan the camera is free: tell `freestar-alpaca` to keep off it for a little longer.
+pub(crate) fn hold_alpaca(hub: &crate::events::Hub, alpaca: &Path) {
+    if [&hub.initializing, &hub.goto_running, &hub.plan_running, &hub.polar_running].iter().any(|f| f.load(Ordering::SeqCst)) {
+        let _ = call(alpaca, "hold", &json!({}), Duration::from_secs(1));
+    }
+}
+
 /// The answers to a camera-taking request while an Alpaca client is exposing: busy, before anything stops the view or waits on the
 /// camera. None lets it go on, as it does when the daemon does not answer.
 pub(crate) fn alpaca_busy(alpaca: &Path, items: &[(PathBuf, Value)], prelude: &[(PathBuf, Value)]) -> Option<Vec<String>> {
-    let takes = !prelude.is_empty() || items.iter().any(|(_, r)| matches!(r["method"].as_str(), Some("iscope_start_view" | "start_polar_align" | "set_view_plan")));
+    let takes = !prelude.is_empty() || items.iter().any(|(_, r)| matches!(r["method"].as_str(), Some("iscope_start_view" | "start_polar_align" | "set_view_plan" | "set_wheel_position" | "move_focuser")));
     if !takes || call(alpaca, "get_setting", &json!({}), Duration::from_secs(1)).ok()?["result"]["exposing"] != true {
         return None;
     }
@@ -357,9 +365,35 @@ mod tests {
             assert_eq!((v["id"].clone(), v["method"].clone(), v["code"].clone()), (json!(5), json!(method), json!(268)), "{method}");
         }
         assert_eq!(alpaca_busy(&sock, &item("iscope_stop_view"), &[]), None);
+        for method in ["set_wheel_position", "move_focuser"] {
+            assert!(alpaca_busy(&sock, &item(method), &[]).is_some(), "{method} would change what is being exposed");
+        }
         exposing.store(false, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(alpaca_busy(&sock, &item("iscope_start_view"), &[]), None);
         assert_eq!(alpaca_busy(Path::new("/nonexistent.sock"), &item("iscope_start_view"), &[]), None);
+    }
+
+    #[test]
+    fn alpaca_is_told_to_hold_off_only_while_the_front_uses_the_camera() {
+        let sock = std::env::temp_dir().join(format!("fs-alpaca-hold-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&sock);
+        let l = std::os::unix::net::UnixListener::bind(&sock).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                let mut line = String::new();
+                BufReader::new(&c).read_line(&mut line).unwrap();
+                let v: Value = serde_json::from_str(line.trim()).unwrap();
+                tx.send(v["method"].as_str().unwrap().to_string()).unwrap();
+                writeln!(&c, r#"{{"code":0}}"#).unwrap();
+            }
+        });
+        let hub = crate::events::Hub::default();
+        hold_alpaca(&hub, &sock);
+        assert!(rx.try_recv().is_err(), "nothing runs");
+        hub.plan_running.store(true, std::sync::atomic::Ordering::SeqCst);
+        hold_alpaca(&hub, &sock);
+        assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), "hold");
     }
 
     #[test]

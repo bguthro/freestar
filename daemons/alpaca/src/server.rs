@@ -28,6 +28,8 @@ pub trait Device: Send + Sync {
     fn exposing(&self) -> bool {
         false
     }
+    /// The app needs the camera for a little while yet.
+    fn hold(&self, _time: std::time::Duration) {}
     /// `imagearray`: the content type and body, built here as it is too large to pass as a value.
     fn image(&self, _req: &Request) -> Option<(&'static str, Vec<u8>)> {
         None
@@ -94,6 +96,10 @@ impl Service {
     /// Whether a camera exposure of ours is running.
     pub fn exposing(&self) -> bool {
         self.devices.iter().any(|d| d.exposing())
+    }
+
+    pub fn hold(&self, time: std::time::Duration) {
+        self.devices.iter().for_each(|d| d.hold(time));
     }
 
     pub fn set_enabled(&self, on: bool) -> std::io::Result<()> {

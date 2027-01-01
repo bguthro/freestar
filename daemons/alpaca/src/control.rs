@@ -13,6 +13,8 @@ pub fn call(service: &Service, request: &Value) -> Value {
     let mut reply = json!({"jsonrpc": "2.0", "method": method, "code": 0, "events": [], "id": request["id"]});
     match method {
         "get_setting" => reply["result"] = json!({"alpaca_enable": service.enabled(), "exposing": service.exposing()}),
+        // the front, twice a second while a stack start or a plan has the camera
+        "hold" => service.hold(Duration::from_secs(3)),
         "set_setting" => match request["params"]["alpaca_enable"].as_bool() {
             Some(on) if service.set_enabled(on).is_ok() => reply["result"] = json!(0),
             Some(_) => (reply["code"], reply["error"]) = (json!(207), json!("fail to operate")),

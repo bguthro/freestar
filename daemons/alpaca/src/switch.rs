@@ -16,7 +16,7 @@ pub struct Switch {
 
 impl Switch {
     pub fn new(stock: SocketAddr) -> Switch {
-        Switch { stock: Guider::new(stock), common: Common::new("switch", 2) }
+        Switch { stock: Guider::imager(stock), common: Common::new("switch", 2) }
     }
 
     fn power(&self) -> Result<i64, No> {

@@ -96,6 +96,16 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("lamps", &format!("no thread for the lamps: {e}"));
         }
     }
+    {
+        let (hub, alpaca) = (hub.clone(), cfg.alpaca.clone());
+        let spawned = std::thread::Builder::new().name("front-hold".into()).spawn(move || loop {
+            crate::backend::hold_alpaca(&hub, &alpaca);
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        });
+        if let Err(e) = spawned {
+            crate::warn_once("hold", &format!("no thread to hold Alpaca off the camera: {e}"));
+        }
+    }
     let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel };
     let mut refusal_logged = None;
     for conn in listener.incoming() {

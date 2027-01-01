@@ -76,6 +76,8 @@ struct State {
     off: bool,
     /// When a capture was last given up.
     given_up: Option<Instant>,
+    /// The front has the camera for the app until then: a plan or a stack start is between two of its steps.
+    held: Option<Instant>,
 }
 
 struct Inner {
@@ -240,8 +242,13 @@ impl Inner {
 impl Camera {
     pub fn new(camerad: PathBuf, optics: PathBuf, stock: SocketAddr) -> Camera {
         let frame = Frame { x: 0, y: 0, width: WIDTH, height: HEIGHT };
-        let state = State { gain: 80, frame, job: None, status: IDLE, image: None, failed: String::new(), off: false, given_up: None };
-        Camera { inner: Arc::new(Inner { camerad, optics, state: Mutex::new(state) }), stock: Guider::new(stock), common: Common::new("camera", 3) }
+        let state = State { gain: 80, frame, job: None, status: IDLE, image: None, failed: String::new(), off: false, given_up: None, held: None };
+        Camera { inner: Arc::new(Inner { camerad, optics, state: Mutex::new(state) }), stock: Guider::imager(stock), common: Common::new("camera", 3) }
+    }
+
+    /// Refuse new exposures for `time`; the front says it again for as long as it needs.
+    pub fn hold(&self, time: Duration) {
+        self.inner.state().held = Some(Instant::now() + time);
     }
 
     fn start(&self, req: &Request) -> Result<Value, No> {
@@ -259,6 +266,9 @@ impl Camera {
             }
             if state.off {
                 return error(INVALID_OPERATION, "Alpaca is switched off");
+            }
+            if state.held.is_some_and(|until| Instant::now() < until) {
+                return error(INVALID_OPERATION, APP_HAS_IT);
             }
             if state.job.is_some() {
                 return error(INVALID_OPERATION, "an exposure is running");
@@ -489,6 +499,10 @@ impl Device for Camera {
             self.inner.abort();
         }
         self.common.handle(member, req, probe, || self.inner.abort(), |get| self.member(member, get, req))
+    }
+
+    fn hold(&self, time: Duration) {
+        Camera::hold(self, time);
     }
 
     fn exposing(&self) -> bool {

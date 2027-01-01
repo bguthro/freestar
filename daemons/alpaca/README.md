@@ -11,7 +11,7 @@ Freestar's own ASCOM Alpaca server, from the public specification (https://ascom
   client set moving. It is kept in `/home/pi/freestar/alpaca.json` with the guide rates, the site's elevation and the device's id.
 - **Taking over.** At start it asks the stock imager (loopback 4700) whether its own Alpaca server is on; if so it tells stock to switch
   it off and turns ours on. Turning the hand-over off later leaves stock's switch off.
-- **Control socket** `/run/freestar-alpaca/alpaca.sock` (0660): `get_setting` (`alpaca_enable`, `exposing`) and `set_setting {"alpaca_enable":bool}`, one JSON line each way.
+- **Control socket** `/run/freestar-alpaca/alpaca.sock` (0660): `get_setting` (`alpaca_enable`, `exposing`), `set_setting {"alpaca_enable":bool}` and `hold` (no new exposure for 3 s), one JSON line each way.
 - **Network, while on:** HTTP on TCP 11111 (`/management/...`, `/api/v1/<telescope|camera|focuser|filterwheel|switch>/0/...`), discovery on UDP 32227. No authentication, as
   Alpaca has none. At most 16 connections, the one quiet longest closing to make room; requests are limited to 8 KiB and 10 s. A read asked of a guider that has restarted is asked again; a command is not.
 
@@ -41,8 +41,9 @@ type RGGB with `BayerOffsetX` 1), 12 bits shifted left by 4. Exposures to 600 s,
 binning, abort. The image is sent as `ImageBytes` (UInt16), or as JSON to a client that does not ask for that.
 
 - **The app has priority where it already is.** While its view or a stack holds the camera (camerad does not answer a ping within 1 s),
-  `StartExposure` is refused. While an Alpaca exposure runs, the front answers the app's camera requests busy. Between the steps of an app
-  stack start (dark, autofocus, stack) or plan the camera is free, and an exposure can take it: do not expose while the app is starting one.
+  `StartExposure` is refused. While an Alpaca exposure runs, the front answers the app's camera, wheel and focuser requests busy. While the app
+  is starting a stack, going to a target, polar aligning or running a plan (waiting for its window too), `StartExposure` is refused: the
+  front sends `hold` twice a second, so there is a gap of up to half a second at the start (host-tested).
 - **`Light` false** turns the filter wheel to the dark slot and back.
 - An exposure takes its time plus about 1.5 s (seen on the unit at 1, 5 and 15 s). Right after an abort the next `StartExposure` waits for the
   sensor to stop (up to 1.8 s seen).

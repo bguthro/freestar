@@ -64,7 +64,7 @@ fn main() -> ExitCode {
     let takeover = service.clone();
     std::thread::spawn(move || {
         // the stock imager may still be starting; after five minutes give up (a server of its own that is on keeps the port)
-        let stock = Guider::new(stock);
+        let stock = Guider::imager(stock);
         for _ in 0..60 {
             if takeover.take_over(&stock) {
                 break;

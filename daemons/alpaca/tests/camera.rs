@@ -354,3 +354,19 @@ fn an_exposure_right_after_an_abort_waits_for_the_sensor_to_stop() {
     assert_eq!(expose(&c, "100", "True"), Ok(Value::Null));
     c.stop_motion();
 }
+
+#[test]
+fn an_exposure_waits_while_the_front_holds_the_camera_for_the_app() {
+    let f = fakes("hold", Camerad::Works);
+    let c = camera(&f);
+    c.hold(Duration::from_millis(300));
+    assert_eq!(expose(&c, "0.1", "True").unwrap_err().0, freestar_alpaca::alpaca::INVALID_OPERATION);
+    std::thread::sleep(Duration::from_millis(350));
+    assert_eq!(expose(&c, "0.1", "True"), Ok(Value::Null), "a hold that is not renewed ends");
+}
+
+#[test]
+fn an_imager_that_does_not_answer_is_not_called_the_guider() {
+    let gone = freestar_alpaca::guider::Guider::imager("127.0.0.1:1".parse().unwrap());
+    assert!(gone.call("get_sensor_temperature", Value::Null).unwrap_err().1.contains("the imager does not answer"));
+}

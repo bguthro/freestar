@@ -12,12 +12,19 @@ const MAX_LINE: u64 = 1 << 16;
 
 pub struct Guider {
     addr: SocketAddr,
+    /// What is on the other end, for the error when it says nothing.
+    name: &'static str,
     link: Mutex<Option<(BufReader<TcpStream>, u64)>>,
 }
 
 impl Guider {
     pub fn new(addr: SocketAddr) -> Guider {
-        Guider { addr, link: Mutex::new(None) }
+        Guider { addr, name: "guider", link: Mutex::new(None) }
+    }
+
+    /// Stock's imager, which speaks the same lines.
+    pub fn imager(addr: SocketAddr) -> Guider {
+        Guider { name: "imager", ..Guider::new(addr) }
     }
 
     /// The method's result, or the Alpaca error its refusal stands for. A lost connection is reopened on the next call.
@@ -35,7 +42,7 @@ impl Guider {
                 }
             }
         }
-        let reply = reply.ok_or(Error(NOT_CONNECTED, "the guider does not answer".into()))?;
+        let reply = reply.ok_or(Error(NOT_CONNECTED, format!("the {} does not answer", self.name)))?;
         result(reply)
     }
 

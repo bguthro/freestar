@@ -150,8 +150,9 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   While the mount slews, about once a second, the app is sent `ScopeGoto working` with where the mount is (`cur_ra_dec`) and how far it has to go (`dist_deg`), as stock sends them; the app draws the pointing from these (host-tested; missing until 2026-12-24, when nothing moved on the app's chart). `iscope_match_target_name`, which the app asks before a stack and titles the picture from, is answered by the front with the name the view was started with as both names (we match no catalogue; `Unknown` when there is none); unanswered, the title read "Unknown Target". The name is the latest view start's or the running plan item's; a view start without one, a park, a `scope_goto` or a move to the horizon forgets it (the joystick does not).
 - **Alpaca switch:** under the hand-over `set_setting {"alpaca_enable"}` goes to `freestar-alpaca` (stock is not told), and its value is put
   into stock's `get_setting` and `get_device_state` replies. Its socket is `/run/freestar-alpaca/alpaca.sock` (`front.json` `"alpaca"`).
-  While an Alpaca exposure runs, a request that takes the camera (a view, goto, stack, plan, polar alignment, exposure or autofocus) is
-  answered 268.
+  While an Alpaca exposure runs, a request that takes the camera (a view, goto, stack, plan, polar alignment, exposure or autofocus), or
+  moves the wheel or focuser, is answered 268. While a stack start, goto, polar alignment or plan of the front's runs, it sends the
+  socket `hold` twice a second, and no Alpaca exposure starts between its steps.
 - **Wheel and focuser:** under the hand-over the app's wheel and focus methods go to `freestar-opticsd` (backend `optics` in
   `stack-routes.json`); its events are pumped with the others, `get_device_state`'s `focuser` member is filled from it, the wheel steps below
   move the wheel through it, `stack_lenhance` is read and set there, not in stock, and a completed autofocus is recorded with stock (`set_setting` `focal_pos`).

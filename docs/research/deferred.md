@@ -61,6 +61,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D107 | indoors, host | Alpaca server: minor review findings left (hung guider, dying daemon, pulses that add up) | partly done | 2026-12-31 |
 | D108 | indoors, night, owner | Alpaca stage 1: Stellarium, ConformU, pulses under stars | open | 2026-12-31 |
-| D109 | host, indoors | Alpaca camera: gaps between app stack and plan steps | open | 2026-12-31 |
+| D109 | indoors, host | Alpaca camera: a busy batch gets separate replies; 16 connections may be short for several clients | partly done | 2026-12-31 |
 | D110 | night | Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky | partly done | 2026-12-31 |
 

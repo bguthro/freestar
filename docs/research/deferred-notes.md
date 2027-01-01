@@ -569,13 +569,13 @@ optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, i
 
 ## D109 · Alpaca camera: known limits
 
-Tags: host, indoors. Status: open.
+Tags: indoors, host. Status: partly done.
 
-**Item.** Between the steps of
-an app stack start (wheel, dark, autofocus, stack) or plan the camera is free, so an Alpaca exposure can take it and the app's step fails.
-From the stage 2 review, also: an app batch answered busy gets separate replies, not an array (as the goto busy answer does); the app can
-still move the wheel and focuser during an Alpaca exposure; a dead stock imager reads "the guider does not answer" on the heater and
-temperature; 16 connections in all may be short for several clients on five devices.
+**Item.** From the stage 2 review: an app batch answered busy gets separate replies, not an array (as the goto busy answer does); 16
+connections in all may be short for several clients on five devices.
+
+Fixed 2027-01-01 (host-tested): no exposure starts while the app's stack start, goto, polar alignment or plan runs (`hold`); the app's
+wheel and focuser moves are answered busy during an exposure; a silent stock imager is named as the imager.
 
 **Picked up in** `daemons/alpaca/src/camera.rs` and `daemons/front/src/backend.rs`. **Evidence:** reading the code. The doubled exposure time first listed here was wrong: on the unit (2026-12-31) an exposure takes its time
 plus about 1.5 s.
