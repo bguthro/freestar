@@ -939,6 +939,12 @@ impl Handler for Guider {
                     Some(Value::Number(n)) => n.as_i64() != Some(0),
                     _ => true,
                 };
+                // the stock imager asks for it: the mount's own backlash move, which gets longer to finish
+                let backlash = match o.and_then(|o| o.get("backlash_comp")) {
+                    Some(Value::Bool(b)) => *b,
+                    Some(Value::Number(n)) => n.as_i64().is_some_and(|n| n != 0),
+                    _ => false,
+                };
                 let alt = m.exchange(":GDd#", 1).ok().and_then(|r| r.first().and_then(|s| s.trim_end_matches('#').parse::<f64>().ok()));
                 let mut x = x;
                 if let Some(alt) = alt {
@@ -969,14 +975,14 @@ impl Handler for Guider {
                         m.send_only(abort).map_err(fail)?; // a rate this small is an axis abort, not a move
                         continue;
                     }
-                    let (rate_cmd, move_cmd) = (format!(":Rv{rate}{:.2}#", v.abs()), format!(":MT{}{dur:02}#", if v < 0.0 { minus } else { plus }));
+                    let (rate_cmd, move_cmd) = (format!(":Rv{rate}{:.2}#", v.abs()), format!(":{}{}{dur:02}#", if backlash { "MTD" } else { "MT" }, if v < 0.0 { minus } else { plus }));
                     eprintln!("freestar-guider: fine move sends {rate_cmd} {move_cmd}"); // D92: a lost rate shows against this
                     m.send_only(&rate_cmd).map_err(fail)?;
                     m.send_only(&move_cmd).map_err(fail)?;
                 }
                 // wait for the stop (the handler replies after it); give up a few seconds after the move should have ended
                 let t0 = Instant::now();
-                while self.pulser.active() || t0.elapsed() < Duration::from_secs(dur as u64 + 5) {
+                while self.pulser.active() || t0.elapsed() < Duration::from_secs(dur as u64 + if backlash { 9 } else { 5 }) {
                     std::thread::sleep(self.poll);
                     if self.pulser.active() {
                         continue;

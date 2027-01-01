@@ -589,4 +589,10 @@ After the owner tightened a loose declination axis the same night, the same test
 
 2027-01-01, two more fields (the Double Cluster, NGC 2841), 3 arcmin steps: after a reversal the first step moved part way (1.4 to 2.4 arcmin), the next three to five did not move at all, and about 15 to 17 arcmin were lost in all. The same at three pointings, so a fixed take-up after a reversal looks possible.
 
+2027-01-01, indoors: the mount has its own take-up. The stock imager sends `scope_fine_move` with `backlash_comp: true`, the guider
+then moves with `:MTD`, and ours now does too. The app reads the amount with `:GBC#` and writes it with `:SBC<arcsec>#` (0 to 7200) through
+`scope_send_cmd`, which our guider does not answer (103). On the unit `:GBC#` answers empty, and `:MTDn03`/`:MTDs03` after a reversal took
+the same 3 s and the same distance as `:MT`, so nothing is stored. Next: write a value (a setting that stays in the mount), time `:MTD`
+again, then measure on the sky. Alpaca pulses use `:MT` and would need the same.
+
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.

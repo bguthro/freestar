@@ -1020,6 +1020,17 @@ fn scope_fine_move_is_over_when_a_tracking_mount_says_so_not_when_it_gives_up() 
 }
 
 #[test]
+fn scope_fine_move_with_backlash_comp_asks_the_mount_for_its_backlash_move() {
+    // the stock imager sends `"backlash_comp":true`; the stock guider then moves with `:MTD` (a true or non-zero value)
+    for (flag, mt) in [(json!(true), "MTD"), (json!(1), "MTD"), (json!(false), "MT"), (json!("yes"), "MT")] {
+        let (m, log) = scripted(&[(":GDd#", &["-89.8000#"]), (":GU#", &["NZ010004900#"])]);
+        let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
+        call(&g, "scope_fine_move", json!({"speed":[3,2],"dur_sec":1,"backlash_comp":flag})).unwrap();
+        assert_eq!(&log.lock().unwrap()[..6], &[":GDd#".to_string(), ":GU#".into(), ":Rvr16.00#".into(), format!(":{mt}e01#"), ":Rvd2.00#".into(), format!(":{mt}n01#")], "{flag}");
+    }
+}
+
+#[test]
 fn scope_fine_move_needs_a_numeric_speed_pair() {
     let (m, log) = scripted(&[]);
     let g = Guider::new(m, "Seestar S50");
