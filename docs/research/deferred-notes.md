@@ -599,7 +599,8 @@ still empty, and `:MTD` still the same time and distance after reversals, at 6x 
 setting**, so a take-up has to be the guider's own.
 
 Built 2027-01-01, host-tested: `dec_takeup_arcmin` in `guider.json` (default none) runs extra declination movement before a fine move that
-reverses it. Left: a clear night to find the amount (start at 12, below the 15 to 17 measured, so it does not overshoot), and whether the
+reverses it. On the unit, indoors, set to 15: `:Rvd5.98# :MTs10#` went out before the reversing move, which took 14.2 s against 3.5 s.
+Left: a clear night to find the amount (start at 12, below the 15 to 17 measured, so it does not overshoot), and whether the
 imager waits long enough for the longer move. Pulses (Alpaca) are not covered.
 
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
