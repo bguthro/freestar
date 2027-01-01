@@ -413,7 +413,7 @@ Tags: indoors, owner. Status: partly done.
 
 **Picked up in.** an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`).
 
-## D90 · A stack outlives the front's plan: the stack daemon is given an end time and stops itself
+## D90 · A plan cut off by a front restart: its stack ends itself, not yet seen with a real plan
 
 Tags: night. Status: partly done.
 
@@ -494,7 +494,9 @@ A photo and a video in Scenery were checked from the app on release 897 (`valida
 
 **Picked up in.** an app session with the owner; the sliders need a clear night.
 
-## D102 · freestar-optics: minor review findings
+## D102 · freestar-optics: boot wheel race; a focuser stop during backlash pulses
+
+Tags: indoors. Status: partly done.
 
 **Deferred.** 2026-12-29
 
@@ -539,9 +541,9 @@ Also unchecked: the app connected through an hours-long run (from D10), and our 
 compare with `docs/validation/night-2026-12-30.md`.
 
 
-## D107 · Alpaca server: the minor findings of the stage 1 review
+## D107 · Alpaca server: minor review findings left (hung guider, dying daemon, pulses that add up)
 
-Tags: indoors, host. Status: open.
+Tags: indoors, host. Status: partly done.
 
 **Item.** Left from the review of stage 1 (2026-12-31), none of which moves the mount wrongly:
 - A hung guider queues requests, 5 s each.
@@ -578,9 +580,9 @@ temperature; 16 connections in all may be short for several clients on five devi
 **Picked up in** `daemons/alpaca/src/camera.rs` and `daemons/front/src/backend.rs`. **Evidence:** reading the code. The doubled exposure time first listed here was wrong: on the unit (2026-12-31) an exposure takes its time
 plus about 1.5 s.
 
-## D110 · Declination play of about 14 arcmin: small pulses and dithers do nothing
+## D110 · Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky
 
-Tags: night, indoors. Status: open.
+Tags: night. Status: partly done.
 
 **Item.** Seen 2026-12-31 through Alpaca on a wedge: 3 arcmin steps stop moving the field for several steps. Dithering in declination cannot work like this; dithering in RA only may. Not compared with stock, not tried with the tube balanced the other way.
 
@@ -603,4 +605,4 @@ reverses it. On the unit, indoors, set to 15: `:Rvd5.98# :MTs10#` went out befor
 Left: a clear night to find the amount (start at 12, below the 15 to 17 measured, so it does not overshoot), and whether the
 imager waits long enough for the longer move. Pulses (Alpaca) are not covered.
 
-**Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
+**Picked up in** `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
