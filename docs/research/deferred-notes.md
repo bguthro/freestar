@@ -1,6 +1,6 @@
 # Deferred work: notes
 
-The evidence and history behind each open row of [`deferred.md`](deferred.md), under the same id. Added to as the work goes; a closed item's notes move to its Done row.
+The evidence and history behind each open row of [`deferred.md`](deferred.md), under the same id. Added to as the work goes; a closed item's notes are deleted (git keeps them).
 
 ## D02 · Moon button: the app sends no target, so the front computes the Moon's place (works on the sky; zoom left)
 

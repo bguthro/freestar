@@ -15,11 +15,9 @@ TABLE = """# Deferred work
 | D02 | night, owner | Stack dither | partly done | 2026-12-22 |
 | D03 | indoors | Park after an abort | open | 2026-12-16 |
 
-## Done
+## After
 
-| item | deferred | why | picked up in |
-|---|---|---|---|
-| Something finished | 2026-12-01 | why | there |
+| D09 | host | Not in the open table | open | 2026-12-01 |
 """
 NOTES = """# Notes
 
@@ -33,7 +31,7 @@ NOTES = """# Notes
 """
 
 
-def test_the_open_table_is_read_and_the_done_table_is_not():
+def test_only_the_open_table_is_read():
     rows = dl.parse_open(TABLE)
     assert [r.id for r in rows] == ["D01", "D02", "D03"]
     assert rows[1].tags == ("night", "owner") and rows[1].status == "partly done" and rows[1].since == "2026-12-22"
@@ -70,6 +68,8 @@ def test_the_real_list_and_its_notes_agree():
     rows = dl.parse_open((docs / "deferred.md").read_text())
     notes = (docs / "deferred-notes.md").read_text()
     ids = [r.id for r in rows]
+    table = (docs / "deferred.md").read_text().split("\n## Open\n")[1]
+    assert len(rows) == sum(x.startswith("|") for x in table.split("\n")) - 2, "every table line after the header is a row"
     assert rows and len(ids) == len(set(ids)), "ids are unique"
     assert sorted(ids) == sorted(dl.notes_ids(notes)), "every row has its notes and every note has its row"
     for r in rows:
