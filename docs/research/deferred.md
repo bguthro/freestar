@@ -59,7 +59,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D102 | indoors | freestar-optics: minor review findings (boot wheel race, cleanup if it dies, restart during darks, backlash on stop) | open | 2026-12-29 |
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
-| D106 | indoors, night | Wedge mode: `scope_axis_rate` and the joystick with tracking on (dither and goto correction are fixed) | partly done | 2026-12-31 |
 | D107 | indoors, host | Alpaca server: the minor findings of the stage 1 review | open | 2026-12-31 |
 | D108 | indoors, night, owner | Alpaca stage 1: Stellarium, ConformU, pulses under stars | open | 2026-12-31 |
 | D109 | host, indoors | Alpaca camera: gaps between app stack and plan steps | open | 2026-12-31 |

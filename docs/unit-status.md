@@ -5,6 +5,8 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
+**Build 0.5.0-48-g7679bc3**, installed 2027-01-01 by the updater (outside, parked; confirmed). `scope_axis_rate` on RA moves as asked on the tracking wedge, and wedge fine moves and pulses that run longer than 10 s move (the mount ignores a longer single command).
+
 **Build 0.5.0-44-gdcc0a1a**, installed 2026-12-31 by the updater (outside, parked; confirmed). A focus sweep that finds too few stars is repeated once with 2 s frames (D94); six sweeps under a clear sky did not need it.
 
 **Build 0.5.0-37-g0f3eb8b**, installed 2026-12-31 by the updater (outside, parked; confirmed). Wedge fine moves on RA move as asked, Alpaca `MoveAxis` positive goes east, and dithering is on: the front puts 50 px every 10 frames into stock at each start (seen after the boot). Seen on the sky: [`validation/pulse-guide-on-unit.md`](validation/pulse-guide-on-unit.md). Open checks: declination play (D110), Stellarium, ConformU.

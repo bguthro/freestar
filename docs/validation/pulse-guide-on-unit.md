@@ -40,7 +40,7 @@ a likely cause of the one-direction dithering reported of ZWO's Alpaca server; t
 
 - Alt-az where a motor tracks faster than sidereal (near the zenith).
 - Anything under stars: backlash, the smallest step the optics see, gravity on a real wedge.
-- Freestar's own dither and fine correction use `scope_fine_move` with these commands: deferred, D106.
+- Freestar's own dither and fine correction use `scope_fine_move`: see "Under stars" below for the change made for them (D106).
 
 ## Under stars (2026-12-31, wedge, build 0.5.0-29 and 0.5.0-31)
 
@@ -62,4 +62,6 @@ A plate solve after each `scope_fine_move` of 1 s, on Mirach:
   so there the sky moves the asked rate plus 1x east; that is meant.
 - **A timed move longer than about 10 s does nothing.** `:Rvr6.00#` then one `:MTeNN#`: NN of 3, 6, 9 and 10 moved, 12 and 20 did not move at
   all. A `:MT` re-sent while the motor runs carries on as the table above says. So a run longer than 10 s is sent in pieces.
+- **With the pieces** (build 0.5.0-48): eastward fine moves on RA that run 8 s and 11 s moved 69 of 90 and 108 of 135 arcsec asked. Both move; the
+  shortfall of about a fifth on runs of several seconds is not explained.
 

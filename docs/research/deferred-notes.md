@@ -532,24 +532,6 @@ Also unchecked: the app connected through an hours-long run (from D10), and our 
 compare with `docs/validation/night-2026-12-30.md`.
 
 
-## D106 · Wedge mode: fine moves on the tracking axis are not what was asked
-
-Tags: indoors, night. Status: partly done.
-
-**Item.** With tracking on in wedge mode the mount does not add a `:MT` move to the right ascension motor's tracking: at 1x sidereal and above an
-`e` move gives x - 1 and a `w` move -(x + 1). `scope_fine_move` sends such moves (as stock does), so a dither or a correction of s seconds on that
-axis lands about 2 x 15" x s off what was asked (east short, west long). In alt-az the same happens below 1x, where `w` goes east.
-`scope_axis_rate` on the tracking axis in wedge mode is affected the same way. The joystick was not looked at.
-
-Done and seen on the sky 2026-12-31: `scope_fine_move` runs the RA part as a pulse does. Left: `scope_axis_rate` and the joystick with
-tracking on are unchanged.
-
-**Deferred.** 2026-12-31
-
-**Why.** found while measuring for Alpaca pulse guiding, which compensates for it itself; dithers only need to differ, so no night was lost
-
-**Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`), `axis.rs`; reuse `pulse.rs`'s rule. Evidence: `docs/validation/pulse-guide-on-unit.md`.
-
 ## D107 · Alpaca server: the minor findings of the stage 1 review
 
 Tags: indoors, host. Status: open.
