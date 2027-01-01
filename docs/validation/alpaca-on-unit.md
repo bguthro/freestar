@@ -80,3 +80,6 @@ Left, as designed: a site or time that is not the telescope's is refused; a slew
 
 Left, to look at under the sky: pulse guides read about 0.5 s of right ascension more than asked, the same sign east and west (the reading
 drifts between the two, not the pulse); goto and sync tests end 14 to 104 arcseconds from the target, against ConformU's 10.
+
+Run again on release 0.5.0-83 (camera and telescope): the camera passed outright, both protocol checks had no issues, and what is left on
+the telescope is the refusals above and the pulse and pointing readings.
