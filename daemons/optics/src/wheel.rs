@@ -66,6 +66,12 @@ impl<G: Gpio> Wheel<G> {
         Ok(())
     }
 
+    /// Lets the motor and the sensor's power go, after a daemon that died in a move.
+    pub fn release(&mut self) -> Result<(), &'static str> {
+        let released = self.gpio.set(DRIVE, 0).and(self.gpio.set(DRIVE_BACK, 0));
+        released.and(self.gpio.power(false))
+    }
+
     fn drive(&mut self, pulses: &[(u32, u32)]) -> Result<(), &'static str> {
         for &(select, direction) in pulses {
             let result = self.pulse(select, direction);
@@ -216,6 +222,13 @@ mod tests {
         assert!(w.move_to(2).is_err());
         assert_eq!(w.gpio.log[w.gpio.log.len() - 3..], ["9 0", "8 0", "power off"]);
         assert_eq!(w.position(), None);
+    }
+
+    #[test]
+    fn release_lets_the_motor_and_the_sensor_go_without_moving() {
+        let mut w = rig(None);
+        w.release().unwrap();
+        assert_eq!(w.gpio.log, ["9 0", "8 0", "power off"]);
     }
 
     #[test]

@@ -13,6 +13,7 @@ Type=notify
 # Root, in pi's group, so freestar-front (user pi) can open its control socket (mode 0660).
 Group=pi
 ExecStart=/usr/lib/freestar/freestar-opticsd
+ExecStopPost=-/usr/lib/freestar/freestar-opticsd --release
 Restart=on-failure
 RestartSec=2
 # A move in progress is finished before the daemon goes, so no motor is left driven.

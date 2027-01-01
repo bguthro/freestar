@@ -499,9 +499,10 @@ A photo and a video in Scenery were checked from the app on release 897 (`valida
 **Why.** Each is narrow and none moves a motor out of its travel. Left for after the first run on a unit.
 
 - At boot and hand-over on, stock and `freestar-opticsd` may both drive the wheel to 1 at about the same time.
-- Nothing drives the wheel channels low if the daemon dies in a drive and cannot be restarted (an `ExecStopPost` would).
-- A daemon restart during a dark run opens the wheel; the master is not checked against it.
 - A focuser stop during backlash pulses saves the new direction with the backlash only partly taken up (no backlash is set on the S50 seen).
+
+Fixed 2027-01-01: the motor lines are dropped by `ExecStopPost` after a daemon that died in a drive, and a restart during darks leaves the
+wheel closed.
 
 **Picked up in.** `daemons/optics`.
 

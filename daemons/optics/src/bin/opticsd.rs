@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: freestar-opticsd [--control SOCKET] [--settings FILE]";
+const USAGE: &str = "usage: freestar-opticsd [--control SOCKET] [--settings FILE] | --release";
 
 static STOP: AtomicBool = AtomicBool::new(false);
 
@@ -39,6 +39,16 @@ fn main() -> ExitCode {
     let mut control = PathBuf::from("/run/freestar/optics.sock");
     let mut settings = PathBuf::from("/home/pi/freestar/optics.json");
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // the unit's ExecStopPost: nothing is left driven however the daemon ended
+    if args == ["--release"] {
+        return match PwmGpio::open("/dev/pwm-gpio-misc").and_then(|g| Wheel::new(g).release()) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("freestar-opticsd: release: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match (a.as_str(), it.next()) {
@@ -79,7 +89,8 @@ fn main() -> ExitCode {
     let mut focuser = EafFocuser::new(eaf, EafXml("/home/pi/.ZWO/eaf.xml".into()));
     let _ = std::fs::create_dir_all("/run/freestar");
     focuser.marker = Some("/run/freestar/focuser-moving".into());
-    let optics = Optics::new(Box::new(focuser), Box::new(Wheel::new(gpio)), settings);
+    let mut optics = Optics::new(Box::new(focuser), Box::new(Wheel::new(gpio)), settings);
+    optics.closed_mark = Some("/run/freestar/wheel-closed".into());
     optics.start(Path::new("/tmp/zwo/eaf_inited"), focal_pos(Path::new("/home/pi/.ZWO/ASIAIR_imager.xml")));
     let _ = listener.set_nonblocking(true);
     freestar_sdnotify::ready();

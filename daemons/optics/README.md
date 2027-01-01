@@ -10,7 +10,8 @@ The only mover of the filter wheel and the focuser while the camera hand-over is
   backlash). A move is clamped to the travel, reports its target as the position while it runs, and can be stopped. `move_focuser` with
   `"quiet": true` (our scenery autofocus) sends no events.
 - **Wheel** (`src/wheel.rs`, `docs/specs/drivers/pwm_gpio.md`): 0 dark, 1 IR-cut, 2 light-pollution; open loop. Only channels 8, 9 and 12
-  are touched. It goes to 1 at start. **The motor is dead unless the image sensor has power**, so each move holds the sensor on through runtime PM (`/sys/bus/i2c/drivers/imx462/*/power/control`) and releases it after; with no sensor to power, the move fails. `get_wheel_position` answers -1 while it moves or when it is not known.
+  are touched. It goes to 1 at start, unless it was last sent to dark since the boot (mark `/run/freestar/wheel-closed`), so a restart during darks
+  keeps it closed. `--release` (the unit's `ExecStopPost`) drops the motor lines after a daemon that died in a move. **The motor is dead unless the image sensor has power**, so each move holds the sensor on through runtime PM (`/sys/bus/i2c/drivers/imx462/*/power/control`) and releases it after; with no sensor to power, the move fails. `get_wheel_position` answers -1 while it moves or when it is not known.
 - **Light-pollution filter** (the app's `stack_lenhance`): the daemon keeps it, from `set_setting` and from the app's wheel control. Stock
   is not told under the hand-over (it would move the wheel itself); the front puts the daemon's value into stock's replies, and the stack
   daemon reads it here. While the wheel is closed for darks, a change is kept for when it opens.

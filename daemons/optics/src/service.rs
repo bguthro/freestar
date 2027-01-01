@@ -194,6 +194,8 @@ pub struct Optics {
     arrived: Arc<AtomicBool>,
     hurry: Arc<AtomicBool>,
     file: PathBuf,
+    /// Exists while the wheel was last sent to dark, so that a restarted daemon does not open it under a dark run.
+    pub closed_mark: Option<PathBuf>,
 }
 
 fn lock<T: ?Sized>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -211,7 +213,7 @@ impl Optics {
         let state = State { wheel_to: 1, focus_at: focus.position(), backlash: focus.backlash(), settings: load(&file), ..State::default() };
         let cancel = focus.cancel();
         let (arrived, hurry) = focus.hold_flags();
-        Optics { state: Arc::new(Mutex::new(state)), focus: Arc::new(Mutex::new(focus)), wheel: Arc::new(Mutex::new(wheel)), cancel, arrived, hurry, file }
+        Optics { state: Arc::new(Mutex::new(state)), focus: Arc::new(Mutex::new(focus)), wheel: Arc::new(Mutex::new(wheel)), cancel, arrived, hurry, file, closed_mark: None }
     }
 
     /// What stock does when it opens them: the focuser's control lines, its homing once a boot (only when switched on; `mark` says it has
@@ -254,8 +256,9 @@ impl Optics {
                 (s.focus_at, s.focus_to, s.homing) = (at, None, false);
             });
         }
+        let closed = self.closed_mark.as_ref().is_some_and(|m| m.exists());
         let mut s = lock(&self.state);
-        self.move_wheel(&mut s, 1);
+        self.move_wheel(&mut s, if closed { 0 } else { 1 });
     }
 
     /// Neither motor is moving.
@@ -269,6 +272,9 @@ impl Optics {
         (s.wheel_moving, s.wheel_at, s.wheel_to) = (true, None, target);
         if target != 0 {
             s.lp = target == 2;
+        }
+        if let Some(mark) = &self.closed_mark {
+            let _ = if target == 0 { std::fs::write(mark, "") } else { std::fs::remove_file(mark) };
         }
         let event = wheel_move("start", None, None);
         s.push(event.clone());
@@ -748,6 +754,23 @@ mod tests {
             assert_eq!(log.contains(&"home Some(1600)".to_string()), homed, "{name}: {log:?}");
             assert!(log.contains(&"open".to_string()) && log.contains(&"wheel 1".to_string()), "{name}: {log:?}");
             assert_eq!(mark.exists(), marked || homed, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_wheel_closed_for_darks_stays_closed_when_the_daemon_restarts() {
+        let mut r = rig("closed", Some("{\"homing\": false}"));
+        r.optics.closed_mark = Some(r.dir.join("wheel-closed"));
+        for (to, want) in [(0, "wheel 0"), (1, "wheel 1")] {
+            r.wheel_go.send(()).unwrap();
+            r.ok("set_wheel_position", json!(to));
+            r.events(2);
+            r.log.lock().unwrap().clear();
+            // what a restarted daemon does
+            r.wheel_go.send(()).unwrap();
+            r.optics.start(&r.dir.join("eaf_inited"), None);
+            r.events(2);
+            assert!(r.log.lock().unwrap().contains(&want.to_string()), "{to}: {:?}", r.log.lock().unwrap());
         }
     }
 
