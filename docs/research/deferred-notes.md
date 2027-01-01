@@ -519,6 +519,8 @@ optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, i
 
 **Picked up in** Task 6 of `docs/superpowers/plans/2026-12-31-alpaca-stage1.md`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
+2027-01-01: ConformU 4.5.3 run on all five devices, no errors; findings fixed or recorded in `docs/validation/alpaca-on-unit.md`.
+
 ## D110 · Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky
 
 Tags: night. Status: partly done.

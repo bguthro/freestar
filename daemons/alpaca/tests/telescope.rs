@@ -476,3 +476,13 @@ fn a_read_after_a_guider_restart_is_asked_again_and_a_command_is_not() {
     g.call("scope_get_status", Value::Null).unwrap();
     assert_eq!(code(g.call("scope_goto", json!([1, 2]))), NOT_CONNECTED);
 }
+
+#[test]
+fn a_client_that_connects_finds_no_target_of_the_last_one() {
+    let f = fake();
+    let t = scope(&f, "target"); // connected already
+    put(&t, "targetrightascension", &[("TargetRightAscension", "5")]).unwrap();
+    put(&t, "connected", &[("Connected", "False")]).unwrap();
+    put(&t, "connected", &[("Connected", "True")]).unwrap();
+    assert!(ask(&t, "GET", "targetrightascension", &[]).unwrap().is_err());
+}

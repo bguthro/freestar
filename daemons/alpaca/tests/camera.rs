@@ -370,3 +370,23 @@ fn an_imager_that_does_not_answer_is_not_called_the_guider() {
     let gone = freestar_alpaca::guider::Guider::imager("127.0.0.1:1".parse().unwrap());
     assert!(gone.call("get_sensor_temperature", Value::Null).unwrap_err().1.contains("the imager does not answer"));
 }
+
+#[test]
+fn a_frame_too_big_is_taken_when_set_and_refused_when_exposed() {
+    let f = fakes("toobig", Camerad::Works);
+    let c = camera(&f);
+    put(&c, "numy", &[("NumY", "5000")]).unwrap();
+    assert_eq!(expose(&c, "1", "True").unwrap_err().0, INVALID_VALUE);
+    assert_eq!(put(&c, "numy", &[("NumY", "-1")]).unwrap_err().0, INVALID_VALUE);
+}
+
+#[test]
+fn a_client_that_connects_finds_no_picture_of_the_last_one() {
+    let f = fakes("stale", Camerad::Works);
+    let c = camera(&f); // connected already
+    expose(&c, "0.5", "True").unwrap();
+    until("ready", || get(&c, "imageready") == json!(true));
+    put(&c, "connected", &[("Connected", "False")]).unwrap();
+    put(&c, "connected", &[("Connected", "True")]).unwrap();
+    assert_eq!(get(&c, "imageready"), json!(false));
+}

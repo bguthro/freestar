@@ -66,3 +66,17 @@ ConformU, Stellarium, the smallest pulse step; dithering, alt-az.
 - An app `set_wheel_position` through the front during an 8 s Alpaca exposure: 268. The same request after it: 0.
 - `StartExposure` right after `hold` on the control socket: 1035 (the app has the camera). 4 s later: taken.
 - Not seen: the front sending `hold` between the steps of a real stack start or plan (host-tested).
+
+## ConformU 4.5.3, indoors (2027-01-01, release 0.5.0-79)
+
+Run from its Linux build in a container, each of the five devices with `alpacaprotocol` and `conformance`, the telescope with the filter
+wheel closed. No errors anywhere. Focuser, filter wheel and switch passed conformance outright.
+
+Fixed from what it found (host-tested): a wrongly capitalised URL or `PUT` parameter name was accepted; a camera or telescope kept the last
+client's picture or target; a frame too big was refused when set rather than when exposed; and the guider read `lunar` tracking back as
+`solar` and the reverse (the mount numbers them sidereal, lunar, solar; seen on the unit).
+
+Left, as designed: a site or time that is not the telescope's is refused; a slew within 30 degrees of the Sun is refused.
+
+Left, to look at under the sky: pulse guides read about 0.5 s of right ascension more than asked, the same sign east and west (the reading
+drifts between the two, not the pulse); goto and sync tests end 14 to 104 arcseconds from the target, against ConformU's 10.

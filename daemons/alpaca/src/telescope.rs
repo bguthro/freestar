@@ -574,6 +574,10 @@ impl Telescope {
                     let mover = {
                         let mut s = self.lock();
                         s.clients.remove(&who);
+                        // the next client to come finds no target set (ASCOM)
+                        if s.clients.is_empty() {
+                            s.target = [None, None];
+                        }
                         s.mover == who
                     };
                     if mover {

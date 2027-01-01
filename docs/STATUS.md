@@ -39,7 +39,7 @@ Experimental: proven on very few scopes, and most features on only a night or tw
 | Polar alignment | on the sky; the app's knob directions confirmed; one night's figure disagreed with another method | [validation](validation/polar-align-on-unit.md) |
 | Guider: mount, per-axis rates, pulse guiding | on the sky | [guider](../daemons/guider/README.md), [rates](validation/axis-rates-on-unit.md), [pulses](validation/pulse-guide-on-unit.md) |
 | Stack dithering | on by default, following the app's `stack_dither` setting; step size measured on the sky; declination play swallows much of that axis | [design](superpowers/specs/2026-12-22-stack-dither-design.md) |
-| Alpaca server (replaces ZWO's): telescope, camera, focuser, wheel, dew heater | on the sky with N.I.N.A.; Stellarium and ConformU not yet | [validation](validation/alpaca-on-unit.md), [`alpaca/`](../daemons/alpaca/README.md) |
+| Alpaca server (replaces ZWO's): telescope, camera, focuser, wheel, dew heater | on the sky with N.I.N.A.; passes ConformU without errors indoors; Stellarium not yet | [validation](validation/alpaca-on-unit.md), [`alpaca/`](../daemons/alpaca/README.md) |
 | Recording and video streams | scenery on the unit; AVI and planet recording not built | [encoder](validation/hardware-encoder-on-unit.md) |
 | USB-C Ethernet adapter (the app's Interface mode) | on the unit: the app's switch and a reboot, with an adapter the unit powers | [validation](validation/usb-ethernet.md) |
 | Battery and charger status, metrics, traces | done, on the unit | [power](validation/power-status-on-unit.md), [telemetry](validation/telemetry-on-unit.md) |

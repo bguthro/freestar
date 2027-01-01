@@ -104,6 +104,8 @@ fn state_horiz_moving_mode_pierside_trackmode_slew() {
     assert_eq!(g.call(&req("scope_get_mode"), &hub).unwrap().result, "\"eq\"");
     assert_eq!(g.call(&req("scope_get_pierside"), &hub).unwrap().result, "\"unknown\"");
     assert_eq!(g.call(&req("scope_get_track_mode"), &hub).unwrap().result, "{\"name\":\"Sidereal\",\"list\":[\"Sidereal\",\"Solar\",\"Lunar\"],\"index\":0}");
+    // the mount numbers them sidereal, lunar, solar (seen on the unit); the reply keeps stock's list
+    assert_eq!((track_mode_index(0), track_mode_index(1), track_mode_index(2), track_mode_index(9)), (0, 2, 1, 2));
     assert_eq!(
         g.call(&req("scope_get_slew_rate"), &hub).unwrap().result,
         "{\"list\":[\"1X\",\"2X\",\"4X\",\"8X\",\"20X\",\"60X\",\"MAX/2\",\"MAX\"],\"index\":7}"

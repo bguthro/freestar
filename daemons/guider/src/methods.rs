@@ -15,6 +15,15 @@ use std::time::{Duration, Instant};
 const SLEW_RATES: [&str; 8] = ["1X", "2X", "4X", "8X", "20X", "60X", "MAX/2", "MAX"];
 const TRACK_MODES: [&str; 3] = ["Sidereal", "Solar", "Lunar"];
 
+/// Where the mount's `:GT#` answer (0 sidereal, 1 lunar, 2 solar) sits in `TRACK_MODES`, whose order is stock's.
+fn track_mode_index(mount: usize) -> usize {
+    match mount {
+        0 => 0,
+        2 => 1,
+        _ => 2,
+    }
+}
+
 pub struct Guider {
     pub mount: Arc<Mount>,
     /// The mount's marketing name, from the model table (`get_connected` reports it as `mount_name`).
@@ -833,7 +842,7 @@ impl Handler for Guider {
                 Ok(Success::new(format!("\"{side}\"")))
             }
             "scope_get_track_mode" => {
-                let i = m.tracking_mode_index().map_err(fail)?.min(TRACK_MODES.len() - 1);
+                let i = track_mode_index(m.tracking_mode_index().map_err(fail)?);
                 let list: Vec<String> = TRACK_MODES.iter().map(|n| format!("\"{n}\"")).collect();
                 Ok(Success::new(format!("{{\"name\":\"{}\",\"list\":[{}],\"index\":{}}}", TRACK_MODES[i], list.join(","), i)))
             }

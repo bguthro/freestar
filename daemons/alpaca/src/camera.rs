@@ -261,7 +261,7 @@ impl Camera {
         let (gain, frame) = {
             let mut state = self.inner.state();
             let f = state.frame;
-            if f.width < 1 || f.height < 1 || f.x + f.width > WIDTH || f.y + f.height > HEIGHT {
+            if f.width < 1 || f.height < 1 || f.width > WIDTH.saturating_sub(f.x) || f.height > HEIGHT.saturating_sub(f.y) {
                 return error(INVALID_VALUE, "the frame is not on the sensor");
             }
             if state.off {
@@ -361,7 +361,7 @@ impl Camera {
                 };
                 let v = integer(req, name)?;
                 // whether the frame fits is checked when it is exposed, as the two halves arrive one at a time
-                if !(0..=HEIGHT).contains(&v) {
+                if v < 0 {
                     return error(INVALID_VALUE, "out of range");
                 }
                 let mut state = self.inner.state();
@@ -498,7 +498,11 @@ impl Device for Camera {
         if leaving && self.inner.state().job.as_ref().is_some_and(|j| j.client == client(req)) {
             self.inner.abort();
         }
-        self.common.handle(member, req, probe, || self.inner.abort(), |get| self.member(member, get, req))
+        self.common.handle(member, req, probe, || {
+            self.inner.abort();
+            // the next client to come finds no picture taken (ASCOM)
+            self.inner.state().image = None;
+        }, |get| self.member(member, get, req))
     }
 
     fn hold(&self, time: Duration) {
