@@ -191,11 +191,11 @@ fn move_axis_is_renewed_and_stops_after_the_client_goes_quiet() {
     put(&t, "moveaxis", &[("Axis", "0"), ("Rate", "0.5")]).unwrap();
     let rate = |r: f64| ("scope_axis_rate".to_string(), json!({"axis": 0, "rate": r}));
     let off = ("scope_set_track_state".to_string(), json!(false));
-    assert_eq!(f.sent(), [off, rate(0.5)]);
+    assert_eq!(f.sent(), [off, rate(-0.5)]);
     assert_eq!((value(&t, "slewing"), value(&t, "tracking")), (json!(true), json!(true)));
     std::thread::sleep(Duration::from_millis(1000));
     let sent = f.sent();
-    assert!(sent.iter().filter(|c| c.1 == json!({"axis": 0, "rate": 0.5, "renew": true})).count() >= 2, "not renewed: {sent:?}");
+    assert!(sent.iter().filter(|c| c.1 == json!({"axis": 0, "rate": -0.5, "renew": true})).count() >= 2, "not renewed: {sent:?}");
     assert_eq!(&sent[sent.len() - 2..], [rate(0.0), ("scope_set_track_state".to_string(), json!(true))]);
     assert_eq!(value(&t, "slewing"), json!(false));
 }
@@ -267,7 +267,7 @@ fn a_renewal_says_it_is_one_and_a_refused_one_ends_the_rate() {
     let t = scope(&f, "renew");
     put(&t, "moveaxis", &[AXIS, ("Rate", "0.5")]).unwrap();
     pause(250);
-    assert_eq!(rates(&f)[1], json!({"axis": 0, "rate": 0.5, "renew": true}));
+    assert_eq!(rates(&f)[1], json!({"axis": 0, "rate": -0.5, "renew": true}));
     // someone else (the app) stopped it: the guider refuses the renewal, and the rate is not asked again
     f.refuse("scope_axis_rate", 207, "that rate is not running");
     pause(250);
@@ -402,4 +402,19 @@ fn tracking_is_asked_for_again_while_the_mount_is_still_stopping_after_an_axis_r
     let on = f.sent().into_iter().filter(|c| *c == ("scope_set_track_state".to_string(), json!(true))).count();
     assert!(on >= 2, "tracking was asked for {on} time(s)");
     assert!(!f.answers.lock().unwrap().contains_key("scope_set_track_state"), "it gave up while the guider still refused");
+}
+
+/// D111: N.I.N.A.'s East button sends a positive rate; the guider's positive base rate is `e`, which on a wedge goes west.
+#[test]
+fn a_positive_primary_rate_goes_east_on_a_wedge() {
+    for (status, sent) in [("NG018100281", -0.5), ("NZ018100281", 0.5)] {
+        let f = fake();
+        f.status(status);
+        let t = scope(&f, "east");
+        put(&t, "moveaxis", &[AXIS, ("Rate", "0.5")]).unwrap();
+        put(&t, "moveaxis", &[("Axis", "1"), ("Rate", "0.5")]).unwrap();
+        assert_eq!(rates(&f)[..2], [json!({"axis": 0, "rate": sent}), json!({"axis": 1, "rate": 0.5})], "{status}");
+        put(&t, "moveaxis", &[AXIS, ("Rate", "0")]).unwrap();
+        put(&t, "moveaxis", &[("Axis", "1"), ("Rate", "0")]).unwrap();
+    }
 }

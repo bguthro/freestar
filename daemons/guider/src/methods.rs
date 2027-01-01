@@ -941,7 +941,20 @@ impl Handler for Guider {
                     x = x.clamp(-16.0, 16.0);
                     y = y.clamp(-16.0, 16.0);
                 }
+                // D106: a tracking wedge does not add a `:MT` to the RA motor's tracking, so that axis is run the way a pulse is
+                let (east_west, epoch) = (x / dur as f64, self.pulser.epoch());
+                let by_pulse = east_west.abs() >= 0.01 && m.status().is_ok_and(|s| s.contains('G') && !s.contains('n'));
+                if by_pulse {
+                    // x > 0 is west, as `e` is with tracking off; east is the motor slowed, so it takes longer above 0.9x
+                    let g = if east_west > 0.0 { east_west } else { (-east_west).min(0.9) };
+                    let motors = [-x * crate::axis::SIDEREAL_DEG_S, 0.0];
+                    eprintln!("freestar-guider: fine move pulses ra {x:.2} at {g:.2}x");
+                    self.pulser.start(Movement { motors, sky: [true, false] }, g, true, epoch).map_err(fail)?;
+                }
                 for (v, rate, plus, minus, abort) in [(x, "r", 'e', 'w', ":Qe#"), (y, "d", 'n', 's', ":Qn#")] {
+                    if by_pulse && rate == "r" {
+                        continue;
+                    }
                     let v = f64::from((v / dur as f64) as f32);
                     if v.abs() < 0.01 {
                         m.send_only(abort).map_err(fail)?; // a rate this small is an axis abort, not a move
@@ -954,8 +967,11 @@ impl Handler for Guider {
                 }
                 // wait for the stop (the handler replies after it); give up a few seconds after the move should have ended
                 let t0 = Instant::now();
-                while t0.elapsed() < Duration::from_secs(dur as u64 + 5) {
+                while self.pulser.active() || t0.elapsed() < Duration::from_secs(dur as u64 + 5) {
                     std::thread::sleep(self.poll);
+                    if self.pulser.active() {
+                        continue;
+                    }
                     // `N`: no slew or timed move. The last digit is not looked at: a tracking mount's status does not end in `0`
                     if t0.elapsed() >= Duration::from_secs(dur as u64) && m.status().is_ok_and(|s| s.contains('N')) {
                         break;

@@ -316,3 +316,28 @@ fn the_last_rate_to_stop_with_tracking_off_ends_with_a_full_stop() {
         assert_eq!(m.last() == Some(&":Q#".to_string()), full, "{status}: {m:?}");
     }
 }
+
+/// D106: on a wedge the RA motor does not add a `:MT` to tracking, so a fine move's x is run the way a pulse is.
+#[test]
+fn a_wedge_fine_move_on_ra_runs_at_the_rates_a_pulse_does() {
+    for (x, rate) in [(2.0, ":Rvr4.00#"), (-0.5, ":Rvr0.50#"), (-1.8, ":Rvr0.10#")] {
+        let (g, log) = guider(WEDGE);
+        let t0 = Instant::now();
+        assert_eq!(call(&g, "scope_fine_move", json!({"speed": [x, 0.0], "dur_sec": 1})).unwrap().result, "0");
+        // west takes dur; east runs at most 0.9 x sidereal, so -1.8 takes 2 s; the reply comes after the move
+        let (want, timed) = if x == -1.8 { (2000, ":MTe03#") } else { (1000, ":MTe02#") };
+        let held = between(&log, timed, ":Qe#");
+        assert!((want - 50..want + 400).contains(&held), "{x}: {held} ms");
+        assert!(t0.elapsed() >= Duration::from_millis(want as u64), "{x}: replied early");
+        assert_eq!(moves(&log).iter().filter(|c| *c != ":Qn#").cloned().collect::<Vec<_>>(), [rate, timed, ":Qe#"], "{x}");
+    }
+}
+
+#[test]
+fn a_fine_move_without_wedge_tracking_is_sent_as_asked() {
+    for status in [ALTAZ, "nNG018000270#"] {
+        let (g, log) = guider(status);
+        call(&g, "scope_fine_move", json!({"speed": [-2.0, 0.0], "dur_sec": 1})).unwrap();
+        assert_eq!(moves(&log), [":Rvr2.00#", ":MTw01#", ":Qn#"], "{status}");
+    }
+}

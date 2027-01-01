@@ -1039,6 +1039,9 @@ Tags: indoors, night. Status: open.
 axis lands about 2 x 15" x s off what was asked (east short, west long). In alt-az the same happens below 1x, where `w` goes east.
 `scope_axis_rate` on the tracking axis in wedge mode is affected the same way. The joystick was not looked at.
 
+Done 2026-12-31, host-tested: `scope_fine_move` runs the RA part as a pulse does. Left: seen on the sky; `scope_axis_rate` and the joystick
+with tracking on are unchanged.
+
 **Deferred.** 2026-12-31
 
 **Why.** found while measuring for Alpaca pulse guiding, which compensates for it itself; dithers only need to differ, so no night was lost
@@ -1096,6 +1099,9 @@ Tags: night, indoors. Status: open.
 Tags: indoors, night. Status: open.
 
 **Item.** A positive primary axis rate moved toward decreasing right ascension, and PINS's alignment set to move east moved that way too. Check the ASCOM convention and the stock guider's sign.
+
+Done 2026-12-31, host-tested: N.I.N.A.'s East button sends a positive rate, so the Alpaca server now negates the primary axis on a wedge.
+Left: seen on the unit; alt-az is unchanged and unchecked.
 
 **Picked up in** `daemons/alpaca/src/telescope.rs`. **Evidence:** seen on the unit 2026-12-31.
 

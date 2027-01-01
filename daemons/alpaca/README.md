@@ -24,6 +24,7 @@ alt-az slews, `FindHome`, `SetPark`, pier side, rate offsets.
 
 - **`MoveAxis`.** Tracking is off while a rate runs (the mount does not move the tracking axis as told with it on) and put back after
   (the guider refuses that for a moment after the stop, so it is asked again for up to 3 s);
+  On a wedge a positive primary axis rate moves east (toward larger right ascension), as N.I.N.A.'s East button expects.
   `Tracking` reads as it was. The rate belongs to the `ClientID` that set it: another client's `MoveAxis` is refused (its stop is not). It is
   renewed every 4 s and stopped after 30 s without a request from that client. A renewal cannot restart a rate: one ended by the app or a guard
   stays ended, and tracking then stays off.

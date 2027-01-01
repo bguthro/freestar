@@ -235,6 +235,8 @@ impl Telescope {
             let (lo, hi) = self.axis_range(axis)?;
             within(rate.abs(), lo, hi, "Rate")?;
         }
+        // positive is east to clients (N.I.N.A.'s East button); the guider's positive base rate is `e`, which on a wedge goes west
+        let rate = if axis == 0 && rate != 0.0 && self.gu()?.contains('G') { -rate } else { rate };
         let a = axis as usize;
         if !self.moving_axes() {
             if rate == 0.0 {

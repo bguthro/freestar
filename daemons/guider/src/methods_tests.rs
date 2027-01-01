@@ -988,12 +988,13 @@ fn scope_fine_move_sends_a_rate_and_a_timed_move_per_axis_with_the_altitude_comp
     let (m, log) = scripted(&[(":GDd#", &["-89.8000#"]), (":GU#", &["NZ010004900#"])]);
     let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
     assert_eq!(call(&g, "scope_fine_move", json!({"speed":[3,2],"dur_sec":1})).unwrap().result, "0");
-    assert_eq!(&log.lock().unwrap()[..5], &[":GDd#", ":Rvr16.00#", ":MTe01#", ":Rvd2.00#", ":MTn01#"]);
+    // (`:GU#` is ours: it says whether the RA motor needs the wedge's rates, D106)
+    assert_eq!(&log.lock().unwrap()[..6], &[":GDd#", ":GU#", ":Rvr16.00#", ":MTe01#", ":Rvd2.00#", ":MTn01#"]);
     // negative values go west and south, and the clamp can be turned off (30 stays 30)
     let (m, log) = scripted(&[(":GDd#", &["-89.8000#"]), (":GU#", &["NZ010004900#"])]);
     let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
     assert_eq!(call(&g, "scope_fine_move", json!({"speed":[-3,-2],"dur_sec":2,"limit":false})).unwrap().result, "0");
-    assert_eq!(&log.lock().unwrap()[..5], &[":GDd#", ":Rvr15.00#", ":MTw02#", ":Rvd1.00#", ":MTs02#"]);
+    assert_eq!(&log.lock().unwrap()[..6], &[":GDd#", ":GU#", ":Rvr15.00#", ":MTw02#", ":Rvd1.00#", ":MTs02#"]);
 }
 
 #[test]
