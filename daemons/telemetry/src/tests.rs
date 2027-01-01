@@ -47,3 +47,12 @@ fn only_a_name_from_the_fixed_set_reaches_a_span() {
     assert_eq!(crate::known("anything a client typed", SET), "other");
     assert_eq!(crate::known("", SET), "other");
 }
+
+#[test]
+fn a_value_that_is_not_a_number_is_not_observed() {
+    let r = Registry::new();
+    let h = r.histogram("freestar_n_seconds", "N.", &[], &BOUNDS);
+    h.observe(f64::NAN);
+    h.observe(f64::INFINITY);
+    assert!(r.render().contains("freestar_n_seconds_sum 0\nfreestar_n_seconds_count 0"), "{}", r.render());
+}

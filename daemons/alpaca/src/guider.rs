@@ -15,11 +15,13 @@ pub struct Guider {
     /// What is on the other end, for the error when it says nothing.
     name: &'static str,
     link: Mutex<Option<(BufReader<TcpStream>, u64)>>,
+    /// When a call last got no answer: calls that were already waiting then give up with it, instead of `WAIT` each.
+    silent: Mutex<Option<Instant>>,
 }
 
 impl Guider {
     pub fn new(addr: SocketAddr) -> Guider {
-        Guider { addr, name: "guider", link: Mutex::new(None) }
+        Guider { addr, name: "guider", link: Mutex::new(None), silent: Mutex::new(None) }
     }
 
     /// Stock's imager, which speaks the same lines.
@@ -29,7 +31,12 @@ impl Guider {
 
     /// The method's result, or the Alpaca error its refusal stands for. A lost connection is reopened on the next call.
     pub fn call(&self, method: &str, params: Value) -> Reply {
+        let unanswered = || Error(NOT_CONNECTED, format!("the {} does not answer", self.name));
+        let asked = Instant::now();
         let mut link = self.link.lock().unwrap_or_else(|e| e.into_inner());
+        if self.silent.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t > asked) {
+            return Err(unanswered());
+        }
         let kept = link.is_some();
         let mut reply = self.exchange(&mut link, method, params.clone());
         if reply.is_none() {
@@ -42,7 +49,10 @@ impl Guider {
                 }
             }
         }
-        let reply = reply.ok_or(Error(NOT_CONNECTED, format!("the {} does not answer", self.name)))?;
+        if reply.is_none() {
+            *self.silent.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+        }
+        let reply = reply.ok_or_else(unanswered)?;
         result(reply)
     }
 
@@ -89,4 +99,22 @@ pub(crate) fn result(reply: Value) -> Reply {
         _ => INVALID_OPERATION,
     };
     Err(Error(number, format!("{} ({code})", reply["error"].as_str().unwrap_or("refused"))))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn calls_that_were_waiting_behind_a_silent_guider_fail_with_it() {
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let guider = std::sync::Arc::new(Guider::new(silent.local_addr().unwrap()));
+        let started = Instant::now();
+        let calls: Vec<_> = (0..4).map(|_| {
+            let g = guider.clone();
+            std::thread::spawn(move || g.call("scope_park", Value::Null).is_err())
+        }).collect();
+        assert!(calls.into_iter().all(|c| c.join().unwrap()));
+        assert!(started.elapsed() < WAIT * 2, "{:?}", started.elapsed());
+    }
 }

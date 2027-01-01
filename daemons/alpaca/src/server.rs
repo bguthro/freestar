@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-const MAX_CONNECTIONS: usize = 16;
+const MAX_CONNECTIONS: usize = 64;
 const POLL: Duration = Duration::from_millis(50);
 
 /// Each open connection: its number, a handle to close it by, and when it last asked something.

@@ -23,19 +23,33 @@ pub(crate) fn serve_with(render: Arc<dyn Fn() -> String + Send + Sync>, addr: &s
     let bound = listener.local_addr()?;
     let active = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        for stream in listener.incoming() {
+            // an accept that keeps failing (out of descriptors) must not spin a core
+            let Ok(stream) = stream else {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            };
             if active.fetch_add(1, SeqCst) >= MAX_CLIENTS {
                 active.fetch_sub(1, SeqCst);
                 continue; // over the cap: drop the connection
             }
             let (render, active) = (render.clone(), active.clone());
             std::thread::spawn(move || {
+                // given back however the thread ends
+                let _slot = Slot(active);
                 let _ = answer(stream, &*render);
-                active.fetch_sub(1, SeqCst);
             });
         }
     });
     Ok(bound)
+}
+
+struct Slot(Arc<AtomicUsize>);
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, SeqCst);
+    }
 }
 
 /// The binaries' call: nothing for `None`; otherwise serve, and say so (or why not) on stderr. A bind failure never stops the daemon.

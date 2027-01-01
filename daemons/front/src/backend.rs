@@ -113,14 +113,18 @@ pub(crate) fn answer(batch: bool, items: &[(PathBuf, Value)], prelude: &[(PathBu
         replies.push(line);
         events.extend(ev);
     }
-    let mut out = Vec::new();
-    if batch {
-        out.push(format!("[{}]", replies.join(",")));
-    } else {
-        out.extend(replies);
-    }
+    let mut out = as_sent(batch, replies);
     out.extend(events);
     out
+}
+
+/// The replies to one client request as they go out: a batch's as one array.
+pub(crate) fn as_sent(batch: bool, replies: Vec<String>) -> Vec<String> {
+    if batch {
+        vec![format!("[{}]", replies.join(","))]
+    } else {
+        replies
+    }
 }
 
 /// How long the merge waits for a daemon: it holds up only the stock replies behind it, so it is short.
@@ -353,6 +357,13 @@ mod tests {
         assert_eq!(v["result"]["focuser"], json!({"state": "idle", "max_step": 2600, "step": 1563}));
         assert_eq!(focuser_line(r#"{"method":"get_view_state","code":0,"result":{}}"#, &sock), None);
         assert_eq!(focuser_line(line, Path::new("/nonexistent.sock")), None);
+    }
+
+    #[test]
+    fn a_batch_refused_as_busy_is_answered_as_one_array() {
+        let replies = vec![r#"{"id":1}"#.to_string(), r#"{"id":2}"#.to_string()];
+        assert_eq!(as_sent(true, replies.clone()), vec![r#"[{"id":1},{"id":2}]"#.to_string()]);
+        assert_eq!(as_sent(false, replies.clone()), replies);
     }
 
     #[test]

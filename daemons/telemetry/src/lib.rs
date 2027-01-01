@@ -69,6 +69,10 @@ impl Gauge {
 
 impl Histogram {
     pub fn observe(&self, v: f64) {
+        // one of these would leave the sum unreadable for the life of the daemon
+        if !v.is_finite() {
+            return;
+        }
         let h = &*self.0;
         if let Some(i) = h.bounds.iter().position(|b| v <= *b) {
             h.buckets[i].fetch_add(1, Relaxed);

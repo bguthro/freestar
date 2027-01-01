@@ -341,7 +341,7 @@ impl Shared {
             };
             let alpaca = || self.dispatch.handover().and_then(|c| crate::backend::alpaca_busy(&c.alpaca, &job.1, &job.2));
             if let Some(lines) = crate::goto::busy(&self.hub, &job.1, &job.2).or_else(alpaca) {
-                if !self.run(lines.into_iter().map(Act::Deliver).collect()) {
+                if !self.run(crate::backend::as_sent(job.0, lines).into_iter().map(Act::Deliver).collect()) {
                     return;
                 }
                 continue;

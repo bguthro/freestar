@@ -172,7 +172,7 @@ Log shipping, listed above as not done, is done and seen on the unit (release 71
 
 **Deferred.** 2026-12-12 (owner asked for a plan)
 
-**Why.** Traces: DONE 2026-12-17, host-tested and SEEN ON THE UNIT 2026-12-17 (release 588, the owner's Tempo over plain `http://host:4318`; spans for camerad `stream` (exposure, gain, frames), guider `request` (method, code) and stackd `frame`/`capture`/`solve`/`stack` reached it; the exporter is http only, so a Tempo behind https needs its plain OTLP port), for `freestar-camerad` (one span for each capture and each stream, with its settings and frame count) and the guider (one span for each request: the method from a fixed list, else `other`, the reply code, never parameters or replies); each takes `--otlp URL`, from `camerad.env` or `guider.env` under `/home/pi/freestar` (stackd already had them). NOT done for the front: a request goes out on one thread and its reply comes back on another, so a span has to be kept with the request's in-flight record in the core of the relay, a change that is not worth the risk until a latency question needs it; log shipping from journald to VictoriaLogs (needs a forwarder; the second VictoriaLogs datasource points at `localhost:9428` and is refused); (the IMU temperature is a metric since 2026-12-13, `freestar_sensor_temperature_celsius`); guider, front and updater metrics; TLS and authentication on the metrics port. Review minors (2026-12-12): drops that never reach the solver (`not_grbg`, `size_mismatch`) add a 0 s observation to the solve histogram; the `freestar_stack_frames` gauge keeps the old count after a restart until a frame stacks; a stop that interrupts the camera stream counts as a failed frame; the accept loop has no drop guard on its client count and spins on a persistent accept error (EMFILE); NaN or infinite observations render invalid text; the README example binds `0.0.0.0`.
+**Why.** Traces: DONE 2026-12-17, host-tested and SEEN ON THE UNIT 2026-12-17 (release 588, the owner's Tempo over plain `http://host:4318`; spans for camerad `stream` (exposure, gain, frames), guider `request` (method, code) and stackd `frame`/`capture`/`solve`/`stack` reached it; the exporter is http only, so a Tempo behind https needs its plain OTLP port), for `freestar-camerad` (one span for each capture and each stream, with its settings and frame count) and the guider (one span for each request: the method from a fixed list, else `other`, the reply code, never parameters or replies); each takes `--otlp URL`, from `camerad.env` or `guider.env` under `/home/pi/freestar` (stackd already had them). NOT done for the front: a request goes out on one thread and its reply comes back on another, so a span has to be kept with the request's in-flight record in the core of the relay, a change that is not worth the risk until a latency question needs it; log shipping from journald to VictoriaLogs (needs a forwarder; the second VictoriaLogs datasource points at `localhost:9428` and is refused); (the IMU temperature is a metric since 2026-12-13, `freestar_sensor_temperature_celsius`); guider, front and updater metrics; TLS and authentication on the metrics port. The review minors of 2026-12-12 were fixed 2027-01-01 (host-tested).
 
 **Picked up in.** metrics first; `docs/superpowers/plans/2026-12-12-telemetry.md`
 
@@ -550,17 +550,17 @@ Also unchecked: the app connected through an hours-long run (from D10), and our 
 compare with `docs/validation/night-2026-12-30.md`.
 
 
-## D107 · Alpaca server: minor review findings left (hung guider, dying daemon, Unpark near the Sun)
+## D107 · Alpaca server: minor review findings left (dying daemon, Unpark near the Sun)
 
 Tags: indoors, host. Status: partly done.
 
 **Item.** Left from the review of stage 1 (2026-12-31), none of which moves the mount wrongly:
-- A hung guider queues requests, 5 s each.
 - A daemon that dies during `MoveAxis` leaves tracking off (the guider ends the rate).
 - `Unpark` opens the arm with no Sun check, as the app's does.
 
 Fixed 2027-01-01 (host-tested): a failed or aborted synchronous slew is an error, `Unpark` after `Park` waits, `Tracking` reads true during a
-goto, idle connections no longer lock out a new one, and a read is asked again after a guider restart. Also: a switch set since start is not undone by the take-over of stock's; `handover.sh on`
+goto, idle connections no longer lock out a new one, and a read is asked again after a guider restart. Calls waiting behind a silent
+guider now fail with it. Also: a switch set since start is not undone by the take-over of stock's; `handover.sh on`
 starts a `freestar-alpaca` that is not up; pulses the same way add up to at most 99 s of movement, and a failed write leaves no motor marked
 as moving.
 
@@ -574,20 +574,6 @@ Tags: indoors, night, owner. Status: open.
 optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, including the direction of `MoveAxis` on the primary axis (fixed and seen on a wedge 2026-12-31; alt-az is unchanged).
 
 **Picked up in** Task 6 of `docs/superpowers/plans/2026-12-31-alpaca-stage1.md`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
-
-## D109 · Alpaca camera: known limits
-
-Tags: indoors, host. Status: partly done.
-
-**Item.** From the stage 2 review: an app batch answered busy gets separate replies, not an array (as the goto busy answer does); 16
-connections in all may be short for several clients on five devices.
-
-Fixed 2027-01-01 (host-tested): no exposure starts while the app's stack start, goto, polar alignment or plan runs (`hold`); the app's
-wheel and focuser moves are answered busy during an exposure; a silent stock imager is named as the imager. Seen on the unit:
-`docs/validation/alpaca-on-unit.md`.
-
-**Picked up in** `daemons/alpaca/src/camera.rs` and `daemons/front/src/backend.rs`. **Evidence:** reading the code. The doubled exposure time first listed here was wrong: on the unit (2026-12-31) an exposure takes its time
-plus about 1.5 s.
 
 ## D110 · Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky
 
@@ -615,3 +601,14 @@ Left: a clear night to find the amount (start at 12, below the 15 to 17 measured
 imager waits long enough for the longer move. Pulses (Alpaca) are not covered.
 
 **Picked up in** `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
+
+## D111 · Clippy under rustc 1.101 fails on code that passed before
+
+Tags: host. Status: open.
+
+**Item.** rustc 1.101 (2026-12-22) on the development Mac adds lints that `-D warnings` turns into errors: `fetch_update` deprecated for
+`try_update` (front, system, alpaca tests), `chunks_exact` with a constant size, and two others in `daemons/imaging`.
+
+**Why.** `try_update` may not exist in the compiler the image is built with, so the rename needs that checked first.
+
+**Deferred.** 2027-01-01

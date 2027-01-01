@@ -76,8 +76,15 @@ impl StackMetrics {
         self.stacked.inc();
         self.frames.set(frames as f64);
     }
+    /// A new stack has no frames yet: the last one's count must not linger.
+    pub fn stack_started(&self) {
+        self.frames.set(0.0);
+    }
     pub fn dropped(&self, reason: &str, solve: Duration) {
-        self.solve.observe(solve.as_secs_f64());
+        // a frame refused before the solver saw it (`not_grbg`, `size_mismatch`) has no solve time
+        if !solve.is_zero() {
+            self.solve.observe(solve.as_secs_f64());
+        }
         let label = reason_label(reason);
         if let Some((_, c)) = self.dropped.iter().find(|(l, _)| *l == label) {
             c.inc();
@@ -110,6 +117,18 @@ impl StackMetrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_dropped_before_the_solver_takes_no_solve_time_and_a_new_stack_starts_at_no_frames() {
+        let r = Registry::new();
+        let m = StackMetrics::new(&r);
+        m.stacked(Duration::from_secs(1), Duration::from_secs(1), 7);
+        m.dropped("size_mismatch", Duration::ZERO);
+        m.stack_started();
+        let text = r.render();
+        assert!(text.contains("freestar_frame_seconds_count{stage=\"solve\"} 1"), "{text}");
+        assert!(text.contains("\nfreestar_stack_frames 0\n"), "{text}");
+    }
 
     #[test]
     fn a_reason_outside_the_fixed_set_is_other() {

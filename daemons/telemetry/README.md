@@ -7,7 +7,7 @@ Counters, gauges and histograms with a Prometheus text endpoint, shared by Frees
 let registry = freestar_telemetry::Registry::new();
 let frames = registry.counter("freestar_stack_frames_total", "Frames offered to the stack.", &[("result", "stacked")]);
 frames.inc();
-freestar_telemetry::serve_or_warn(registry.clone(), Some("0.0.0.0:9477"), "freestar-stackd"); // None: no listener
+freestar_telemetry::serve_or_warn(registry.clone(), Some("127.0.0.1:9477"), "freestar-stackd"); // None: no listener
 ```
 
 - `aggregate::serve_aggregated_or_warn` serves one registry plus the `/metrics` of other daemons on loopback (500 ms each, a dead one is left out), adding a `daemon` label to every sample. `freestar-system` uses it so the unit has one scrape port.

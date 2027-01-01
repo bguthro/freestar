@@ -919,6 +919,7 @@ impl StackService {
                 render(made_for, None)();
             }
         });
+        self.metrics.stack_started();
         *self.worker.lock().unwrap() = Some((stop, handle));
         if cont.is_some() {
             // the front initializes first (dark, focus, wheel), then asks for the frames
