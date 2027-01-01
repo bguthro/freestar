@@ -594,7 +594,8 @@ After the owner tightened a loose declination axis the same night, the same test
 2027-01-01, indoors: the mount has its own take-up. The stock imager sends `scope_fine_move` with `backlash_comp: true`, the guider
 then moves with `:MTD`, and ours now does too. The app reads the amount with `:GBC#` and writes it with `:SBC<arcsec>#` (0 to 7200) through
 `scope_send_cmd`, which our guider does not answer (103). On the unit `:GBC#` answers empty, and `:MTDn03`/`:MTDs03` after a reversal took
-the same 3 s and the same distance as `:MT`, so nothing is stored. Next: write a value (a setting that stays in the mount), time `:MTD`
-again, then measure on the sky. Alpaca pulses use `:MT` and would need the same.
+the same 3 s and the same distance as `:MT`, so nothing is stored. Then, with the owner's agreement, `:SBC900#` was written: no reply, `:GBC#`
+still empty, and `:MTD` still the same time and distance after reversals, at 6x and 1x. **The S50's mount (`:GV#` 2.3.9) does not take the
+setting**, so a take-up has to be the guider's own.
 
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
