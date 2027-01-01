@@ -2,7 +2,7 @@
 //! `/home/pi/freestar/front.json`: the port the front listens on, the imager it relays to, the PEM public key the
 //! signed handshake checks clients against, the client cap, and where stage 1 methods are routed (`system`,
 //! `classification`, `to_stock`).
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
@@ -35,11 +35,8 @@ pub struct Config {
     /// Debug only: while this file exists when the front starts, the decrypted session is recorded (bodies included) under `record_dir`.
     pub record_flag: PathBuf,
     pub record_dir: PathBuf,
-    /// How a dither step in pixels becomes the speed of `scope_fine_move` (see `dither.rs`). 0 never moves the mount.
+    /// How a dither step in pixels becomes the speed of `scope_fine_move` (see `dither.rs`). 0, the default, never moves the mount.
     pub dither_speed_per_pixel: f64,
-    /// The app's `stack_dither` setting as Freestar sends it to stock at each start (stock forgets it across a restart).
-    /// `None` (`null` in front.json) leaves stock's own.
-    pub stack_dither: Option<Value>,
 }
 
 impl Default for Config {
@@ -61,7 +58,6 @@ impl Default for Config {
             record_flag: PathBuf::from(RECORD_FLAG),
             record_dir: PathBuf::from(RECORD_DIR),
             dither_speed_per_pixel: DITHER_SPEED_PER_PIXEL,
-            stack_dither: Some(json!({"pix": 50, "interval": 10, "enable": true})),
         }
     }
 }
@@ -154,14 +150,6 @@ pub fn read(path: &Path) -> Config {
     match v.get("dither_speed_per_pixel").map(|d| d.as_f64().filter(|d| d.is_finite() && *d >= 0.0)) {
         Some(Some(d)) => c.dither_speed_per_pixel = d,
         Some(None) => crate::warn_once("config-dither", "front.json \"dither_speed_per_pixel\" must be a number, 0 or more; the default is used"),
-        None => {}
-    }
-    match v.get("stack_dither") {
-        Some(Value::Null) => c.stack_dither = None,
-        Some(d) if d["pix"].as_f64().is_some_and(|p| p > 0.0) && d["interval"].as_u64().is_some_and(|i| i > 0) && d["enable"].is_boolean() => {
-            c.stack_dither = Some(json!({"pix": d["pix"], "interval": d["interval"], "enable": d["enable"]}));
-        }
-        Some(_) => crate::warn_once("config-stack-dither", "front.json \"stack_dither\" must be {\"pix\",\"interval\",\"enable\"} or null; the default is used"),
         None => {}
     }
     c

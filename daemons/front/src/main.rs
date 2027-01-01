@@ -52,11 +52,6 @@ fn main() {
         "freestar-front: listening on port {} for {} and freestar-system at {}, up to {} clients",
         cfg.listen_port, cfg.upstream, cfg.system, cfg.max_clients
     );
-    if let Some(setting) = cfg.stack_dither.clone() {
-        let stock = cfg.upstream;
-        // 10 minutes: stock starts after us and is slow to
-        std::thread::spawn(move || freestar_front::seed_stock(stock, &setting, Duration::from_secs(5), 120));
-    }
     if let Err(e) = net::serve(listener, cfg, Arc::new(key)) {
         eprintln!("freestar-front: {e}");
         std::process::exit(1);

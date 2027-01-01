@@ -336,30 +336,3 @@ fn a_fine_move_may_take_longer_than_other_calls() {
     });
     assert_eq!(mount.fine_move([-15.0, 0.0]), Ok(()));
 }
-
-#[test]
-fn the_dither_is_set_on_stock_once_stock_answers() {
-    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = l.local_addr().unwrap();
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let log = seen.clone();
-    std::thread::spawn(move || {
-        // stock is still starting: the first two connections are closed unanswered
-        for (n, s) in l.incoming().flatten().enumerate() {
-            let mut line = String::new();
-            std::io::BufRead::read_line(&mut std::io::BufReader::new(s.try_clone().unwrap()), &mut line).unwrap();
-            if n < 2 {
-                continue;
-            }
-            let v: Value = serde_json::from_str(line.trim()).unwrap();
-            log.lock().unwrap().push((v["method"].clone(), v["params"].clone()));
-            let mut s = s;
-            let _ = std::io::Write::write_all(&mut s, format!("{}\r\n", serde_json::json!({"id": v["id"], "code": 0, "result": 0})).as_bytes());
-        }
-    });
-    let want = serde_json::json!({"pix": 50, "interval": 10, "enable": true});
-    seed_stock(addr, &want, Duration::from_millis(10), 20);
-    let sent = seen.lock().unwrap().clone();
-    assert_eq!(sent.last().unwrap(), &(Value::from("set_setting"), serde_json::json!({ "stack_dither": want })));
-    assert_eq!(sent.len(), 2, "one get_setting that answered, one set_setting: {sent:?}");
-}

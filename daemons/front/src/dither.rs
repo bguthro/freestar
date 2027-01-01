@@ -114,20 +114,6 @@ pub(crate) fn run(settings: Settings, stacked: &dyn Fn() -> Option<u64>, step: &
     }
 }
 
-/// Puts `setting` into stock's `stack_dither` once stock answers, asking up to `tries` times `wait` apart. Stock does not keep the setting
-/// across a restart; what a client sets afterwards stands.
-pub fn seed_stock(stock: std::net::SocketAddr, setting: &Value, wait: Duration, tries: u32) {
-    for _ in 0..tries {
-        if crate::initialize::stock_call(stock, "get_setting", serde_json::json!({})).is_some()
-            && crate::initialize::stock_call(stock, "set_setting", serde_json::json!({ "stack_dither": setting })).is_some()
-        {
-            return;
-        }
-        std::thread::sleep(wait);
-    }
-    crate::warn_once("dither-seed", "stock did not take the dither setting; its own stands");
-}
-
 impl Dither {
     /// Starts the watch on a thread of its own, if the app has dither on and the mount is calibrated. `stack` is the stack daemon's
     /// socket, `stock` the imager the setting is read from, and `canceled` ends the watch when a client stops the view or a newer watch
