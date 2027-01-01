@@ -1,0 +1,71 @@
+diff --git a/drivers/usb/dwc3/core.c b/drivers/usb/dwc3/core.c
+index ef9c693..5f7f6af 100644
+--- a/drivers/usb/dwc3/core.c
++++ b/drivers/usb/dwc3/core.c
+@@ -199,7 +199,15 @@ static void __dwc3_set_mode(struct work_struct *work)
+ 	return;
+ 
+ runtime:
+-	if (extcon_get_state(dwc->edev, EXTCON_USB) ||
++	/* freestar: the role asked for is not the one connected: tear down as an unplug does, then run again */
++	if (dwc->role_asked && dwc->drd_connected &&
++	    dwc->current_dr_role != dwc->desired_dr_role) {
++		queue_work(system_freezable_wq, &dwc->drd_work);
++		goto disconnect;
++	}
++
++	if (dwc->role_host ||
++	    extcon_get_state(dwc->edev, EXTCON_USB) ||
+ 	    extcon_get_state(dwc->edev, EXTCON_USB_HOST)) {
+ 		if (dwc->drd_connected) {
+ 			/*
+@@ -267,6 +275,10 @@ runtime:
+ 		}
+ 	} else {
+ disconnect:
++		/* freestar: never tear down twice */
++		if (dwc->role_asked && !dwc->drd_connected)
++			return;
++
+ 		switch (dwc->current_dr_role) {
+ 		case DWC3_GCTL_PRTCAP_HOST:
+ 			/*
+@@ -303,7 +315,8 @@ void dwc3_set_mode(struct dwc3 *dwc, u32 mode)
+ 	unsigned long flags;
+ 
+ 	spin_lock_irqsave(&dwc->lock, flags);
+-	dwc->desired_dr_role = mode;
++	/* freestar: a written host role holds against cable events */
++	dwc->desired_dr_role = dwc->role_host ? DWC3_GCTL_PRTCAP_HOST : mode;
+ 	spin_unlock_irqrestore(&dwc->lock, flags);
+ 
+ 	queue_work(system_freezable_wq, &dwc->drd_work);
+diff --git a/drivers/usb/dwc3/core.h b/drivers/usb/dwc3/core.h
+index dc94a84..12dd8fe 100644
+--- a/drivers/usb/dwc3/core.h
++++ b/drivers/usb/dwc3/core.h
+@@ -1242,6 +1242,9 @@ struct dwc3 {
+ 	unsigned		fifo_resize_status:1;
+ 	unsigned		drd_connected:1;
+ 	unsigned		en_runtime:1;
++	/* freestar: a role written to debugfs "mode"; not bitfields, they are set outside the drd work */
++	bool			role_asked;
++	bool			role_host;
+ 	unsigned		uwk_en:1;
+ 
+ 	u16			imod_interval;
+diff --git a/drivers/usb/dwc3/debugfs.c b/drivers/usb/dwc3/debugfs.c
+index 1c79271..7ef3fec 100644
+--- a/drivers/usb/dwc3/debugfs.c
++++ b/drivers/usb/dwc3/debugfs.c
+@@ -437,6 +437,10 @@ static ssize_t dwc3_mode_write(struct file *file,
+ 	if (!strncmp(buf, "otg", 3))
+ 		mode = DWC3_GCTL_PRTCAP_OTG;
+ 
++	if (mode) {
++		dwc->role_asked = true;
++		dwc->role_host = mode == DWC3_GCTL_PRTCAP_HOST;
++	}
+ 	dwc3_set_mode(dwc, mode);
+ 
+ 	return count;

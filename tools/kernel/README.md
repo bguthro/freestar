@@ -75,6 +75,7 @@ forces:
 
 - `0004-power-bq25890-refresh-state-on-read.patch`: ours. The charger driver took its state (charging status, online, faults) from the chip only on the chip's interrupt, so a missed one left `status` at `Not charging` while the chip was fast charging, and stock's text for the charger came from that file. A read of `status`, `online` or `health` now re-reads the chip first (the interrupt handler's body is one helper, `bq25890_refresh_state`, which both use). Tested by `tools/tests/test_kernel_bq25890_refresh.py`.
 - `0005-power-bq25890-temp-table-as-on-stock.patch`: ours. Replaces 0003's four-point formula with the 128-entry whole-degree table the stock kernel uses for the same register, so `temp` reads as it does on stock (the formula read up to 2 C low between 15 and 45 C). Tested by `tools/tests/test_kernel_bq25890_table.py`.
+- `0006-usb-dwc3-obey-a-written-role-on-the-runtime-path.patch`: ours. On the RV1126 a `host` or `device` written to the controller's debugfs `mode` was dropped while a cable was present. Now it is obeyed, and `host` holds until another role is written; with nothing written, nothing changes. For a USB-C Ethernet adapter (D99). Design: `docs/superpowers/specs/2027-01-01-usb-host-role-design.md`; tested by `tools/tests/test_kernel_dwc3_role.py`.
 - `LOCALVERSION=""` and `LOCALVERSION_AUTO=n`, so `uname -r` = `4.19.111`;
 - `MODVERSIONS=n`;
 - `SMP`, `PREEMPT`, `MODULE_UNLOAD`;
