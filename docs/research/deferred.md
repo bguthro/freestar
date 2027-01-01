@@ -36,11 +36,9 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D16 | owner | Send spec corrections upstream | open | 2026-12-10 |
 | D17 | host | Front slots against a slow-drip peer | open | 2026-12-10 |
 | D18 | host | Synthesized Version greeting for outside clients | open | 2026-12-10 |
-| D19 | host | Front minors from the build review (triaged; the rest harmless) | partly done | 2026-12-10 |
 | D20 | indoors, owner | Network group (pi_station_*, pi_set_ap, ...) stays with stock | open | 2026-12-10 |
 | D21 | indoors | Power methods (pi_reboot, pi_shutdown) stay with stock | open | 2026-12-10 |
 | D22 | blocked | pi_get_time after 2038 fails on the 32-bit time_t | open | 2026-12-10 |
-| D24 | host | Stage 1 review minors (triaged; the blank line is done, none else matter) | open | 2026-12-10 |
 | D25 | indoors | Bluetooth (air_ble) bypasses the front | open | 2026-12-10 |
 | D26 | host | Stock Bluetooth firmware update path under a Freestar boot | open | 2026-12-10 |
 | D28 | indoors | Camera daemon: direct I2C exposure control, the vendor ISP path | partly done | 2026-12-11 |
@@ -53,7 +51,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D38 | night | Stack dither (works on the sky; what stock syncs to and waits is open) | partly done | 2026-12-22 |
 | D39 | indoors, owner | Dark library gaps (4e): the app run and a stacked picture with a flat left | partly done | 2026-12-12 |
 | D40 | host | Telemetry beyond metrics | partly done | 2026-12-12 |
-| D42 | host | Whole-sky solver tiles, finer drop reasons, 2 s standalone solves (superseded for tiles) | partly done | 2026-12-13 |
 | D43 | host | Epoch of the pointing hint | partly done | 2026-12-13 |
 | D48 | owner | Stock's two ScopeTrack events at a star-view start | partly done | 2026-12-21 |
 | D49 | host, day | Spec events for imager functions we do not have (AutoExp, BatchStack, ...) | open | 2026-12-21 |

@@ -117,3 +117,15 @@ fn the_dither_calibration_is_a_number_of_zero_or_more_and_defaults_to_the_s50s()
         assert_eq!(with(bad).dither_speed_per_pixel, 0.15, "{bad}");
     }
 }
+
+#[test]
+fn the_dither_sent_to_stock_is_50_px_every_10_frames_unless_set_or_left_alone() {
+    let default = serde_json::json!({"pix": 50, "interval": 10, "enable": true});
+    assert_eq!(with("{}").stack_dither, Some(default.clone()));
+    let mine = r#"{"stack_dither":{"pix":20,"interval":3,"enable":false}}"#;
+    assert_eq!(with(mine).stack_dither, Some(serde_json::json!({"pix": 20, "interval": 3, "enable": false})));
+    assert_eq!(with(r#"{"stack_dither":null}"#).stack_dither, None, "null leaves stock's own");
+    for bad in [r#"{"stack_dither":{"pix":0,"interval":3,"enable":true}}"#, r#"{"stack_dither":{"pix":20}}"#, r#"{"stack_dither":5}"#] {
+        assert_eq!(with(bad).stack_dither, Some(default.clone()), "{bad}");
+    }
+}

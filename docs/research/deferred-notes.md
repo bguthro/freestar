@@ -178,18 +178,6 @@ Tags: host. Status: open. Was row 37 of the old table.
 
 **Picked up in.** when a client is found that displays the greeting
 
-## D19 · Front minors from the build review (triaged; the rest harmless)
-
-Tags: host. Status: partly done. Was row 38 of the old table.
-
-**Item.** Front minor findings from the build review, triaged 2026-12-22 against the current code. DONE: the refusal log (one line a minute, not one per refused connection) and a test that nothing the imager sends is sent back to it (`ToUpstream`). Still open, none seen to matter: `RecordError::Size` doubling and no zeroize (both are in `seestar-crypto`, not the front), lossy UTF-8 on request lines (a line with invalid bytes is parsed with U+FFFD in them, as before), no test of a blocked upstream write, and "and others" that the review ledger named and no longer exists
-
-**Deferred.** 2026-12-10
-
-**Why.** none affects a client
-
-**Picked up in.** a front tidy-up pass
-
 ## D20 · Network group (pi_station_*, pi_set_ap, ...) stays with stock
 
 Tags: indoors, owner. Status: open. Was row 39 of the old table.
@@ -225,18 +213,6 @@ Tags: blocked. Status: open. Was row 41 of the old table.
 **Why.** not reachable for years; needs a 64-bit time path on the unit
 
 **Picked up in.** a 64-bit `time_t` userland, or a time source that does not go through `time_t`
-
-## D24 · Stage 1 review minors (triaged; none matter)
-
-Tags: host. Status: open. Was row 43 of the old table.
-
-**Item.** Stage 1 review minors, triaged 2026-12-17 against the current code. Still open, none seen to matter: inflight updates share the dispatch lock with stock writes, and chained 30 s stock writes on a wedged stock (only a wedged stock shows either); settling by id only, and `lose()` releasing held requests at once (conservative, never wrong in the app runs); the daemon does not re-seed when stock restarts (write-through values are also written to stock's own files, so they survive its restart; it matters only if stock's state changed behind our back); whitespace-only lines close a client before the handshake (fail closed; stock's behavior for a blank line is now recorded (2026-12-21, loopback 4700): it ignores blank lines, no reply and the connection stays; whether the app ever sends one is not known, so the front still closed such a client before the handshake; DONE 2026-12-22: the front now ignores a blank line, before and after verification, as stock does, `a_blank_line_is_ignored_before_and_after_verification_as_stock_ignores_it`); the sealed path relays the original text, not a re-serialized one; parity fakes model unsigned ids only; weak wiring regexes and state-file tests
-
-**Deferred.** 2026-12-10 (stage 1 reviews)
-
-**Why.** each was triaged can-wait by the final review and again on 2026-12-17: none changes what a client gets today, and the front's relay is the one place a tidy-up can break the app, so none was changed without evidence from stock
-
-**Picked up in.** a front and system tidy-up pass, when a recorded blank-line or wedged-stock case gives a reason
 
 ## D25 · Bluetooth (air_ble) bypasses the front
 
@@ -396,18 +372,6 @@ Tags: host. Status: partly done. Was row 59 of the old table.
 **Why.** Traces: DONE 2026-12-17, host-tested and SEEN ON THE UNIT 2026-12-17 (release 588, the owner's Tempo over plain `http://host:4318`; spans for camerad `stream` (exposure, gain, frames), guider `request` (method, code) and stackd `frame`/`capture`/`solve`/`stack` reached it; the exporter is http only, so a Tempo behind https needs its plain OTLP port), for `freestar-camerad` (one span for each capture and each stream, with its settings and frame count) and the guider (one span for each request: the method from a fixed list, else `other`, the reply code, never parameters or replies); each takes `--otlp URL`, from `camerad.env` or `guider.env` under `/home/pi/freestar` (stackd already had them). NOT done for the front: a request goes out on one thread and its reply comes back on another, so a span has to be kept with the request's in-flight record in the core of the relay, a change that is not worth the risk until a latency question needs it; log shipping from journald to VictoriaLogs (needs a forwarder; the second VictoriaLogs datasource points at `localhost:9428` and is refused); (the IMU temperature is a metric since 2026-12-13, `freestar_sensor_temperature_celsius`); guider, front and updater metrics; TLS and authentication on the metrics port. Review minors (2026-12-12): drops that never reach the solver (`not_grbg`, `size_mismatch`) add a 0 s observation to the solve histogram; the `freestar_stack_frames` gauge keeps the old count after a restart until a frame stacks; a stop that interrupts the camera stream counts as a failed frame; the accept loop has no drop guard on its client count and spins on a persistent accept error (EMFILE); NaN or infinite observations render invalid text; the README example binds `0.0.0.0`.
 
 **Picked up in.** metrics first; `docs/superpowers/plans/2026-12-12-telemetry.md`
-
-## D42 · Whole-sky solver tiles, finer drop reasons, 2 s standalone solves (superseded for tiles)
-
-Tags: host. Status: partly done. Was row 61 of the old table.
-
-**Item.** SUPERSEDED for the tiles 2026-12-17 (astrometry.net fallback; finer drop reasons DONE 2026-12-17, host-tested: the metric and trace labels now name every solver reason; the 2 s standalone misses remain): Whole-sky solver tiles, finer drop reasons, 2 s standalone solves
-
-**Deferred.** 2026-12-13
-
-**Why.** From the 2026-12-12 sky night (`validation/sky-night-2026-12-13.md`): ten tiles exist (four were added on 2026-12-12 to 13: the Pleiades, Orion, Taurus and Gemini), so most fields fail `no_tile`, and a whole-sky set at about 11 minutes a tile needs a faster build or a tile on demand (the reason labels now name `no_tile` and `no_hint`); standalone `freestar-solve` missed three saved 2 s sub-frames the stack solved, then solved 9 of 9 on a re-run (not reproduced, unexplained); stock's `frame_errcode` 530 and 8 drops in its own stack on that field were not looked into.
-
-**Picked up in.** tile build with the owner-approved Gaia queries, then the next clear night; the owner
 
 ## D43 · Epoch of the pointing hint
 
