@@ -7,7 +7,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 **Build 0.5.0-26-gdac5796**, installed 2026-12-31 by the updater (confirmed). Our Alpaca server replaces stock's, with all five devices; its switch is on. N.I.N.A. (PINS) ran it on the sky: [`validation/alpaca-on-unit.md`](validation/alpaca-on-unit.md). Open checks: dithering (D110), `MoveAxis` direction (D111), Stellarium, ConformU.
 
-Before it: **build 0.4.0-53-g2a87bdd**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The live stacking screen's Mark is answered from the stack's reference pose. Open check, at night: tap Mark on a running stack.
+Before it: **build 0.4.0-53-g2a87bdd**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The live stacking screen's Mark is answered from the stack's reference pose. The check of Mark on a running stack is closed (D103, the owner, 2026-12-31).
 
 Before it: **build 0.4.0-51-gff6ef0b**, installed 2026-12-31 by the updater (indoors, parked; confirmed, services active). The album's labels also name bright stars (compared with stock on its M42 stack).
 

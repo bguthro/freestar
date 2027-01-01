@@ -14,7 +14,7 @@ placing M81 and M82 as ours does. The owner then tapped Mark in the app's album 
 ## The live stacking screen's button
 
 Recorded indoors on build 0.4.0-51 with a dummy stack (`register: identity`, arm closed): the app's Mark sends `get_annotate_result {"img_id": 65535}`
-three times for three taps and nothing else. The answer from a solved stack (build 0.4.0-53-g2a87bdd) is host-tested only. The dummy stack's dither
+three times for three taps and nothing else. The answer from a solved stack (build 0.4.0-53-g2a87bdd) was host-tested only at the time; the owner counts it done (2026-12-31). The dummy stack's dither
 moved the mount a step off its park position; a park restored it.
 
 ## Bright stars (build 0.4.0-51-gff6ef0b)

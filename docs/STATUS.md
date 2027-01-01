@@ -30,7 +30,7 @@ Experimental: proven on very few scopes, and most features on only a night or tw
 | Boot, root image, signed updates, rollback | done, on the unit | [validation](validation/updates.md), [`os/`](../os/README.md) |
 | Open kernel drivers (sensor, capture, focuser, beeper, LEDs, compass) | on the unit; the camera stack must not be unloaded at runtime | [validation](validation/open-drivers.md) |
 | Front (4700), system methods, album and files, discovery | done; system methods narrower than planned (network and power stay with stock) | [`daemons/`](../daemons/README.md) |
-| Plate solving and annotation, including the Mark labels | done, matched against stock on saved frames; Mark on a running stack not yet seen solved | [solver](validation/solver-on-unit.md), [annotation](validation/annotate-on-unit.md) |
+| Plate solving and annotation, including the Mark labels | done, matched against stock on saved frames | [solver](validation/solver-on-unit.md), [annotation](validation/annotate-on-unit.md) |
 | Camera and live view | on the sky; dark frames match stock; scenery and Moon are hardware-encoded video | [camera](validation/camera-on-unit.md), [encoder](validation/hardware-encoder-on-unit.md) |
 | Live stacking and saved files | on the sky, long runs without drops | [night](validation/night-2026-12-18.md), [replay](validation/replay-on-unit.md) |
 | Dark, bias, flat and hot-pixel calibration | on the unit; not yet run from the app, no stacked picture with a flat yet | [validation](validation/calib-frames-on-unit.md) |

@@ -990,20 +990,6 @@ Tags: day, night, owner. Status: open.
 
 **Picked up in.** `daemons/optics`.
 
-## D103 · The app's Mark button (object labels on the picture)
-
-Tags: night, owner. Status: open.
-
-**Item.** On the stargazing screen the app has a "Mark" button, which on stock labels the known objects on the picture. Under the hand-over it does nothing (seen 2026-12-30). The stack reports `can_annotate`, but the annotation requests are not routed to our daemons: they go to the stock imager, which has no camera and never saw our picture. Which requests the button sends has not been read.
-
-2026-12-31, recorded: the album's Mark button sends `get_annotate_result {"file_path": "MyWorks/..."}`. The front passes it to stock, which answered 220 for our stacks because they had no SIP terms; with zero terms (now written) stock labeled a copy of our M81 stack correctly (M81, M82), running `plot-constellations_my` (NGC, bright stars, constellations). BUILT the same day (`docs/superpowers/specs/2026-12-31-annotate-design.md`): `freestar-stackd` answers it under the hand-over with OpenNGC objects. Installed and seen working from the app's album the same day. Bright stars added the same day (HYG); stock gave no constellation lines on any picture compared, so none are built. The live screen's button was recorded indoors the same day (`get_annotate_result {"img_id": 65535}`, on a stack with `register: identity`) and BUILT: the live stack's picture is labeled. Open: seen on the screen with a solved stack, which needs the sky.
-
-**Deferred.** 2026-12-30
-
-**Why.** a feature of its own, not built yet
-
-**Picked up in.** record what the button sends (`handover.sh record on`; it restarts the front, so not during a run), then a design. Our stacks are already plate solved, which places the labels.
-
 ## D104 · The mount stood still after a goto
 
 Tags: night. Status: open.
