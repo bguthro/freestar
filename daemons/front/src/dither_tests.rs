@@ -320,3 +320,19 @@ fn a_step_that_lands_far_from_what_was_asked_is_seen_as_the_mount_straying() {
     assert!(!strayed((5.0, 41.0), (5.0 + 240.0 / 54_000.0, 41.07)), "an ordinary step");
     assert!(!strayed((23.9999, 41.0), (0.0001, 41.0)), "across 0 h of RA");
 }
+
+/// A 100 px step east on a wedge is a move of about 17 s (D106): the guider replies after it.
+#[test]
+fn a_fine_move_may_take_longer_than_other_calls() {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mount = Mount(l.local_addr().unwrap(), Duration::from_millis(10));
+    std::thread::spawn(move || {
+        let (mut s, _) = l.accept().unwrap();
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::BufReader::new(s.try_clone().unwrap()), &mut line).unwrap();
+        let id = serde_json::from_str::<Value>(line.trim()).unwrap()["id"].clone();
+        std::thread::sleep(Duration::from_secs(11));
+        let _ = std::io::Write::write_all(&mut s, format!("{}\r\n", serde_json::json!({"id": id, "code": 0, "result": "0"})).as_bytes());
+    });
+    assert_eq!(mount.fine_move([-15.0, 0.0]), Ok(()));
+}

@@ -4,8 +4,8 @@
 //! daemon runs the stack and the mount is the guider's, so the front reads the setting from stock when a stack starts, watches the
 //! stack's good-frame count and sends the steps.
 //!
-//! How a distance in pixels becomes a `scope_fine_move` speed is not known yet (night work, `docs/superpowers/specs/2026-12-22-stack-dither-design.md`):
-//! it is `dither_speed_per_pixel` in `front.json`, and while that is 0 the mount is never moved.
+//! How a distance in pixels becomes a `scope_fine_move` speed was measured on the sky (`docs/superpowers/specs/2026-12-22-stack-dither-design.md`):
+//! it is `dither_speed_per_pixel` in `front.json` (0.15 unless set; 0 never moves the mount).
 use crate::mount::Mount;
 use serde_json::Value;
 use std::time::Duration;

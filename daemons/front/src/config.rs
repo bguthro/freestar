@@ -6,6 +6,9 @@ use serde_json::Value;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
+/// `scope_fine_move` speed units (15 arcsec each with `dur_sec` 1) per pixel of the S50 (2.39 arcsec); 0 in front.json turns dither off.
+const DITHER_SPEED_PER_PIXEL: f64 = 0.15;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// Always `FRONT_PORT` when read from the file; kept so tests can serve on an ephemeral port.
@@ -54,7 +57,7 @@ impl Default for Config {
             handover_flag: PathBuf::from(HANDOVER_FLAG),
             record_flag: PathBuf::from(RECORD_FLAG),
             record_dir: PathBuf::from(RECORD_DIR),
-            dither_speed_per_pixel: 0.0,
+            dither_speed_per_pixel: DITHER_SPEED_PER_PIXEL,
         }
     }
 }
@@ -146,7 +149,7 @@ pub fn read(path: &Path) -> Config {
     }
     match v.get("dither_speed_per_pixel").map(|d| d.as_f64().filter(|d| d.is_finite() && *d >= 0.0)) {
         Some(Some(d)) => c.dither_speed_per_pixel = d,
-        Some(None) => crate::warn_once("config-dither", "front.json \"dither_speed_per_pixel\" must be a number, 0 or more; the stack is not dithered"),
+        Some(None) => crate::warn_once("config-dither", "front.json \"dither_speed_per_pixel\" must be a number, 0 or more; the default is used"),
         None => {}
     }
     c

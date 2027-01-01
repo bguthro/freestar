@@ -410,7 +410,8 @@ Tags: night. Status: partly done. Was row 57 of the old table.
 
 Seen 2026-12-22 while fixing autofocus: a camera stream left open hands out up to four queued frames first, so after a dither step the next frames stacked may be ones taken during it; check this with the gate's drops.
 
-Night 2026-12-22: 0.15 moves the stars about the pixels asked. A trailed frame was stacked; fixed with `mount_moving`. Left: what stock syncs to and how long it waits, and the value in `front.json` as shipped (still 0).
+Night 2026-12-22: 0.15 moves the stars about the pixels asked. A trailed frame was stacked; fixed with `mount_moving`. 2026-12-31: 0.15 is the default
+(one speed unit measured 15 arcsec in declination). Left: what stock syncs to and how long it waits.
 
 **Deferred.** 2026-12-22
 
@@ -1091,6 +1092,9 @@ plus about 1.5 s.
 Tags: night, indoors. Status: open.
 
 **Item.** Seen 2026-12-31 through Alpaca on a wedge: 3 arcmin steps stop moving the field for several steps. Dithering in declination cannot work like this; dithering in RA only may. Not compared with stock, not tried with the tube balanced the other way.
+
+Measured again 2026-12-31 with fine moves and a solve after each 3 arcmin step: after a reversal the field moves less than a step at first and then
+not at all for three to four steps, about 14 arcmin lost, both ways.
 
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 

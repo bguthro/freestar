@@ -6,6 +6,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::{Duration, Instant};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// A fine move is answered when it is over, and one of 16 units east on a wedge takes 18 s (the motor slows, never reverses).
+const FINE_MOVE_TIMEOUT: Duration = Duration::from_secs(30);
 const ID: u64 = 9_000_002;
 /// How long an aborted slew may take to be over: the mount then clears backlash (about ten seconds on the unit) and ignores what it
 /// is sent meanwhile.
@@ -35,12 +37,16 @@ pub(crate) struct Mount(pub(crate) SocketAddr, pub(crate) Duration);
 impl Mount {
     /// One request on a connection of its own: the result, or the guider's code (207 when it cannot be asked).
     fn call(&self, method: &str, params: Value) -> Result<Value, i64> {
+        self.call_within(method, params, TIMEOUT)
+    }
+
+    fn call_within(&self, method: &str, params: Value, limit: Duration) -> Result<Value, i64> {
         let ask = || -> Option<Value> {
             let mut s = TcpStream::connect_timeout(&self.0, TIMEOUT).ok()?;
-            s.set_read_timeout(Some(TIMEOUT)).ok()?;
+            s.set_read_timeout(Some(limit)).ok()?;
             s.set_write_timeout(Some(TIMEOUT)).ok()?;
             write!(s, "{}\r\n", json!({"id": ID, "method": method, "params": params})).ok()?;
-            let end = Instant::now() + TIMEOUT;
+            let end = Instant::now() + limit;
             let mut r = BufReader::new(s.take(1 << 20));
             let mut line = String::new();
             while Instant::now() < end {
@@ -102,7 +108,7 @@ impl Mount {
 
     /// A short timed step of the mount, the way the imager dithers: `speed` is the guider's x and y of `scope_fine_move`.
     pub(crate) fn fine_move(&self, speed: [f64; 2]) -> Result<(), i64> {
-        self.call("scope_fine_move", json!({"speed": speed, "dur_sec": 1})).map(|_| ())
+        self.call_within("scope_fine_move", json!({"speed": speed, "dur_sec": 1}), FINE_MOVE_TIMEOUT).map(|_| ())
     }
 
     /// Where the mount says it points: right ascension in hours and declination in degrees.
