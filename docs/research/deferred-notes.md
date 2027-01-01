@@ -585,4 +585,6 @@ not at all for three to four steps, about 14 arcmin lost, both ways.
 
 After the owner tightened a loose declination axis the same night, the same test lost about 16 arcmin after a reversal: no better.
 
+2027-01-01, two more fields (the Double Cluster, NGC 2841), 3 arcmin steps: after a reversal the first step moved part way (1.4 to 2.4 arcmin), the next three to five did not move at all, and about 15 to 17 arcmin were lost in all. The same at three pointings, so a fixed take-up after a reversal looks possible.
+
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
