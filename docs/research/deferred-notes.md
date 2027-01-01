@@ -110,30 +110,6 @@ Tags: indoors, owner. Status: open. Was row 39 of the old table.
 
 **Picked up in.** its own stage after stage 1: replace the stock network scripts as one piece, owner present for every change
 
-## D21 · Power methods (pi_reboot, pi_shutdown) stay with stock
-
-Tags: indoors. Status: open. Was row 40 of the old table.
-
-**Item.** Power methods (`pi_reboot`, `pi_shutdown`) in Freestar; they stay with stock
-
-**Deferred.** 2026-12-10 (stage 1)
-
-**Why.** stage 1's root helper was dropped: the stock shutdown sequence homes the mount with a vendor tool, and there is no single stock method Freestar could call first
-
-**Picked up in.** a later power stage
-
-## D25 · Bluetooth (air_ble) bypasses the front
-
-Tags: indoors. Status: open. Was row 44 of the old table.
-
-**Item.** Bluetooth bypasses the front: `air_ble` (running under a Freestar boot) relays a client's requests to `localhost:4700`, so they reach the stock imager unfiltered, `refuse` methods included
-
-**Deferred.** 2026-12-10 (from `docs/CAMERA_SPEC.md`)
-
-**Why.** on fw 4.27 a central connected without pairing and `air_ble`'s own app-level check refused ordinary methods (fw 7.x not tested; `superpowers/specs/2026-12-21-wifi-ble-open-stack-design.md` 2.2); replacing or filtering the Bluetooth bridge is stage 6 work (2026-12-23: with `air_ble` stopped the app connected over station Wi-Fi and worked; the owner believes Bluetooth only serves first-time Wi-Fi pairing. Decided 2026-12-23: leave it running as stock.)
-
-**Picked up in.** stage 6 (radio), or sooner by stopping `air_ble` under Freestar if the owner does not use Bluetooth
-
 ## D26 · Stock Bluetooth firmware update path under a Freestar boot
 
 Tags: host. Status: open. Was row 45 of the old table.
@@ -503,22 +479,6 @@ A photo and a video in Scenery were checked from the app on release 897 (`valida
 
 **Picked up in.** an app session with the owner; the sliders need a clear night.
 
-## D102 · freestar-optics: boot wheel race
-
-Tags: indoors. Status: partly done.
-
-**Deferred.** 2026-12-29
-
-**Why.** Each is narrow and none moves a motor out of its travel. Left for after the first run on a unit.
-
-- At boot and hand-over on, stock and `freestar-opticsd` may both drive the wheel to 1 at about the same time.
-
-Fixed 2027-01-01: the motor lines are dropped by `ExecStopPost` after a daemon that died in a drive, and a restart during darks leaves the
-wheel closed. A focuser move stopped before its first counted step keeps the old direction, so the backlash is taken up again
-(host-tested; no backlash is set on the S50 seen).
-
-**Picked up in.** `daemons/optics`.
-
 ## D104 · The mount stood still after a goto
 
 Tags: night. Status: open.
@@ -549,22 +509,6 @@ Also unchecked: the app connected through an hours-long run (from D10), and our 
 **Picked up in.** a night with the app: make a short plan and a small mosaic from its screens, the session recorder on (`handover.sh record on`), and
 compare with `docs/validation/night-2026-12-30.md`.
 
-
-## D107 · Alpaca server: minor review findings left (dying daemon, Unpark near the Sun)
-
-Tags: indoors, host. Status: partly done.
-
-**Item.** Left from the review of stage 1 (2026-12-31), none of which moves the mount wrongly:
-- A daemon that dies during `MoveAxis` leaves tracking off (the guider ends the rate).
-- `Unpark` opens the arm with no Sun check, as the app's does.
-
-Fixed 2027-01-01 (host-tested): a failed or aborted synchronous slew is an error, `Unpark` after `Park` waits, `Tracking` reads true during a
-goto, idle connections no longer lock out a new one, and a read is asked again after a guider restart. Calls waiting behind a silent
-guider now fail with it. Also: a switch set since start is not undone by the take-over of stock's; `handover.sh on`
-starts a `freestar-alpaca` that is not up; pulses the same way add up to at most 99 s of movement, and a failed write leaves no motor marked
-as moving.
-
-**Picked up in** stage 2 of the Alpaca plan, or with ConformU's findings. **Evidence:** `daemons/alpaca/`, `daemons/guider/src/pulse.rs`.
 
 ## D108 · Alpaca stage 1: the checks not yet made
 

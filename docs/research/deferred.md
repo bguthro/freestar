@@ -31,8 +31,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D14 | indoors, owner | Guider limit warning: built, not yet seen or heard on the unit | partly done | 2026-12-09 |
 | D16 | owner | Send spec corrections upstream | open | 2026-12-10 |
 | D20 | indoors, owner | Network group (pi_station_*, pi_set_ap, ...) stays with stock | open | 2026-12-10 |
-| D21 | indoors | Power methods (pi_reboot, pi_shutdown) stay with stock | open | 2026-12-10 |
-| D25 | indoors | Bluetooth (air_ble) bypasses the front | open | 2026-12-10 |
 | D26 | host | Stock Bluetooth firmware update path under a Freestar boot | open | 2026-12-10 |
 | D31 | host | Special stacking modes: comet, star removal, AVI (star trails and the streak picture built) | partly done | 2026-12-11 |
 | D40 | host | Telemetry: front traces, guider, front and updater metrics, review minors | partly done | 2026-12-12 |
@@ -56,10 +54,8 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D94 | night, host | Star autofocus gives up on sparse fields: the 5-star minimum or a longer exposure | partly done | 2026-12-27 |
 | D99 | indoors, host | A USB-C Ethernet adapter: works from the app and after a reboot; file transfer after switching back to check | partly done | 2026-12-28 |
 | D100 | day, night, owner | App checks under the hand-over: zoom, photo and recording in the Moon view, the focus box, the stack sliders | open | 2026-12-29 |
-| D102 | indoors | freestar-optics: boot wheel race (stock and ours may both drive it to 1) | partly done | 2026-12-29 |
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
-| D107 | indoors, host | Alpaca server: minor review findings left (dying daemon, Unpark near the Sun) | partly done | 2026-12-31 |
 | D108 | indoors, night, owner | Alpaca stage 1: Stellarium, ConformU, pulses under stars | open | 2026-12-31 |
 | D110 | night | Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky | partly done | 2026-12-31 |
 | D111 | host | Clippy under rustc 1.101 fails on code that passed before | open | 2027-01-01 |
