@@ -415,7 +415,9 @@ Tags: indoors, owner. Status: partly done.
 
 ## D90 · A stack outlives the front's plan: the stack daemon is given an end time and stops itself
 
-Tags: host, indoors. Status: partly done.
+Tags: night. Status: partly done.
+
+Not possible indoors (2027-01-01): a plan stacks only after its goto is confirmed by a plate solve.
 
 **Done, host-tested (2026-12-27).** A plan gives each stack `until` (a minute past its window, stacking time or dawn) and `freestar-stackd` saves and ends the stack then. Seen on the unit indoors (release 1000): a stack given `until`, sent straight to `stackd`, ended and saved by itself about 13 s later (frames of about 3.5 s, then the save). **Left:** a real plan cut off by a front restart. The arm still stays where it is.
 

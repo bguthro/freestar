@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-52-g9277f49**, installed 2027-01-01 by the updater (indoors, parked; confirmed). The guider announces the mount mode once the mount answers: after the reboot the early mode query failed as before (519), and the stock imager still said EQ. The LED showed EQ (green), seen by the owner.
+**Build 0.5.0-57-g79d0ad4**, installed 2027-01-01 by the updater (indoors, parked; confirmed, services active). Seen: the wheel closed before an optics daemon restart stayed closed; a fine move with `backlash_comp` sent `:MTD` both ways; Alpaca answered a new client with 16 idle connections open.
+
+Before it: **build 0.5.0-52-g9277f49**, installed 2027-01-01 by the updater (indoors, parked; confirmed). The guider announces the mount mode once the mount answers: after the reboot the early mode query failed as before (519), and the stock imager still said EQ. The LED showed EQ (green), seen by the owner.
 
 Before it: **build 0.5.0-48-g7679bc3**, installed 2027-01-01 by the updater (outside, parked; confirmed). `scope_axis_rate` on RA moves as asked on the tracking wedge, and wedge fine moves and pulses that run longer than 10 s move (the mount ignores a longer single command).
 

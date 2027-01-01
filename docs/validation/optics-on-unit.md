@@ -61,3 +61,8 @@ depend on it: with the camera idle a move to 1900 turned the stars into discs an
 
 In a view plan the same night the item with the LP filter moved the wheel to it and back: the sky in its 10 s frames stood 16 to 32 counts above the
 dark level, against 160 to 272 in the IR-cut items before and after (other fields, so only the size of the drop is meant).
+
+## A restart with the wheel closed (2027-01-01, indoors, build 0.5.0-57)
+
+The wheel was sent to 0 and `freestar-opticsd` restarted: it reported 0 afterwards. Sent to 1 and restarted: 1. The unit's `ExecStopPost`
+(`--release`) logged no error. That the motor lines are dropped after a daemon dying in a drive was not provoked.
