@@ -41,6 +41,10 @@ pub struct Guider {
     moving: Arc<Mutex<Option<&'static str>>>,
     /// Set by an abort or `scope_move none` until the mount is seen at rest: it ignores a park sent while it is still stopping.
     stopping: AtomicBool,
+    /// See `Config::dec_takeup_arcmin`, here in arcseconds.
+    dec_takeup: f64,
+    /// Which way the last fine move took declination; `None` once anything else has moved the mount.
+    dec_north: Mutex<Option<bool>>,
     /// Counts the clients' stops, so a watcher knows its movement was cut short.
     stops: Arc<AtomicUsize>,
     /// Unix seconds now, for the Sun's position (a goto never goes near it).
@@ -236,7 +240,7 @@ impl Guider {
     pub fn new(mount: Arc<Mount>, mount_name: &str) -> Guider {
         let drive = Drive::new(mount.clone(), Box::new(unix_now));
         let pulser = Pulser::new(mount.clone());
-        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stopping: AtomicBool::new(false), stops: Arc::default(), now: Box::new(unix_now), drive, pulser, pushing: Arc::default(), sound: Arc::new(|_| {}) }
+        Guider { mount, mount_name: mount_name.to_owned(), slew_index: AtomicUsize::new(SLEW_RATES.len() - 1), state: Mutex::new(State { ratio: -1.0, ..State::default() }), hub: None, last_location: Location::default(), host: None, site: Mutex::new(None), motion: Mutex::new(()), engine: None, charger: Box::new(|| false), poll: Duration::from_millis(500), moving: Arc::new(Mutex::new(None)), stopping: AtomicBool::new(false), stops: Arc::default(), dec_takeup: 0.0, dec_north: Mutex::new(None), now: Box::new(unix_now), drive, pulser, pushing: Arc::default(), sound: Arc::new(|_| {}) }
     }
 
     /// The clock the Sun's position is taken from, fixed (tests).
@@ -400,7 +404,12 @@ impl Guider {
     /// Anything else that moves the mount, stops it or changes how it moves ends a pulse first.
     fn stop_pulses_for(&self, req: &Request) {
         let other = matches!(req.method.as_str(), "scope_abort_slew" | "scope_move" | "scope_speed_move" | "scope_axis_rate" | "scope_set_track_state" | "scope_set_track_mode" | "scope_set_eq_mode" | "scope_sync");
-        if (other || Self::moves_the_mount(req)) && self.pulser.stop() {
+        let mounts = Self::moves_the_mount(req);
+        let turns = matches!(req.method.as_str(), "scope_abort_slew" | "scope_move" | "scope_speed_move" | "scope_axis_rate" | "scope_set_eq_mode" | "scope_pulse_guide");
+        if turns || (mounts && req.method != "scope_fine_move") {
+            *self.dec_north.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        if (other || mounts) && self.pulser.stop() {
             self.stopping.store(true, Ordering::SeqCst);
         }
     }
@@ -512,6 +521,38 @@ impl Guider {
     pub fn with_sound(mut self, sound: impl Fn(u32) + Send + Sync + 'static) -> Guider {
         self.sound = Arc::new(sound);
         self
+    }
+
+    pub fn with_dec_takeup(mut self, arcmin: f64) -> Guider {
+        self.dec_takeup = arcmin * 60.0;
+        self
+    }
+
+    /// Before a fine move that takes declination `north` or south: after one the other way, run the gears' play out first. `false` when
+    /// a stop came meanwhile.
+    fn take_up_declination(&self, north: bool) -> Result<bool, MountError> {
+        let reversed = self.dec_north.lock().unwrap_or_else(|e| e.into_inner()).replace(north) == Some(!north);
+        if !reversed || self.dec_takeup <= 0.0 {
+            return Ok(true);
+        }
+        // one timed move of whole seconds (at most 10), at 6x sidereal or, for a large take-up, what 10 s needs
+        let arcsec_per_x = crate::axis::SIDEREAL_DEG_S * 3600.0;
+        let seconds = (self.dec_takeup / (6.0 * arcsec_per_x)).ceil().clamp(1.0, 10.0);
+        let rate = format!(":Rvd{:.2}#", self.dec_takeup / (seconds * arcsec_per_x));
+        let go = format!(":MT{}{:02}#", if north { 'n' } else { 's' }, seconds as u64);
+        eprintln!("freestar-guider: fine move takes up declination {rate} {go}");
+        let stops = self.stops.load(Ordering::SeqCst);
+        self.mount.send_only(&rate)?;
+        self.mount.send_only(&go)?;
+        let t0 = Instant::now();
+        while self.stops.load(Ordering::SeqCst) == stops && t0.elapsed() < Duration::from_secs(seconds as u64 + 5) {
+            std::thread::sleep(self.poll);
+            if t0.elapsed() >= Duration::from_secs(seconds as u64) && self.mount.status().is_ok_and(|s| s.contains('N')) {
+                break;
+            }
+        }
+        std::thread::sleep(crate::pulse::SETTLE); // a rate sent right after a move is lost
+        Ok(self.stops.load(Ordering::SeqCst) == stops)
     }
 
     pub fn with_poll(mut self, poll: Duration) -> Guider {
@@ -959,6 +1000,10 @@ impl Handler for Guider {
                 // D106: a tracking wedge does not add a `:MT` to the RA motor's tracking, so that axis is run the way a pulse is
                 let (east_west, epoch) = (x / dur as f64, self.pulser.epoch());
                 let by_pulse = east_west.abs() >= 0.01 && m.status().is_ok_and(|s| s.contains('G') && !s.contains('n'));
+                let north = f64::from((y / dur as f64) as f32);
+                if north.abs() >= 0.01 && !self.take_up_declination(north > 0.0).map_err(fail)? {
+                    return Ok(Success::new("0")); // stopped meanwhile: nothing more is moved
+                }
                 if by_pulse {
                     // x > 0 is west, as `e` is with tracking off; east is the motor slowed, so it takes longer above 0.9x
                     let g = if east_west > 0.0 { east_west } else { (-east_west).min(0.9) };

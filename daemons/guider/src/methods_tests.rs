@@ -1030,6 +1030,38 @@ fn scope_fine_move_with_backlash_comp_asks_the_mount_for_its_backlash_move() {
     }
 }
 
+/// The declination rate and move commands of one fine move with `y` on a wedge-less idle mount.
+fn dec_moves(g: &Guider, log: &Arc<Mutex<Vec<String>>>, y: f64) -> Vec<String> {
+    log.lock().unwrap().clear();
+    call(g, "scope_fine_move", json!({"speed":[0,y],"dur_sec":1})).unwrap();
+    log.lock().unwrap().iter().filter(|c| c.starts_with(":Rvd") || c.starts_with(":MTn") || c.starts_with(":MTs")).cloned().collect()
+}
+
+#[test]
+fn a_declination_reversal_in_a_fine_move_is_taken_up_first_when_asked_for() {
+    let (m, log) = scripted(&[(":GDd#", &["45.0000#"]), (":GU#", &["NZ010004900#"])]);
+    let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20)).with_dec_takeup(1.0);
+    assert_eq!(dec_moves(&g, &log, 2.0), [":Rvd2.00#", ":MTn01#"], "the first move: the direction before it is unknown");
+    assert_eq!(dec_moves(&g, &log, 2.0), [":Rvd2.00#", ":MTn01#"], "the same way");
+    // 60 arcsec at no more than 6x takes 1 s, at 3.99x sidereal
+    assert_eq!(dec_moves(&g, &log, -2.0), [":Rvd3.99#", ":MTs01#", ":Rvd2.00#", ":MTs01#"]);
+    // something else moved the mount: which way the gears rest is no longer known
+    call(&g, "scope_abort_slew", json!([])).unwrap();
+    assert_eq!(dec_moves(&g, &log, 2.0), [":Rvd2.00#", ":MTn01#"]);
+    // a sync moves nothing
+    let _ = call(&g, "scope_sync", json!([1.0, 45.0]));
+    assert_eq!(dec_moves(&g, &log, -2.0)[1], ":MTs01#");
+    assert_eq!(log.lock().unwrap().iter().filter(|c| c.starts_with(":MTs")).count(), 2);
+}
+
+#[test]
+fn a_declination_reversal_is_left_alone_without_the_setting() {
+    let (m, log) = scripted(&[(":GDd#", &["45.0000#"]), (":GU#", &["NZ010004900#"])]);
+    let g = Guider::new(m, "Seestar S50").with_poll(Duration::from_millis(20));
+    dec_moves(&g, &log, 2.0);
+    assert_eq!(dec_moves(&g, &log, -2.0), [":Rvd2.00#", ":MTs01#"]);
+}
+
 #[test]
 fn scope_fine_move_needs_a_numeric_speed_pair() {
     let (m, log) = scripted(&[]);

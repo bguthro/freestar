@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 /// The rate that adds to tracking in alt-az, in multiples of sidereal.
 pub const ALTAZ_X: f64 = 2.0;
 /// Between stopping a motor and giving it another rate: the mount ignores a rate sent during a move.
-const SETTLE: Duration = Duration::from_millis(200);
+pub(crate) const SETTLE: Duration = Duration::from_millis(200);
 /// The longest `:MT` the mount obeys, seconds: 12 and 20 moved nothing on the unit. A longer run is re-sent a second before it ends.
 const MAX_TIMED: u64 = 10;
 

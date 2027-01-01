@@ -46,3 +46,12 @@ fn public_key_must_be_an_absolute_path() {
     assert_eq!(with(r#"{"public_key":5}"#).public_key, None);
     assert_eq!(with("{}").public_key, None);
 }
+
+#[test]
+fn the_declination_take_up_is_off_unless_set_within_its_range() {
+    assert_eq!(Config::default().dec_takeup_arcmin, 0.0);
+    assert_eq!(with(r#"{"dec_takeup_arcmin": 15}"#).dec_takeup_arcmin, 15.0);
+    for bad in ["-1", "31", "\"15\""] {
+        assert_eq!(with(&format!(r#"{{"dec_takeup_arcmin": {bad}}}"#)).dec_takeup_arcmin, 0.0, "{bad}");
+    }
+}

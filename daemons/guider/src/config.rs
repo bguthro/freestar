@@ -17,11 +17,13 @@ pub struct Config {
     pub site: Option<(f64, f64)>,
     /// Log each 4400 request as `method -> code` (never parameters) to the journal. Off by default.
     pub trace: bool,
+    /// Extra declination movement, arcminutes, before a fine move that reverses it (`scope_fine_move`, the dithers). 0: none.
+    pub dec_takeup_arcmin: f64,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { device: "/dev/ttyS3".into(), mount_name: "Seestar S50".into(), admission: Admission::Open, public_key: None, site: None, trace: false }
+        Config { device: "/dev/ttyS3".into(), mount_name: "Seestar S50".into(), admission: Admission::Open, public_key: None, site: None, trace: false, dec_takeup_arcmin: 0.0 }
     }
 }
 
@@ -55,6 +57,11 @@ pub fn read(path: &Path) -> Config {
         None => {}
     }
     c.trace = v.get("trace").and_then(|t| t.as_bool()).unwrap_or(false);
+    match v.get("dec_takeup_arcmin").map(|t| t.as_f64()) {
+        Some(Some(a)) if (0.0..=30.0).contains(&a) => c.dec_takeup_arcmin = a,
+        Some(_) => crate::warn_once("config-takeup", "guider.json \"dec_takeup_arcmin\" must be a number from 0 to 30; none is used"),
+        None => {}
+    }
     if let Some(site) = v.get("site") {
         let ok = site.get("lat").and_then(|a| a.as_f64()).zip(site.get("lon").and_then(|o| o.as_f64())).filter(|(a, o)| a.abs() <= 90.0 && o.abs() <= 180.0);
         match ok {

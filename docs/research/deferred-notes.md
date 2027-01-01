@@ -598,4 +598,8 @@ the same 3 s and the same distance as `:MT`, so nothing is stored. Then, with th
 still empty, and `:MTD` still the same time and distance after reversals, at 6x and 1x. **The S50's mount (`:GV#` 2.3.9) does not take the
 setting**, so a take-up has to be the guider's own.
 
+Built 2027-01-01, host-tested: `dec_takeup_arcmin` in `guider.json` (default none) runs extra declination movement before a fine move that
+reverses it. Left: a clear night to find the amount (start at 12, below the 15 to 17 measured, so it does not overshoot), and whether the
+imager waits long enough for the longer move. Pulses (Alpaca) are not covered.
+
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
