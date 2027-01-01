@@ -574,7 +574,8 @@ Tags: indoors, host. Status: partly done.
 connections in all may be short for several clients on five devices.
 
 Fixed 2027-01-01 (host-tested): no exposure starts while the app's stack start, goto, polar alignment or plan runs (`hold`); the app's
-wheel and focuser moves are answered busy during an exposure; a silent stock imager is named as the imager.
+wheel and focuser moves are answered busy during an exposure; a silent stock imager is named as the imager. Seen on the unit:
+`docs/validation/alpaca-on-unit.md`.
 
 **Picked up in** `daemons/alpaca/src/camera.rs` and `daemons/front/src/backend.rs`. **Evidence:** reading the code. The doubled exposure time first listed here was wrong: on the unit (2026-12-31) an exposure takes its time
 plus about 1.5 s.

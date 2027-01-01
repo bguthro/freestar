@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-60-g26e17c6**, installed 2027-01-01 by the updater (indoors, parked; confirmed). Declination take-up, not set on this unit (`dec_takeup_arcmin`). Seen with it set to 15 for one test: the reversing fine move took 14.2 s against 3.5 s, the next one 3.5 s.
+**Build 0.5.0-65-gc453755**, installed 2027-01-01 by the updater (indoors, parked; confirmed). Alpaca and the app keep off each other between the app's steps and during an exposure (seen), four Alpaca review findings and the focuser backlash stop (host-tested).
+
+Before it: **build 0.5.0-60-g26e17c6**, installed 2027-01-01 by the updater (indoors, parked; confirmed). Declination take-up, not set on this unit (`dec_takeup_arcmin`). Seen with it set to 15 for one test: the reversing fine move took 14.2 s against 3.5 s, the next one 3.5 s.
 
 Before it: **build 0.5.0-57-g79d0ad4**, installed 2027-01-01 by the updater (indoors, parked; confirmed, services active). Seen: the wheel closed before an optics daemon restart stayed closed; a fine move with `backlash_comp` sent `:MTD` both ways; Alpaca answered a new client with 16 idle connections open.
 

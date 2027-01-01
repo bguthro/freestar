@@ -60,3 +60,9 @@ The pulses again, then each through Alpaca:
 ## Not yet checked
  a subframe; an app stack or plan against an exposure;
 ConformU, Stellarium, the smallest pulse step; dithering, alt-az.
+
+## Keeping off the camera (2027-01-01, indoors, release 0.5.0-65)
+
+- An app `set_wheel_position` through the front during an 8 s Alpaca exposure: 268. The same request after it: 0.
+- `StartExposure` right after `hold` on the control socket: 1035 (the app has the camera). 4 s later: taken.
+- Not seen: the front sending `hold` between the steps of a real stack start or plan (host-tested).
