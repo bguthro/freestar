@@ -117,10 +117,12 @@ pub type FocusCenter = Arc<dyn Fn() -> Option<i64> + Send + Sync>;
 
 pub type FocuserOpener = Arc<dyn Fn() -> Result<Box<dyn crate::focus::Focuser + Send>, &'static str> + Send + Sync>;
 
-/// An auto-focus sweep: 9 positions, `FOCUS_STEP` apart, centered on the factory focus when it is known, else on where the focuser is (clipped to its travel), 500 ms frames as stock's focus uses.
+/// An auto-focus sweep: 9 positions, `FOCUS_STEP` apart, centered on the factory focus when it is known, else on where the focuser is (clipped to its travel), 500 ms frames as stock's focus uses (a sparse field gets one longer repeat).
 const FOCUS_RANGE: i64 = 160;
 const FOCUS_STEP: i64 = 40;
 const FOCUS_EXPOSURE_MS: u64 = 500;
+/// The frames of the one repeat of a sweep that found too few stars: a sparse field has 1 to 4 in the short ones (D94).
+const FOCUS_SPARSE_EXPOSURE_MS: u64 = 2_000;
 /// Frames to drop after a focuser move: the camera's three capture buffers and the one stuck mid-write in the socket were all taken
 /// before it, and one more for margin.
 const FOCUS_STALE_FRAMES: usize = 5;
@@ -1573,8 +1575,9 @@ impl StackService {
         let open_focuser = self.focuser.clone().ok_or(207i64)?;
         self.begin_job("focus")?;
         let release = |s: &Self| s.shared.lock().unwrap().working = false;
-        let mut source = match (self.open)(FOCUS_EXPOSURE_MS * 1000, STOCK_GAIN) {
-            Ok(s) => s,
+        let open = self.open.clone();
+        let mut source = match open(FOCUS_EXPOSURE_MS * 1000, STOCK_GAIN) {
+            Ok(s) => Some(s),
             Err(_) => {
                 release(self);
                 return Err(207);
@@ -1599,20 +1602,33 @@ impl StackService {
                 Err(_) => Err(FocusError::Focuser("focuser")),
                 Ok(origin) => {
                     let center = center_of.and_then(|f| f()).unwrap_or(origin);
-                    // the stream stays open across moves, so the first frames out were taken before this one
-                    let grab = || {
-                        for _ in 0..FOCUS_STALE_FRAMES {
-                            source().map_err(|_| "camera")?;
+                    let mut exposure_ms = FOCUS_EXPOSURE_MS;
+                    loop {
+                        // the stream stays open across moves, so the first frames out were taken before this one
+                        let grab = || {
+                            let source = source.as_mut().ok_or("camera")?;
+                            for _ in 0..FOCUS_STALE_FRAMES {
+                                source().map_err(|_| "camera")?;
+                            }
+                            source().map(|raw| solver_frame(&raw, exposure_ms as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
+                        };
+                        // stock's graph: the curve so far, after every sample
+                        let graph = |points: &[(i64, f64)]| {
+                            Self::event(&shared, |lapse| auto_focus(&AutoFocus { state: "working", route: route.clone(), lapse_ms: Some(lapse), result: Some(curve_of(points)), ..Default::default() }))
+                        };
+                        let swept = sweep(&mut focuser, grab, (center - FOCUS_RANGE).max(MIN_POSITION), (center + FOCUS_RANGE).min(MAX_POSITION), FOCUS_STEP, || {
+                            stop.load(Ordering::SeqCst)
+                        }, graph);
+                        if !matches!(swept, Err(FocusError::NoStars(_))) || exposure_ms != FOCUS_EXPOSURE_MS {
+                            break swept;
                         }
-                        source().map(|raw| solver_frame(&raw, FOCUS_EXPOSURE_MS as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
-                    };
-                    // stock's graph: the curve so far, after every sample
-                    let graph = |points: &[(i64, f64)]| {
-                        Self::event(&shared, |lapse| auto_focus(&AutoFocus { state: "working", route: route.clone(), lapse_ms: Some(lapse), result: Some(curve_of(points)), ..Default::default() }))
-                    };
-                    sweep(&mut focuser, grab, (center - FOCUS_RANGE).max(MIN_POSITION), (center + FOCUS_RANGE).min(MAX_POSITION), FOCUS_STEP, || {
-                        stop.load(Ordering::SeqCst)
-                    }, graph)
+                        exposure_ms = FOCUS_SPARSE_EXPOSURE_MS;
+                        drop(source.take()); // the camera takes one stream at a time
+                        source = match open(exposure_ms * 1000, STOCK_GAIN) {
+                            Ok(s) => Some(s),
+                            Err(_) => break Err(FocusError::Focuser("camera")),
+                        };
+                    }
                 }
             };
             match outcome {

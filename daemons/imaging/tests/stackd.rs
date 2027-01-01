@@ -687,6 +687,25 @@ fn auto_focus_sweeps_and_leaves_the_focuser_at_the_sharpest_position() {
     }
 }
 
+/// A sparse field: nothing to measure in the sweep's short frames, stars once the exposure is long enough.
+#[test]
+fn auto_focus_in_a_sparse_field_sweeps_again_with_longer_frames() {
+    let at = Arc::new(AtomicI64::new(1500));
+    let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+    let (a, e, cam) = (at.clone(), seen.clone(), at.clone());
+    let opener: Opener = Box::new(move |exposure_us, gain| {
+        e.lock().unwrap().push(exposure_us);
+        focus_camera(cam.clone(), 1460, exposure_us > 500_000)(exposure_us, gain)
+    });
+    let svc = StackService::new(album("af-sparse"), opener, solved()).with_focuser(move || {
+        Ok(Box::new(Rig { at: a.clone(), moves: Arc::default(), delay: Duration::ZERO }) as Box<dyn Focuser + Send>)
+    });
+    assert_eq!(svc.call("start_auto_focuse", &json!({}), 1)["code"], 0);
+    let done = wait_event(&svc, "AutoFocus", "complete");
+    assert!((done["position"].as_i64().unwrap() - 1460).abs() <= 30, "{done}");
+    assert_eq!(*seen.lock().unwrap(), vec![500_000, 2_000_000]);
+}
+
 /// As the unit's camera: the stream stays open across moves, and the frames captured while nobody read (three capture buffers and
 /// one stuck mid-write in the socket) come out first, at once, showing where the focuser was.
 fn queueing_camera(at: Arc<AtomicI64>, best: i64) -> Opener {

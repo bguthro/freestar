@@ -71,7 +71,7 @@ Never written: the site, `RA`, `DEC` and `DATE-OBS`.
 ## Star auto-focus
 
 The sweep runs inside `freestar-stackd` (`start_auto_focuse`) and moves the focuser through `freestar-opticsd` (`daemons/optics`): it reaches every position from above, drops the 5 frames the camera may have queued before the move (a failed read ends the run with `fail`, `camera`), takes the focus measure at
-each and moves to the best fit (a position with fewer than 5 measurable stars is skipped, and it fails with 279 when fewer than 3 positions measure); seen on stars 2026-12-18 (a dense field in 19 s). Evidence: `docs/validation/focuser-on-unit.md`.
+each and moves to the best fit (a position with fewer than 5 measurable stars is skipped, and it fails with 279 when fewer than 3 positions measure). The frames are 0.5 s, as stock; a sweep with too few stars is run once more with 2 s frames before it fails. The first form was seen on stars 2026-12-18 (a dense field in 19 s). Evidence: `docs/validation/focuser-on-unit.md`.
 
 Events: every `Stack`, `Exposure`, `DarkLibrary`, `CreateCalibFrame`, `CreateHPC` and `AutoFocus` event the stack daemon sends comes from a constructor in `daemons/events` (`stack.rs`), checked on the host against the spec's schemas; the daemon adds none by hand.
 
