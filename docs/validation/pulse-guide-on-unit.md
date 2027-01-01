@@ -57,3 +57,9 @@ A plate solve after each `scope_fine_move` of 1 s, on Mirach:
 - **A dithered stack** through the front (10 s frames, M45, 50 px asked of stock, but the reboot had put stock back to 100 px every 5): 8 steps
   in 41 frames, none dropped. The mount reported each RA step as asked (31.6 px, 75"). What the sky moved in declination was not measured; with
   the play above, much of it will not have.
+- **Rates through the guider** (build 0.5.0-47, `scope_axis_rate` on RA, tracking on, 20 s each): asked +1, -1, +4, -4 times sidereal (positive
+  is `e`, westward) moved 0.94 west, 1.30 east, 4.25 west and 4.07 east. Alpaca turns tracking off for `MoveAxis`,
+  so there the sky moves the asked rate plus 1x east; that is meant.
+- **A timed move longer than about 10 s does nothing.** `:Rvr6.00#` then one `:MTeNN#`: NN of 3, 6, 9 and 10 moved, 12 and 20 did not move at
+  all. A `:MT` re-sent while the motor runs carries on as the table above says. So a run longer than 10 s is sent in pieces.
+

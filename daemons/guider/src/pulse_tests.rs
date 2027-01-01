@@ -333,6 +333,19 @@ fn a_wedge_fine_move_on_ra_runs_at_the_rates_a_pulse_does() {
     }
 }
 
+/// The mount ignores a timed move longer than 10 s, so a longer run is sent in pieces while it moves.
+#[test]
+fn a_run_longer_than_a_timed_move_is_sent_in_pieces() {
+    let (g, log) = guider(WEDGE);
+    // 10.8 arcsec-seconds of x east at the capped 0.9x: a 12 s run
+    call(&g, "scope_fine_move", json!({"speed": [-10.8, 0.0], "dur_sec": 1})).unwrap();
+    let ra: Vec<String> = moves(&log).into_iter().filter(|c| c != ":Qn#").collect();
+    assert_eq!(ra, [":Rvr0.10#", ":MTe10#", ":MTe04#", ":Qe#"]);
+    let (first, second, stop) = (at(&log, ":MTe10#"), at(&log, ":MTe04#"), at(&log, ":Qe#"));
+    assert!((8_800..9_600).contains(&second.duration_since(first).as_millis()), "re-sent a second before the first runs out");
+    assert!((11_900..12_600).contains(&stop.duration_since(first).as_millis()));
+}
+
 #[test]
 fn a_fine_move_without_wedge_tracking_is_sent_as_asked() {
     for status in [ALTAZ, "nNG018000270#"] {

@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 pub const ALTAZ_X: f64 = 2.0;
 /// Between stopping a motor and giving it another rate: the mount ignores a rate sent during a move.
 const SETTLE: Duration = Duration::from_millis(200);
+/// The longest `:MT` the mount obeys, seconds: 12 and 20 moved nothing on the unit. A longer run is re-sent a second before it ends.
+const MAX_TIMED: u64 = 10;
 
 /// Sky movement in degrees of each motor: the base (RA in the wedge, azimuth in alt-az) and the arm (declination, altitude).
 /// In the wedge the base value is in RA, positive east.
@@ -33,6 +35,8 @@ struct Run {
     speed: f64,
     command: (String, char),
     end: Instant,
+    /// When the next `:MT` is due; not before `end` when the one in the mount covers the rest.
+    again: Instant,
 }
 
 #[derive(Default)]
@@ -128,9 +132,9 @@ impl Pulser {
                 }
                 self.mount.send_only(&new.0)?;
             }
-            self.mount.send_only(&format!(":MT{}{:02}#", new.1, (time.as_secs_f64().ceil() as u64 + 1).min(99)))?;
             let end = Instant::now() + time;
-            s.motors[a] = Some(Run { speed, command: new, end });
+            let again = self.timed_move(new.1, time)?;
+            s.motors[a] = Some(Run { speed, command: new, end, again });
             latest = latest.max(Some(end));
         }
         for i in 0..2 {
@@ -151,11 +155,18 @@ impl Pulser {
         Ok(true)
     }
 
+    /// A `:MT` for `left` or as much of it as the mount takes, and when the next one is due.
+    fn timed_move(&self, letter: char, left: Duration) -> Result<Instant, MountError> {
+        let seconds = (left.as_secs_f64().ceil() as u64 + 1).min(MAX_TIMED);
+        self.mount.send_only(&format!(":MT{letter}{seconds:02}#"))?;
+        Ok(Instant::now() + Duration::from_secs(seconds - 1))
+    }
+
     /// End each motor's move at its time.
     fn run(self: Arc<Self>) {
         let mut s = self.lock();
         loop {
-            let Some(next) = s.motors.iter().flatten().map(|r| r.end).min() else {
+            let Some(next) = s.motors.iter().flatten().map(|r| r.end.min(r.again)).min() else {
                 s.thread = false;
                 return;
             };
@@ -169,6 +180,10 @@ impl Pulser {
                     let _ = self.mount.send_only(STOP[a]); // the timed move ends it anyway
                     s.motors[a] = None;
                     s.stopped[a] = Some(Instant::now());
+                } else if let Some(run) = s.motors[a].as_mut().filter(|r| r.again <= Instant::now()) {
+                    let left = run.end.saturating_duration_since(Instant::now());
+                    // a failed re-send lets the mount stop early by itself
+                    run.again = self.timed_move(run.command.1, left).unwrap_or(run.end);
                 }
             }
         }
