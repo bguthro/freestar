@@ -41,7 +41,7 @@ Experimental: proven on very few scopes, and most features on only a night or tw
 | Stack dithering | on by default, following the app's `stack_dither` setting; step size measured on the sky; declination play swallows much of that axis | [design](superpowers/specs/2026-12-22-stack-dither-design.md) |
 | Alpaca server (replaces ZWO's): telescope, camera, focuser, wheel, dew heater | on the sky with N.I.N.A.; Stellarium and ConformU not yet | [validation](validation/alpaca-on-unit.md), [`alpaca/`](../daemons/alpaca/README.md) |
 | Recording and video streams | scenery on the unit; AVI and planet recording not built | [encoder](validation/hardware-encoder-on-unit.md) |
-| USB-C Ethernet adapter (the app's Interface mode) | on the unit from the app's switch with an adapter the unit powers; not yet after a reboot | [validation](validation/usb-ethernet.md) |
+| USB-C Ethernet adapter (the app's Interface mode) | on the unit: the app's switch and a reboot, with an adapter the unit powers | [validation](validation/usb-ethernet.md) |
 | Battery and charger status, metrics, traces | done, on the unit | [power](validation/power-status-on-unit.md), [telemetry](validation/telemetry-on-unit.md) |
 | Stock's Bluetooth, ISP, GPU and Wi-Fi vendor modules | not started; separate and very large | [roadmap](research/imager-roadmap.md) |
 

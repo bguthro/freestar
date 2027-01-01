@@ -129,4 +129,7 @@ The boost limit stays at the chip's 0.75 A in `freestar-usbnet`: a plain adapter
 
 The plain adapter on the port, then "Interface mode: Ethernet" set in the app: `freestar-usbnet` logged `mode net`, the adapter enumerated,
 the link came up at 1000 Mb/s with no port errors, and it got an address. Both addresses answered pings with no loss and SSH worked over the
-cable. Wi-Fi stayed up. Not yet seen: after a reboot, and the switch back to Transfer.
+cable. Wi-Fi stayed up.
+
+Then switched to Transfer and back to Ethernet in the app (both logged), and restarted the unit: the stored `net` was applied at boot, the
+adapter came up at 1000 Mb/s with no port errors, beside Wi-Fi.
