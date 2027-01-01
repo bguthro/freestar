@@ -133,3 +133,6 @@ cable. Wi-Fi stayed up.
 
 Then switched to Transfer and back to Ethernet in the app (both logged), and restarted the unit: the stored `net` was applied at boot, the
 adapter came up at 1000 Mb/s with no port errors, beside Wi-Fi.
+
+Then the adapter was swapped for a charger, the setting still `net`: the port stayed a host, the boost off, and the battery charged
+(about 1.35 A into the cell at 88 %).

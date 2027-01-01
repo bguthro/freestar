@@ -487,7 +487,7 @@ host, USB2 LPM off; it got a lease. Left: do those in the kernel or `freestar-sy
 **Picked up in.** the dwc3 role code of the kernel build (`tools/kernel/`) or a device-tree choice, then `daemons/system` for the setting. Evidence and the working case on stock: `docs/validation/usb-ethernet.md`.
 
 2027-01-01: built as `freestar-usbnet`, the front's routing and kernel patch 0007 (design, part 2). The app's switch works with a plain adapter (release 0.5.0-74).
-A reboot keeps it. Left: charging while the port is a host, USB file transfer after a round trip, a low-battery cut-off.
+A reboot keeps it, and the unit charges in Ethernet mode. Left: USB file transfer after a round trip, a low-battery cut-off.
 
 ## D100 · App checks under the hand-over: photo, recording and zoom on the newer video path, the focus box, the stack sliders
 
