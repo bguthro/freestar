@@ -357,6 +357,10 @@ Later that night: found for that case. astrometry.net did not match the 14 or 15
 
 **Picked up in.** the next reboot under stars: read the mount after the slew and before the solve, in `daemons/front/src/goto.rs`
 
+Once on build 0.5.0-37 (2026-12-31, wedge, arm opened, goto by `scope_goto`): the first slew after a boot ended 0.6 deg from the target and the next
+0.75 deg, both unsynced. Not the 6 degrees. One trial; the row stays until it is seen again or not over more boots.
+
+
 ## D83 · Tracking drifts on some fields
 
 Tags: night. Status: open.
