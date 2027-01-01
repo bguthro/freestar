@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-68-g5086812**, installed 2027-01-01 by the updater (confirmed). Kernel with patch 0006: the USB port switches to host and back (seen); no device seen on it yet.
+**Build 0.5.0-74-g15e666b**, installed 2027-01-01 by the updater (indoors; confirmed, services active, the ARP settings set). Kernel with patch 0007 and `freestar-usbnet`. Still to check: the app's Interface mode switch with the plain USB Ethernet adapter, and the setting after a reboot.
+
+Before it: **build 0.5.0-68-g5086812**, installed 2027-01-01 by the updater (confirmed). Kernel with patch 0006: the USB port switches to host and back (seen); no device seen on it yet.
 
 Before it: **build 0.5.0-65-gc453755**, installed 2027-01-01 by the updater (indoors, parked; confirmed). Alpaca and the app keep off each other between the app's steps and during an exposure (seen), four Alpaca review findings and the focuser backlash stop (host-tested).
 

@@ -116,3 +116,11 @@ minutes: a gigabit link, no port errors, Wi-Fi and the wired address both answer
 With `autosuspend=-1` alone instead of the quirk the adapter dropped again (73 port errors in a minute), so **link power management is the
 cause** and the quirk the cure; the second run above probably still had the quirk from the first. A general setting is still needed (the
 quirk names one adapter).
+
+## The hub, powered by the unit (2027-01-01)
+
+The USB hub with its charger unplugged, on the port, with the same steps as the plain adapter: no device appeared. The charger chip reported a
+boost fault at its default limit (0.75 A), and again at 1.4 A. Higher limits were not tried. With its own charger the hub shows nothing either
+(above), so **this hub does not work with the unit**.
+
+The boost limit stays at the chip's 0.75 A in `freestar-usbnet`: a plain adapter fits within it.
