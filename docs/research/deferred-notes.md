@@ -453,6 +453,8 @@ Tags: night, host. Status: partly done.
 
 2026-12-30: stars per short position, by field: NGC 2903 1 to 4, M42 2 to 4, M51 0 to 4, M101 3 to 4, M3 3, M74 1 to 4, M97 3 to 4. A nebula (M42) is short too, so it is not only galaxy fields.
 
+2026-12-31: a sweep that finds too few stars, or has no minimum with positions skipped, is now repeated with 2 s frames (host-tested). On the unit one sweep on M 97 ended `no_minimum` with 5 positions skipped before the second half of the change; after it, six sweeps (M 97, M 109, NGC 3184, NGC 2841) completed on the first pass, so the repeat has not been seen there.
+
 **Deferred.** 2026-12-27
 
 **Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known

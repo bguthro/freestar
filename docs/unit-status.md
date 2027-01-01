@@ -5,6 +5,8 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
+**Build 0.5.0-44-gdcc0a1a**, installed 2026-12-31 by the updater (outside, parked; confirmed). A focus sweep that finds too few stars is repeated once with 2 s frames (D94); six sweeps under a clear sky did not need it.
+
 **Build 0.5.0-37-g0f3eb8b**, installed 2026-12-31 by the updater (outside, parked; confirmed). Wedge fine moves on RA move as asked, Alpaca `MoveAxis` positive goes east, and dithering is on: the front puts 50 px every 10 frames into stock at each start (seen after the boot). Seen on the sky: [`validation/pulse-guide-on-unit.md`](validation/pulse-guide-on-unit.md). Open checks: declination play (D110), Stellarium, ConformU.
 
 Before it: **Build 0.5.0-26-gdac5796**, installed 2026-12-31 by the updater (confirmed). Our Alpaca server replaces stock's, with all five devices; its switch is on. N.I.N.A. (PINS) ran it on the sky: [`validation/alpaca-on-unit.md`](validation/alpaca-on-unit.md).
