@@ -55,11 +55,13 @@ pub struct Service {
     discovery: SocketAddr,
     devices: Arc<[Arc<dyn Device>]>,
     running: Mutex<Option<Running>>,
+    /// See `set_by_the_user`.
+    asked: AtomicBool,
 }
 
 impl Service {
     pub fn new(store: Arc<Store>, http: SocketAddr, discovery: SocketAddr, devices: Vec<Arc<dyn Device>>) -> Arc<Service> {
-        Arc::new(Service { store, http, discovery, devices: devices.into(), running: Mutex::new(None) })
+        Arc::new(Service { store, http, discovery, devices: devices.into(), running: Mutex::new(None), asked: AtomicBool::new(false) })
     }
 
     pub fn enabled(&self) -> bool {
@@ -78,7 +80,7 @@ impl Service {
         if setting["alpaca_enable"] == true {
             // stock takes up to 30 s to answer this, longer than the client waits; the next round sees whether it took
             let _ = stock.call("set_setting", json!({"alpaca_enable": false}));
-            if self.store.update(|c| c.enabled = true).is_err() {
+            if !self.asked.load(Ordering::SeqCst) && self.store.update(|c| c.enabled = true).is_err() {
                 return false;
             }
         }
@@ -96,6 +98,11 @@ impl Service {
     /// Whether a camera exposure of ours is running.
     pub fn exposing(&self) -> bool {
         self.devices.iter().any(|d| d.exposing())
+    }
+
+    /// The switch was set through the front: what was asked then is not to be undone by the take-over at start.
+    pub fn set_by_the_user(&self) {
+        self.asked.store(true, Ordering::SeqCst);
     }
 
     pub fn hold(&self, time: std::time::Duration) {

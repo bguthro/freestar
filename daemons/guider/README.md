@@ -111,7 +111,7 @@ For an Alpaca client's `PulseGuide`. Code: `src/pulse.rs`; tests: `src/pulse_tes
 A pulse moves the pointing as `ms` at `rate` would; the motor may run at another rate for another time, because the mount does not add a slow
 move, or a wedge-mode RA move, to tracking (`docs/validation/pulse-guide-on-unit.md`). Wedge: declination at `rate`; east `e` at `1 - rate`,
 west `e` at `2 + rate`. Alt-az: the movement is split between the two motors, each at 2x. RA and Dec pulses run together, a second pulse the
-same way adds to the first, and any other motion, stop or tracking change ends a pulse first.
+same way adds to the first (up to 99 s of movement in all), and any other motion, stop or tracking change ends a pulse first.
 
 A goto, park, move, abort or rate stops a pulse, one still being checked included (207 `stopped`). After a motor stops, the next pulse waits
 200 ms before giving it a rate.

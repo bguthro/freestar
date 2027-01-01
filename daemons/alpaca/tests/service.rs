@@ -194,6 +194,16 @@ fn a_stock_server_that_is_off_leaves_the_switch_as_it_was() {
     assert!(!s.take_over(&freestar_alpaca::guider::Guider::new(gone)));
 }
 
+#[test]
+fn a_switch_the_user_turned_off_meanwhile_stays_off_when_stocks_is_taken_over() {
+    let (addr, told) = stock(true);
+    let s = service(&config("takeover-asked"), Arc::default());
+    freestar_alpaca::control::call(&s, &json!({"id": 1, "method": "set_setting", "params": {"alpaca_enable": false}}));
+    assert!(s.take_over(&freestar_alpaca::guider::Guider::new(addr)));
+    assert_eq!(*told.lock().unwrap(), [r#"{"alpaca_enable":false}"#]);
+    assert!(!s.enabled() && s.ports().is_none());
+}
+
 struct Imaging;
 
 impl Device for Imaging {

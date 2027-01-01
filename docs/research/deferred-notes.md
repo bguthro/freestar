@@ -541,20 +541,19 @@ Also unchecked: the app connected through an hours-long run (from D10), and our 
 compare with `docs/validation/night-2026-12-30.md`.
 
 
-## D107 · Alpaca server: minor review findings left (hung guider, dying daemon, pulses that add up)
+## D107 · Alpaca server: minor review findings left (hung guider, dying daemon, Unpark near the Sun)
 
 Tags: indoors, host. Status: partly done.
 
 **Item.** Left from the review of stage 1 (2026-12-31), none of which moves the mount wrongly:
 - A hung guider queues requests, 5 s each.
-- At start, stock's switch left on turns ours on even if the user turned ours off meanwhile.
 - A daemon that dies during `MoveAxis` leaves tracking off (the guider ends the rate).
 - `Unpark` opens the arm with no Sun check, as the app's does.
-- `handover.sh on` does not check that `freestar-alpaca` is up.
-- Same-direction pulses add up without a limit (each timed move is capped at 99 s); a write error on the second motor leaves the first marked active.
 
 Fixed 2027-01-01 (host-tested): a failed or aborted synchronous slew is an error, `Unpark` after `Park` waits, `Tracking` reads true during a
-goto, idle connections no longer lock out a new one, and a read is asked again after a guider restart.
+goto, idle connections no longer lock out a new one, and a read is asked again after a guider restart. Also: a switch set since start is not undone by the take-over of stock's; `handover.sh on`
+starts a `freestar-alpaca` that is not up; pulses the same way add up to at most 99 s of movement, and a failed write leaves no motor marked
+as moving.
 
 **Picked up in** stage 2 of the Alpaca plan, or with ConformU's findings. **Evidence:** `daemons/alpaca/`, `daemons/guider/src/pulse.rs`.
 

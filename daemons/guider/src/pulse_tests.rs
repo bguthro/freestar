@@ -354,3 +354,33 @@ fn a_fine_move_without_wedge_tracking_is_sent_as_asked() {
         assert_eq!(moves(&log), [":Rvr2.00#", ":MTw01#", ":Qn#"], "{status}");
     }
 }
+
+/// A serial link that takes `writes` writes and then fails.
+struct Failing(usize);
+
+impl crate::mount::Serial for Failing {
+    fn write_all(&mut self, _: &[u8]) -> std::io::Result<()> {
+        self.0 = self.0.checked_sub(1).ok_or(std::io::ErrorKind::BrokenPipe)?;
+        Ok(())
+    }
+    fn read_some(&mut self, _: &mut [u8], _: Duration) -> std::io::Result<usize> {
+        Ok(0)
+    }
+}
+
+#[test]
+fn pulses_that_pile_up_do_not_run_past_what_one_timed_move_can_be_stopped_for() {
+    let p = Pulser::new(Arc::new(Mount::new(Some(Box::new(Failing(100))))));
+    let m = Movement { motors: [0.0, 1.0], sky: [false, true] };
+    p.start(m, 0.5, true, p.epoch()).unwrap();
+    assert!(p.lock().motors[1].as_ref().unwrap().end <= Instant::now() + Duration::from_secs(99));
+    p.stop();
+}
+
+#[test]
+fn a_write_error_on_the_second_motor_leaves_neither_marked_as_moving() {
+    // the first motor takes its rate and its move, the second motor's rate fails
+    let p = Pulser::new(Arc::new(Mount::new(Some(Box::new(Failing(2))))));
+    assert!(p.start(Movement { motors: [0.01, 0.01], sky: [true, true] }, 0.5, false, p.epoch()).is_err());
+    assert!(!p.active());
+}

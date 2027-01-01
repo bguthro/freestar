@@ -59,7 +59,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D102 | indoors | freestar-optics: boot wheel race; a focuser stop during backlash pulses | partly done | 2026-12-29 |
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
-| D107 | indoors, host | Alpaca server: minor review findings left (hung guider, dying daemon, pulses that add up) | partly done | 2026-12-31 |
+| D107 | indoors, host | Alpaca server: minor review findings left (hung guider, dying daemon, Unpark near the Sun) | partly done | 2026-12-31 |
 | D108 | indoors, night, owner | Alpaca stage 1: Stellarium, ConformU, pulses under stars | open | 2026-12-31 |
 | D109 | indoors, host | Alpaca camera: a busy batch gets separate replies; 16 connections may be short for several clients | partly done | 2026-12-31 |
 | D110 | night | Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky | partly done | 2026-12-31 |

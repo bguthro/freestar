@@ -16,7 +16,7 @@ pub fn call(service: &Service, request: &Value) -> Value {
         // the front, twice a second while a stack start or a plan has the camera
         "hold" => service.hold(Duration::from_secs(3)),
         "set_setting" => match request["params"]["alpaca_enable"].as_bool() {
-            Some(on) if service.set_enabled(on).is_ok() => reply["result"] = json!(0),
+            Some(on) if { service.set_by_the_user(); service.set_enabled(on).is_ok() } => reply["result"] = json!(0),
             Some(_) => (reply["code"], reply["error"]) = (json!(207), json!("fail to operate")),
             None => (reply["code"], reply["error"]) = (json!(106), json!("expected bool param")),
         },

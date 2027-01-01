@@ -184,6 +184,13 @@ def test_on_again_while_it_is_already_on_does_not_restart_the_stock_world(tmp_pa
     assert p.returncode == 0 and calls == [], calls
 
 
+def test_on_again_starts_an_alpaca_daemon_that_is_not_up_and_leaves_the_stock_world(tmp_path):
+    handover(tmp_path, "on")
+    (tmp_path / "calls").unlink()
+    p, calls = handover(tmp_path, "on", active=DAEMONS.split()[:-1])
+    assert p.returncode == 0 and calls == ["start freestar-alpaca.service"], calls
+
+
 def test_on_restarts_the_stock_world_without_the_camera_then_starts_the_daemons(tmp_path):
     p, calls = handover(tmp_path, "on")
     assert p.returncode == 0, p.stderr

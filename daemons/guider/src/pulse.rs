@@ -20,6 +20,8 @@ pub const ALTAZ_X: f64 = 2.0;
 pub(crate) const SETTLE: Duration = Duration::from_millis(200);
 /// The longest `:MT` the mount obeys, seconds: 12 and 20 moved nothing on the unit. A longer run is re-sent a second before it ends.
 const MAX_TIMED: u64 = 10;
+/// The most a motor can have pending, seconds: pulses the same way add up, and a client that only ever sends them must not run it on.
+const MAX_PENDING: f64 = 99.0;
 
 /// Sky movement in degrees of each motor: the base (RA in the wedge, azimuth in alt-az) and the arm (declination, altitude).
 /// In the wedge the base value is in RA, positive east.
@@ -104,6 +106,7 @@ impl Pulser {
             return Ok(false);
         }
         let mut latest = None;
+        let sent = (|| -> Result<(), MountError> {
         for a in 0..2 {
             if m.motors[a] == 0.0 {
                 continue;
@@ -125,7 +128,7 @@ impl Pulser {
             if amount == 0.0 {
                 continue;
             }
-            let time = Duration::from_secs_f64(amount.abs() / speed.abs());
+            let time = Duration::from_secs_f64((amount.abs() / speed.abs()).min(MAX_PENDING));
             if s.motors[a].is_none() {
                 if let Some(t) = s.stopped[a] {
                     std::thread::sleep(SETTLE.saturating_sub(t.elapsed()));
@@ -136,6 +139,13 @@ impl Pulser {
             let again = self.timed_move(new.1, time)?;
             s.motors[a] = Some(Run { speed, command: new, end, again });
             latest = latest.max(Some(end));
+        }
+            Ok(())
+        })();
+        if let Err(e) = sent {
+            drop(s);
+            self.stop(); // a motor already started would stay marked as moving, with nothing to end it
+            return Err(e);
         }
         for i in 0..2 {
             if m.sky[i] {
