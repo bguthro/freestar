@@ -1571,8 +1571,9 @@ impl StackService {
     /// `position`), `fail` (with `error`: `no star is detected` and code 279, `no_minimum`, `focuser` or `camera`) or `cancel`; the focus goes back to where it
     /// was on any of the last three.
     fn start_focus(&self, params: &Value) -> Result<Vec<Value>, i64> {
-        // where the app files the events: the front passes stock's when the sweep is inside a capture's Initialise
-        let route = params.get("route").filter(|r| r.is_array()).cloned();
+        // where the app files the events, and without it the app shows no "Autofocusing": stock's star view says ["View"] (recorded 2027-01-01);
+        // the front passes stock's other one when the sweep is inside a capture's Initialise
+        let route = Some(params.get("route").filter(|r| r.is_array()).cloned().unwrap_or_else(|| json!(["View"])));
         let open_focuser = self.focuser.clone().ok_or(207i64)?;
         self.begin_job("focus")?;
         let release = |s: &Self| s.shared.lock().unwrap().working = false;

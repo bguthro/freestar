@@ -33,7 +33,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D31 | host | Special stacking modes: comet, star removal, AVI (star trails and the streak picture built) | partly done | 2026-12-11 |
 | D40 | host | Telemetry: front traces, guider, front and updater metrics, review minors | partly done | 2026-12-12 |
 | D49 | host, day | Spec events we do not send (imager functions, imager plumbing, guider) | open | 2026-12-21 |
-| D57 | night, owner | AutoFocus: the app's graph not seen | partly done | 2026-12-15 |
+| D57 | night,owner | AutoFocus: the "Autofocusing" notice in a star view, to see after the fix | partly done | 2026-12-15 |
 | D58 | host, owner | Initialise before a record-button stack that has a master | open | 2026-12-15 |
 | D59 | night, owner | Planet mode; Moon view: zoom, tracking rate, stacking | partly done | 2026-12-16 |
 | D61 | day | Scenery picture turns purple or gets a strip on the left | open | 2026-12-16 |
@@ -56,5 +56,4 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | open | 2026-12-31 |
 | D110 | night | Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky | partly done | 2026-12-31 |
-| D111 | host | Clippy under rustc 1.101 fails on code that passed before | open | 2027-01-01 |
 | D113 | night | The app's solve fails on a starry view of a field outside our tiles | open | 2027-01-01 |

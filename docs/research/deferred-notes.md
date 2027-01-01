@@ -163,6 +163,11 @@ Night 2026-12-22: stock on the same field agreed (ours 1567 and 1570, stock 1570
 
 **Picked up in.** A clear night: compare the focus result, and the app's graph, with stock
 
+2027-01-01, on the sky: stock's star view draws no graph either; it shows "Autofocusing". The owner saw nothing under the hand-over while the sweep
+ran: our star-view events had no `route`, stock's have `["View"]` (both recorded, then deleted). Fixed in `freestar-stackd`. Left: the owner sees
+the notice.
+
+
 ## D58 · Initialise before a record-button stack that has a master
 
 Tags: owner. Status: open. Was row 78 of the old table.
@@ -528,17 +533,6 @@ imager waits long enough for the longer move. Pulses (Alpaca) are not covered.
 
 **Picked up in** `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
-## D111 · Clippy under rustc 1.101 fails on code that passed before
-
-Tags: host. Status: open.
-
-**Item.** rustc 1.101 (2026-12-22) on the development Mac adds lints that `-D warnings` turns into errors: `fetch_update` deprecated for
-`try_update` (front, system, alpaca tests), `chunks_exact` with a constant size, and two others in `daemons/imaging`.
-
-**Why.** `try_update` may not exist in the compiler the image is built with, so the rename needs that checked first.
-
-**Deferred.** 2027-01-01
-
 ## D113 · The app's solve fails on a starry view of a field outside our tiles
 
 Tags: night. Status: open.
@@ -551,5 +545,6 @@ then 49 arcminutes off, which may be the cause if the solve trusts the mount too
 
 **Why.** found during another test
 
-**Picked up in.** who answers `start_solve` under the hand-over, and what hint and radius it gives.
+**Picked up in.** The front does not handle `start_solve`: stock's imager answers it. Later the same evening it solved a Double Cluster view at
+once, so what differs is the field (or the bright star in it), not the hand-over itself. Try Capella again, and a second field outside our tiles.
 
