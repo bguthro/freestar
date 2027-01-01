@@ -94,3 +94,19 @@ Seen, with the powered hub attached and Wi-Fi as the link:
 
 Not known: whether the hub waits for a USB Power Delivery data-role swap, which the unit has no controller to make; whether any device
 enumerates on this port as a host. Stock 10.03 was not run on this unit.
+
+## A plain adapter enumerates and gets an address (2027-01-01, release 0.5.0-68)
+
+A plain USB-C Ethernet adapter (Realtek `0bda:8153`), no outside power, set up by hand:
+
+1. The charger chip (bq25890) in boost mode (register `0x03` bit 5): 5.0 V on the port, no boost fault. **The unit can power an adapter**;
+   the kernel just never asks it to.
+2. The PHY ID pull-up off, and `host` written to `mode`.
+3. With Linux's defaults the adapter enumerated and dropped about twice a second (`disabled by hub (EMI?)`). With USB2 link power
+   management off (`usbcore.quirks=0bda:8153:k`), and in a second run with `usbcore.autosuspend=-1`, it stayed: `r8152` bound, carrier
+   on, and `dhcpcd` got a lease. A higher boost current limit and the PHY's calibration made no difference.
+4. **Wi-Fi then lost its address.** Both links were on the same network, the kernel answered ARP for the Wi-Fi address on the wired
+   interface, and `dhcpcd` dropped it as a conflict. The unit kept running; it needed a power cycle to be reached, and came back on a new
+   Wi-Fi address. Likely cure, not tried: `arp_ignore=1` and `arp_announce=2`.
+
+The powered hub showed no device even with steps 2 and 3's host setup; not explained (a USB Power Delivery data-role swap is a guess).
