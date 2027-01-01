@@ -57,4 +57,4 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | open | 2026-12-31 |
 | D110 | night | Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky | partly done | 2026-12-31 |
 | D111 | host | Clippy under rustc 1.101 fails on code that passed before | open | 2027-01-01 |
-
+| D113 | night | The app's solve fails on a starry view of a field outside our tiles | open | 2027-01-01 |

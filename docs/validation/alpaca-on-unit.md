@@ -89,3 +89,15 @@ the telescope is the refusals above and the pulse and pointing readings.
 Stellarium 26.4 on a Mac, its own Alpaca telescope client, unpark done outside it. The owner's slews reached the scope, it arrived at the
 target Stellarium sent (within about an arcminute), and the owner saw the reticle on the object. The client refuses to slew a parked telescope
 and has no unpark (its source, read on master): unpark by opening the arm in the Seestar app. Sync and stop were not tried.
+
+## Stellarium 26.4 under the sky: abort and sync (2027-01-01, release 0.5.0-83)
+
+Outside, on a wedge, polar aligned by the app. **Abort slew** stopped a long slew well short of the target. A slew to Capella ended 49
+arcminutes off (blind astrometry.net solve of a view frame); after moving onto the star (0.9 arcminutes), a sync from Stellarium left the
+mount reading Capella to about an arcminute.
+
+How Stellarium syncs: the slew window's **Sync** sends the coordinate boxes, not the selected object, so press **Current object** first (a
+first try sent a point far from the sky the scope was on, and the mount took it). Its sync shortcut did nothing on the Mac.
+
+Open: why the first slew was 49 arcminutes off after the app's polar alignment, and why the app's `start_solve` failed three times on a view
+with some 66 stars that the blind solve found at once (Capella is outside Freestar's tiles).

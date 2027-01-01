@@ -490,7 +490,7 @@ compare with `docs/validation/night-2026-12-30.md`.
 
 Tags: night, owner. Status: open.
 
-**Item.** Under stars: Stellarium's sync and stop, the goto and sync offsets and pulse readings ConformU flagged, the smallest pulse the
+**Item.** Under stars: the goto and sync offsets and pulse readings ConformU flagged, the smallest pulse the
 optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, including the direction of `MoveAxis` on the primary axis (fixed and seen on a wedge 2026-12-31; alt-az is unchanged).
 
 **Picked up in** Task 6 of `docs/superpowers/plans/2026-12-31-alpaca-stage1.md`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
@@ -498,6 +498,8 @@ optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, i
 2027-01-01: ConformU 4.5.3 run on all five devices, no errors; findings fixed or recorded in `docs/validation/alpaca-on-unit.md`.
 
 2027-01-01: Stellarium 26.4 slewed the scope indoors and the reticle followed (`../validation/alpaca-on-unit.md`). Its sync and stop were not tried; do them under stars.
+
+2027-01-01, under the sky: Stellarium's abort and sync work (same file).
 
 ## D110 · Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky
 
@@ -536,3 +538,18 @@ Tags: host. Status: open.
 **Why.** `try_update` may not exist in the compiler the image is built with, so the rename needs that checked first.
 
 **Deferred.** 2027-01-01
+
+## D113 · The app's solve fails on a starry view of a field outside our tiles
+
+Tags: night. Status: open.
+
+**Item.** 2027-01-01, EQ, a star view on Capella just after dusk: `start_solve` through the front ended `solve failed` three times. A view frame
+had dozens of sharp stars, and stock's `solve-field` run by hand (blind, binned 2x2) solved it at once. No tile covers the field. The mount was
+then 49 arcminutes off, which may be the cause if the solve trusts the mount too closely; not shown.
+
+**Deferred.** 2027-01-01
+
+**Why.** found during another test
+
+**Picked up in.** who answers `start_solve` under the hand-over, and what hint and radius it gives.
+
