@@ -96,6 +96,10 @@ ZWO file is edited, no log is cleared.
 - STATUS stage 6 lists "Bluetooth" and "Wi-Fi vendor modules". This proposal
   covers the Bluetooth stack and the Wi-Fi *control* layer; the driver part
   is Freestar's open `bcmdhd` build (section 4.4).
+- The network methods (`pi_station_*`, `pi_set_ap`, `pi_get_ap*`, `pi_set_5g`,
+  `set_wifi_country`, `check_internet`, `remote_*`, `pi_encrypt`) and the
+  front's `enc1:` field decryption move with this stage, as one piece (owner,
+  2027-01-01; was deferred item D20). Until then they stay with stock.
 - The staged tests in section 8 were written for a stock boot. Do not run a
   stage that can drop Wi-Fi under a Freestar boot until a USB network path
   exists and is proven there (today nothing in `os/` brings up `usb0`;

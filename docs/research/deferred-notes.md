@@ -98,18 +98,6 @@ Tags: owner. Status: open. Was row 35 of the old table.
 
 **Picked up in.** any time
 
-## D20 · Network group (pi_station_*, pi_set_ap, ...) stays with stock
-
-Tags: indoors, owner. Status: open. Was row 39 of the old table.
-
-**Item.** The network group (`pi_station_*`, `pi_set_ap`, `pi_get_ap*`, `pi_set_5g`, `set_wifi_country`, `check_internet`, `remote_*`, `pi_encrypt`) and `enc1:` field decryption in the front
-
-**Deferred.** 2026-12-10 (owner)
-
-**Why.** the stock world still runs Wi-Fi (`wpa_supplicant`, `network.sh`, hostapd); a partial takeover means two controllers or getters that disagree with setters
-
-**Picked up in.** its own stage after stage 1: replace the stock network scripts as one piece, owner present for every change
-
 ## D26 · Stock Bluetooth firmware update path under a Freestar boot
 
 Tags: host. Status: open. Was row 45 of the old table.
