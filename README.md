@@ -4,7 +4,7 @@
 
 An open-source operating system for ZWO Seestar smart telescopes — a **right-to-repair / software-freedom** project. The goal is a Seestar that answers to its owner and does everything the stock device does today, with a path to owning the full Linux stack over time.
 
-> **Status:** public and experimental. Freestar boots, updates and rolls back on one S50 (2026-12-05, [`docs/validation/updates.md`](docs/validation/updates.md)). There are no published releases yet: you build it yourself.
+> **Status:** public and experimental. Freestar boots, updates and rolls back on one S50 (2026-12-05, [`docs/validation/updates.md`](docs/validation/updates.md)). You build it yourself, or [try a prebuilt pre-release](#try-a-prebuilt-build).
 
 ## Start here
 
