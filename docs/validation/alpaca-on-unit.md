@@ -99,5 +99,8 @@ mount reading Capella to about an arcminute.
 How Stellarium syncs: the slew window's **Sync** sends the coordinate boxes, not the selected object, so press **Current object** first (a
 first try sent a point far from the sky the scope was on, and the mount took it). Its sync shortcut did nothing on the Mac.
 
+Goto offsets over Alpaca (no solve correction), same evening, after a sync on another field: Double Cluster 3.2 and 5.0 arcmin, M34 3.8,
+Mirfak 8.2, Hamal 10.7, Alpheratz 27.4. The app's own goto solves and corrects, so this is the mount's model alone.
+
 Open: why the first slew was 49 arcminutes off after the app's polar alignment, and why the app's `start_solve` failed three times on a view
 with some 66 stars that the blind solve found at once (Capella is outside Freestar's tiles).

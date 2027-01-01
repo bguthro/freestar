@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-83-g0733101**, installed 2027-01-01 by the updater (indoors; confirmed). ConformU: camera, focuser, wheel and switch pass; telescope left with its two refusals and the pulse and pointing readings (under the sky). Also in it: busy batches answered as one array, the telemetry review fixes.
+**Build 0.5.0-90-gd701cd2**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). Star-view autofocus events carry `route` (the "Autofocusing" notice: owner to see). Declination play did not show tonight (D110); take-up off.
+
+Before it: **Build 0.5.0-83-g0733101**, installed 2027-01-01 by the updater (indoors; confirmed). ConformU: camera, focuser, wheel and switch pass; telescope left with its two refusals and the pulse and pointing readings (under the sky). Also in it: busy batches answered as one array, the telemetry review fixes.
 
 Before it: **Build 0.5.0-74-g15e666b**, installed 2027-01-01 by the updater (indoors; confirmed, services active, the ARP settings set). Kernel with patch 0007 and `freestar-usbnet`. The app's switch to Ethernet brought the plain adapter up, and it came back after a reboot (seen). It charges with the setting on Ethernet (seen). Still to check: USB file transfer after Transfer.
 

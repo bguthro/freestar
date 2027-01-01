@@ -164,8 +164,8 @@ Night 2026-12-22: stock on the same field agreed (ours 1567 and 1570, stock 1570
 **Picked up in.** A clear night: compare the focus result, and the app's graph, with stock
 
 2027-01-01, on the sky: stock's star view draws no graph either; it shows "Autofocusing". The owner saw nothing under the hand-over while the sweep
-ran: our star-view events had no `route`, stock's have `["View"]` (both recorded, then deleted). Fixed in `freestar-stackd`. Left: the owner sees
-the notice.
+ran: our star-view events had no `route`, stock's have `["View"]` (both recorded, then deleted). Fixed in `freestar-stackd`. On the unit with
+release 0.5.0-90 a sweep's events carry it (best 1579). Left: the owner sees the notice.
 
 
 ## D58 · Initialise before a record-button stack that has a master
@@ -506,6 +506,10 @@ optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, i
 
 2027-01-01, under the sky: Stellarium's abort and sync work (same file).
 
+2027-01-01, goto offsets over Alpaca with no solve correction, after an app polar alignment (blind solve of a view frame): 3.2 to 5 arcmin
+near the last synced field, 8, 11 and 27 arcmin on fields farther off. ConformU's 14 to 104 arcsec are a different measure (what the mount
+reports against what was asked).
+
 ## D110 · Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky
 
 Tags: night. Status: partly done.
@@ -530,6 +534,12 @@ Built 2027-01-01, host-tested: `dec_takeup_arcmin` in `guider.json` (default non
 reverses it. On the unit, indoors, set to 15: `:Rvd5.98# :MTs10#` went out before the reversing move, which took 14.2 s against 3.5 s.
 Left: a clear night to find the amount (start at 12, below the 15 to 17 measured, so it does not overshoot), and whether the
 imager waits long enough for the longer move. Pulses (Alpaca) are not covered.
+
+2027-01-01 evening, on the sky, after an app polar alignment and a reboot, Double Cluster: **the play did not show.** Take-up set to 12: every
+reversal moved the field 15 arcmin (12 plus the 3 asked), so it overshot by all of it; the move's reply through the front was also code 103
+(`method not found`), seen only on those 14 s moves. Take-up off: a reversal lost about 0.6 arcmin, both with `backlash_comp` true (`:MTD`)
+and false (`:MT`). It stays off. What changed is not known (the `:SBC900#` of the same day, the polar alignment, handling). Before closing,
+measure on another night; before using a take-up, see why the long move answers 103.
 
 **Picked up in** `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
