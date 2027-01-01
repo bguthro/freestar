@@ -477,8 +477,8 @@ Tags: indoors, host. Status: partly done.
 2027-01-01: the kernel is already dual-role; the role request is dropped by its runtime path (`docs/validation/usb-ethernet.md`). So part (1)
 was a small change there: patch 0006, installed, and the port becomes a host and back. Open: no device enumerates on the owner's
 powered hub (`docs/validation/usb-ethernet.md`), and a runtime switch must also turn off the PHY's ID pull-up. A plain adapter works by hand: charger boost, ID pull-up off,
-host, USB2 LPM off; it got a lease. Left: do those in the kernel or `freestar-system`, and stop Wi-Fi losing its address when both
-links are on one network. The powered hub still shows nothing. Part (2), the setting, waits on that.
+host, USB2 LPM off; it got a lease. Left: do those in the kernel or `freestar-system`, with `arp_ignore=1` and `arp_announce=2` so Wi-Fi keeps its address
+(seen), and a general way to turn USB2 LPM off (the runtime quirk names one adapter). The powered hub still shows nothing. Part (2), the setting, waits on that.
 
 **Deferred.** 2026-12-28
 

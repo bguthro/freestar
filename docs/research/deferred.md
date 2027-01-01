@@ -54,7 +54,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D90 | night | A plan cut off by a front restart: its stack ends itself, not yet seen with a real plan | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | partly done | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields: the 5-star minimum or a longer exposure | partly done | 2026-12-27 |
-| D99 | indoors, host | A USB-C Ethernet adapter: works by hand with a plain adapter; not automated, and Wi-Fi drops its address alongside it | partly done | 2026-12-28 |
+| D99 | indoors, host | A USB-C Ethernet adapter: works by hand with a plain adapter, Wi-Fi alongside; not automated yet | partly done | 2026-12-28 |
 | D100 | day, night, owner | App checks under the hand-over: zoom, photo and recording in the Moon view, the focus box, the stack sliders | open | 2026-12-29 |
 | D102 | indoors | freestar-optics: boot wheel race (stock and ours may both drive it to 1) | partly done | 2026-12-29 |
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |

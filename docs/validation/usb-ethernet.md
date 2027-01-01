@@ -110,3 +110,9 @@ A plain USB-C Ethernet adapter (Realtek `0bda:8153`), no outside power, set up b
    Wi-Fi address. Likely cure, not tried: `arp_ignore=1` and `arp_announce=2`.
 
 The powered hub showed no device even with steps 2 and 3's host setup; not explained (a USB Power Delivery data-role swap is a guess).
+
+Run again with all of it together (boost, ID pull-up off, `host`, `usbcore.quirks=0bda:8153:k`, `arp_ignore=1`, `arp_announce=2`), 3
+minutes: a gigabit link, no port errors, Wi-Fi and the wired address both answered pings with no loss, and SSH worked over the cable.
+With `autosuspend=-1` alone instead of the quirk the adapter dropped again (73 port errors in a minute), so **link power management is the
+cause** and the quirk the cure; the second run above probably still had the quirk from the first. A general setting is still needed (the
+quirk names one adapter).
