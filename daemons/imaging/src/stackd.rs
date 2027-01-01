@@ -1613,13 +1613,21 @@ impl StackService {
                             source().map(|raw| solver_frame(&raw, exposure_ms as f64 / 1000.0, STOCK_GAIN, None)).map_err(|_| "camera")
                         };
                         // stock's graph: the curve so far, after every sample
+                        let mut measured = 0;
                         let graph = |points: &[(i64, f64)]| {
+                            measured = points.len();
                             Self::event(&shared, |lapse| auto_focus(&AutoFocus { state: "working", route: route.clone(), lapse_ms: Some(lapse), result: Some(curve_of(points)), ..Default::default() }))
                         };
                         let swept = sweep(&mut focuser, grab, (center - FOCUS_RANGE).max(MIN_POSITION), (center + FOCUS_RANGE).min(MAX_POSITION), FOCUS_STEP, || {
                             stop.load(Ordering::SeqCst)
                         }, graph);
-                        if !matches!(swept, Err(FocusError::NoStars(_))) || exposure_ms != FOCUS_EXPOSURE_MS {
+                        // no minimum with positions skipped is the same sparse field: what measured was all on one side
+                        let sparse = match swept {
+                            Err(FocusError::NoStars(_)) => true,
+                            Err(FocusError::NoMinimum) => measured < (2 * FOCUS_RANGE / FOCUS_STEP + 1) as usize,
+                            _ => false,
+                        };
+                        if !sparse || exposure_ms != FOCUS_EXPOSURE_MS {
                             break swept;
                         }
                         exposure_ms = FOCUS_SPARSE_EXPOSURE_MS;
