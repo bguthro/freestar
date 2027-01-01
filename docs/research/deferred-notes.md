@@ -445,6 +445,9 @@ A lead, not tried: 8.5 minutes before the stray, opening the arm sent `:R9#` `:M
 
 **Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`) with a serial trace of a stack's first step on the unit; the front could also stop dithering when a step moves far more than asked. Evidence: `docs/validation/eq-night-2026-12-26.md`.
 
+2026-12-31, wedge: a 20-minute stack through the front (NGC 2841), 108 frames, none dropped, 10 dither steps all reported as asked; no jump, and the mount did not stall after the goto (D104).
+
+
 ## D94 · Star autofocus gives up on sparse fields (NGC 2903, M 97)
 
 Tags: night, host. Status: partly done.
