@@ -124,3 +124,9 @@ boost fault at its default limit (0.75 A), and again at 1.4 A. Higher limits wer
 (above), so **this hub does not work with the unit**.
 
 The boost limit stays at the chip's 0.75 A in `freestar-usbnet`: a plain adapter fits within it.
+
+## The app's switch (2027-01-01, release 0.5.0-74)
+
+The plain adapter on the port, then "Interface mode: Ethernet" set in the app: `freestar-usbnet` logged `mode net`, the adapter enumerated,
+the link came up at 1000 Mb/s with no port errors, and it got an address. Both addresses answered pings with no loss and SSH worked over the
+cable. Wi-Fi stayed up. Not yet seen: after a reboot, and the switch back to Transfer.

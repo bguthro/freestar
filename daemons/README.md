@@ -22,7 +22,7 @@ in `docs/superpowers/specs/2026-12-04-userspace-os-design.md` (§6) and the main
 | [`alpaca/`](alpaca/README.md) | ZWO's Alpaca server (`/etc/zwo/Alpaca`) | TCP 11111, UDP 32227, while the app's switch is on | all five devices run on the unit, N.I.N.A. (PINS) on the sky; not yet with Stellarium, N.I.N.A., ConformU or under the sky |
 | [`telemetry/`](telemetry/README.md) | a library, not a daemon: metrics with a Prometheus text endpoint, used by `freestar-stackd` and `freestar-camerad` behind `--metrics ADDR` | the address given | built, host-tested |
 | [`events/`](events/README.md) | a library, not a daemon: one constructor per event shape the daemons send, a registry of every spec event (ours, stock's, not applicable, to build), and a copy of the spec's event schemas the constructors are tested against | none | built, host-tested; daemons move their emitters to it one at a time |
-| `os/overlay/usr/lib/freestar/usbnet.py` (Python) | the "Interface mode" switch: the USB-C port as a device or as a host for an Ethernet adapter | Unix socket, from the front | [design](../docs/superpowers/specs/2027-01-01-usb-host-role-design.md); host-tested, not yet on the unit |
+| `os/overlay/usr/lib/freestar/usbnet.py` (Python) | the "Interface mode" switch: the USB-C port as a device or as a host for an Ethernet adapter | Unix socket, from the front | [design](../docs/superpowers/specs/2027-01-01-usb-host-role-design.md); host-tested; on the unit from the app's switch |
 
 `freestar-system.service` starts after the stock world and sends READY only once it has seeded its write-through
 values from the stock imager. The front `Wants=` it without waiting for it, and sends every method to the stock
