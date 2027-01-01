@@ -418,3 +418,61 @@ fn a_positive_primary_rate_goes_east_on_a_wedge() {
         put(&t, "moveaxis", &[("Axis", "1"), ("Rate", "0")]).unwrap();
     }
 }
+
+#[test]
+fn a_synchronous_slew_that_ends_short_of_the_target_is_an_error() {
+    let f = fake();
+    let t = scope(&f, "short");
+    // the fake mount stays at 3.5 h, 45.25 deg
+    put(&t, "slewtocoordinates", &[("RightAscension", "3.5"), ("Declination", "45.25")]).unwrap();
+    assert_eq!(code(put(&t, "slewtocoordinates", &[("RightAscension", "5.0"), ("Declination", "10")])), INVALID_OPERATION);
+}
+
+#[test]
+fn unpark_asks_again_while_the_mount_is_still_stopping_after_a_park() {
+    let f = fake();
+    let t = scope(&f, "unpark-busy");
+    f.status("nNHG010404000");
+    f.refuse("scope_move_to_horizon", 203, "equipment is moving");
+    let answers = f.answers.clone();
+    std::thread::spawn(move || {
+        pause(600);
+        let mut a = answers.lock().unwrap();
+        a.remove("scope_move_to_horizon");
+        a.insert("scope_get_status".into(), Ok(json!({"status": "NG018100281"})));
+    });
+    put(&t, "unpark", &[]).unwrap();
+    assert!(f.sent().iter().filter(|c| c.0 == "scope_move_to_horizon").count() >= 2);
+}
+
+#[test]
+fn tracking_reads_true_during_a_goto_though_the_mount_says_it_is_not() {
+    let f = fake();
+    let t = scope(&f, "goto-track");
+    f.status("nG018100282");
+    f.set("scope_is_moving", json!("ScopeGoto"));
+    assert_eq!(value(&t, "tracking"), json!(true));
+}
+
+#[test]
+fn a_read_after_a_guider_restart_is_asked_again_and_a_command_is_not() {
+    // answers one request per connection, then hangs up, as a restarted guider does to a kept connection
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    let seen: Calls = Arc::default();
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for s in l.incoming().flatten() {
+            let mut out = s.try_clone().unwrap();
+            let mut line = String::new();
+            BufReader::new(s).read_line(&mut line).unwrap();
+            let v: Value = serde_json::from_str(&line).unwrap();
+            log.lock().unwrap().push((v["method"].as_str().unwrap().into(), Value::Null));
+            let _ = write!(out, "{}\r\n", json!({"result": 1, "code": 0, "id": v["id"]}));
+        }
+    });
+    let g = freestar_alpaca::guider::Guider::new(addr);
+    g.call("scope_get_status", Value::Null).unwrap();
+    g.call("scope_get_status", Value::Null).unwrap();
+    assert_eq!(code(g.call("scope_goto", json!([1, 2]))), NOT_CONNECTED);
+}

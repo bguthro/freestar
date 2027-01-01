@@ -163,8 +163,8 @@ impl Telescope {
                 return Ok(s.was_tracking);
             }
         }
-        // during a pulse the mount says it is not tracking
-        Ok(!self.gu()?.contains('n') || self.pulsing()?)
+        // during a pulse or a goto the mount says it is not tracking
+        Ok(!self.gu()?.contains('n') || self.pulsing()? || self.call("scope_is_moving", Value::Null)?.as_str() == Some("ScopeGoto"))
     }
 
     fn wait(&self, done: impl Fn(&Telescope) -> Result<bool, No>) -> Result<Value, No> {
@@ -200,7 +200,15 @@ impl Telescope {
         self.lock().target = [Some(at[0]), Some(at[1])];
         drop(ops);
         if wait {
-            return self.wait(|t| Ok(!t.slewing()?));
+            self.wait(|t| Ok(!t.slewing()?))?;
+            // a slew the mount gave up or someone aborted ends quietly; only where it stopped tells
+            let now = self.status()?;
+            let (ra, dec) = (now["ra"].as_f64().unwrap_or(f64::NAN), now["dec"].as_f64().unwrap_or(f64::NAN));
+            let east = ((ra - at[0] + 36.0).rem_euclid(24.0) - 12.0) * 15.0 * at[1].to_radians().cos();
+            let off = east.hypot(dec - at[1]);
+            if off.is_nan() || off >= 1.0 {
+                return error(INVALID_OPERATION, "the slew ended away from the target");
+            }
         }
         Ok(Value::Null)
     }
@@ -475,7 +483,14 @@ impl Telescope {
                 if !self.parked()? {
                     return Ok(Value::Null);
                 }
-                self.call("scope_move_to_horizon", Value::Null)?;
+                // the guider refuses while the mount is still stopping from a park
+                let asked = Instant::now();
+                loop {
+                    match self.call("scope_move_to_horizon", Value::Null) {
+                        Err(No::Alpaca(e)) if e.1.contains("(203)") && asked.elapsed() < Duration::from_secs(10) => std::thread::sleep(Duration::from_millis(250)),
+                        other => break other.map(drop)?,
+                    };
+                }
                 self.started(LONG);
                 drop(ops);
                 self.wait(|t| Ok(!t.parked()? && !t.slewing()?))

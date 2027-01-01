@@ -23,9 +23,17 @@ impl Guider {
     /// The method's result, or the Alpaca error its refusal stands for. A lost connection is reopened on the next call.
     pub fn call(&self, method: &str, params: Value) -> Reply {
         let mut link = self.link.lock().unwrap_or_else(|e| e.into_inner());
-        let reply = self.exchange(&mut link, method, params);
+        let kept = link.is_some();
+        let mut reply = self.exchange(&mut link, method, params.clone());
         if reply.is_none() {
             *link = None;
+            // a kept connection may be from before a guider restart; only a read is safe to ask twice
+            if kept && (method.starts_with("scope_get") || method == "scope_is_moving") {
+                reply = self.exchange(&mut link, method, params);
+                if reply.is_none() {
+                    *link = None;
+                }
+            }
         }
         let reply = reply.ok_or(Error(NOT_CONNECTED, "the guider does not answer".into()))?;
         result(reply)

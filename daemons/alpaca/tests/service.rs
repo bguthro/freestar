@@ -239,3 +239,13 @@ fn each_device_is_listed_and_answered_on_its_own_path_and_an_image_is_bytes() {
     assert_eq!(body, [0, 1, 2, 255]);
     assert!(s.exposing());
 }
+
+#[test]
+fn idle_connections_do_not_lock_out_a_new_client() {
+    let s = service(&config("idle"), Arc::default());
+    s.set_enabled(true).unwrap();
+    let port = s.ports().unwrap().0;
+    let _idle: Vec<_> = (0..16).map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap()).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(get(port, "/management/apiversions").0, 200);
+}

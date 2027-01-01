@@ -10,10 +10,13 @@ use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const MAX_CONNECTIONS: usize = 16;
 const POLL: Duration = Duration::from_millis(50);
+
+/// Each open connection: its number, a handle to close it by, and when it last asked something.
+type Connections = Arc<Mutex<Vec<(u64, TcpStream, Arc<Mutex<Instant>>)>>>;
 
 /// One device behind `/api/v1/<type>/0/`.
 pub trait Device: Send + Sync {
@@ -40,7 +43,7 @@ pub trait Device: Send + Sync {
 struct Running {
     stop: Arc<AtomicBool>,
     threads: Vec<JoinHandle<()>>,
-    connections: Arc<Mutex<Vec<(u64, TcpStream)>>>,
+    connections: Connections,
     ports: (u16, u16),
 }
 
@@ -106,7 +109,7 @@ impl Service {
                 for t in r.threads {
                     let _ = t.join();
                 }
-                for (_, c) in r.connections.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+                for (_, c, _) in r.connections.lock().unwrap_or_else(|e| e.into_inner()).iter() {
                     let _ = c.shutdown(Shutdown::Both);
                 }
             }
@@ -121,7 +124,7 @@ impl Service {
         udp.set_read_timeout(Some(POLL))?;
         let ports = (tcp.local_addr()?.port(), udp.local_addr()?.port());
         let stop = Arc::new(AtomicBool::new(false));
-        let connections: Arc<Mutex<Vec<(u64, TcpStream)>>> = Arc::default();
+        let connections: Connections = Arc::default();
         let (s, c, devices, id) = (stop.clone(), connections.clone(), self.devices.clone(), self.store.get().unique_id);
         let accept = std::thread::Builder::new().name("alpaca-http".into()).spawn(move || accept(tcp, s, c, devices, id))?;
         let s = stop.clone();
@@ -139,7 +142,7 @@ impl Service {
     }
 }
 
-fn accept(tcp: TcpListener, stop: Arc<AtomicBool>, connections: Arc<Mutex<Vec<(u64, TcpStream)>>>, devices: Arc<[Arc<dyn Device>]>, id: String) {
+fn accept(tcp: TcpListener, stop: Arc<AtomicBool>, connections: Connections, devices: Arc<[Arc<dyn Device>]>, id: String) {
     let mut next = 0;
     while !stop.load(Ordering::SeqCst) {
         let Ok((stream, _)) = tcp.accept() else {
@@ -150,25 +153,33 @@ fn accept(tcp: TcpListener, stop: Arc<AtomicBool>, connections: Arc<Mutex<Vec<(u
         let mut open = connections.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(copy) = stream.try_clone() else { continue };
         if open.len() >= MAX_CONNECTIONS {
-            continue;
+            // the one quiet longest makes room, so clients that left their connections open do not lock out a new one
+            let quietest = (0..open.len()).min_by_key(|&i| *open[i].2.lock().unwrap_or_else(|e| e.into_inner()));
+            if let Some(i) = quietest {
+                let _ = open.remove(i).1.shutdown(Shutdown::Both);
+            }
         }
         next += 1;
-        open.push((next, copy));
+        let asked = Arc::new(Mutex::new(Instant::now()));
+        open.push((next, copy, asked.clone()));
         drop(open);
         let (me, connections, devices, id) = (next, connections.clone(), devices.clone(), id.clone());
         let _ = std::thread::Builder::new().name("alpaca-conn".into()).spawn(move || {
-            serve(stream, &devices, &id);
-            connections.lock().unwrap_or_else(|e| e.into_inner()).retain(|(n, _)| *n != me);
+            serve(stream, &devices, &id, &asked);
+            connections.lock().unwrap_or_else(|e| e.into_inner()).retain(|(n, _, _)| *n != me);
         });
     }
 }
 
-fn serve(stream: TcpStream, devices: &[Arc<dyn Device>], id: &str) {
+fn serve(stream: TcpStream, devices: &[Arc<dyn Device>], id: &str, asked: &Mutex<Instant>) {
     let Ok(mut out) = stream.try_clone() else { return };
     let mut input = BufReader::new(stream);
     loop {
         let (status, kind, body) = match http::read(&mut input) {
-            Ok(Some(req)) => answer(&req, devices, id),
+            Ok(Some(req)) => {
+                *asked.lock().unwrap_or_else(|e| e.into_inner()) = Instant::now();
+                answer(&req, devices, id)
+            }
             Ok(None) => return,
             Err(http::Bad) => {
                 let _ = http::write(&mut out, 400, "text/plain", b"bad request");
