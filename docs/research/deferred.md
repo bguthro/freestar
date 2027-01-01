@@ -23,13 +23,10 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | id | tags | item | status | since |
 |---|---|---|---|---|
-| D02 | day, night, owner | Moon button: works on the sky; zoom in the Moon view left | partly done | 2026-12-20 |
-| D04 | night, owner | Moon button and the compass: out-of-level scope, calibration lost after reboots | open | 2026-12-21 |
 | D05 | indoors | Stock imager crashes (the 12-20 crash not reproduced; get_focuser_caps refused) | partly done | 2026-12-20 |
 | D06 | night | Frame quality gate: tune the thresholds on the sky | partly done | 2026-12-20 |
 | D08 | night, owner | Photometry screen: no daemon handles its nine methods | open | 2026-12-20 |
 | D09 | night | Polar alignment: the one-star form and resuming a paused run are not done | partly done | 2026-12-20 |
-| D10 | night, owner | Hours-long hand-over runs with stars | partly done | 2026-12-14 |
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D14 | indoors, owner | Guider limit warning: built, not yet seen or heard on the unit | partly done | 2026-12-09 |
@@ -41,38 +38,26 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D22 | blocked | pi_get_time after 2038 fails on the 32-bit time_t | open | 2026-12-10 |
 | D25 | indoors | Bluetooth (air_ble) bypasses the front | open | 2026-12-10 |
 | D26 | host | Stock Bluetooth firmware update path under a Freestar boot | open | 2026-12-10 |
-| D28 | indoors | Camera daemon: direct I2C exposure control, the vendor ISP path | partly done | 2026-12-11 |
 | D29 | host | Stage 2 review minors (solver harness) | open | 2026-12-11 |
-| D30 | host | Stage 2 task-review minors, per module | open | 2026-12-11 |
 | D31 | host | Special stacking modes: comet, star removal, AVI (star trails and the streak picture built) | partly done | 2026-12-11 |
 | D34 | host, owner | Stock's stacks are not linear on bright stars | open | 2026-12-12 |
-| D35 | indoors | Live view gaps (failure shape, modes other than star, ffff images) | open | 2026-12-12 |
-| D36 | night, owner | Star-mode camera trace under strace (needs stars) | partly done | 2026-12-11 |
-| D38 | night | Stack dither (works on the sky; what stock syncs to and waits is open) | partly done | 2026-12-22 |
 | D39 | indoors, owner | Dark library gaps (4e): the app run and a stacked picture with a flat left | partly done | 2026-12-12 |
 | D40 | host | Telemetry beyond metrics | partly done | 2026-12-12 |
-| D43 | host | Epoch of the pointing hint | partly done | 2026-12-13 |
 | D48 | owner | Stock's two ScopeTrack events at a star-view start | partly done | 2026-12-21 |
 | D49 | host, day | Spec events for imager functions we do not have (AutoExp, BatchStack, ...) | open | 2026-12-21 |
 | D50 | host | Spec events for imager plumbing (Alert kinds, AppStateChange, ...) | open | 2026-12-21 |
 | D51 | host | Spec events for the guider (AppState, MountConnection, ...) | open | 2026-12-21 |
-| D53 | night | Continuous capture, first cut | partly done | 2026-12-14 |
 | D54 | indoors | Recording a pure stock boot | open | 2026-12-15 |
 | D55 | owner | The replayer's shape rules are first guesses | open | 2026-12-15 |
 | D57 | night, owner | AutoFocus events (partly done) | partly done | 2026-12-15 |
 | D58 | owner | Initialise before a record-button stack that has a master | open | 2026-12-15 |
 | D59 | night, owner | Planet mode and the rest of Moon mode | partly done | 2026-12-16 |
 | D61 | day | Scenery picture turns purple or gets a strip on the left | open | 2026-12-16 |
-| D63 | night, owner | App walk-through gaps (saturation, brightness, smart track) | open | 2026-12-16 |
 | D64 | host | Goto review minors (the Sun check trusts the clock; the slew's path) | partly done | 2026-12-16 |
-| D65 | night | View plans: seen on the sky; the open gaps | partly done | 2026-12-17 |
 | D67 | blocked | A velocity path for an open mount firmware | open | 2026-12-17 |
-| D68 | night, owner | The .jpg and _thn.jpg beside a stack; the wheel after a plan | partly done | 2026-12-17 |
 | D70 | night | EQ mode: no meridian flip under the hand-over | open | 2026-12-20 |
 | D71 | night | The guider raises no limit alerts | open | 2026-12-20 |
-| D73 | owner | Busy and conflict answers that differ from stock's | partly done | 2026-12-21 |
 | D74 | night, host | Mosaic v1 differs from stock's (events, live canvas, canvas JPG) | partly done | 2026-12-21 |
-| D76 | host | Mosaic: tile backgrounds beyond a constant (the heater stays off per boot, decided) | partly done | 2026-12-22 |
 | D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 | D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
