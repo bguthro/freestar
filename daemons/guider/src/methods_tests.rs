@@ -499,6 +499,17 @@ fn eq_mode_refuses_when_the_mount_is_not_at_home() {
 }
 
 #[test]
+fn start_up_announces_the_mount_mode_for_a_client_whose_own_query_came_too_early() {
+    for (status, eq) in [("nNG000000#", "true"), ("nNZ000000#", "false")] {
+        let (m, _) = scripted(&[(":GU#", &[status])]);
+        let (hub, c) = hub_with_listener();
+        Guider::new(m, "Seestar S50").with_hub(hub).announce_mode();
+        let ev = event_lines(c, 1).remove(0);
+        assert!(ev.contains("\"Event\":\"MountMode\"") && ev.contains(&format!("\"equ_mode\":{eq}")), "{ev}");
+    }
+}
+
+#[test]
 fn the_az_mode_is_named_alt_az() {
     let (m, _) = scripted(&[(":GU#", &["nNHZ010404990#"])]);
     assert_eq!(call(&Guider::new(m, "Seestar S50"), "scope_get_mode", json!([])).unwrap().result, "\"alt_az\"");

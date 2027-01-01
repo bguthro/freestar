@@ -46,7 +46,9 @@ held by another process) a mount request answers 315.
 
 ## Equatorial (wedge) mode
 
-The app switches with `scope_park {"equ_mode": true}`; the mode is set once the mount is home, and was seen to take effect indoors.
+The app switches with `scope_park {"equ_mode": true}`; the mode is set once the mount is home, and was seen to take effect indoors. When the mount first answers
+after a boot, the guider broadcasts `MountMode`: the stock imager asks the mode once, before the mount can answer, and would keep alt-az
+(and show it on the LED).
 Run on the unit indoors on a wedge (2026-12-20, `docs/validation/goto-on-unit.md`): the arm open, a goto, the joystick and fine moves, 11 minutes of tracking across the meridian and a park (that keeps EQ). Not on the sky (`docs/validation/night-tests.md`). When a goto ends the guider reads whether the mount is tracking and, if not, asks for it (`:Te#`) as stock does, then reports what the
 mount says; after a client's stop it only reports.
 Not handled: a meridian flip, and the mount's limit alerts (`docs/research/deferred.md`).

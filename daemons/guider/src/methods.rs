@@ -456,6 +456,15 @@ impl Guider {
         self.hub = Some(hub);
         self
     }
+    /// Say the mount's mode once it answers. The imager asks `scope_get_mode` once, and after a power-up it asks before the
+    /// mount does (519): without this it keeps alt-az, and its LED with it.
+    pub fn announce_mode(&self) {
+        let (Some(hub), Ok(s)) = (&self.hub, self.mount.status()) else { return };
+        if s.contains(['G', 'Z']) {
+            hub.broadcast(&protocol::event_value(&ev::mount_mode(s.contains('G'))));
+        }
+    }
+
     /// Remember a site set at start-up so `scope_set_eq_mode` re-applies it, as for one set by the imager.
     pub fn remember_site(&self, lat: f64, lon_east: f64) {
         let (st, sg) = crate::startup::site_commands(lat, lon_east);

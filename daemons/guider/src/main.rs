@@ -117,6 +117,7 @@ fn spawn_startup(mount: Arc<Mount>, guider: Arc<Guider>, site: Option<(f64, f64)
                 if let Some((lat, lon)) = site {
                     guider.remember_site(lat, lon);
                 }
+                guider.announce_mode();
                 eprintln!("freestar-guider: mount start-up done (time{})", if site.is_some() { " and site set" } else { " set, no site configured" });
             }
             Err(e) => eprintln!("freestar-guider: mount start-up stopped ({e:?}); the time and site are left to the imager"),
