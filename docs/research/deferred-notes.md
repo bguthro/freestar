@@ -590,11 +590,3 @@ Measured again 2026-12-31 with fine moves and a solve after each 3 arcmin step: 
 not at all for three to four steps, about 14 arcmin lost, both ways.
 
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
-
-## D113 · The app's polar alignment read near zero where N.I.N.A. found a large error
-
-Tags: night. Status: open.
-
-**Item.** After an alignment the app reported as good, a three-solve fit and later N.I.N.A. found the wedge altitude well off. The wedge may have moved in between. Check our front's calculation against a fit on the same night.
-
-**Picked up in** the front's polar alignment. **Evidence:** seen on the unit 2026-12-31.

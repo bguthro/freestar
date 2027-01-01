@@ -44,3 +44,9 @@ events while the run goes on.
 
 **The figures' direction is confirmed** (the maintainer, 2026-12-30, turning the wedge's knobs from the app on this unit): each figure
 moved as the app's arrow said.
+
+## Against an independent fit (2026-12-31)
+
+The same build measured the wedge twice within minutes, no knob turned: the app's procedure driven through the front, then three solves with
+only the RA axis turned and a circle fitted through them (host code of the session, no refraction). The two agreed within a few arcminutes in
+height and in azimuth. An earlier night's disagreement with another tool (D113) was not reproduced.
