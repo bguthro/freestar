@@ -60,6 +60,7 @@ pub(crate) struct CameraPaths {
     pub view: PathBuf,
     pub optics: PathBuf,
     pub alpaca: PathBuf,
+    pub usb: PathBuf,
 }
 
 /// The stack-routed methods that take the camera from the live view (a stack, a dark library run, an exposure, an auto-focus, a bias or flat run, a hot-pixel run).
@@ -273,6 +274,7 @@ impl Dispatch {
             Backend::View => paths.view.clone(),
             Backend::Optics => paths.optics.clone(),
             Backend::Alpaca => paths.alpaca.clone(),
+            Backend::Usb => paths.usb.clone(),
         };
         let v = parse(text);
         let (batch, requests) = match v {

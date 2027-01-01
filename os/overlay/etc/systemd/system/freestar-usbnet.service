@@ -1,0 +1,17 @@
+[Unit]
+Description=Freestar: the app's Interface mode, the USB-C port as a device or as a host for an Ethernet adapter
+After=home-pi.mount
+Requires=home-pi.mount
+
+[Service]
+# Root: the controller's debugfs role file, /dev/mem and the charger on i2c. The front (user pi) opens the socket.
+Group=pi
+RuntimeDirectory=freestar-usbnet
+ExecStart=/usr/lib/freestar/usbnet.py
+# The port is never left powered from the battery.
+ExecStopPost=-/usr/lib/freestar/usbnet.py --off
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

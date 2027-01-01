@@ -1,6 +1,6 @@
 # Project status
 
-Where Freestar stands, on one page. **Last updated: 2026-12-31.** Each commit that moves a stage updates it; detail lives in the linked
+Where Freestar stands, on one page. **Last updated: 2027-01-01.** Each commit that moves a stage updates it; detail lives in the linked
 documents. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
 
 ## What Freestar is
@@ -41,6 +41,7 @@ Experimental: proven on very few scopes, and most features on only a night or tw
 | Stack dithering | on by default, following the app's `stack_dither` setting; step size measured on the sky; declination play swallows much of that axis | [design](superpowers/specs/2026-12-22-stack-dither-design.md) |
 | Alpaca server (replaces ZWO's): telescope, camera, focuser, wheel, dew heater | on the sky with N.I.N.A.; Stellarium and ConformU not yet | [validation](validation/alpaca-on-unit.md), [`alpaca/`](../daemons/alpaca/README.md) |
 | Recording and video streams | scenery on the unit; AVI and planet recording not built | [encoder](validation/hardware-encoder-on-unit.md) |
+| USB-C Ethernet adapter (the app's Interface mode) | works by hand on the unit; the switch is built and host-tested, not yet run on a unit | [validation](validation/usb-ethernet.md) |
 | Battery and charger status, metrics, traces | done, on the unit | [power](validation/power-status-on-unit.md), [telemetry](validation/telemetry-on-unit.md) |
 | Stock's Bluetooth, ISP, GPU and Wi-Fi vendor modules | not started; separate and very large | [roadmap](research/imager-roadmap.md) |
 

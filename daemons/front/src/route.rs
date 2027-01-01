@@ -18,6 +18,8 @@ pub enum Backend {
     Optics,
     /// `freestar-alpaca`: only the app's "Seestar Alpaca" switch, not a name the route file takes.
     Alpaca,
+    /// `freestar-usbnet`: only the app's "Interface mode" switch, likewise.
+    Usb,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,6 +149,10 @@ impl Routes {
         // stock, told of it, would start its own Alpaca server
         if method == "set_setting" && only("alpaca_enable") {
             return Some(Backend::Alpaca);
+        }
+        // the port's role is the kernel's, which stock does not know how to change under Freestar
+        if method == "set_setting" && only("typec_mode") {
+            return Some(Backend::Usb);
         }
         // of the settings only the view's are the camera's, and each only on its own: anything else is stock's to store
         const VIEW_SETTINGS: [&str; 5] = ["rtsp_roi_index", "ae_bri_percent", "manual_exp", "isp_exp_ms", "isp_gain"];

@@ -78,7 +78,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
     let active = Arc::new(AtomicUsize::new(0));
     let drainers = Arc::new(AtomicUsize::new(0));
     let routes = Arc::new(Routes::load(&cfg.classification, &cfg.to_stock).with_stack_routes(&cfg.stack_routes));
-    let camera = CameraPaths { flag: cfg.handover_flag.clone(), stack: cfg.stack.clone(), view: cfg.view.clone(), optics: cfg.optics.clone(), alpaca: cfg.alpaca.clone() };
+    let camera = CameraPaths { flag: cfg.handover_flag.clone(), stack: cfg.stack.clone(), view: cfg.view.clone(), optics: cfg.optics.clone(), alpaca: cfg.alpaca.clone(), usb: cfg.usb.clone() };
     let hub = Arc::new(Hub::default());
     let _ = hub.stock.set(cfg.upstream);
     let _ = hub.optics.set(cfg.optics.clone());
@@ -548,6 +548,8 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                             let text = lp.as_deref().unwrap_or(text);
                             let alpaca = sh.dispatch.handover().and_then(|c| crate::backend::alpaca_line(text, &c.alpaca));
                             let text = alpaca.as_deref().unwrap_or(text);
+                            let usb = sh.dispatch.handover().and_then(|c| crate::backend::usb_line(text, &c.usb));
+                            let text = usb.as_deref().unwrap_or(text);
                             // stock's mount mode is not the guider's after a switch it did not see; a short wait, this thread carries every reply
                             let moded = sh.dispatch.handover().and_then(|_| crate::backend::mount_mode_line(text, || crate::mount::Mount(GUIDER.0, Duration::from_secs(1)).mode()));
                             sh.to_client(moded.as_deref().unwrap_or(text)).is_some()

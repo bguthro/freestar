@@ -366,5 +366,7 @@ fn the_alpaca_switch_alone_is_the_alpaca_daemons_under_the_hand_over_only() {
     let set = |params: serde_json::Value| r.stack_backend(&serde_json::json!({"method": "set_setting", "params": params}));
     assert_eq!(set(serde_json::json!({"alpaca_enable": true})), Some(Backend::Alpaca));
     assert_eq!(set(serde_json::json!({"alpaca_enable": true, "lang": "de"})), None);
+    assert_eq!(set(serde_json::json!({"typec_mode": "net"})), Some(Backend::Usb));
+    assert_eq!(set(serde_json::json!({"typec_mode": "net", "lang": "de"})), None);
     assert_ne!(r.target_with(r#"{"id":1,"method":"set_setting","params":{"alpaca_enable":true}}"#, false), Target::Stack(Backend::Alpaca));
 }

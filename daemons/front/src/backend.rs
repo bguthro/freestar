@@ -258,6 +258,16 @@ pub(crate) fn lp_line(line: &str, optics: &Path) -> Option<String> {
 /// The line to deliver in place of stock's `get_setting` or `get_device_state` reply under the hand-over: the "Seestar Alpaca" switch is
 /// `freestar-alpaca`'s, and stock is not told of it. None for any other line, or while the daemon does not answer.
 pub(crate) fn alpaca_line(line: &str, alpaca: &Path) -> Option<String> {
+    setting_line(line, alpaca, "alpaca_enable")
+}
+
+/// The same for the "Interface mode" switch, which is `freestar-usbnet`'s.
+pub(crate) fn usb_line(line: &str, usb: &Path) -> Option<String> {
+    setting_line(line, usb, "typec_mode")
+}
+
+/// `line` with the setting `key` as the daemon on `socket` holds it.
+fn setting_line(line: &str, socket: &Path, key: &str) -> Option<String> {
     if !line.contains("\"get_setting\"") && !line.contains("\"get_device_state\"") {
         return None;
     }
@@ -268,8 +278,9 @@ pub(crate) fn alpaca_line(line: &str, alpaca: &Path) -> Option<String> {
         _ => return None,
     };
     let setting = v.pointer_mut(at)?.as_object_mut()?;
-    let ask = call(alpaca, "get_setting", &json!({}), Duration::from_secs(1)).ok().filter(|r| r["code"] == 0)?;
-    setting.insert("alpaca_enable".into(), json!(ask["result"]["alpaca_enable"].as_bool()?));
+    let ask = call(socket, "get_setting", &json!({}), Duration::from_secs(1)).ok().filter(|r| r["code"] == 0)?;
+    let value = ask["result"].get(key)?.clone();
+    setting.insert(key.into(), value);
     serde_json::to_string(&v).ok()
 }
 
@@ -420,6 +431,7 @@ mod tests {
         assert_eq!(v["result"]["alpaca_enable"], json!(true));
         assert_eq!(alpaca_line(r#"{"method":"get_view_state","code":0,"result":{}}"#, &sock), None);
         assert_eq!(alpaca_line(r#"{"method":"get_setting","code":0,"result":{}}"#, Path::new("/nonexistent.sock")), None);
+        assert_eq!(usb_line(r#"{"method":"get_setting","code":0,"result":{}}"#, Path::new("/nonexistent.sock")), None);
     }
 
     #[test]

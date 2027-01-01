@@ -1,0 +1,14 @@
+450c8dfc6 freestar: 0006-usb-dwc3-obey-a-written-role-on-the-runtime-path
+diff --git a/drivers/usb/dwc3/host.c b/drivers/usb/dwc3/host.c
+index d745e39e1..ced8aaa93 100644
+--- a/drivers/usb/dwc3/host.c
++++ b/drivers/usb/dwc3/host.c
+@@ -99,7 +99,7 @@ int dwc3_host_init(struct dwc3 *dwc)
+ 	if (dwc->xhci_trb_ent_quirk)
+ 		props[prop_idx++].name = "xhci-trb-ent-quirk";
+ 
+-	if (dwc->usb2_lpm_disable)
++	if (dwc->usb2_lpm_disable || dwc->role_host)
+ 		props[prop_idx++].name = "usb2-lpm-disable";
+ 
+ 	if (dwc->dis_u3_autosuspend_quirk)

@@ -10,7 +10,7 @@ Freestar the port never becomes a USB host. Cause and evidence: `../../validatio
 With a powered adapter on the port, Freestar can make the port a host on request and return it to a device, with no reboot. The app's
 switch does it, and the choice is kept across reboots.
 
-Not goals: guessing from the cable that the port should be a host; running an adapter the unit powers; routing rules for the wired link
+Not goals: guessing from the cable that the port should be a host; routing rules for the wired link
 (`dhcpcd` takes the interface, as on stock).
 
 ## Approaches
@@ -33,11 +33,22 @@ detection. The patch, in `drivers/usb/dwc3`:
 Failure: a kernel that does not boot or confirm is rolled back by the updater. A role switch that hangs the unit needs a power cycle, which
 also forgets the role, because the kernel keeps nothing.
 
-## Part 2: the setting (not built with part 1)
+## Part 2: the setting (built after the adapter was made to work by hand, `../../validation/usb-ethernet.md`)
 
-`freestar-system` owns `typec_mode` (`"file"` or `"net"`), as stock names it: it writes `device` or `host`, keeps the value in a file of
-its own and applies it at boot. The front sends the app's `set_setting {"typec_mode"}` there and puts the value into `get_setting`, as it
-does for the Alpaca switch. Whether the file-transfer gadget must also be unloaded, as stock does, is decided by what part 1 shows.
+Changed from the first draft: the owner's plain adapter works with the unit powering it, so that is a goal now, and `freestar-system` (user
+`pi`) cannot do the root work.
+
+`freestar-usbnet` (`os/overlay/usr/lib/freestar/usbnet.py`, root, enabled at boot) owns `typec_mode` (`"file"` or `"net"`), keeps it in
+`/home/pi/freestar/typec_mode` and applies it at boot. `"file"` at boot touches nothing. In `"net"` it turns the PHY's ID pull-up off, writes
+`host`, and powers the port from the charger chip's boost: only while a device is there (an empty port gets 5 s every 30 s) and never while
+outside power is on the port. The front sends the app's `set_setting {"typec_mode"}` there and puts the value into `get_setting` and
+`get_device_state`, as for the Alpaca switch.
+
+Also: kernel patch 0007 (USB2 link power management off under a written host role) and `arp_ignore=1`, `arp_announce=2` for all interfaces
+(Wi-Fi otherwise drops its address with both links on one network). The ID pull-up is written from the service, not by a kernel patch: the
+PHY driver also takes the host path on cable detection, where a pull-up left off would hide the unplug.
+
+Known limits: while the port is powered the unit does not charge; no low-battery cut-off; the file-transfer gadget is left loaded.
 
 ## Checks
 
