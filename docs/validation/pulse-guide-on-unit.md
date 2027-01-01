@@ -41,3 +41,19 @@ a likely cause of the one-direction dithering reported of ZWO's Alpaca server; t
 - Alt-az where a motor tracks faster than sidereal (near the zenith).
 - Anything under stars: backlash, the smallest step the optics see, gravity on a real wedge.
 - Freestar's own dither and fine correction use `scope_fine_move` with these commands: deferred, D106.
+
+## Under stars (2026-12-31, wedge, build 0.5.0-29 and 0.5.0-31)
+
+A plate solve after each `scope_fine_move` of 1 s, on Mirach:
+
+| Asked on RA | before the fix (D106) | with it |
+|---|---|---|
+| 30" west | 0 to 3" east | 15, 24, 28" west |
+| 30" east | 58 to 64" east | 34, 27, 32" east |
+
+- A 5 s `MoveAxis` of +0.1 deg/s through Alpaca raised RA by 0.53 deg, -0.1 lowered it by 0.48; tracking came back each time.
+- **Declination play.** 3' steps: after each reversal the field moved less than a step at first and then not at all for three to four steps,
+  about 14' lost, the same both ways. North steps that follow one another move 2.9'.
+- **A dithered stack** through the front (10 s frames, M45, 50 px asked of stock, but the reboot had put stock back to 100 px every 5): 8 steps
+  in 41 frames, none dropped. The mount reported each RA step as asked (31.6 px, 75"). What the sky moved in declination was not measured; with
+  the play above, much of it will not have.

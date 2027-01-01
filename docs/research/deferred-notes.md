@@ -337,7 +337,9 @@ Tags: night. Status: partly done. Was row 57 of the old table.
 Seen 2026-12-22 while fixing autofocus: a camera stream left open hands out up to four queued frames first, so after a dither step the next frames stacked may be ones taken during it; check this with the gate's drops.
 
 Night 2026-12-22: 0.15 moves the stars about the pixels asked. A trailed frame was stacked; fixed with `mount_moving`. 2026-12-31: 0.15 is the default
-(one speed unit measured 15 arcsec in declination). Left: what stock syncs to and how long it waits.
+(one speed unit measured 15 arcsec in declination), and a dithered stack ran on the sky (`validation/pulse-guide-on-unit.md`). The front sends
+`stack_dither` to stock at each start, since stock forgets it. Left: what stock syncs to and how long it waits; the field shift from frame to
+frame was not measured.
 
 **Deferred.** 2026-12-22
 
@@ -861,15 +863,15 @@ compare with `docs/validation/night-2026-12-30.md`.
 
 ## D106 · Wedge mode: fine moves on the tracking axis are not what was asked
 
-Tags: indoors, night. Status: open.
+Tags: indoors, night. Status: partly done.
 
 **Item.** With tracking on in wedge mode the mount does not add a `:MT` move to the right ascension motor's tracking: at 1x sidereal and above an
 `e` move gives x - 1 and a `w` move -(x + 1). `scope_fine_move` sends such moves (as stock does), so a dither or a correction of s seconds on that
 axis lands about 2 x 15" x s off what was asked (east short, west long). In alt-az the same happens below 1x, where `w` goes east.
 `scope_axis_rate` on the tracking axis in wedge mode is affected the same way. The joystick was not looked at.
 
-Done 2026-12-31, host-tested: `scope_fine_move` runs the RA part as a pulse does. Left: seen on the sky; `scope_axis_rate` and the joystick
-with tracking on are unchanged.
+Done and seen on the sky 2026-12-31: `scope_fine_move` runs the RA part as a pulse does. Left: `scope_axis_rate` and the joystick with
+tracking on are unchanged.
 
 **Deferred.** 2026-12-31
 
@@ -915,7 +917,7 @@ temperature; 16 connections in all may be short for several clients on five devi
 **Picked up in** `daemons/alpaca/src/camera.rs` and `daemons/front/src/backend.rs`. **Evidence:** reading the code. The doubled exposure time first listed here was wrong: on the unit (2026-12-31) an exposure takes its time
 plus about 1.5 s.
 
-## D110 · Declination play of about 10 arcmin: small pulses and dithers do nothing
+## D110 · Declination play of about 14 arcmin: small pulses and dithers do nothing
 
 Tags: night, indoors. Status: open.
 
@@ -928,12 +930,12 @@ not at all for three to four steps, about 14 arcmin lost, both ways.
 
 ## D111 · Alpaca `MoveAxis` direction on the RA axis may be reversed for N.I.N.A.
 
-Tags: indoors, night. Status: open.
+Tags: indoors, night. Status: partly done.
 
 **Item.** A positive primary axis rate moved toward decreasing right ascension, and PINS's alignment set to move east moved that way too. Check the ASCOM convention and the stock guider's sign.
 
-Done 2026-12-31, host-tested: N.I.N.A.'s East button sends a positive rate, so the Alpaca server now negates the primary axis on a wedge.
-Left: seen on the unit; alt-az is unchanged and unchecked.
+Done and seen on the unit 2026-12-31: N.I.N.A.'s East button sends a positive rate, so the Alpaca server now negates the primary axis on a wedge.
+Left: alt-az is unchanged and unchecked.
 
 **Picked up in** `daemons/alpaca/src/telescope.rs`. **Evidence:** seen on the unit 2026-12-31.
 
