@@ -1101,11 +1101,17 @@ Tags: indoors, night. Status: open.
 
 ## D112 · PINS autofocus does not finish on the Seestar
 
-Tags: night. Status: open.
+Tags: night. Status: partly done.
 
-**Item.** With its defaults it finds too few stars; with step 20 and 10 s exposures it stopped after five points with no error in its log.
+**Item.** Worked around 2026-12-31: with the autofocus step at 10 and 10 s exposures, a run completed. The cause is in PINS, not in our
+devices: `StarDetectionResult.AverageHFR` starts as `double.NaN` there (upstream N.I.N.A. has no initializer, so 0). A frame with no
+detected stars then measures NaN; the farthest-out point sorts last, the trend fit's minimum search picks it, nothing compares greater, and
+the run ends as "not enough spread points", which logs only "did not complete successfully". Read from the code and replayed on the logged
+values; the NaN itself was not seen (the log level hides it). A step of 50 or 20 put the first frames where no star was detected.
 
-**Picked up in** the PINS log during a run, and our focuser at a repeated move to the same position. **Evidence:** seen on the unit 2026-12-31.
+**Left.** Report it to PINS (the owner's call).
+
+**Picked up in** PINS, `NINA.Image/ImageAnalysis/IStarDetection.cs`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
 ## D113 · The app's polar alignment read near zero where N.I.N.A. found a large error
 

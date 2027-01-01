@@ -54,8 +54,8 @@ The pulses again, then each through Alpaca:
 - Declination has about 10 arcmin of play (`MoveAxis` in 3 arcmin steps, solved after each): after a stretch some steps move nothing, so
   4 s pulses north and south, and a small declination correction after a sync, did not move. Of 4 s pulses, east moved 30 arcsec as
   expected and west 13.
-- Autofocus in PINS did not finish: with its defaults it saw 1 to 3 stars a frame; with step 20 and 10 s it saw 12 to 14 and then stalled
-  with no error. Focus was set from a sweep of PINS captures.
+- Autofocus in PINS gave up with steps of 50 and 20: the first, farthest-out frame had no detected star, which fails the run through a PINS
+  bug (D112). With step 10 and 10 s exposures it completed: 11 points, a clean V, 3 to 15 stars a frame. Focus set from its result.
 
 ## Not yet checked
  a subframe; an app stack or plan against an exposure;
