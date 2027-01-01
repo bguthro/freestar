@@ -56,7 +56,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D94 | night, host | Star autofocus gives up on sparse fields: the 5-star minimum or a longer exposure | partly done | 2026-12-27 |
 | D99 | host, indoors | A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`) | open | 2026-12-28 |
 | D100 | day, night, owner | App checks under the hand-over: zoom, photo and recording in the Moon view, the focus box, the stack sliders | open | 2026-12-29 |
-| D102 | indoors | freestar-optics: boot wheel race; a focuser stop during backlash pulses | partly done | 2026-12-29 |
+| D102 | indoors | freestar-optics: boot wheel race (stock and ours may both drive it to 1) | partly done | 2026-12-29 |
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D107 | indoors, host | Alpaca server: minor review findings left (hung guider, dying daemon, Unpark near the Sun) | partly done | 2026-12-31 |

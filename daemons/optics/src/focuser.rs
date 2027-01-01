@@ -153,7 +153,9 @@ impl<E: Eaf, S: PositionStore> EafFocuser<E, S> {
             Ok(()) => to,
             Err(_) => (at + if higher { done } else { -done }).clamp(MIN_POSITION, MAX_POSITION),
         };
-        let saved = self.store.save(reached, level);
+        // stopped before a counted step: the gears' play was not crossed, so the next move this way takes it up again
+        let last = if result.is_err() && done == 0 && backlash > 0 { 1 - level } else { level };
+        let saved = self.store.save(reached, last);
         if let (Some(marker), Ok(())) = (&self.marker, &saved) {
             let _ = std::fs::remove_file(marker);
         }
@@ -480,6 +482,14 @@ mod tests {
         let (mut f, _, saved) = rig(Some(1500), Some(30), false);
         assert!(f.move_to(1400).is_err());
         assert_eq!(*saved.borrow(), [(1470, 1)]);
+    }
+
+    #[test]
+    fn a_move_stopped_while_still_taking_up_the_backlash_keeps_the_direction_it_came_from() {
+        let (mut f, _, saved) = rig(Some(1500), Some(0), false);
+        (f.store.backlash, f.store.direction) = (5, Some(0));
+        assert!(f.move_to(1400).is_err());
+        assert_eq!(*saved.borrow(), [(1500, 0)], "the next move down takes the backlash up again");
     }
 
     #[test]

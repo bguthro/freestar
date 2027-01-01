@@ -494,7 +494,7 @@ A photo and a video in Scenery were checked from the app on release 897 (`valida
 
 **Picked up in.** an app session with the owner; the sliders need a clear night.
 
-## D102 · freestar-optics: boot wheel race; a focuser stop during backlash pulses
+## D102 · freestar-optics: boot wheel race
 
 Tags: indoors. Status: partly done.
 
@@ -503,10 +503,10 @@ Tags: indoors. Status: partly done.
 **Why.** Each is narrow and none moves a motor out of its travel. Left for after the first run on a unit.
 
 - At boot and hand-over on, stock and `freestar-opticsd` may both drive the wheel to 1 at about the same time.
-- A focuser stop during backlash pulses saves the new direction with the backlash only partly taken up (no backlash is set on the S50 seen).
 
 Fixed 2027-01-01: the motor lines are dropped by `ExecStopPost` after a daemon that died in a drive, and a restart during darks leaves the
-wheel closed.
+wheel closed. A focuser move stopped before its first counted step keeps the old direction, so the backlash is taken up again
+(host-tested; no backlash is set on the S50 seen).
 
 **Picked up in.** `daemons/optics`.
 
