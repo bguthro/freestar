@@ -490,7 +490,7 @@ compare with `docs/validation/night-2026-12-30.md`.
 
 Tags: night, owner. Status: open.
 
-**Item.** Stellarium (the owner drives it), ConformU indoors (it slews; a download to agree first), and under stars the smallest pulse the
+**Item.** Under stars: Stellarium's sync and stop, the goto and sync offsets and pulse readings ConformU flagged, the smallest pulse the
 optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, including the direction of `MoveAxis` on the primary axis (fixed and seen on a wedge 2026-12-31; alt-az is unchanged).
 
 **Picked up in** Task 6 of `docs/superpowers/plans/2026-12-31-alpaca-stage1.md`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
