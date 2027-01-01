@@ -31,6 +31,8 @@ Also seen that night, not polar alignment's:
 - The app showed nothing while that sweep ran (D57: the app's graph has not been seen).
 - After a power cycle in EQ the guider says `eq`, and the stock imager's own `get_device_state` says `equ_mode: false`; the unit's LED
   showed alt-az. A park to EQ sent again did not change stock's value. The app, behind the front, showed EQ (D95's fix).
+  Cause and fix (2027-01-01): stock asks the mode once, before the mount answers (519); the guider now announces it once the mount
+  does, and after a reboot stock said `equ_mode: true` and the LED was green.
 
 
 ## On the sky, 2026-12-30 (the maintainer's unit)
