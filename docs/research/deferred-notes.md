@@ -86,18 +86,6 @@ Tags: indoors, owner. Status: partly done.
 
 **Picked up in.** an indoor session with the owner
 
-## D16 · Send spec corrections upstream
-
-Tags: owner. Status: open. Was row 35 of the old table.
-
-**Item.** Sending spec corrections upstream (main table 275 vs 264/269, 4701 `play_sound`, magnetometer thread exits on `EINTR`)
-
-**Deferred.** 2026-12-10
-
-**Why.** not blocking
-
-**Picked up in.** any time
-
 ## D26 · Stock Bluetooth firmware update path under a Freestar boot
 
 Tags: host. Status: open. Was row 45 of the old table.
