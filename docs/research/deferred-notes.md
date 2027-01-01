@@ -379,6 +379,9 @@ Measured 2026-12-23 (`docs/validation/night-2026-12-22.md`): on M35 a smooth swi
 
 2026-12-30, EQ on an aligned wedge (`docs/validation/night-2026-12-30.md`): 10 s frames of an M45 mosaic trailed 15 to 30" off and on, in changing directions, with little net drift. A 10 minute stack on the same field right after (55 frames) did not show it again (3.4 half-resolution pixels at most).
 
+2026-12-31, wedge: four fields (M35, the Double Cluster, M45, M37), 15 solves over 4.7 min each: at most 10 arcsec per 10 s. Not reproduced.
+
+
 ## D86 · Signed update packages from the prebuilt-image build
 
 Tags: host, owner. Status: open.
@@ -588,5 +591,7 @@ Tags: night, indoors. Status: open.
 
 Measured again 2026-12-31 with fine moves and a solve after each 3 arcmin step: after a reversal the field moves less than a step at first and then
 not at all for three to four steps, about 14 arcmin lost, both ways.
+
+After the owner tightened a loose declination axis the same night, the same test lost about 16 arcmin after a reversal: no better.
 
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
