@@ -14,15 +14,17 @@ pub const IDLE: Duration = Duration::from_secs(30);
 pub struct Request {
     pub method: String,
     pub path: String,
-    /// Names in lower case.
+    /// As sent.
     pub params: Vec<(String, String)>,
     /// The client's `Accept` asks for `ImageBytes`.
     pub imagebytes: bool,
 }
 
 impl Request {
+    /// A `PUT`'s names are case-sensitive in Alpaca; a query's are not, and the two client numbers never are.
     pub fn param(&self, name: &str) -> Option<&str> {
-        self.params.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        let exact = self.method == "PUT" && !["clientid", "clienttransactionid"].iter().any(|n| n.eq_ignore_ascii_case(name));
+        self.params.iter().find(|(k, _)| if exact { k == name } else { k.eq_ignore_ascii_case(name) }).map(|(_, v)| v.as_str())
     }
 }
 
@@ -49,7 +51,7 @@ fn decode(s: &str) -> String {
 fn form(s: &str) -> impl Iterator<Item = (String, String)> + '_ {
     s.split('&').filter(|p| !p.is_empty()).map(|p| {
         let (k, v) = p.split_once('=').unwrap_or((p, ""));
-        (decode(k).to_ascii_lowercase(), decode(v))
+        (decode(k), decode(v))
     })
 }
 
@@ -104,7 +106,7 @@ pub fn read(r: &mut BufReader<TcpStream>) -> Result<Option<Request>, Bad> {
         r.consume(n);
     }
     params.extend(form(&String::from_utf8_lossy(&body)));
-    Ok(Some(Request { method, path: path.to_ascii_lowercase(), params, imagebytes }))
+    Ok(Some(Request { method, path: path.to_string(), params, imagebytes }))
 }
 
 /// Make sure there is something buffered, within the request's deadline.
@@ -125,4 +127,22 @@ pub fn write(s: &mut TcpStream, status: u16, kind: &str, body: &[u8]) -> std::io
     };
     write!(s, "HTTP/1.1 {status} {reason}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n\r\n", body.len())?;
     s.write_all(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(method: &str, params: &[(&str, &str)]) -> Request {
+        Request { method: method.into(), path: String::new(), params: params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), imagebytes: false }
+    }
+
+    #[test]
+    fn a_put_parameter_has_the_standards_spelling_and_a_query_or_client_id_may_have_any() {
+        assert_eq!(request("PUT", &[("Position", "1")]).param("Position"), Some("1"));
+        assert_eq!(request("PUT", &[("position", "1")]).param("Position"), None);
+        assert_eq!(request("GET", &[("ID", "1")]).param("Id"), Some("1"));
+        assert_eq!(request("PUT", &[("clientid", "7")]).param("ClientID"), Some("7"));
+        assert_eq!(request("PUT", &[("CLIENTTRANSACTIONID", "3")]).param("clienttransactionid"), Some("3"));
+    }
 }

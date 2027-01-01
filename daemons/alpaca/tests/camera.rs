@@ -151,7 +151,7 @@ fn camera(f: &Fakes) -> Camera {
 }
 
 fn request(method: &str, params: &[(&str, &str)], imagebytes: bool) -> Request {
-    let params = params.iter().map(|(k, v)| (k.to_ascii_lowercase(), v.to_string())).collect();
+    let params = params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     Request { method: method.into(), path: String::new(), params, imagebytes }
 }
 

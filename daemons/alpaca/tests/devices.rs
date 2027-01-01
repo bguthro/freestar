@@ -41,7 +41,7 @@ fn daemon(name: &str, answer: Answer) -> (PathBuf, Calls) {
 
 
 fn ask_arc(d: &dyn Device, method: &str, member: &str, params: &[(&str, &str)]) -> Result<Reply, u16> {
-    let params = params.iter().map(|(k, v)| (k.to_ascii_lowercase(), v.to_string())).collect();
+    let params = params.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
     d.handle(member, &Request { method: method.into(), path: String::new(), params, imagebytes: false })
 }
 
