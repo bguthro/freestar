@@ -17,6 +17,7 @@
 //! - the mount stops by itself within 2 s if the guider dies, since every timed move is 2 s.
 use crate::mount::Mount;
 use crate::server::Failure;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -45,6 +46,19 @@ struct State {
     thread: bool,
 }
 
+/// D106: on a tracking wedge a `:MT` on the RA motor replaces tracking: `e` at x runs it at x-1 times sidereal (1 is tracking), `w`
+/// at -(x+1), or -x below 1. This is the command whose motor rate is `1 + rate`, so the sky moves at `rate` as with tracking off.
+/// A motor rate of -1 to -2 cannot be commanded; the nearest is sent.
+fn replacing_tracking(rate: f64) -> (f64, char) {
+    if rate >= -1.0 {
+        ((2.0 + rate).min(MAX_X), 'e')
+    } else if rate > -2.0 {
+        (-1.0 - rate, 'w')
+    } else {
+        ((-2.0 - rate).max(1.0), 'w')
+    }
+}
+
 pub struct Drive {
     mount: Arc<Mount>,
     state: Mutex<State>,
@@ -52,6 +66,8 @@ pub struct Drive {
     /// this, and a stop takes it first, so no rate command can follow a stop (review R07). Never taken while `state` is held.
     io: Mutex<()>,
     wake: Condvar,
+    /// The base was started on a tracking wedge (read when it starts, not while it moves).
+    ra_replaces_tracking: AtomicBool,
     period: Duration,
     renew: Duration,
     now: Clock,
@@ -63,12 +79,12 @@ fn range() -> (f64, f64) {
 
 impl Drive {
     pub fn new(mount: Arc<Mount>, now: Clock) -> Arc<Drive> {
-        Arc::new(Drive { mount, state: Mutex::new(State::default()), io: Mutex::new(()), wake: Condvar::new(), period: Duration::from_secs(1), renew: RENEW, now })
+        Arc::new(Drive { mount, state: Mutex::new(State::default()), io: Mutex::new(()), wake: Condvar::new(), ra_replaces_tracking: AtomicBool::new(false), period: Duration::from_secs(1), renew: RENEW, now })
     }
 
     /// Shorter re-send period and lease, for tests.
     pub fn with_timing(mount: Arc<Mount>, now: Clock, period: Duration, renew: Duration) -> Arc<Drive> {
-        Arc::new(Drive { mount, state: Mutex::new(State::default()), io: Mutex::new(()), wake: Condvar::new(), period, renew, now })
+        Arc::new(Drive { mount, state: Mutex::new(State::default()), io: Mutex::new(()), wake: Condvar::new(), ra_replaces_tracking: AtomicBool::new(false), period, renew, now })
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -149,6 +165,10 @@ impl Drive {
         let sent = {
             let _io = self.io.lock().unwrap_or_else(|e| e.into_inner());
             if self.lock().rate == new {
+                if old[0] == 0.0 && new[0] != 0.0 {
+                    let tracking_wedge = self.mount.status().is_ok_and(|s| s.contains('G') && !s.contains('n'));
+                    self.ra_replaces_tracking.store(tracking_wedge, Ordering::SeqCst);
+                }
                 self.send(new, old)
             } else {
                 Err((207, "stopped".to_string())) // an abort came in first: nothing may follow it
@@ -200,8 +220,11 @@ impl Drive {
                 }
                 continue;
             }
-            let x = (r[a].abs() / SIDEREAL_DEG_S).clamp(MIN_X, MAX_X);
-            let dir = if r[a] > 0.0 { plus } else { minus };
+            let mut x = (r[a].abs() / SIDEREAL_DEG_S).clamp(MIN_X, MAX_X);
+            let mut dir = if r[a] > 0.0 { plus } else { minus };
+            if a == 0 && self.ra_replaces_tracking.load(Ordering::SeqCst) {
+                (x, dir) = replacing_tracking(x.copysign(r[a]));
+            }
             self.mount.send_only(&format!(":Rv{letter}{x:.2}#")).map_err(|e| e.failure())?;
             self.mount.send_only(&format!(":MT{dir}{MOVE_SECS:02}#")).map_err(|e| e.failure())?;
         }

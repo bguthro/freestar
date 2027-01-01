@@ -73,7 +73,7 @@ app's joystick (`scope_speed_move`, a timed move) into a rate the guider keeps g
 | method | params | reply |
 |---|---|---|
 | `scope_get_axis_rates` | none | `{"axes":[{"min","max"},{"min","max"}],"renew_sec":10}`, degrees per second (1x to 400x sidereal) |
-| `scope_axis_rate` | `{"axis":0\|1,"rate":deg/s}` | `0`. Axis 0 is the base, 1 the arm; rate 0 stops that axis only; sending a rate again renews it; with `"renew":true` it only renews the rate still in force and never starts one (207 once anything has ended it). 204 outside the range; 207 if another connection holds non-zero rates, if another motion runs (`mount is busy: <name>`) or near the Sun (`too close to the sun`); 270 for a downward arm rate at or below the horizon |
+| `scope_axis_rate` | `{"axis":0\|1,"rate":deg/s}` | `0`. Axis 0 is the base, 1 the arm; rate 0 stops that axis only; sending a rate again renews it; with `"renew":true` it only renews the rate still in force and never starts one (207 once anything has ended it). 204 outside the range; 207 if another connection holds non-zero rates, if another motion runs (`mount is busy: <name>`) or near the Sun (`too close to the sun`); 270 for a downward arm rate at or below the horizon. On a tracking wedge a `:MT` replaces the tracking of axis 0, so the command sent is the one whose motor runs at tracking plus the asked rate (the joystick is left as stock) |
 | `scope_get_status` | none | `{"status"(:GU),"alt","az","ra","dec","rates":[r0,r1],"stopped"}`; `stopped` says why the last rate ended by itself (`lapsed`, `too close to the sun`, `below horizon`, `client closed`, `mount`) |
 
 Mount commands are the ones `scope_fine_move` sends: per axis `:Rvr<x>#` / `:Rvd<x>#` (multiples of sidereal) and a 2 s timed

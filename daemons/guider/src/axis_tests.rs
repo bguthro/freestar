@@ -261,6 +261,29 @@ fn the_arm_does_not_go_down_below_the_horizon() {
     d.forget();
 }
 
+/// D106: a tracking wedge replaces the RA motor's tracking with a `:MT`, so the rate sent is not the rate asked
+/// (`docs/validation/pulse-guide-on-unit.md`). The third column is what moves the sky as asked.
+#[test]
+fn on_a_tracking_wedge_the_base_is_sent_the_rate_that_moves_the_sky_as_asked() {
+    for (status, asked, command, way) in [
+        ("nhG018001990#", 10.0, ":Rvr10.00#", ":MTe02#"), // not tracking: as asked
+        ("hG018001990#", 10.0, ":Rvr12.00#", ":MTe02#"),
+        ("hG018001990#", -10.0, ":Rvr8.00#", ":MTw02#"),
+        ("hG018001990#", -1.5, ":Rvr0.50#", ":MTw02#"),
+        ("hG018001990#", -1.0, ":Rvr1.00#", ":MTe02#"), // the motor standing still
+        ("hG018001990#", 400.0, ":Rvr400.00#", ":MTe02#"),
+        ("hZ018001990#", 10.0, ":Rvr10.00#", ":MTe02#"), // alt-az adds it to tracking
+    ] {
+        let (d, script, log) = drive(RENEW);
+        script.lock().unwrap().insert(":GU#".into(), status.into());
+        d.set_rate(1, 0, asked * SIDEREAL_DEG_S).unwrap();
+        settle();
+        let sent = log.lock().unwrap().clone();
+        assert!(sent.windows(2).any(|w| w[0] == command && w[1] == way), "{status} {asked}: {sent:?}");
+        d.forget();
+    }
+}
+
 #[test]
 fn on_a_wedge_either_axis_and_either_way_stops_below_the_horizon() {
     // SKY's status is equatorial (`G`): neither axis is the altitude, so any rate can take the tube down
