@@ -104,6 +104,10 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D107 | indoors, host | Alpaca server: the minor findings of the stage 1 review | open | 2026-12-31 |
 | D108 | indoors, night, owner | Alpaca stage 1: Stellarium, ConformU, pulses under stars | open | 2026-12-31 |
 | D109 | host, indoors | Alpaca camera: gaps between app stack and plan steps | open | 2026-12-31 |
+| D110 | night, indoors | Declination play of about 10 arcmin: small pulses and dithers do nothing | open | 2026-12-31 |
+| D111 | indoors, night | Alpaca `MoveAxis` direction on the RA axis may be reversed for N.I.N.A. | open | 2026-12-31 |
+| D112 | night | PINS autofocus does not finish on the Seestar | open | 2026-12-31 |
+| D113 | night | The app's polar alignment read near zero where N.I.N.A. found a large error | open | 2026-12-31 |
 
 ## Done
 

@@ -43,6 +43,20 @@ The pulses again, then each through Alpaca:
 - Priority: while an Alpaca exposure ran, the app's `iscope_start_view` was answered 268; while the app viewed, `StartExposure` was refused;
   after the view stopped it worked.
 
+## N.I.N.A. (PINS) on the sky
+2026-12-31, releases 0.5.0-22 and 0.5.0-26, on a wedge outdoors, driven through PINS's API.
+- Capture and ASTAP solve worked first time. Sync, then slew and center, ended about 1 arcmin from the target.
+- Three point polar alignment: on 0.5.0-22 it read several times too high, because tracking stayed off after every `MoveAxis` (the guider
+  refuses `scope_set_track_state` for a moment after an axis stops, and that was ignored). Fixed in 0.5.0-26: tracking read on after
+  every move. With tracking held on, two of three runs agreed with an independent three-solve fit of the axis to a few arcmin; the third
+  differed by about a quarter degree (not explained; declination play may be it). Wedge altitude was adjusted from that fit.
+- Red against blue: a red giant read redder than blue. Tracking drift over 5 minutes was a few arcsec a minute.
+- Declination has about 10 arcmin of play (`MoveAxis` in 3 arcmin steps, solved after each): after a stretch some steps move nothing, so
+  4 s pulses north and south, and a small declination correction after a sync, did not move. Of 4 s pulses, east moved 30 arcsec as
+  expected and west 13.
+- Autofocus in PINS did not finish: with its defaults it saw 1 to 3 stars a frame; with step 20 and 10 s it saw 12 to 14 and then stalled
+  with no error. Focus was set from a sweep of PINS captures.
+
 ## Not yet checked
-The camera from N.I.N.A. itself; red against blue (needs a lit, colored scene or the sky); a subframe; an app stack or plan against an exposure;
-ConformU, Stellarium, pulses under stars (smallest step, backlash), alt-az.
+ a subframe; an app stack or plan against an exposure;
+ConformU, Stellarium, the smallest pulse step; dithering, alt-az.

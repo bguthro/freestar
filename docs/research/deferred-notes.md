@@ -1082,3 +1082,35 @@ temperature; 16 connections in all may be short for several clients on five devi
 
 **Picked up in** `daemons/alpaca/src/camera.rs` and `daemons/front/src/backend.rs`. **Evidence:** reading the code. The doubled exposure time first listed here was wrong: on the unit (2026-12-31) an exposure takes its time
 plus about 1.5 s.
+
+## D110 · Declination play of about 10 arcmin: small pulses and dithers do nothing
+
+Tags: night, indoors. Status: open.
+
+**Item.** Seen 2026-12-31 through Alpaca on a wedge: 3 arcmin steps stop moving the field for several steps. Dithering in declination cannot work like this; dithering in RA only may. Not compared with stock, not tried with the tube balanced the other way.
+
+**Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
+
+## D111 · Alpaca `MoveAxis` direction on the RA axis may be reversed for N.I.N.A.
+
+Tags: indoors, night. Status: open.
+
+**Item.** A positive primary axis rate moved toward decreasing right ascension, and PINS's alignment set to move east moved that way too. Check the ASCOM convention and the stock guider's sign.
+
+**Picked up in** `daemons/alpaca/src/telescope.rs`. **Evidence:** seen on the unit 2026-12-31.
+
+## D112 · PINS autofocus does not finish on the Seestar
+
+Tags: night. Status: open.
+
+**Item.** With its defaults it finds too few stars; with step 20 and 10 s exposures it stopped after five points with no error in its log.
+
+**Picked up in** the PINS log during a run, and our focuser at a repeated move to the same position. **Evidence:** seen on the unit 2026-12-31.
+
+## D113 · The app's polar alignment read near zero where N.I.N.A. found a large error
+
+Tags: night. Status: open.
+
+**Item.** After an alignment the app reported as good, a three-solve fit and later N.I.N.A. found the wedge altitude well off. The wedge may have moved in between. Check our front's calculation against a fit on the same night.
+
+**Picked up in** the front's polar alignment. **Evidence:** seen on the unit 2026-12-31.
