@@ -23,7 +23,7 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | id | tags | item | status | since |
 |---|---|---|---|---|
-| D06 | night | Frame quality gate: drop frames trailed from the start (host-tested) and frames with doubled stars | partly done | 2026-12-20 |
+| D06 | night | Frame quality gate: frames with doubled stars are not caught | partly done | 2026-12-20 |
 | D08 | night, owner | Photometry screen: no daemon handles its nine methods | open | 2026-12-20 |
 | D09 | night | Polar alignment: the one-star form and resuming a paused run are not done | partly done | 2026-12-20 |
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |

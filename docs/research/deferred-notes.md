@@ -10,7 +10,9 @@ Tags: night. Status: partly done. Was row 25 of the old table.
 
 Night 2026-12-22: with deliberate nudges, no nudged frame was rejected (stars seen twice, up to 40 arcseconds), and a stack that began drifting took its trails as the baseline (`validation/night-2026-12-22.md`). The thresholds are relative, so neither is a tuning matter: a jump shows as two stars rather than a long one, and needs a measure of its own.
 
-2026-12-30: a stack of M97 began with the mount still (D104); the first eight frames, streaks 7 to 9 times longer than wide, went in during the warm-up and every star of the stack carried a line. Frames over an elongation of 3 are now dropped from the first (host-tested, not yet on a unit).
+2026-12-30: a stack of M97 began with the mount still (D104); the first eight frames, streaks 7 to 9 times longer than wide, went in during the warm-up and every star of the stack carried a line. Frames over an elongation of 3 are now dropped from the first.
+
+2027-01-01, on the unit: a stack started through the front with tracking off dropped all 9 of its trailed 10 s frames and stacked none; with tracking turned on, the next 11 stacked. Left: the measure for doubled stars.
 
 **Deferred.** 2026-12-20
 
@@ -508,6 +510,8 @@ A photo and a video in Scenery were checked from the app on release 897 (`valida
 Tags: night. Status: open.
 
 **Item.** 2026-12-30, build 38, EQ, a view plan: the goto to M97 ended normally, the solve synced and a 1 s goto followed, then the autofocus ran. The stack's first frames, from about a minute after that goto, show the stars moving at the sky's full rate: the mount was not following. From the ninth frame (about two minutes after the goto) it tracked and stayed on. No request between changed the tracking state, and no other item of the night did this (M74, M76, M45 and M35 tracked from their first frame).
+
+2027-01-01: the quality gate now keeps such frames out of the stack (D06, seen on the unit); why the mount stood still is still not known.
 
 **Deferred.** 2026-12-30
 
