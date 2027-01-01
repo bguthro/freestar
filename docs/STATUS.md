@@ -55,7 +55,7 @@ Everything decided "not now" is in [`research/deferred.md`](research/deferred.md
 - **Not built:** photometry (the app's star-mode screen), guest mode and master/client identity, comet and star-removal stacking, AVI,
   a meridian flip. The methods Freestar does not answer go to the stock imager.
 - **Needs a clear night:** dithering, declination play, tracking drift on some fields, the gaps between our mosaics and stock's.
-- **Needs the phone app:** a mosaic and a plan from its screens, its stack sliders, photo and recording on the newer video path.
+- **Needs the phone app:** a mosaic and a plan from its screens, its stack sliders, zoom, photo and recording in the Moon view.
 - **Known differences from stock:** stock's bright stars still peak higher than ours; Bluetooth goes around the front.
 
 ## Events

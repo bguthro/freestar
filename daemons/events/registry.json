@@ -417,7 +417,7 @@
  "guider/ScopeTrack": {
   "status": "ours",
   "owner": "guider",
-  "reason": "gap: no event is sent at a view start (stock tells the mount to track there; our view daemon does not); see deferred.md"
+  "reason": "gap: no event is sent at a view start (stock tells the mount to track there; our view daemon does not); left out on purpose"
  },
  "guider/SettleBegin": {
   "status": "ours",

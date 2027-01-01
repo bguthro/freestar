@@ -15,21 +15,6 @@ test done by moving it to "Done" with the date and the document that holds the r
 - strace: Debian trixie armhf build (libc only), copied to `/tmp` on the unit and removed afterwards; at most 60 s attached; raw output
   stays in the session scratchpad, never in the repo.
 
-## 1. Star-mode camera trace
-
-**Partly done 2026-12-13, indoors** (arm and wheel closed, no stars; see `imager-camera-path.md`, last section): fd 16 is `video1`, 3 buffers, controls on the sensor subdev, view cadence, one frame per stream cycle for 10 s sub-frames. Still open, and needs stars: a running stack (the indoor stack stayed in `Initialise`), the private `'V'` 0xc6 payload, and how the frame period is set for a long exposure.
-
-Why: the live-view trace (`docs/validation/imager-camera-path.md`, Trace window) covered scenery mode with auto-exposure. Stacking uses
-star mode with manual exposure, which is the path a replacement imager must reproduce.
-
-How: point at a star field the owner picks, start star view (`iscope_start_view {"mode":"star"}` with no target, so no goto), then a short
-stack (`iscope_start_stack`), all inside one 60 s strace window with the same filter as the live-view run
-(`-f -tt -s 32 -e trace=ioctl,openat,mmap,read,write,close`). Stop the stack and the view, detach, restart the imager.
-
-Answers: whether exposure and gain are set as manual V4L2 controls and with what values for a 10 s frame; whether raw frames are taken from
-`video0` directly (ISP bypassed) or through the ISP; the frame interval and `VBLANK` used for long exposures; which node fd 16 is (opened
-at start-up; read `/proc/<pid>/fd/16` while the view runs); the payloads of the private module ioctls (`'V'` 0xc6, 0xc8, 0xc9).
-
 ## 2. Plate solver on single live frames
 
 Why: olive-solve (Rust tetra3) solved two deep stacks of a dense Milky Way field within 2 arcsec, about 20 ms per solve on the unit
@@ -119,6 +104,8 @@ that it stops at dawn, and that it parks at the end with `viewplan_gohome`.
 
 ## Done
 
+- Test 1, the star-mode camera trace: indoors 2026-12-13, on stars 2026-12-17 (`imager-camera-path.md`, last two sections); the `'V'` 0xc6 call is the high
+  conversion gain switch (`docs/CAMERA_SPEC.md`).
 - 2026-12-18, the autonomous night (`night-2026-12-18.md`): test 3 (header words by wheel position: no dependence), the 2 s goto solve and the whole-sky recovery under the hand-over, a live stack through the front (12 frames, then a 75-minute soak: 458 of 459 frames), star auto-focus (dense field proved, sparse field fails as stock does), a two-item view plan under Freestar (both targets, `ViewPlan complete`, parked), a mosaic start under Freestar (14 min), the stock mosaic (25 min, no panel step) and the Moon's RTSP video. Not done: the strace window (judged unneeded), a stock view-plan recording (stock answered 207 to `set_view_plan` twice), Moon exposure on a real disc, everything needing the app.
 
 - 2026-12-17, the first clear night under the hand-over: tracking and goto, live stack, auto-focus, a two-item plan, the header words (a frame counter), stock's Moon and mosaic starts. `docs/validation/night-2026-12-17.md`. The strace trace was run later the same night in an owner-approved window (`imager-camera-path.md`, fourth run). Still open: mosaic panels, the planet view, the `'V'` 0xc6 payload.

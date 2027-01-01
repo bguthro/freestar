@@ -2,18 +2,6 @@
 
 The evidence and history behind each open row of [`deferred.md`](deferred.md), under the same id. Added to as the work goes; a closed item's notes are deleted (git keeps them).
 
-## D05 · Stock imager crashes (the 12-20 crash not reproduced; get_focuser_caps refused)
-
-Tags: indoors. Status: partly done. Was row 24 of the old table.
-
-**Item.** Stock `zwoair_imager` crashed once (null function pointer, kernel `unhandled page fault ... PC null`) at 20:33:21 on 2026-12-20 under the hand-over, while the app was active and I polled `scope_is_moving`; it restarted by itself in about 12 s
-
-**Deferred.** 2026-12-20
-
-**Why.** not reproduced; the request that did it is not known (the session recorder was off). A DIFFERENT, REPRODUCIBLE STOCK CRASH FOUND 2026-12-21 (release 714, indoors, hand-over on): `get_focuser_caps` (no params or `{}`) through the front kills the camera-less stock imager every time (5 of 5 calls, with and without a view running): its log ends `handle_cli_input_event ... get_focuser_caps`, then `caught signal 6 (Aborted)` 0.2 s later (a C++ exception, `std::logic_error`, is in the minidump), and stock restarts in about 12 s. It is not the 12-20 crash (that was a null-pointer SIGSEGV; the app has no sender for `get_focuser_caps`, `research/command-usage.md`), and the 12-20 crash is still NOT reproduced. The sweep called all 90 read-only methods that reach stock (`get_*`, `scope_get_*`, `pi_get_*`, `scope_is_*`, `is_*`, each with no params and `{}`, no view and a scenery view) and only this one crashed; `start_scan_planet` in a view answers 524 without a crash. Stock writes `/tmp/zwo/log/crash_imager_<time>/` (a minidump, its manifest and a copy of `log_imager.txt`, whose last lines show the request) on every crash, in RAM, so it is lost at reboot. DONE 2026-12-21 (release 717, SEEN): viewd answered `get_focuser_caps` with 207 under the hand-over (route `view`; replaced the same day by a front refusal in both modes) (four calls, stock unchanged). A stock boot the same day showed it aborts stock WITH the real camera too (`validation/stock-baseline-2026-12-21.md`), so the request is broken in stock itself, not a camera-less problem: with the hand-over off it still reaches stock (see the next rows); stock's real reply needs a stock boot with the camera. Also in source: `freestar-keep-crashes.timer` copies each stock crash report to p5 (`/home/pi/freestar/crashes/`), so the next crash survives a reboot or an install (release 717; seen on a made-up report only, a real crash is still to be seen). SWEEPS 2026-12-21 (release 719, indoors, owner allowed the mount to move): 45 safe methods (the `stop_*`, `can_*`, `check_*`, `list_*` and read-like ones) and 8 motion methods (`start_auto_goto`, `start_auto_goto_pixel`, `start_scope_move_round`, `start_smart_follow`, `start_track_object`, `start_scan_planet`, `start_polar_align`, `move_focuser`, with their stops), each with no params and with `{}`: no crash (stock pid unchanged, no crash report), every start was refused with an error code, the mount did not move (RA drifts at the sidereal rate while parked, Dec unchanged), wheel as before. NOT swept, on purpose: every setter and starter with real params, `open_camera`/`close_camera`, compass and G-sensor calibration (they would overwrite the owner's), `scope_sync_planet`, `mount_repower`, wheel moves, Wi-Fi (`pi_station_*`, `pi_set_ap`), reset/clear/delete/remove, `popen`, `trigger_test_crash`; those need a stock boot (hand-over off) or a night. Earlier try, 2026-12-21 indoors on release 709: a live star view kept up by one client (test_connection and get_view_state every 0.4 s) and a second client polling `scope_is_moving`, `scope_get_equ_coord`, `get_view_state` and `get_wheel_position` as fast as it could for four minutes, 8,542 polls (about 35 a second), none failed, the stock imager's pid stayed the same and the kernel log showed no fault. So that poll alone does not do it; the crash needs something else the app was doing at 20:33 (the app was in a live view)
-
-**Picked up in.** if it happens again: turn the recorder on first (`handover.sh record on`) and read the last requests before the crash
-
 ## D06 · Frame quality gate: tune the thresholds on the sky
 
 Tags: night. Status: partly done. Was row 25 of the old table.
@@ -108,30 +96,6 @@ Tags: owner. Status: open. Was row 35 of the old table.
 
 **Picked up in.** any time
 
-## D17 · Front slots against a slow-drip peer
-
-Tags: host. Status: open. Was row 36 of the old table.
-
-**Item.** Hardening the front's slots against a slow-drip peer (1 byte every <15 s holds one of the 2 slots, as with the stock imager under R40)
-
-**Deferred.** 2026-12-10
-
-**Why.** matches stock behavior; only a hostile LAN peer gains anything
-
-**Picked up in.** a front hardening pass (for example a per-line completion deadline)
-
-## D18 · Synthesized Version greeting for outside clients
-
-Tags: host. Status: open. Was row 37 of the old table.
-
-**Item.** A synthesized `Version` greeting for outside clients (the front drops the imager's loopback greeting, which reports the internal view)
-
-**Deferred.** 2026-12-10
-
-**Why.** R5: clients must not wait for it; seestar_alp reads the version from `get_device_state`
-
-**Picked up in.** when a client is found that displays the greeting
-
 ## D20 · Network group (pi_station_*, pi_set_ap, ...) stays with stock
 
 Tags: indoors, owner. Status: open. Was row 39 of the old table.
@@ -155,18 +119,6 @@ Tags: indoors. Status: open. Was row 40 of the old table.
 **Why.** stage 1's root helper was dropped: the stock shutdown sequence homes the mount with a vendor tool, and there is no single stock method Freestar could call first
 
 **Picked up in.** a later power stage
-
-## D22 · pi_get_time after 2038 fails on the 32-bit time_t
-
-Tags: blocked. Status: open. Was row 41 of the old table.
-
-**Item.** `pi_get_time` after 2038-01-19: it fails with 207 on the unit's 32-bit `time_t`
-
-**Deferred.** 2026-12-10 (stage 1)
-
-**Why.** not reachable for years; needs a 64-bit time path on the unit
-
-**Picked up in.** a 64-bit `time_t` userland, or a time source that does not go through `time_t`
 
 ## D25 · Bluetooth (air_ble) bypasses the front
 
@@ -192,18 +144,6 @@ Tags: host. Status: open. Was row 45 of the old table.
 
 **Picked up in.** an updates pass: read `air_ble`'s update handling for names and paths only, then decide whether to stop it
 
-## D29 · Stage 2 review minors (solver harness)
-
-Tags: host. Status: open. Was row 48 of the old table.
-
-**Item.** Stage 2 review minors still open: the catalog's parse time is in no timing field; harness `run` also solves top-folder frames `fetch` skips; a SIGKILLed rsync can leave a hidden temp copy with site cards (checked by hand on 2026-12-11: none); the faint-star test is seed-pinned
-
-**Deferred.** 2026-12-11 (stage 2 reviews)
-
-**Why.** none produced a false solve or a leak on the saved frames
-
-**Picked up in.** a solver tidy-up pass before the solver becomes a daemon
-
 ## D31 · Special stacking modes (comet, star trails, meteors, star removal, AVI)
 
 Tags: host. Status: partly done. Was row 50 of the old table.
@@ -220,41 +160,13 @@ Also not done: a way to capture untracked frames for long trails, and anything i
 
 **Picked up in.** after 4z, one at a time, if wanted
 
-## D34 · Stock's stacks are not linear on bright stars
-
-Tags: host. Status: open. Was row 53 of the old table.
-
-**Item.** Stock's stacks are not linear on bright stars (several times brighter than a linear debayer and mean on the same sub-frames); find what stock does (tone curve, sharpening or deconvolution) and decide whether to match it. Also our mid-brightness stars are about 20% fainter in aperture flux (bilinear debayer and warp blur): a bicubic warp or a sharper debayer that does not cost noise
-
-**Deferred.** 2026-12-12
-
-**Why.** traced in `stack-on-unit.md`; signal-to-noise on mid stars is already 0.92 of stock's. 2026-12-17: found to be mostly sharpening, not a tone curve: stock's stars are about 30% narrower (half-flux diameter 2.63 px against our 3.82) at the same flux, plus a further lift above flux 5000 and clipped cores. 2026-12-17: the owner chose stock's look; a luminance Richardson-Lucy step is built and checked on the unit (star width 2.67 px against stock's 2.63). Still open: stock's peaks are 1.8 to 2 times ours at the same flux, its flux above 5000 is 1.3 times ours, and our background is a little grainier
-
-**2026-12-24, a second unit and sky** (`validation/stack-color.md`): on the 580 frames of one of stock's own stacks, ours and stock's are the same picture in green (flux and noise within 3%). Stock's red is 2.2 times ours and its blue 1.4 times, because stock scales red and blue to make the sky neutral where we shifted them; `balance_background` now scales, and star color is within 4% of stock's on two star fields. Stock's gains are the ratio of the planes' means; on M 42 the nebula pulls the mean and stock's sky has a blue-green cast, which ours, scaled by the medians, does not (a difference from stock, kept on purpose; the owner's to overrule). Still open: stock's stars are as narrow as our sharpened ones at the signal to noise of our unsharpened stack.
-
-**Picked up in.** phase 4d (live stack), when the owner has seen both stacks side by side
-
-## D39 · Dark library gaps (4e): the app run and a stacked picture with a flat left
-
-Tags: indoors, owner. Status: partly done. Was row 58 of the old table.
-
-**Item.** Dark library gaps (4e)
-
-**Deferred.** 2026-12-12
-
-**Why.** The sensor temperature: stock's `get_sensor_temperature` reads the MPU-6500 IMU (`iio:device1`). Confirmed 2026-12-12: with stock stopped and the IIO buffer switched off, `in_temp_raw` read 1175, and `(raw + 7011) x 2.995178 / 1000` is 24.52 C, between stock's own readings of 24.50 C (before) and 24.57 C (after, warming). The SoC thermal zone reads about 15 C higher and does not track it; the TMP102 at I2C 5/0x48 is not the source. `in_temp_raw` returns EBUSY while `buffer/enable` is 1, and stock leaves it at 1 even with the stock world stopped and no process holding the device, so a reader has to switch the buffer off (and back on for stock) or be the one that owns the IMU. BUILT 2026-12-13 (host-tested; seen on the unit 2026-12-14, release 369: IMU 25.8 C against SoC 40.5 C, read only while stackd stacks): `freestar-stackd` reads the IMU while the stock imager is not running (it switches the IIO buffer off, reads, puts it back) and names and picks darks by that, and serves it as `freestar_sensor_temperature_celsius`; with stock running it reads nothing. The 41.4 C master of 2026-12-13 was named by the SoC zone, so its real sensor temperature was about 15 C lower. (2026-12-23: moved off the unit's library, to `darklibrary-mislabeled-aside`. The other masters predate high conversion gain and still fit: see `validation/stack-on-unit.md`.) The wheel is not moved by `start_create_dark` (the caller closes it; the front does at 4z). Master is a median, stock's looks like a mean. Bias and flat frames, `set_calib_frame`/`get_calib_frame`, `start_create_calib_frame`, `restore_factory_calib_frame`, and the stock `start_exposure` semantics beyond a single saved frame are not done.
-
-**2026-12-24.** Bias and flat frames are built and host-tested (`superpowers/specs/2026-12-24-calib-frames-design.md`): `start_create_calib_frame`, `get_calib_frame`, `set_calib_frame`, `restore_factory_calib_frame`, the `CreateCalibFrame` event, and the flat applied in the live stack. Run on a unit the same day (`validation/calib-frames-on-unit.md`): a bias with the wheel closed, a flat against a light panel, the refusals, the stop, and a stack that names the flat. Left: the methods through the front and the app (indoors, with the hand-over on), a stacked picture with a flat (night), and the stock `start_exposure` frame types. The rest is D87.
-
-**2026-12-27.** The methods were run through the front on the unit (`validation/calib-frames-on-unit.md`). Left: the calibration screen in the app, and a stacked picture with a flat, which needs a light panel for the flat and then works indoors on replayed frames (`validation/replay-on-unit.md`).
-
-**Picked up in.** phase 4e
-
 ## D40 · Telemetry beyond metrics
 
 Tags: host. Status: partly done. Was row 59 of the old table.
 
 **Item.** Telemetry beyond metrics
+
+Log shipping, listed above as not done, is done and seen on the unit (release 719, `freestar-logship.service`).
 
 **Deferred.** 2026-12-12 (owner asked for a plan)
 
@@ -262,83 +174,20 @@ Tags: host. Status: partly done. Was row 59 of the old table.
 
 **Picked up in.** metrics first; `docs/superpowers/plans/2026-12-12-telemetry.md`
 
-## D48 · Stock's two ScopeTrack events at a star-view start
+## D49 · Spec events we do not send (imager functions, imager plumbing, guider)
 
-Tags: owner. Status: partly done. Was row 68 of the old table.
+Tags: host, day. Status: open.
 
-**Item.** Stock's star-view start sends two `ScopeTrack` events (`off`, `manual` true then false, with the mount's reason, for example `below horizon` 270); ours sends none
-
-**Deferred.** 2026-12-21
-
-**Why.** The `Setting` event on a view stop is BUILT (viewd reads the four `stack` look members from stock's `get_setting`, as stackd reads `dbe_enable`, and sends it between the two `View` cancels; host-tested). `ScopeTrack` is left out on purpose: in stock it reports the mount's own tracking attempt at the view start, which the view daemon does not make, so an event would claim something that did not happen. The app works without it.
-
-**Picked up in.** The app shows stale tracking state after a view start. Then the guider (which owns the mount) says whether tracking is on, and the front sends the event from that.
-
-## D49 · Spec events for imager functions we do not have (AutoExp, BatchStack, ...)
-
-Tags: host, day. Status: open. Was row 69 of the old table.
-
-**Item.** Spec events for imager functions we do not have: `AutoExp`, `BatchStack`, `PlanetStack`, `FindStar`, `CreateHPC`, `CreateCalibFrame`, `Annotate`, `ScanSun`, `ObjectTrack`, `CheckPhotoMetry`, `ExportImage`, `GoPixel`, `Sleep` (registry rows `to-build`, `daemons/events/registry.json`)
-
-**2026-12-24.** `CreateCalibFrame` is built (registry row `ours`, owner imaging).
-
-Smart track (following a subject, `ObjectTrack`) is not built; it needs stock recorded doing it (from D63).
+**Item.** The registry rows marked `to-build` in `daemons/events/registry.json`, in three groups:
+- Functions we do not have: `AutoExp`, `BatchStack`, `PlanetStack`, `FindStar`, `ScanSun`, `ObjectTrack`, `CheckPhotoMetry`, `ExportImage`, `GoPixel`, `Sleep`, and `Annotate` (`get_annotate_result` is answered, but no event is sent). Smart track (following a subject, `ObjectTrack`) needs stock recorded doing it.
+- Imager plumbing: `Alert` kinds other than the connection limit and the manual-move limits, `AppStateChange`, `CameraStateChange`, `AutoOpenDevice`, `SelectCamera`, `SecondView`, `ViewTargetNameChanged`. A view service restart freezes the app's picture with no event; backing out recovers (`docs/validation/app-tour-on-unit.md`).
+- Guider: `AppState`, `AutoCloseMount`, `AutoOpenCamera`, `MountConnection`, `StarPos`, `Temperature` (the last two need guide-camera state the guider does not hold).
 
 **Deferred.** 2026-12-21
 
-**Why.** The event system (`docs/superpowers/specs/2026-12-21-event-system-design.md`) moved every event we send to one crate and made a table of every spec event; these have no sender because the functions behind them are not built (stock still has them when the hand-over is off). Each is its own design
+**Why.** The functions behind them are not built, and none of the rest is known to be needed by the app.
 
-**Picked up in.** When the function is built: add the constructor, change the registry row to `ours`
-
-## D50 · Spec events for imager plumbing (Alert kinds, AppStateChange, ...)
-
-Tags: host. Status: open. Was row 70 of the old table.
-
-**Item.** Spec events for imager plumbing: `Alert` kinds other than the connection limit, `AppStateChange`, `CameraStateChange`, `AutoOpenDevice`, `SelectCamera`, `SecondView`, `ViewTargetNameChanged`
-
-A view service restart freezes the app's picture with no event; backing out recovers (from D35; `docs/validation/app-tour-on-unit.md`).
-
-**Deferred.** 2026-12-21
-
-**Why.** Registry rows `to-build` (`Alert` is `ours` for code 429 only). Under the hand-over our camera daemons own the camera, so stock can no longer report its open and close, a reconnect, or a name it matched; today a camera failure reaches the app as ordinary `fail` events of the view or stack
-
-**Picked up in.** After the app is run against a hand-over camera failure and shows whether it needs them (`[owner]`); then constructors in `daemons/events` and senders in the front
-
-## D51 · Spec events for the guider (AppState, MountConnection, ...)
-
-Tags: host. Status: open. Was row 71 of the old table.
-
-**Item.** Spec events for the guider: `AppState`, `AutoCloseMount`, `AutoOpenCamera`, `MountConnection`, `StarPos`, `Temperature`
-
-**Deferred.** 2026-12-21
-
-**Why.** Registry rows `to-build`. The guider is our own daemon, so these are ours to send; none is known to be needed by the app, and `StarPos` and `Temperature` need guide-camera state the guider does not hold
-
-**Picked up in.** When guiding is exercised on a night run and the app is seen to want them
-
-## D54 · Recording a pure stock boot
-
-Tags: indoors. Status: open. Was row 74 of the old table.
-
-**Item.** Recording a pure stock boot (no front there): the session recorder (approach B) records through the front, so the baseline is stock imager plus our guider and front. Approach A, a passive sniffer on the unit (Python AF_PACKET; no tcpdump) with offline decoding on the Mac using the app key, was considered and not built.
-
-**Deferred.** 2026-12-15
-
-**Why.** The front's recording covers the hand-over off and on, which is what the app runs need.
-
-**Picked up in.** Build A if a stock-only wire trace is needed (a method our guider answers differently from stock).
-
-## D55 · The replayer's shape rules are first guesses
-
-Tags: owner. Status: open. Was row 75 of the old table.
-
-**Item.** The replayer's shape rules (which events are noise, how events map to a request's window, batch handling) are first guesses.
-
-**Deferred.** 2026-12-15
-
-**Why.** Need a real pair of recordings (hand-over off and on, the same continuous capture).
-
-**Picked up in.** After the first recordings (the owner runs them).
+**Picked up in.** When a function is built or the app is seen to want one: add the constructor in `daemons/events` and change the registry row to `ours`.
 
 ## D57 · AutoFocus events (partly done)
 
@@ -352,6 +201,8 @@ Night 2026-12-22: stock on the same field agreed (ours 1567 and 1570, stock 1570
 
 2026-12-26 on the sky, in EQ: a sweep on M34 took 29 s, 9 samples from 1403 to 1723 with a clean V (minimum at 1563), and left the focuser at 1571.
 
+2026-12-28, a contributor's unit: the app showed nothing during a sweep (`validation/polar-align-on-unit.md`).
+
 **Deferred.** 2026-12-15
 
 **Why.** Not seen to matter indoors (flat curve); the owner saw the "Autofocusing" label. The sweep's quality against stock needs stars
@@ -363,6 +214,8 @@ Night 2026-12-22: stock on the same field agreed (ours 1567 and 1570, stock 1570
 Tags: owner. Status: open. Was row 78 of the old table.
 
 **Item.** Stock runs `Initialise` (wheel, focus) before the first stack of a session; ours never does for a record-button stack that has a master
+
+Why the stop stayed dimmed is now known: the app needs the opening events (`daemons/front/src/initialize.rs`, `run`). Ready to pick up.
 
 **Deferred.** 2026-12-15
 
@@ -382,7 +235,7 @@ Moon view zoom is not built: the view daemon holds it at 1x (from D02; the app's
 
 **Deferred.** 2026-12-16
 
-**Why.** Not seen on the sky (the scope is inside). ANSWERED 2026-12-18 on the Moon: stock's Moon view is an RTSP video (H.264 1080 x 1920, 30 fps, port 4554, auto exposure), not 4800 frames; ours became the same (design `superpowers/specs/2026-12-18-moon-video-view-design.md`, release 646: the scenery stream with the exposure held at 3 ms unless the app changes it). Not seen on a real disc (the mount does not track in this view and the disc was out of frame). Open:  what `planet_correction` and `scan_planet_tip` do and whether stock centers on the disc; the Moon's tracking rate; planets (needs a recording with one up); stacking in this mode
+**Why.** Not seen on the sky (the scope is inside). ANSWERED 2026-12-18 on the Moon: stock's Moon view is an RTSP video (H.264 1080 x 1920, 30 fps, port 4554, auto exposure), not 4800 frames; ours became the same (design `superpowers/specs/2026-12-18-moon-video-view-design.md`, release 646: the scenery stream with the exposure held at 3 ms unless the app changes it). The disc was seen centered on 2026-12-26 (below). Open:  what `planet_correction` and `scan_planet_tip` do and whether stock centers on the disc; the Moon's tracking rate; planets (needs a recording with one up); stacking in this mode
 
 **Picked up in.** Record stock's Moon and planet sessions on a clear night (camera trace with an approved strace window), then extend
 
@@ -430,6 +283,8 @@ Tags: night. Status: open. Was row 91 of the old table.
 
 2026-12-26 on the sky (`validation/eq-night-2026-12-26.md`): M45 was tracked and stacked from before the meridian to about 3 hours past it in EQ with no flip, no limit and no events, so west-of-meridian tracking needs none that far.
 
+Tracked about 3 hours past the meridian with no flip, limit or event (above); what happens further out is not known.
+
 **Deferred.** 2026-12-20
 
 **Why.** what the mount does at the meridian (stops tracking, raises a flag, or runs on into the wedge) is unknown, and the recalibration after a flip needs a solve. Until then: keep EQ stacks clear of the meridian, or watch one crossing with the owner present
@@ -438,9 +293,11 @@ Tags: night. Status: open. Was row 91 of the old table.
 
 ## D71 · The guider raises no limit alerts
 
-Tags: night. Status: open. Was row 92 of the old table.
+Tags: night. Status: partly done. Was row 92 of the old table.
 
 **Item.** The guider raises no limit alerts. Stock's reads the flags `R` `r` `l` `L` in `:GU#` every few seconds and raises alerts 532, 533, 540 and 541 (`daemons/guider/spec/guider/mount-serial-commands.md` R16)
+
+The alerts for a manual move are built (`daemons/guider/src/limits.rs`, D14 has what is not yet seen). Left: the watcher while nothing is being moved by hand.
 
 **Deferred.** 2026-12-20
 
@@ -450,7 +307,7 @@ Tags: night. Status: open. Was row 92 of the old table.
 
 ## D74 · Mosaic v1 differs from stock's (events, live canvas, canvas JPG)
 
-Tags: night, host. Status: open. Was row 139 of the old table.
+Tags: night, host. Status: partly done. Was row 139 of the old table.
 
 **Item.** Mosaic v1 (a plan of centers, a compositor) is not stock's: no `mosaic_round`/`progress` fields on `Stack` events, no live canvas that grows while it runs, and no JPG of the canvas at stock's size. Picked up when the app is run against it (D105): see what its screen needs.
 
@@ -530,17 +387,22 @@ Tags: host, owner. Status: open.
 
 **Picked up in.** `.github/workflows/images.yml`, once someone besides the owner runs a prebuilt build (design `superpowers/specs/2026-12-24-ci-images-design.md`)
 
-## D87 · Calibration frames: the automatic run as a wheel sequence
+## D87 · Calibration frames: the app's screen, a picture with a flat, the automatic run
 
 Tags: indoors, owner. Status: partly done.
 
-**Item.** Left out of the bias and flat work of 2026-12-24: (1) the app's automatic `start_create_calib_frame` (no `type`) is a flat for the filter in place; stock's automatic kind is not known in detail, and a sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; (2) DONE 2026-12-24: `freestar-stack --flat FILE [--bias FILE]`, run on 42 saved sub-frames (`validation/calib-frames-on-unit.md`); (3) DONE 2026-12-27, host-tested: the hot-pixel map (`start_create_hpc`, event `CreateHPC`). Run on a unit 2026-12-27 (`validation/calib-frames-on-unit.md`); a stack filling the pixels was seen on replayed frames (`validation/replay-on-unit.md`); DONE 2026-12-28: the cut-off set from darks at two sensor temperatures, lowered from 1000 to 500 DN.
+**Item.** Darks, bias, flats and the hot-pixel map are built and run on a unit, through the front too (`docs/validation/calib-frames-on-unit.md`). Left:
+- The calibration screen in the app.
+- A stacked picture with a flat: it needs a light panel for the flat, then works indoors on replayed frames (`docs/validation/replay-on-unit.md`).
+- The app's automatic `start_create_calib_frame` (no `type`) makes only a flat for the filter in place. A sequence run by the front (close the wheel, bias, open it, flat) would make both from one press; stock's automatic kind is not known.
+- Stock's `start_exposure` frame types beyond a single saved frame.
+- A dark master is a median; stock's looks like a mean.
 
-**Deferred.** 2026-12-24
+**Deferred.** 2026-12-12
 
-**Why.** the stack daemon does not move the wheel (the front does, as for a dark), and what the app shows during an automatic run has not been recorded; the live stack is where the flat is needed first
+**Why.** What the app shows during an automatic run has not been recorded.
 
-**Picked up in.** (1) needs an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`)
+**Picked up in.** an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`).
 
 ## D90 · A stack outlives the front's plan: the stack daemon is given an end time and stops itself
 
@@ -560,7 +422,7 @@ A plan does not survive a front restart: resuming it would need the plan, its st
 
 ## D92 · A dither step once moved the mount 4.4 degrees in RA
 
-Tags: night. Status: open.
+Tags: night. Status: partly done.
 
 **Item.** On the wedge, the first dither step of a stack asked `scope_fine_move` for speed -7.29, 8.20 (1 s); Dec moved 135" as asked, RA 15930". The later steps and direct calls after another goto were normal. A guess, not shown: the `:Rvr` rate did not take and the timed move ran at the last slew's speed.
 
@@ -578,7 +440,7 @@ A lead, not tried: 8.5 minutes before the stray, opening the arm sent `:R9#` `:M
 
 ## D94 · Star autofocus gives up on sparse fields (NGC 2903, M 97)
 
-Tags: night, host. Status: open.
+Tags: night, host. Status: partly done.
 
 **Item.** In a view plan with autofocus on, the sweep ended `no star is detected` on NGC 2903 and on M97: fewer than 3 positions had the 5 measurable stars `focus::measure` asks for. The focus stayed where it was, and NGC 2903 then stacked 157 frames with none dropped.
 
@@ -607,6 +469,8 @@ Tags: host, indoors. Status: open.
 Tags: day, night, owner. Status: open.
 
 **Item.** Run from the app with the hand-over on and look: a photo, a recording and zoom in the views that are now hardware-encoded video, the autofocus focus box (it was drawn in the upper left corner in 2026-12-18's comparisons), and the stacked picture's sliders.
+
+A photo and a video in Scenery were checked from the app on release 897 (`validation/app-tour-on-unit.md`).
 
 **Deferred.** 2026-12-29
 
@@ -695,7 +559,7 @@ Tags: indoors, host. Status: open.
 Tags: indoors, night, owner. Status: open.
 
 **Item.** Stellarium (the owner drives it), ConformU indoors (it slews; a download to agree first), and under stars the smallest pulse the
-optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az.
+optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, including the direction of `MoveAxis` on the primary axis (fixed and seen on a wedge 2026-12-31; alt-az is unchanged).
 
 **Picked up in** Task 6 of `docs/superpowers/plans/2026-12-31-alpaca-stage1.md`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
@@ -722,31 +586,6 @@ Measured again 2026-12-31 with fine moves and a solve after each 3 arcmin step: 
 not at all for three to four steps, about 14 arcmin lost, both ways.
 
 **Picked up in** `daemons/guider` (a backlash step after a reversal) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
-
-## D111 · Alpaca `MoveAxis` direction on the RA axis may be reversed for N.I.N.A.
-
-Tags: indoors, night. Status: partly done.
-
-**Item.** A positive primary axis rate moved toward decreasing right ascension, and PINS's alignment set to move east moved that way too. Check the ASCOM convention and the stock guider's sign.
-
-Done and seen on the unit 2026-12-31: N.I.N.A.'s East button sends a positive rate, so the Alpaca server now negates the primary axis on a wedge.
-Left: alt-az is unchanged and unchecked.
-
-**Picked up in** `daemons/alpaca/src/telescope.rs`. **Evidence:** seen on the unit 2026-12-31.
-
-## D112 · PINS autofocus does not finish on the Seestar
-
-Tags: night. Status: partly done.
-
-**Item.** Worked around 2026-12-31: with the autofocus step at 10 and 10 s exposures, a run completed. The cause is in PINS, not in our
-devices: `StarDetectionResult.AverageHFR` starts as `double.NaN` there (upstream N.I.N.A. has no initializer, so 0). A frame with no
-detected stars then measures NaN; the farthest-out point sorts last, the trend fit's minimum search picks it, nothing compares greater, and
-the run ends as "not enough spread points", which logs only "did not complete successfully". Read from the code and replayed on the logged
-values; the NaN itself was not seen (the log level hides it). A step of 50 or 20 put the first frames where no star was detected.
-
-**Left.** Report it to PINS (the owner's call).
-
-**Picked up in** PINS, `NINA.Image/ImageAnalysis/IStarDetection.cs`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
 ## D113 · The app's polar alignment read near zero where N.I.N.A. found a large error
 

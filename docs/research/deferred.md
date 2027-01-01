@@ -23,60 +23,46 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 
 | id | tags | item | status | since |
 |---|---|---|---|---|
-| D05 | indoors | Stock imager crashes (the 12-20 crash not reproduced; get_focuser_caps refused) | partly done | 2026-12-20 |
-| D06 | night | Frame quality gate: tune the thresholds on the sky | partly done | 2026-12-20 |
+| D06 | night | Frame quality gate: drop frames trailed from the start (host-tested) and frames with doubled stars | partly done | 2026-12-20 |
 | D08 | night, owner | Photometry screen: no daemon handles its nine methods | open | 2026-12-20 |
 | D09 | night | Polar alignment: the one-star form and resuming a paused run are not done | partly done | 2026-12-20 |
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D14 | indoors, owner | Guider limit warning: built, not yet seen or heard on the unit | partly done | 2026-12-09 |
 | D16 | owner | Send spec corrections upstream | open | 2026-12-10 |
-| D17 | host | Front slots against a slow-drip peer | open | 2026-12-10 |
-| D18 | host | Synthesized Version greeting for outside clients | open | 2026-12-10 |
 | D20 | indoors, owner | Network group (pi_station_*, pi_set_ap, ...) stays with stock | open | 2026-12-10 |
 | D21 | indoors | Power methods (pi_reboot, pi_shutdown) stay with stock | open | 2026-12-10 |
-| D22 | blocked | pi_get_time after 2038 fails on the 32-bit time_t | open | 2026-12-10 |
 | D25 | indoors | Bluetooth (air_ble) bypasses the front | open | 2026-12-10 |
 | D26 | host | Stock Bluetooth firmware update path under a Freestar boot | open | 2026-12-10 |
-| D29 | host | Stage 2 review minors (solver harness) | open | 2026-12-11 |
 | D31 | host | Special stacking modes: comet, star removal, AVI (star trails and the streak picture built) | partly done | 2026-12-11 |
-| D34 | host, owner | Stock's stacks are not linear on bright stars | open | 2026-12-12 |
-| D39 | indoors, owner | Dark library gaps (4e): the app run and a stacked picture with a flat left | partly done | 2026-12-12 |
-| D40 | host | Telemetry beyond metrics | partly done | 2026-12-12 |
-| D48 | owner | Stock's two ScopeTrack events at a star-view start | partly done | 2026-12-21 |
-| D49 | host, day | Spec events for imager functions we do not have (AutoExp, BatchStack, ...) | open | 2026-12-21 |
-| D50 | host | Spec events for imager plumbing (Alert kinds, AppStateChange, ...) | open | 2026-12-21 |
-| D51 | host | Spec events for the guider (AppState, MountConnection, ...) | open | 2026-12-21 |
-| D54 | indoors | Recording a pure stock boot | open | 2026-12-15 |
-| D55 | owner | The replayer's shape rules are first guesses | open | 2026-12-15 |
-| D57 | night, owner | AutoFocus events (partly done) | partly done | 2026-12-15 |
-| D58 | owner | Initialise before a record-button stack that has a master | open | 2026-12-15 |
-| D59 | night, owner | Planet mode and the rest of Moon mode | partly done | 2026-12-16 |
+| D40 | host | Telemetry: front traces, guider, front and updater metrics, review minors | partly done | 2026-12-12 |
+| D49 | host, day | Spec events we do not send (imager functions, imager plumbing, guider) | open | 2026-12-21 |
+| D57 | night, owner | AutoFocus: the app's graph not seen | partly done | 2026-12-15 |
+| D58 | host, owner | Initialise before a record-button stack that has a master | open | 2026-12-15 |
+| D59 | night, owner | Planet mode; Moon view: zoom, tracking rate, stacking | partly done | 2026-12-16 |
 | D61 | day | Scenery picture turns purple or gets a strip on the left | open | 2026-12-16 |
 | D64 | host | Goto review minors (the Sun check trusts the clock; the slew's path) | partly done | 2026-12-16 |
 | D67 | blocked | A velocity path for an open mount firmware | open | 2026-12-17 |
 | D70 | night | EQ mode: no meridian flip under the hand-over | open | 2026-12-20 |
-| D71 | night | The guider raises no limit alerts | open | 2026-12-20 |
+| D71 | night | The guider raises limit alerts only during a manual move | partly done | 2026-12-20 |
 | D74 | night, host | Mosaic v1 differs from stock's (events, live canvas, canvas JPG) | partly done | 2026-12-21 |
 | D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
-| D80 | night | The first slew after a reboot stops about 6 degrees short (the solve recovers it) | partly done | 2026-12-22 |
+| D80 | night | The first slew after a reboot stopped about 6 degrees short: not seen on EQ boots since 2026-12-26, alt-az left to check | partly done | 2026-12-22 |
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
 | D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
-| D87 | indoors, owner | Calibration frames: the automatic run as a wheel sequence | partly done | 2026-12-24 |
-| D90 | host, indoors | A stack outlives the front's plan: the stack daemon is given an end time and stops itself | partly done | 2026-12-26 |
+| D87 | indoors, owner | Calibration frames: the app's screen, a picture with a flat, the automatic run | partly done | 2026-12-12 |
+| D90 | host, indoors | A running plan is lost when the front restarts; its stack now ends itself | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | partly done | 2026-12-26 |
-| D94 | night, host | Star autofocus gives up on sparse fields (NGC 2903, M 97) | open | 2026-12-27 |
+| D94 | night, host | Star autofocus gives up on sparse fields: the 5-star minimum or a longer exposure | partly done | 2026-12-27 |
 | D99 | host, indoors | A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`) | open | 2026-12-28 |
-| D100 | day, night, owner | App checks under the hand-over: photo, recording and zoom on the newer video path, the focus box, the stack sliders | open | 2026-12-29 |
+| D100 | day, night, owner | App checks under the hand-over: zoom, photo and recording in the Moon view, the focus box, the stack sliders | open | 2026-12-29 |
 | D102 | indoors | freestar-optics: minor review findings (boot wheel race, cleanup if it dies, restart during darks, backlash on stop) | open | 2026-12-29 |
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
-| D106 | indoors, night | Wedge mode: our fine moves (dither, goto correction) do not move the tracking axis as asked | partly done | 2026-12-31 |
+| D106 | indoors, night | Wedge mode: `scope_axis_rate` and the joystick with tracking on (dither and goto correction are fixed) | partly done | 2026-12-31 |
 | D107 | indoors, host | Alpaca server: the minor findings of the stage 1 review | open | 2026-12-31 |
 | D108 | indoors, night, owner | Alpaca stage 1: Stellarium, ConformU, pulses under stars | open | 2026-12-31 |
 | D109 | host, indoors | Alpaca camera: gaps between app stack and plan steps | open | 2026-12-31 |
 | D110 | night, indoors | Declination play of about 14 arcmin: small pulses and dithers do nothing | open | 2026-12-31 |
-| D111 | indoors, night | Alpaca `MoveAxis` direction on the RA axis may be reversed for N.I.N.A. | partly done | 2026-12-31 |
-| D112 | night | PINS autofocus fails when a frame has no stars (a PINS bug; step 10 works around it) | partly done | 2026-12-31 |
 | D113 | night | The app's polar alignment read near zero where N.I.N.A. found a large error | open | 2026-12-31 |
 
