@@ -83,3 +83,9 @@ drifts between the two, not the pulse); goto and sync tests end 14 to 104 arcsec
 
 Run again on release 0.5.0-83 (camera and telescope): the camera passed outright, both protocol checks had no issues, and what is left on
 the telescope is the refusals above and the pulse and pointing readings.
+
+## Stellarium 26.4, indoors (2027-01-01, release 0.5.0-83)
+
+Stellarium 26.4 on a Mac, its own Alpaca telescope client, unpark done outside it. The owner's slews reached the scope, it arrived at the
+target Stellarium sent (within about an arcminute), and the owner saw the reticle on the object. The client refuses to slew a parked telescope
+and has no unpark (its source, read on master): unpark by opening the arm in the Seestar app. Sync and stop were not tried.

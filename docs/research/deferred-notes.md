@@ -488,7 +488,7 @@ compare with `docs/validation/night-2026-12-30.md`.
 
 ## D108 · Alpaca stage 1: the checks not yet made
 
-Tags: indoors, night, owner. Status: open.
+Tags: night, owner. Status: open.
 
 **Item.** Stellarium (the owner drives it), ConformU indoors (it slews; a download to agree first), and under stars the smallest pulse the
 optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, including the direction of `MoveAxis` on the primary axis (fixed and seen on a wedge 2026-12-31; alt-az is unchanged).
@@ -496,6 +496,8 @@ optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, i
 **Picked up in** Task 6 of `docs/superpowers/plans/2026-12-31-alpaca-stage1.md`. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
 2027-01-01: ConformU 4.5.3 run on all five devices, no errors; findings fixed or recorded in `docs/validation/alpaca-on-unit.md`.
+
+2027-01-01: Stellarium 26.4 slewed the scope indoors and the reticle followed (`../validation/alpaca-on-unit.md`). Its sync and stop were not tried; do them under stars.
 
 ## D110 · Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky
 
