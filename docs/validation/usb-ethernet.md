@@ -78,3 +78,18 @@ present and the controller connected as a device, that path returns unless the P
 does not with this hub. So the kernel is already dual-role with xHCI, and the request is dropped, not unsupported. Either of these should
 let it through (neither tried): a change of the project's own in that path, or the device-tree property `firefly,force_set_dr_mode`, which
 turns the runtime path off.
+
+## With patch 0006 (2027-01-01, release 0.5.0-68)
+
+Seen, with the powered hub attached and Wi-Fi as the link:
+
+- `host` written to `mode`: the controller becomes a host (xHCI, two buses), the role holds through an unplug and replug, and `device`
+  returns it. The unit kept charging and Wi-Fi stayed up.
+- No device appeared on the port, also after a replug: the root port reads powered, not connected, and the kernel logs nothing.
+- The PHY driver (`phy-rockchip-naneng-usb2.c`) turns the OTG ID pull-up off only when it starts in host mode, not on a runtime switch.
+  Turned off by hand (GRF `0x10230` bit 11) the PHY reads itself as host (`utmi_iddig` 0) with `bvalid` 1. Still no device, after a
+  restart of the host controller and another replug.
+- The scope drives no VBUS: the OTG port has no `vbus` supply in the device tree.
+
+Not known: whether the hub waits for a USB Power Delivery data-role swap, which the unit has no controller to make; whether any device
+enumerates on this port as a host. Stock 10.03 was not run on this unit.

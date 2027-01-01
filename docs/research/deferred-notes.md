@@ -470,12 +470,13 @@ Tags: night, host. Status: partly done.
 
 ## D99 · A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`)
 
-Tags: host, indoors. Status: open.
+Tags: indoors, host. Status: partly done.
 
 **Item.** The app's "Interface mode" switch (Transfer or Ethernet) puts the unit on a wired network through a USB-C Ethernet adapter with its own power. Under Freestar it does nothing: the switch sends `set_setting {"typec_mode": "net"}`, which goes to the stock imager, and the port never becomes a USB host. Three parts: (1) the kernel: stock 10.03's kernel forces the port's controller to host (`dwc3 ...: Force mode: HOST`); the kernel built from public source has no such step, and a write of `host` to the controller's debugfs `mode` changes nothing there; (2) a daemon that owns `typec_mode` (get and set, applied at boot) and takes the file-transfer gadget away while the port is a host; (3) nothing for the address: `dhcpcd` takes the new interface by itself on stock, and Freestar runs it the same way.
 
 2027-01-01: the kernel is already dual-role; the role request is dropped by its runtime path (`docs/validation/usb-ethernet.md`). So part (1)
-is a small change there or a device-tree property, not a missing driver. The owner's powered hub with Ethernet is attached for the work.
+was a small change there: patch 0006, installed, and the port becomes a host and back. Open: no device enumerates on the owner's
+powered hub (`docs/validation/usb-ethernet.md`), and a runtime switch must also turn off the PHY's ID pull-up. Part (2), the setting, waits on that.
 
 **Deferred.** 2026-12-28
 
