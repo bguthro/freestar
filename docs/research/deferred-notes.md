@@ -20,20 +20,6 @@ Night 2026-12-22, release 854: the button found and centered the disc on the sky
 
 **More.** **SEEN ON THE SKY 2026-12-21 once the mount's azimuth was set (`:SZ`; see the row on it and `validation/night-2026-12-21.md`).** **BUILT 2026-12-20 (release 701: the front computes the Moon, centers the disc; design `superpowers/specs/2026-12-20-moon-button-design.md`), host-tested on a simulated sky only. NOT SEEN ON THE SKY:** after a reboot the mount's pointing was out by more than 4 degrees (the compass was not calibrated; a grid of 5 ms frames over that area found no disc, and star solves failed in haze and moonlight), so neither the ring search nor the disc finder's thresholds on a real disc have been seen. To prove it: run the app's compass calibration, press Moon, and read `AutoGoto` and the journal (`the Moon's disc was not found` means the search failed). Also open: a star-based sync before the Moon goto for a mount that is far out, and zoom in the Moon view. By day (Moon up and well away from the Sun) the disc search can be tried; the star-field sync needs stars, so night. A sync on a star field after a failed disc search: BUILT 2026-12-21 (design `docs/superpowers/specs/2026-12-21-moon-pointing-recovery-design.md`, owner approved; host-tested on a simulated sky, NOT SEEN ON THE SKY).
 
-## D03 · Guider sets the mount's azimuth at a sync (built, seen once; more nights)
-
-Tags: night. Status: partly done. Was row 22 of the old table.
-
-**Item.** BUILT 2026-12-21 (the guider's `scope_sync` sends `:SZ`, design `superpowers/specs/2026-12-21-guider-azimuth-from-sync-design.md`), host-tested; SEEN ON THE SKY 2026-12-21 (release 769: after a reboot, no hand-sent `:SZ`, the first sync set the azimuth, round stars with tracking on, the Moon button in 25 s); a goto away from the Moon converged in 3 rounds (Alpheratz). Was: PROVED BY HAND 2026-12-21 (`validation/night-2026-12-21.md`: one `:SZ` through the bridge fixed tracking and the Moon button). The guider never sends `:SZ%03d#` (the compass heading) before an alt-az goto (spec R18 step 3), so after every boot the mount's azimuth zero is arbitrary and it tracks the wrong way (stars trail twice as long with tracking on, 2026-12-21). Under stock the step is skipped while `compass_sensor.cali` reads 1, which it did after two calibrations, so stock is affected the same way; a star goto's sync hides the error near its target. A fix would take the azimuth from a plate solve of the first star goto (the compass stayed at `cali` 1 after four calibrations), or read the heading from the stock imager (`get_device_state`) and send `:SZ` once per boot and after a base move, whether or not `cali` is 0; needs a design (what `:SZ` does to the mount, what to do when the heading is uncalibrated) and a night to prove (tracking trails, Moon place)
-
-Night 2026-12-22: after several reboots the first solve and sync gave tracking with round stars in 10 s frames; no hand-sent `:SZ`.
-
-**Deferred.** 2026-12-21
-
-**Why.** what `:SZ` does on the mount and what clears `cali` on this firmware are not known
-
-**Picked up in.** brainstorm and design first; prove with `validation/night-2026-12-21.md` (tracking test)
-
 ## D04 · Moon button and the compass: out-of-level scope, calibration lost after reboots
 
 Tags: night, owner. Status: open. Was row 23 of the old table.
@@ -156,18 +142,6 @@ Tags: indoors, owner. Status: partly done.
 
 **Picked up in.** an indoor session with the owner
 
-## D15 · Plate solver on single live frames (done on the sky; the rest)
-
-Tags: night. Status: partly done. Was row 34 of the old table.
-
-**Item.** Plate solver on single live frames (DONE 2026-12-18 on the sky: 0.5 s and 2 s frames solve in 0.2 to 1.4 s, hinted or whole-sky, in a dense field; in cloud they fail in 10 to 14 s with 251; `validation/night-2026-12-18.md`); and the part of the star-mode camera trace that needs stars (a running stack, the private `'V'` 0xc6 payload, how a long frame period is set). The indoor part of the trace was run 2026-12-13 (`docs/validation/imager-camera-path.md`, last section)
-
-**Deferred.** 2026-12-10
-
-**Why.** need a clear night
-
-**Picked up in.** `docs/validation/night-tests.md`
-
 ## D16 · Send spec corrections upstream
 
 Tags: owner. Status: open. Was row 35 of the old table.
@@ -288,18 +262,6 @@ Tags: host. Status: open. Was row 45 of the old table.
 
 **Picked up in.** an updates pass: read `air_ble`'s update handling for names and paths only, then decide whether to stop it
 
-## D27 · Blind (no-hint) plate-solve fallback (tetra3 ruled out)
-
-Tags: host. Status: open. Was row 46 of the old table.
-
-**Item.** A blind (no-hint) plate-solve fallback. Spike 2026-12-11: a whole-sky tetra3 database (Gaia DR3 G<10.5, one scale 0.6-0.85 deg) solved 1 of 31 sampled saved frames with no hint (the rest timed out at 5 s), was 290 MB packed with about 800 MB of patterns in RAM and took 16 min to build; the default dense settings did not finish in an hour. tetra3 blind is ruled out. Stock does not solve with a small hint radius: its `solve-field` command carries `-3 ra -4 dec -5 180` (a 180 degree radius, so blind in position) and `-H -L` pixel-scale bounds from focal length, pixel size and binning. The astrometry.net index files our reference harness uses for these frames (series 4100, scales 7-10) total about 335 MB (165, 95, 50, 25), so that, not ASTAP (about 900 MB), is the first candidate: it is what stock ships and a fixed scale band needs few indexes. olive-solve's own "blind fallback" (checked 2026-12-11 in rev 03a72e2, after the olive-solve author's comparison PDF in `docs/`) only clears `attitude_hint` and searches again in the same loaded database, so with our regional tiles it is not a whole-sky search and gives nothing new; we already solve with no attitude hint. Plan: seed with the mount position, then the last good solve, then the neighboring tiles; fall back to astrometry.net only if those fail and a case needs it
-
-**Deferred.** 2026-12-11 (stage 2, owner)
-
-**Why.** olive-solve with a position hint is the stage 2 solver; look elsewhere only if a case without a usable hint matters
-
-**Picked up in.** stage 4 or 5, when solving serves goto and polar alignment
-
 ## D28 · Camera daemon: direct I2C exposure control, the vendor ISP path
 
 Tags: indoors. Status: partly done. Was row 47 of the old table.
@@ -382,25 +344,13 @@ Tags: indoors. Status: open. Was row 54 of the old table.
 
 Tags: night, owner. Status: partly done. Was row 55 of the old table.
 
-**Item.** Star-mode camera trace under strace (night test 1): the indoor part is DONE 2026-12-13 (arm and wheel closed, no stars). What still needs stars: a stack past `Initialise`, dither and tracking, the private `'V'` 0xc6 payload (strace prints a pointer, so a different tool or a driver-side print would be needed)
+**Item.** Star-mode camera trace under strace (night test 1): the indoor part is DONE 2026-12-13 (arm and wheel closed, no stars). What still needs stars: a stack past `Initialise`, dither and tracking, how a long frame period is set, the private `'V'` 0xc6 payload (strace prints a pointer, so a different tool or a driver-side print would be needed)
 
 **Deferred.** 2026-12-11
 
 **Why.** next clear night with the owner
 
 **Picked up in.** `docs/validation/night-tests.md`
-
-## D37 · Live stack gaps (4d)
-
-Tags: night. Status: open. Was row 56 of the old table.
-
-**Item.** Live stack gaps (4d)
-
-**Deferred.** 2026-12-12
-
-**Why.** Since done: `freestar-stackd` runs as a service under the hand-over, the front does the goto steps before a stack and maps the view state, and stacks solve on the sky. Not done as first listed (check each before picking it up): `iscope_start_stack`'s stock polar-alignment and goto steps (4g to 4i), the stock `Stack` view-state nesting inside `get_view_state` (the front maps it at 4z), dark-library use (4e), batch stacks, dither (own row below), `can_annotate`/annotation, `jpg_name` thumbnails (the filer makes them on demand), a camera failure mid-stack now reads `fail` with an event (shape ours), the real-sky solve proof (needs a night).
-
-**Picked up in.** phase 4d
 
 ## D38 · Stack dither (works on the sky; what stock syncs to and waits is open)
 
@@ -447,18 +397,6 @@ Tags: host. Status: partly done. Was row 59 of the old table.
 
 **Picked up in.** metrics first; `docs/superpowers/plans/2026-12-12-telemetry.md`
 
-## D41 · Log export to VictoriaLogs
-
-Tags: host, owner. Status: partly done. Was row 60 of the old table.
-
-**Item.** Log export to VictoriaLogs
-
-**Deferred.** 2026-12-12
-
-**Why.** Not built, by decision (2026-12-12, owner agreed). CORRECTION 2026-12-21: the journal was persistent across reboots but NOT across installs (it lived on the root's writable layer, which an install resets), so the logs of the 2026-12-20 stock crash were gone by the next morning. FIXED in the next release after 709 (host-tested, not yet on the unit): `freestar-journal.service` binds a journal directory on p5 (`/home/pi/freestar/journal`, capped at 48 MB) over `/var/log/journal`, so installs keep the old boots (SEEN ON THE UNIT 2026-12-21, release 714: the boot before the install is listed with `journalctl --file='/home/pi/freestar/journal/*/*.journal' --list-boots`; a plain `journalctl` shows only the boots since the last install, because each install changes the machine id). SHIPPING OFF THE UNIT BUILT 2026-12-21 (owner asked; their own Grafana, so nothing is scrubbed): `freestar-logship.service` (`logship.py`, Python standard library, the unit has no curl) posts the whole journal (kernel, the Freestar daemons, stock world, system units) to the VictoriaLogs server named on one line in `/home/pi/freestar/logship.url` (not in the image or the repo; the service does not start without it), labels `app=freestar` and `unit`, and saves its place in `/home/pi/freestar/logship.cursor` only after a batch is accepted. Host-tested against a fake server. SEEN ON THE UNIT 2026-12-21 (release 719): every unit's lines found in Grafana; it is a soft failure (no network dependency, nothing ordered after it, backoff to a minute, low priority), shown by starting before Wi-Fi was up and by pointing it at a dead address on purpose (the scope carried on). The wider scope (everything, not only `freestar-*` daemons) follows the owner's "no scrubbing" answer: to narrow it, add `-u` options to `journal_command`. The reasoning below that the unit-name filter was needed is superseded by that answer. Original reasoning: the daemons log little by design, and metrics and traces answer the night-run questions. Shipping it is a privacy risk as well as work: `freestar-stock-world` output sits in the same journal under a `freestar-*` unit name and may carry the observing position, and `systemd-journal-upload` (not in the image) cannot filter by unit, so a forwarder that sends only the Freestar daemons and never `freestar-stock-world` would be needed, with the NAS address in a config file on the unit and a no-coordinates check on what it sends. The root filesystem is 88% full (591 MB free). Until then: `ssh pi@<unit> sudo journalctl -u 'freestar-*' --since today`.
-
-**Picked up in.** a daemon starts logging real diagnostics (the guider on a long run), a failure the spans and metrics cannot explain, or wanting several units' logs in one place; the owner; VictoriaLogs on the NAS takes journald and syslog input (514 is published)
-
 ## D42 · Whole-sky solver tiles, finer drop reasons, 2 s standalone solves (superseded for tiles)
 
 Tags: host. Status: partly done. Was row 61 of the old table.
@@ -482,18 +420,6 @@ Tags: host. Status: partly done. Was row 62 of the old table.
 **Why.** Stock's `target_ra_dec` and `scope_get_equ_coord` are coordinates of date; the solver and catalog are J2000 (offset 0.4 degrees in 2026: `validation/sky-night-2026-12-13.md`). DONE 2026-12-13 for the hint: `freestar-stackd` precesses the app's `ra_dec` to J2000 before the solver sees it (`daemons/imaging/src/epoch.rs`, tested against the measured Pleiades shift). The way back (`to_j2000`, `of_date`) exists for the goto centering, which is host-tested; the goto centering was proven on the sky 2026-12-18 (`validation/night-2026-12-18.md`). Still open: any RA/Dec written for the app (stack headers are J2000).
 
 **Picked up in.** goto centering (4i) or the switch-over (4z); stages 4i and 4z
-
-## D46 · Blind solve: what diofinder does
-
-Tags: host. Status: open. Was row 65 of the old table.
-
-**Item.** Blind solve: what diofinder does (mconsidine, 2026-12-13)
-
-**Deferred.** 2026-12-13
-
-**Why.** His database is built for the camera's own field (about 11 to 14 degrees, stars brighter than mag 7), so blind solves worked and only took longer; they were fastest, and sparse fields faster than dense, when the extractor kept about 20 to 30 stars (stars extracted from the image, not patterns). Before extraction he applies an asinh gain map and a background extraction with a dark-frame estimate; the levers are exposure, gain and sigma (higher sigma lets fewer candidates through). The S50's field is about 1.27 x 0.71 degrees, so the matching database is a magnitude-10 one and far larger. Retry the blind spike with the extracted-star cap at 20 to 30, a per-region cap on catalog stars, and a matched filter and temporal background cache (our extractor already does olive-solve's local-mean background, 25 px window, global-RMS noise: the same as his "legacy" path); compare on the Mac against the saved frames. His database and image builds are public (`astro_databases` and the diofinder repo with its GitHub Actions); read 2026-12-13 with the owner's approval: his database is G<=8 (63,491 stars) in a 13 to 14 degree band for a fixed 13.64 degree lens with a +-0.3 degree search window, built with cedar-solve and olive-solve, and he caps the stars passed to the solver at 50.
-
-**Picked up in.** the blind-solve retry, a Mac-only spike; stage 4 or 5
 
 ## D48 · Stock's two ScopeTrack events at a star-view start
 
@@ -545,18 +471,6 @@ Tags: host. Status: open. Was row 71 of the old table.
 
 **Picked up in.** When guiding is exercised on a night run and the app is seen to want them
 
-## D52 · The app leaves continuous capture when the hand-over stops the live view
-
-Tags: owner. Status: partly done. Was row 72 of the old table.
-
-**Item.** The app leaves continuous capture when the hand-over stops the live view before a stack start
-
-**Deferred.** 2026-12-14
-
-**Why.** FIXED in the front the same day (release 410), host-tested: the stop is silent, so the app never sees the view cancel (on stock the stack starts inside the view, event route View/Initialise). Open: stock first captures a dark (DarkLibrary events, route View/Initialise, about 45 s) before it stacks; ours picks a library dark and stacks at once, so the app's "Capturing dark frame" screen is not shown.
-
-**Picked up in.** Seen on the unit; picked up after the owner's next run.
-
 ## D53 · Continuous capture, first cut
 
 Tags: night. Status: partly done. Was row 73 of the old table.
@@ -598,18 +512,6 @@ Tags: owner. Status: open. Was row 75 of the old table.
 **Why.** Need a real pair of recordings (hand-over off and on, the same continuous capture).
 
 **Picked up in.** After the first recordings (the owner runs them).
-
-## D56 · Replayer: later work (heartbeats done)
-
-Tags: owner. Status: partly done. Was row 76 of the old table.
-
-**Item.** Replayer, DONE the same day: heartbeats (`test_connection`) are no longer steps or window breaks, and the replay sends its own every 5 s (the front closes an idle client). DONE the same day: the front adds `isp_range_exp_us` [30, 1000000], `isp_range_gain` [0, 400] and `wide_cam` false (stock's values, read from stock with the camera) to `get_setting` while the hand-over is on, and corrects the camera-less `isp_range_exp_us_scenery` [0, 1000000] to [30, 1000000]. STILL OPEN, seen replaying a stock recording against the front: `iscope_match_target_name` answers 100; stock's start of a continuous capture sends `ContinuousExposure cancel`, `View working`, the wheel moves and the auto-focus events, ours sends only `Initialise`
-
-**Deferred.** 2026-12-15
-
-**Why.** the recording that showed it was deleted (it held the site); the app ran 414 and 425 without the missing members or events being a visible problem
-
-**Picked up in.** the next app run: record it, replay it, and fill what the app shows it needs
 
 ## D57 · AutoFocus events (partly done)
 
@@ -707,18 +609,6 @@ Night 2026-12-30: two plans with autofocus per target, one replacing the other, 
 
 **Picked up in.** The night recording in `validation/night-tests.md`
 
-## D66 · Mosaic under the hand-over: stock's own panels
-
-Tags: night, owner. Status: open. Was row 87 of the old table.
-
-**Item.** Mosaic under the hand-over: the app sends one view start with `mosaic {angle, scale, star_map_angle}` and stock steps the panels itself; the panel events were not reached indoors
-
-**Deferred.** 2026-12-17
-
-**Why.** 2026-12-18: the same view start under the hand-over goes (goto, whole-sky fallback, stack) like stock's through the first 14 minutes; no panel step seen on either side (previous row)
-
-**Picked up in.** the app window
-
 ## D67 · A velocity path for an open mount firmware
 
 Tags: blocked. Status: open. Was row 88 of the old table.
@@ -744,18 +634,6 @@ Night 2026-12-30: after a plan that ended on items without LP the wheel was at 1
 **Deferred.** 2026-12-17
 
 **Why.** Seen on the night run: stock wrote `.jpg` and `_thn.jpg` beside the `.fit` (the album does its own thumbnails, so only the name matters to the app). Plan: record stock's wheel after a plan on a clear night; decide the `.jpg` against the app. 2026-12-18: ours leaves the wheel at the LP position (2) after a plan with an LP item and parks (`viewplan_gohome`); stock's `set_view_plan` answered 207 twice from the same script on a stock boot (with and without a view running first), so the comparison was not made. Also ours sends `lp_filter` false in the `View working` of the stack after the LP wheel move (true only in the first, target `View working`); stock's is not recorded
-
-**Picked up in.** the app window
-
-## D69 · Stock mosaics are not paneled (spec corrected)
-
-Tags: night, owner. Status: partly done. Was row 90 of the old table.
-
-**Item.** CORRECTED 2026-12-21: stock mosaics are not paneled; the spec (`seestar-spec` `spec/control/mosaic.md`) has a canvas of the frame times `scale`, rotated by `angle`, and a grid planner that walks centers, driven by the stack. A mosaic is enabled only when `abs(scale) > 1.01` or `abs(angle) > 0.1`, so every run recorded before this date (`scale 1.0, angle 0`) was not a mosaic at all and its "no panel step" says nothing. A stock run with `scale 2.0` and `iscope_start_stack` was tried 2026-12-21: stock ran a 3PPA sequence (two `MoveByAngle` of about 2.3 degrees; trigger not known) and then refused the stack with `Initialise` `disk is full` (208) because p5 held 201 MB of old journals (since pruned, see `os/README.md`); no center was visited. DONE 2026-12-21 on stock after the disk was freed: it is a planned path of 244 positions of 4 frames on a rotated canvas (`validation/night-2026-12-21.md`, "Stock's mosaic, seen"). Next: the same under Freestar (expect one center and a stack, the front has no planner), then a design for the planner, the rotated canvas and its saved files. Was: Stock mosaic panel events
-
-**Deferred.** 2026-12-17
-
-**Why.** 17 minutes (2026-12-17) and 25 minutes (2026-12-18, 84 frames, one `star trails` alert 530) of a stock mosaic stack with the app's `mosaic {angle 0, scale 1.0, star_map_angle 0}` showed no panel change; ours (14 minutes, 2026-12-18, hand-over on) behaves the same: goto, stack, no panel step. Not a Freestar gap as far as seen; the panel size and frames per panel are the app's own settings, so the next recording is through the app window
 
 **Picked up in.** the app window
 
@@ -797,11 +675,11 @@ Tags: owner. Status: partly done. Was row 136 of the old table.
 
 **Picked up in.** A second `iscope_start_stack` while stock's `Initialise` is still making its dark answers 0 (also a third, `restart` false); stock's 259 is for a stack that is running, which needs the dark and an autofocus to finish first (not run: it adds a master to the dark library and moves the focuser), so ours stays on the spec's word. Pick up `iscope_match_target_name` once the matching rule is known (a pending target name would show it; needs a night or a goto by name on a stock boot).
 
-## D74 · Mosaic v1 differs from stock's (events, estimated hours, live canvas, EQ)
+## D74 · Mosaic v1 differs from stock's (events, live canvas, canvas JPG)
 
 Tags: night, host. Status: open. Was row 139 of the old table.
 
-**Item.** 2026-12-21: mosaic v1 is built (a plan of centers, a compositor) but is not stock's: no `mosaic_round`/`progress` fields on `Stack` events, no `Setting` `estimated_hours`, no live canvas that grows while it runs, no EQ-mode path, no use of the app's exposure setting (10 s), tile folders of an older larger run are joined too, and no JPG of the canvas at stock's size. Picked up when the app is run against it: the first step is to start a mosaic from the app and see what its screen needs.
+**Item.** Mosaic v1 (a plan of centers, a compositor) is not stock's: no `mosaic_round`/`progress` fields on `Stack` events, no live canvas that grows while it runs, and no JPG of the canvas at stock's size. Picked up when the app is run against it (D105): see what its screen needs.
 
 ## D76 · Mosaic: tile backgrounds beyond a constant; the heater setting
 

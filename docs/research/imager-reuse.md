@@ -51,7 +51,7 @@ The target is armv7 Linux with 512 MB-class memory, so pure Rust or small C libr
   frame), not the long side. Caveats: these are deep stacks in a dense Milky Way field, not single 2 to 10 s live frames at high latitude;
   and the database covers one 10-degree region. At this density a whole-sky database scales to about 6 GB, too big for the unit, so the
   workable design is a hint-seeded solve: the mount position picks a regional database (or tile) and `attitude_hint` narrows the search, with
-  astrometry.net kept as the blind fallback (a whole-sky tetra3 database was tried and ruled out 2026-12-11: see `deferred.md`). Next tests: single sub-frames, a sparse high-latitude field, and a tiled database size budget.
+  astrometry.net kept as the blind fallback (a whole-sky tetra3 database was tried and ruled out 2026-12-11: with no hint it solved 1 of 31 saved frames and needed about 800 MB of RAM). Next tests: single sub-frames, a sparse high-latitude field, and a tiled database size budget.
   The cargo build needed `generator` pinned to 0.8.5 for Rust 1.94.1 (kiddo pulls a newer one).
   Not wanted: its Python runtime (Freestar daemons are Rust), its LX200 server (the app speaks the Seestar protocol).
 - Both projects are young (olive-solve and sycamore have no outside users yet); pin by commit and run their tests in our build.
