@@ -89,7 +89,8 @@ Seen, with the powered hub attached and Wi-Fi as the link:
 - The PHY driver (`phy-rockchip-naneng-usb2.c`) turns the OTG ID pull-up off only when it starts in host mode, not on a runtime switch.
   Turned off by hand (GRF `0x10230` bit 11) the PHY reads itself as host (`utmi_iddig` 0) with `bvalid` 1. Still no device, after a
   restart of the host controller and another replug.
-- The scope drives no VBUS: the OTG port has no `vbus` supply in the device tree.
+- The scope drives no VBUS: the OTG port has no `vbus` supply in the device tree. A plain USB-C Ethernet adapter, with the port a host,
+  stayed dark and the PHY read no `bvalid`.
 
 Not known: whether the hub waits for a USB Power Delivery data-role swap, which the unit has no controller to make; whether any device
 enumerates on this port as a host. Stock 10.03 was not run on this unit.

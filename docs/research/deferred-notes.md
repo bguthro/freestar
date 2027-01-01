@@ -476,7 +476,8 @@ Tags: indoors, host. Status: partly done.
 
 2027-01-01: the kernel is already dual-role; the role request is dropped by its runtime path (`docs/validation/usb-ethernet.md`). So part (1)
 was a small change there: patch 0006, installed, and the port becomes a host and back. Open: no device enumerates on the owner's
-powered hub (`docs/validation/usb-ethernet.md`), and a runtime switch must also turn off the PHY's ID pull-up. Part (2), the setting, waits on that.
+powered hub (`docs/validation/usb-ethernet.md`), and a runtime switch must also turn off the PHY's ID pull-up. The unit powers nothing (a plain adapter stayed dark), so the next try
+needs another powered hub or adapter. Part (2), the setting, waits on that.
 
 **Deferred.** 2026-12-28
 
