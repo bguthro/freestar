@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-125-g746653d**, installed 2027-01-02 (indoors, parked; confirmed): the faster stack step (D78; 20 dark frames 2.1 s apart) and the updater that keeps a quiet link during an install (D114; to be seen at the next install). The test stack folders were removed.
+**Build 0.5.0-128-g425f621**, installed 2027-01-02 (indoors, parked; confirmed): the RA wobble correction (off: no `ra_wobble_period_s` in `front.json`; D116). The 125 to 128 install ran over the new updater with no lost link (D114).
+
+Before it: **build 0.5.0-125-g746653d**, installed 2027-01-02 (indoors, parked; confirmed): the faster stack step (D78; 20 dark frames 2.1 s apart) and the updater that keeps a quiet link during an install (D114; to be seen at the next install). The test stack folders were removed.
 
 Before it: **build 0.5.0-117-g138bd4c**, installed 2027-01-02 by the updater (indoors, parked; confirmed). Guider and front counters on port 9479 (D40, seen). A restarted view service starts its Scenery view again, and not after a stop (seen with a client on the view socket). The app watching such a restart: the picture came back by itself (seen).
 
