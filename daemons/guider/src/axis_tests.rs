@@ -200,15 +200,31 @@ fn a_rate_is_resent_as_two_second_timed_moves_and_the_other_axis_is_left_alone()
     d.set_rate(7, 1, 0.0).unwrap();
     settle();
     assert_eq!(count(&log, ":Qn#"), 1, "only the arm is stopped");
-    assert_eq!(count(&log, ":Qe#"), 0);
+    assert_eq!(count(&log, ":Qe#"), 1, "stopped once, for the turn round");
     d.set_rate(7, 0, 0.0).unwrap();
     settle();
-    assert_eq!(count(&log, ":Qe#"), 1);
+    assert_eq!(count(&log, ":Qe#"), 2);
     std::thread::sleep(Duration::from_millis(120));
     let n = log.lock().unwrap().len();
     std::thread::sleep(Duration::from_millis(120));
     assert_eq!(log.lock().unwrap().len(), n, "nothing is sent once both axes are at rest");
     assert!(!d.active());
+}
+
+#[test]
+fn a_changed_rate_stops_the_axis_first_because_the_mount_ignores_it_during_a_timed_move() {
+    let (d, _, log) = drive(RENEW);
+    d.set_rate(7, 0, X300).unwrap();
+    d.set_rate(7, 0, X300).unwrap();
+    settle();
+    assert_eq!(count(&log, ":Qe#"), 0, "the same rate is only sent again");
+    d.set_rate(7, 0, 10.0 * SIDEREAL_DEG_S).unwrap();
+    settle();
+    let sent = log.lock().unwrap().clone();
+    let rate = sent.iter().position(|c| c == ":Rvr10.00#").unwrap();
+    assert_eq!(sent[rate - 1], ":Qe#", "{sent:?}");
+    assert_eq!(count(&log, ":Qe#"), 1, "the re-sends of the new rate do not stop it");
+    d.set_rate(7, 0, 0.0).unwrap();
 }
 
 #[test]

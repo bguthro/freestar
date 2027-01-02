@@ -210,7 +210,7 @@ impl Drive {
         Ok(())
     }
 
-    /// The commands for rates `r`; `old` is what was in force, so only an axis that has just gone to zero is stopped.
+    /// The commands for rates `r`; `old` is what was in force: an axis that has gone to zero or changed its rate is stopped.
     fn send(&self, r: [f64; 2], old: [f64; 2]) -> Result<(), Failure> {
         for (a, (letter, plus, minus, stop)) in [('r', 'e', 'w', ":Qe#"), ('d', 'n', 's', ":Qn#")].into_iter().enumerate() {
             if r[a] == 0.0 {
@@ -224,6 +224,10 @@ impl Drive {
             let mut dir = if r[a] > 0.0 { plus } else { minus };
             if a == 0 && self.ra_replaces_tracking.load(Ordering::SeqCst) {
                 (x, dir) = replacing_tracking(x.copysign(r[a]));
+            }
+            // D92: while a timed move runs the mount ignores a new rate, and one of ours always runs: a changed rate stops the axis first
+            if old[a] != 0.0 && old[a] != r[a] {
+                self.mount.send_only(stop).map_err(|e| e.failure())?;
             }
             self.mount.send_only(&format!(":Rv{letter}{x:.2}#")).map_err(|e| e.failure())?;
             self.mount.send_only(&format!(":MT{dir}{MOVE_SECS:02}#")).map_err(|e| e.failure())?;
