@@ -89,54 +89,27 @@ impl Stacker {
                 Some(first) => self.noise = Some(frame_noise(&first, frame)),
             }
         }
-        for c in 0..3 {
-            for (i, &v) in frame.planes[c].iter().enumerate() {
-                if v.is_nan() {
-                    continue;
-                }
-                if let Some(b) = self.brightest[c].get_mut(i) {
-                    *b = (*b).max((v + 0.5) as u16);
-                }
-                let n = self.n[c][i];
-                if let (true, Some(noise)) = (n >= MIN_SAMPLES, self.noise) {
-                    let sd = (self.m2[c][i] / (n - 1) as f32).sqrt().max(noise[c]).max(ABS_FLOOR);
-                    if (v - self.mean[c][i]).abs() > self.kappa * sd {
-                        self.counts.rejected += 1;
-                        continue;
-                    }
-                }
-                let n1 = n + 1;
-                let d = v - self.mean[c][i];
-                self.mean[c][i] += d / n1 as f32;
-                self.m2[c][i] += d * (v - self.mean[c][i]);
-                self.n[c][i] = n1;
-                if n1 <= MIN_SAMPLES && !self.peak[c].is_empty() {
-                    // rounded, and saturating at 0, which is never taken for an outlier
-                    self.peak[c][i] = self.peak[c][i].max((v + 0.5) as u16);
-                    if let (true, Some(noise)) = (n1 == MIN_SAMPLES, self.noise) {
-                        self.drop_outlying_peak(c, i, noise[c]);
-                    }
-                }
-            }
-        }
+        // a thread a channel: they share nothing, and this was most of a stack step on one core
+        let (kappa, noise) = (self.kappa, self.noise);
+        let [m0, m1, m2] = &mut self.mean;
+        let [s0, s1, s2] = &mut self.m2;
+        let [n0, n1, n2] = &mut self.n;
+        let [p0, p1, p2] = &mut self.peak;
+        let [b0, b1, b2] = &mut self.brightest; // empty planes unless streaks are kept
+        let channels = [(m0, s0, n0, p0, b0), (m1, s1, n1, p1, b1), (m2, s2, n2, p2, b2)];
+        self.counts.rejected += std::thread::scope(|scope| {
+            let work: Vec<_> = channels
+                .into_iter()
+                .enumerate()
+                .map(|(c, (mean, m2, n, peak, brightest))| {
+                    let (values, noise) = (&frame.planes[c], noise.map(|x| x[c]));
+                    scope.spawn(move || add_channel(values, kappa, noise, mean, m2, n, peak, brightest))
+                })
+                .collect();
+            work.into_iter().map(|t| t.join().expect("a channel's thread")).sum::<u64>()
+        });
         if self.counts.frames >= PEAK_FRAMES {
             self.peak = Default::default();
-        }
-    }
-
-    /// Takes the pixel's brightest early sample back out of the mean if it lies outside the clip of the others.
-    fn drop_outlying_peak(&mut self, c: usize, i: usize, noise: f32) {
-        let (n, peak, mean) = (self.n[c][i] as f32, f32::from(self.peak[c][i]), self.mean[c][i]);
-        let rest = (mean * n - peak) / (n - 1.0);
-        let m2 = (self.m2[c][i] - (peak - mean) * (peak - rest)).max(0.0);
-        let sd = (m2 / (n - 2.0)).sqrt().max(noise).max(ABS_FLOOR);
-        if peak > 0.0 && peak - rest > self.kappa * sd {
-            self.mean[c][i] = rest;
-            self.m2[c][i] = m2;
-            self.n[c][i] -= 1;
-            // the others have been judged; only what comes now can be the peak of the next look
-            self.peak[c][i] = 0;
-            self.counts.rejected += 1;
         }
     }
 
@@ -176,6 +149,56 @@ impl Stacker {
         }
         (Rgb { width: self.width, height: self.height, planes }, self.counts)
     }
+}
+
+/// One channel of `Stacker::add`: the samples rejected.
+#[allow(clippy::too_many_arguments)]
+fn add_channel(values: &[f32], kappa: f32, noise: Option<f32>, mean: &mut [f32], m2: &mut [f32], count: &mut [u16], peak: &mut [u16], brightest: &mut [u16]) -> u64 {
+    let mut rejected = 0;
+    for (i, &v) in values.iter().enumerate() {
+        if v.is_nan() {
+            continue;
+        }
+        if let Some(b) = brightest.get_mut(i) {
+            *b = (*b).max((v + 0.5) as u16);
+        }
+        let n = count[i];
+        if let (true, Some(noise)) = (n >= MIN_SAMPLES, noise) {
+            let sd = (m2[i] / (n - 1) as f32).sqrt().max(noise).max(ABS_FLOOR);
+            if (v - mean[i]).abs() > kappa * sd {
+                rejected += 1;
+                continue;
+            }
+        }
+        let n1 = n + 1;
+        let d = v - mean[i];
+        mean[i] += d / n1 as f32;
+        m2[i] += d * (v - mean[i]);
+        count[i] = n1;
+        if n1 <= MIN_SAMPLES && !peak.is_empty() {
+            // rounded, and saturating at 0, which is never taken for an outlier
+            peak[i] = peak[i].max((v + 0.5) as u16);
+            if let (true, Some(noise)) = (n1 == MIN_SAMPLES, noise) {
+                rejected += drop_outlying_peak(kappa, noise, &mut mean[i], &mut m2[i], &mut count[i], &mut peak[i]);
+            }
+        }
+    }
+    rejected
+}
+
+/// Takes the pixel's brightest early sample back out of the mean if it lies outside the clip of the others: 1 when it did.
+fn drop_outlying_peak(kappa: f32, noise: f32, mean: &mut f32, m2: &mut f32, count: &mut u16, peak: &mut u16) -> u64 {
+    let (n, top) = (f32::from(*count), f32::from(*peak));
+    let rest = (*mean * n - top) / (n - 1.0);
+    let spread = (*m2 - (top - *mean) * (top - rest)).max(0.0);
+    let sd = (spread / (n - 2.0)).sqrt().max(noise).max(ABS_FLOOR);
+    if !(top > 0.0 && top - rest > kappa * sd) {
+        return 0;
+    }
+    (*mean, *m2, *count) = (rest, spread, *count - 1);
+    // the others have been judged; only what comes now can be the peak of the next look
+    *peak = 0;
+    1
 }
 
 /// Per channel: the robust sigma of `b - a` over the pixels present in both, over root two.

@@ -163,22 +163,33 @@ pub fn refine(t: &Transform, reference: &[(f64, f64)], frame: &[(f64, f64)]) -> 
 pub fn warp(img: &Rgb, t: &Transform) -> Rgb {
     let (w, h) = (img.width, img.height);
     let mut planes = [vec![f32::NAN; w * h], vec![f32::NAN; w * h], vec![f32::NAN; w * h]];
-    for y in 0..h {
-        for x in 0..w {
-            let (sx, sy) = t.apply(x as f64, y as f64);
-            if sx < 0.0 || sy < 0.0 || sx > (w - 1) as f64 || sy > (h - 1) as f64 {
-                continue;
-            }
-            let (x0, y0) = (sx.floor() as usize, sy.floor() as usize);
-            let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-            let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
-            for (out, p) in planes.iter_mut().zip(&img.planes) {
-                let top = p[y0 * w + x0] * (1.0 - fx) + p[y0 * w + x1] * fx;
-                let bot = p[y1 * w + x0] * (1.0 - fx) + p[y1 * w + x1] * fx;
-                out[y * w + x] = top * (1.0 - fy) + bot * fy;
-            }
+    // a band of rows on each core (the alignment was a fifth of a stack step on one)
+    let rows = h.div_ceil(std::thread::available_parallelism().map_or(1, |n| n.get())).max(1);
+    let [r, g, b] = &mut planes;
+    std::thread::scope(|scope| {
+        for (i, ((r, g), b)) in r.chunks_mut(rows * w).zip(g.chunks_mut(rows * w)).zip(b.chunks_mut(rows * w)).enumerate() {
+            scope.spawn(move || {
+                let mut out = [r, g, b];
+                for row in 0..out[0].len() / w {
+                    let y = i * rows + row;
+                    for x in 0..w {
+                        let (sx, sy) = t.apply(x as f64, y as f64);
+                        if sx < 0.0 || sy < 0.0 || sx > (w - 1) as f64 || sy > (h - 1) as f64 {
+                            continue;
+                        }
+                        let (x0, y0) = (sx.floor() as usize, sy.floor() as usize);
+                        let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+                        let (fx, fy) = ((sx - x0 as f64) as f32, (sy - y0 as f64) as f32);
+                        for (out, p) in out.iter_mut().zip(&img.planes) {
+                            let top = p[y0 * w + x0] * (1.0 - fx) + p[y0 * w + x1] * fx;
+                            let bot = p[y1 * w + x0] * (1.0 - fx) + p[y1 * w + x1] * fx;
+                            out[row * w + x] = top * (1.0 - fy) + bot * fy;
+                        }
+                    }
+                }
+            });
         }
-    }
+    });
     Rgb { width: w, height: h, planes }
 }
 
