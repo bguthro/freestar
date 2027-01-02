@@ -82,6 +82,9 @@ Tags: host. Status: partly done. Was row 50 of the old table.
 
 **Item.** Special stacking modes: comet, mosaic stacking, star trails, meteor and trail detection, star removal; AVI and planet recording (the scenery view's RTSP stream and mp4 recording were built 2026-12-18)
 
+**Done 2027-01-02.** Comet stacking on saved sub-frames: `freestar-stack --comet` (`specs/2027-01-02-comet-stack-design.md`), host-tested on
+synthetic frames. Left for it: a run on a real comet's frames, and a live mode on the scope.
+
 **Deferred.** 2026-12-11 (stage 4 plan, owner agreed)
 
 **Why.** not needed for a stock-equivalent live stack, and each is a sizeable algorithm of its own

@@ -4,6 +4,7 @@ pub mod annotate;
 pub mod background;
 pub mod calib;
 pub mod calibrate;
+pub mod comet;
 pub mod darks;
 pub mod debayer;
 pub mod disc;

@@ -36,7 +36,7 @@ pub fn stack_with(
     solve: impl FnMut(&Frame) -> Result<Pose, &'static str>,
     kappa: f32,
 ) -> Result<Stacked, StackError> {
-    stack_with_cover(inputs, dark, None, solve, kappa, 0.0, Method::Bilinear, true, false)
+    stack_with_cover(inputs, dark, None, solve, kappa, 0.0, Method::Bilinear, true, false, None)
 }
 
 /// As `stack_with`; a pixel seen in fewer than `min_cover` of the stacked frames is left missing (NaN). Every frame is divided by
@@ -53,10 +53,12 @@ pub fn stack_with_cover(
     method: Method,
     sharpen: bool,
     streaks: bool,
+    comet: Option<crate::comet::Comet>,
 ) -> Result<Stacked, StackError> {
     let mut skipped = Vec::new();
     let mut live = LiveStack::new(kappa, method, dark.cloned());
     live.set_sharpen(sharpen);
+    live.set_comet(comet);
     live.set_flat(flat);
     if streaks {
         live.keep_streaks();
@@ -165,7 +167,7 @@ mod tests {
             f.pixels[y * W + x] = 3000;
         }
         let peak = |sharpen| {
-            let s = stack_with_cover(named(vec![f.clone()]), None, None, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, sharpen, false).unwrap();
+            let s = stack_with_cover(named(vec![f.clone()]), None, None, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, sharpen, false, None).unwrap();
             s.image.planes[1].iter().cloned().fold(f32::MIN, f32::max)
         };
         assert!(peak(true) > peak(false) * 1.05, "{} against {}", peak(true), peak(false));
@@ -242,14 +244,14 @@ mod tests {
         let s = shadowed(20000);
         let flat = crate::calibrate::flat_gain(&Mosaic { width: W, height: H, data: s.pixels }, None).unwrap();
         let spread = |flat: Option<crate::calibrate::Flat>| {
-            let out = stack_with_cover(named(vec![shadowed(4000), shadowed(4000)]), None, flat, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false, false).unwrap();
+            let out = stack_with_cover(named(vec![shadowed(4000), shadowed(4000)]), None, flat, |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false, false, None).unwrap();
             let p = &out.image.planes[1];
             p.iter().cloned().fold(f32::MIN, f32::max) - p.iter().cloned().fold(f32::MAX, f32::min)
         };
         assert!(spread(None) > 1500.0);
         assert!(spread(Some(flat)) < 2.0);
         let small = crate::calibrate::Flat { width: 4, height: 4, gain: vec![1.0; 16] };
-        let r = stack_with_cover(named(vec![frame(1000, 80)]), None, Some(small), |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false, false);
+        let r = stack_with_cover(named(vec![frame(1000, 80)]), None, Some(small), |_| Ok(pose()), 3.0, 0.0, Method::Bilinear, false, false, None);
         assert_eq!(r.err(), Some(StackError::SizeMismatch));
     }
 
@@ -335,7 +337,7 @@ mod tests {
     fn a_smeared_frame_is_left_out_of_a_streak_picture_and_stays_in_a_plain_stack() {
         let run = |streaks| {
             let frames = (0..8).map(|i| field(if i == 6 { 14 } else { 0 })).collect();
-            stack_with_cover(named(frames), None, None, |_| Ok(pose()), 3.5, 0.0, Method::Bilinear, false, streaks).unwrap()
+            stack_with_cover(named(frames), None, None, |_| Ok(pose()), 3.5, 0.0, Method::Bilinear, false, streaks, None).unwrap()
         };
         assert_eq!(run(true).skipped, vec![Skipped { file: "f6".into(), reason: "poor_quality" }]);
         assert!(run(false).skipped.is_empty());

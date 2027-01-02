@@ -44,6 +44,8 @@ pub struct Header {
     pub exptime_s: Option<f64>,
     /// `GAIN`, the sensor gain setting (stock writes 0 to 240).
     pub gain: Option<u32>,
+    /// `DATE-OBS`, when the frame was taken.
+    pub date_obs: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -125,6 +127,7 @@ fn parse(bytes: &[u8]) -> Result<Frame, FitsError> {
             "FOCALLEN" => header.focal_mm = real(value()),
             "XPIXSZ" => header.pixel_um = real(value()),
             "EXPTIME" => header.exptime_s = real(value()),
+            "DATE-OBS" => header.date_obs = string(value()),
             "GAIN" => header.gain = int(value()).and_then(|g| u32::try_from(g).ok()),
             _ => {}
         }

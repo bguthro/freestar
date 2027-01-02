@@ -1,5 +1,6 @@
 //! A stack that grows one frame at a time: what a live stack and the saved-frame command both run on.
 
+use crate::comet::Comet;
 use crate::background::subtract_gradient;
 use crate::calibrate::{self, Mosaic};
 use crate::debayer::{debayer, Method, Rgb};
@@ -40,11 +41,14 @@ pub struct LiveStack {
     offset: Option<(f64, f64)>,
     dropped: u32,
     gate: Gate,
+    comet: Option<Comet>,
+    /// When the reference frame was taken, for a comet's motion.
+    reference_time: f64,
 }
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, flat: None, sharpen: true, streaks: false, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, offset: None, dropped: 0, gate: Gate::default() }
+        LiveStack { kappa, method, dark, flat: None, sharpen: true, streaks: false, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, offset: None, dropped: 0, gate: Gate::default(), comet: None, reference_time: 0.0 }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
@@ -58,6 +62,11 @@ impl LiveStack {
     }
 
     /// Whether the picture is sharpened (the default) as it is made.
+    /// Shifts every frame by this comet's motion, so the comet stays where the first frame had it.
+    pub fn set_comet(&mut self, comet: Option<Comet>) {
+        self.comet = comet;
+    }
+
     pub fn set_sharpen(&mut self, on: bool) {
         self.sharpen = on;
     }
@@ -136,6 +145,11 @@ impl LiveStack {
         if self.flat.as_ref().is_some_and(|f| f.width != frame.width || f.height != frame.height) {
             return Err(StackError::SizeMismatch);
         }
+        let time = frame.header.date_obs.as_deref().and_then(crate::comet::seconds);
+        if self.comet.is_some() && time.is_none() {
+            self.dropped += 1;
+            return Ok(Outcome::Dropped("no_time"));
+        }
         let pose = match solve(&frame) {
             Ok(p) => p,
             Err(reason) => {
@@ -159,6 +173,7 @@ impl LiveStack {
                 self.sky = mosaic::medians(&rgb);
                 self.reference = Some(pose);
                 self.reference_stars = stars;
+                self.reference_time = time.unwrap_or(0.0);
                 (0.0, 0.0)
             }
             Some(r) => {
@@ -171,7 +186,15 @@ impl LiveStack {
                     return Ok(Outcome::Dropped("off_target"));
                 }
                 let t = register::refine(&by_pose, &self.reference_stars, &stars).unwrap_or(by_pose);
-                rgb = register::warp(&rgb, &t);
+                let mut taken_from = t;
+                if let (Some(c), Some(now)) = (&self.comet, time) {
+                    // what the comet has moved since the reference frame is taken out, after the stars have placed the frame
+                    let (dx, dy) = c.shift(&r, self.reference_time, now, w, h);
+                    let m = &mut taken_from.m;
+                    m[2] += m[0] * dx + m[1] * dy;
+                    m[5] += m[3] * dx + m[4] * dy;
+                }
+                rgb = register::warp(&rgb, &taken_from);
                 // the sky changes during a stack (the Moon, haze): where only some frames cover, the difference would be a step
                 mosaic::level(&mut rgb, self.sky);
                 let (x, y) = t.apply(cx, cy);
@@ -320,6 +343,39 @@ mod tests {
         assert!((img.planes[1][5] - 100.0).abs() < 1.0);
         assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
         assert_eq!((s.stacked(), s.snapshot(0.0, false).unwrap().1.stack_count), (4, 4));
+    }
+
+    #[test]
+    fn with_a_comets_motion_the_comet_stays_put_instead_of_smearing() {
+        // a block that moves 10 pixels right from frame to frame, 60 s apart, on an unmoved pointing
+        let (w, h) = (64usize, 48usize);
+        let shot = |k: usize| {
+            let mut f = Frame { width: w, height: h, pixels: vec![100; w * h], header: Header { bayer: Some("GRBG".into()), gain: Some(80), exptime_s: Some(10.0), date_obs: Some(format!("2027-01-02T03:0{k}:00")), ..Header::default() } };
+            for y in 20..26 {
+                for x in 0..6 {
+                    f.pixels[y * w + 10 + 10 * k + x] = 3000;
+                }
+            }
+            f
+        };
+        let at = |x: f64| crate::register::pixel_to_sky(&pose(), w, h, x, 22.5);
+        let t0 = crate::comet::seconds("2027-01-02T03:00:00").unwrap();
+        let comet = crate::comet::Comet::new((t0, at(12.5)), (t0 + 180.0, at(42.5))).unwrap();
+        let green = |comet: Option<crate::comet::Comet>| {
+            let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+            s.set_sharpen(false);
+            s.set_comet(comet);
+            for k in 0..4 {
+                assert_eq!(s.add(shot(k), |_| Ok(pose())), Ok(Outcome::Stacked));
+            }
+            let (image, _, _) = s.snapshot(0.0, false).unwrap();
+            let row = |x: usize| image.planes[1][22 * w + x];
+            (row(12), row(32))
+        };
+        let (smeared_start, smeared_later) = green(None);
+        assert!(smeared_start < 1500.0 && smeared_later < 1500.0, "without it the comet is smeared or clipped away: {smeared_start} {smeared_later}");
+        let (start, later) = green(Some(comet));
+        assert!(start > 2500.0 && later < 400.0, "with it the comet is where the first frame had it: {start} {later}");
     }
 
     /// A frame big enough for the star extractor, with a scatter of stars shifted by `shift` pixels.

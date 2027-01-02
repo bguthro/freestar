@@ -92,3 +92,18 @@ fn the_hot_map_is_filled_in_with_a_dark_too() {
     assert!(max < 2500, "the hot pixel shows: {max}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// D31: without a solved first and last frame there is no motion to follow, and nothing is stacked as if there were.
+#[test]
+fn a_comet_whose_marked_frames_cannot_be_read_is_refused() {
+    let dir = std::env::temp_dir().join(format!("freestar-stack-comet-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("tiles")).unwrap();
+    std::fs::write(dir.join("tiles/tiles.json"), r#"{"version": 1, "catalog": "none", "mag_limit": 12.0, "fov_min_deg": 0.6, "fov_max_deg": 1.4, "tiles": []}"#).unwrap();
+    let (out, tiles) = (dir.join("out"), dir.join("tiles"));
+    let (code, stdout, _) = run(&["--out", out.to_str().unwrap(), "--tiles", tiles.to_str().unwrap(), "--comet", "1,2,3,4", "a.fit", "b.fit"]);
+    assert_eq!(code, 1);
+    assert!(stdout.contains("no_comet_motion"), "{stdout}");
+    assert!(!out.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

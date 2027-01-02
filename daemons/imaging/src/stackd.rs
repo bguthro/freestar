@@ -230,6 +230,7 @@ fn solver_frame(raw: &RawFrame, exposure_s: f64, gain: u32, hint: Option<(f64, f
             pixel_um: Some(2.9),
             exptime_s: Some(exposure_s),
             gain: Some(gain),
+            date_obs: None,
         },
     }
 }
