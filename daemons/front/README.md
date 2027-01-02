@@ -50,8 +50,10 @@ Request and reply bodies, keys and session values are never logged.
 `set_setting {"guest_mode": true}` is the front's (stock sees every client as local, so its own guest mode cannot work behind the front). The client
 that sends it is master; others get only `get_device_state`, `get_phone_list`, `set_setting` (their own `cli_name`, `cli_uuid`, `master_cli`),
 `test_connection` and `iscope_get_app_state`, and 103 for anything else. Up to 8 connections. A client is its `cli_uuid`, or its address until it
-sends one. It is kept across restarts (`/home/pi/freestar/guest-mode`); turning it off closes the other clients. **It covers port 4700 only**: the
-guider (4400), Alpaca and the other ports are not restricted (D117). Design: `docs/superpowers/specs/2027-01-02-guest-mode-design.md`.
+sends one. It is kept across restarts (`/home/pi/freestar/guest-mode`); turning it off closes the other clients. On the other ports that
+can command the unit (guider 4400, 4030 and 4040, Alpaca 11111, stock's 4701) only the master's address is let in while guest mode is on: the
+front writes it to `/run/freestar-front/guest-allow`, and `freestar-guest-fence.service` (`guest-fence.sh`, root) makes the firewall rules.
+Files (SMB, port 80), the picture streams and ssh are not restricted. Design: `docs/superpowers/specs/2027-01-02-guest-mode-design.md`.
 
 ## Routing
 

@@ -38,6 +38,8 @@ pub struct Config {
     pub record_dir: PathBuf,
     /// Exists while guest mode is on (`guest.rs`), so it is kept across restarts.
     pub guest_flag: PathBuf,
+    /// The master's address while guest mode is on, for `guest-fence.sh`.
+    pub guest_fence: PathBuf,
     /// How a dither step in pixels becomes the speed of `scope_fine_move` (see `dither.rs`). 0 never moves the mount.
     pub dither_speed_per_pixel: f64,
     /// The period of the mount's RA wobble (`wobble.rs`), to be corrected during a stack in EQ mode; 0 leaves the mount alone. An S50: 598.36.
@@ -67,6 +69,7 @@ impl Default for Config {
             record_flag: PathBuf::from(RECORD_FLAG),
             record_dir: PathBuf::from(RECORD_DIR),
             guest_flag: PathBuf::from(GUEST_FLAG),
+            guest_fence: PathBuf::from("/run/freestar-front/guest-allow"),
             dither_speed_per_pixel: DITHER_SPEED_PER_PIXEL,
             ra_wobble_period_s: 0.0,
             stack_dither: Some(json!({"pix": 50, "interval": 10, "enable": true})),

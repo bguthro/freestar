@@ -23,7 +23,9 @@ TimeoutStartSec=30
 User=pi
 NoNewPrivileges=yes
 ProtectSystem=full
-# Its config is read from /home/pi/freestar/front.json; nothing is written.
+# Its config is read from /home/pi/freestar/front.json. It writes the guest-mode flag beside it, and in its runtime directory the address
+# freestar-guest-fence lets through while guest mode is on (gone when the front stops, and the fence with it).
+RuntimeDirectory=freestar-front
 ExecStart=/usr/lib/freestar/freestar-front --metrics 127.0.0.1:9481
 # The iptables-legacy redirect of outside TCP 4700 to 4705 lives in these hooks, not in the daemon: "+" runs
 # them as root while the daemon stays pi, and ExecStopPost runs after every stop, crash or failed start, so the

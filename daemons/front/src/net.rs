@@ -112,7 +112,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("hold", &format!("no thread to hold Alpaca off the camera: {e}"));
         }
     }
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel, ra_wobble_period_s: cfg.ra_wobble_period_s, metrics: opts.metrics.clone(), roster: Arc::new(Roster::new(cfg.guest_flag.clone(), opts.loopback_is_external)) };
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel, ra_wobble_period_s: cfg.ra_wobble_period_s, metrics: opts.metrics.clone(), roster: Arc::new(Roster::new(cfg.guest_flag.clone(), cfg.guest_fence.clone(), opts.loopback_is_external)) };
     let roster = ctx.roster.clone();
     let mut refusal_logged = None;
     for conn in listener.incoming() {

@@ -355,17 +355,3 @@ shows the mount differently while pulses go out.
 **Why.** needs the sky
 
 **Picked up in.** `daemons/front/src/wobble.rs`
-
-## D117 · Guest mode does not restrict the guider port (4400) or Alpaca
-
-Tags: host. Status: open.
-
-**Item.** The front enforces guest mode on 4700. A client that connects straight to the guider (4400) can still move the mount, and Alpaca and the
-serial bridge (4030) are open too. Stock's imager passes `set_setting guest_mode` on to its guider; ours is not told and does not see which client
-is master.
-
-**Deferred.** 2027-01-02
-
-**Why.** D12 and D13 were the front's client table; whether the app or a guest ever opens 4400 itself has not been checked.
-
-**Picked up in.** `daemons/guider`, `daemons/front/src/guest.rs`

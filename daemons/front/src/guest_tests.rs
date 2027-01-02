@@ -23,7 +23,9 @@ const TABLET: &str = "192.0.2.11";
 fn roster(name: &str) -> Roster {
     let flag = std::env::temp_dir().join(format!("fs-guest-{name}-{}", std::process::id()));
     let _ = std::fs::remove_file(&flag);
-    Roster::new(flag, false)
+    let fence = flag.with_extension("fence");
+    let _ = std::fs::remove_file(&fence);
+    Roster::new(flag, fence, false)
 }
 
 fn join(r: &Roster, no: u64, ip: &str) -> Arc<Peer> {
@@ -132,10 +134,10 @@ fn turning_guest_mode_off_closes_the_others_and_it_is_kept_across_a_restart() {
     assert_eq!(set(&r, 1, json!({"guest_mode": true})), 0);
     let tablet = join(&r, 2, TABLET);
     let flag = r.flag.clone();
-    assert!(Roster::new(flag.clone(), false).on());
+    assert!(Roster::new(flag.clone(), r.fence.clone(), false).on());
     assert_eq!(set(&r, 1, json!({"guest_mode": 0})), 0);
     assert!(tablet.kicked.load(Ordering::SeqCst));
-    assert!(!Roster::new(flag, false).on());
+    assert!(!Roster::new(flag, r.fence.clone(), false).on());
 }
 
 #[test]
@@ -211,4 +213,28 @@ fn a_batch_cannot_carry_the_fronts_own_members_past_it() {
     assert_eq!(code(r.request(1, batch).first_of_batch()), 109);
     assert!(!r.on());
     assert_eq!(r.request(1, r#"[{"id":1,"method":"scope_park"}]"#), Verdict::Pass);
+}
+
+#[test]
+fn the_master_s_address_is_written_for_the_fence_while_guest_mode_is_on() {
+    let r = roster("fence");
+    let fence = || std::fs::read_to_string(&r.fence).ok();
+    join(&r, 1, PHONE);
+    assert_eq!(fence(), None);
+    assert_eq!(set(&r, 1, json!({"guest_mode": true})), 0);
+    join(&r, 2, TABLET);
+    assert_eq!(fence().as_deref(), Some("192.0.2.10\n"));
+    assert_eq!(set(&r, 1, json!({"master_cli": false})), 0);
+    assert_eq!(fence().as_deref(), Some(""), "no master: nobody");
+    assert_eq!(set(&r, 2, json!({"master_cli": true})), 0);
+    assert_eq!(fence().as_deref(), Some("192.0.2.11\n"));
+    r.leave(2);
+    assert_eq!(fence().as_deref(), Some(""));
+    // a front that starts with guest mode kept on has no master yet
+    let _ = std::fs::remove_file(&r.fence);
+    let again = Roster::new(r.flag.clone(), r.fence.clone(), false);
+    assert_eq!(std::fs::read_to_string(&again.fence).ok().as_deref(), Some(""));
+    assert_eq!(set(&r, 1, json!({"master_cli": true})), 0);
+    assert_eq!(set(&r, 1, json!({"guest_mode": false})), 0);
+    assert_eq!(fence(), None);
 }

@@ -230,7 +230,7 @@ mmdebstrap --mode=root --variant=custom --architectures="$ARCH" \
         freestar-early-modules.service freestar-wifi.service freestar-camera.service \
         freestar-stock-world.service freestar-confirm.service freestar-confirm-timeout.timer freestar-keep-crashes.timer freestar-logship.service \
         freestar-journal.service freestar-wpa-writeback.path freestar-timezone.path freestar-updater.service freestar-fileserver.service freestar-discovery.service \
-        freestar-image-filer.service freestar-guider.service freestar-front.service freestar-system.service freestar-solved.service freestar-usbnet.service' \
+        freestar-image-filer.service freestar-guider.service freestar-front.service freestar-guest-fence.service freestar-system.service freestar-solved.service freestar-usbnet.service' \
   "$SUITE" "$root"
 
 mark mmdebstrap

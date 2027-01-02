@@ -1661,7 +1661,7 @@ fn guest_front(upstream: SocketAddr, system: SocketAddr, name: &str) -> SocketAd
     let flag = std::env::temp_dir().join(format!("fs-blackbox-{name}-{}", std::process::id()));
     let _ = std::fs::remove_file(&flag);
     let classification = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/classification.json");
-    let cfg = Config { listen_port: addr.port(), upstream, system, classification, guest_flag: flag, ..Default::default() };
+    let cfg = Config { listen_port: addr.port(), upstream, system, classification, guest_fence: flag.with_extension("fence"), guest_flag: flag, ..Default::default() };
     let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
     std::thread::spawn(move || serve_with(l, cfg, key, ServeOptions { loopback_is_external: true, ..Default::default() }));
     addr

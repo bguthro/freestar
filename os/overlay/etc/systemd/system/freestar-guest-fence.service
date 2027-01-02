@@ -1,0 +1,11 @@
+[Unit]
+Description=Freestar: guest mode on the control ports the front does not see (guider, Alpaca, stock 4701)
+# It only follows the file the front writes, so it needs nothing up first and never holds anything back.
+
+[Service]
+ExecStart=/usr/lib/freestar/guest-fence.sh run
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

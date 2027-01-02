@@ -78,12 +78,38 @@ pub(crate) struct Roster {
     inner: Mutex<Inner>,
     /// Exists while guest mode is on.
     flag: PathBuf,
+    /// The master's address while guest mode is on; `guest-fence.sh` keeps everyone else off the ports the front does not see.
+    fence: PathBuf,
     loopback_is_external: bool,
 }
 
 impl Roster {
-    pub(crate) fn new(flag: PathBuf, loopback_is_external: bool) -> Self {
-        Roster { inner: Mutex::new(Inner { on: flag.exists(), ..Inner::default() }), flag, loopback_is_external }
+    pub(crate) fn new(flag: PathBuf, fence: PathBuf, loopback_is_external: bool) -> Self {
+        let roster = Roster { inner: Mutex::new(Inner { on: flag.exists(), ..Inner::default() }), flag, fence, loopback_is_external };
+        roster.publish(&roster.lock());
+        roster
+    }
+
+    /// Writes (or with guest mode off removes) the fence file. Under the lock, so the changes land in order.
+    fn publish(&self, g: &Inner) {
+        let done = if g.on {
+            let mut addresses: Vec<String> = g.conns.values().filter(|c| g.master.as_ref() == Some(&c.key())).map(|c| format!("{}\n", c.ip.to_canonical())).collect();
+            addresses.dedup();
+            let text = addresses.concat();
+            if std::fs::read_to_string(&self.fence).is_ok_and(|now| now == text) {
+                return;
+            }
+            let new = self.fence.with_extension("new");
+            std::fs::write(&new, text).and_then(|()| std::fs::rename(&new, &self.fence))
+        } else {
+            match std::fs::remove_file(&self.fence) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => return,
+            }
+        };
+        if let Err(e) = done {
+            crate::warn_once("guest-fence", &format!("guest mode does not reach the other control ports: {e}"));
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -106,6 +132,7 @@ impl Roster {
             g.master = Some(conn.key());
         }
         g.conns.insert(no, conn);
+        self.publish(&g);
         let after = notify(&g);
         drop(g);
         after.run();
@@ -118,6 +145,7 @@ impl Roster {
             g.master = None;
             g.lost = Some(gone.ip);
         }
+        self.publish(&g);
         let after = notify(&g);
         drop(g);
         after.run();
@@ -184,6 +212,7 @@ impl Roster {
                 break;
             }
         }
+        self.publish(&g);
         after.lines.extend(notify(&g).lines);
         drop(g);
         after.run();

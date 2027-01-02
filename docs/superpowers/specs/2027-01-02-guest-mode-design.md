@@ -26,6 +26,14 @@ rules R35 to R39.
   is_master}` while guest mode is on; `get_setting` gets the front's `guest_mode`. Each change sends every external client its own `Client` event.
 - **Cap.** 8 connections in guest mode, else `max_clients` (2).
 
+## The other ports (D117)
+
+The guider (4400, serial bridge 4030 and 4040), Alpaca (11111) and stock's 4701 (no guest mode there, in stock either) take commands the front
+never sees. Approaches: **a firewall rule per port, fed by the front (picked)**: one place, covers the stock imager, no daemon changes; or each
+daemon checking who the master is, which cannot cover 4701. While guest mode is on only the master's address gets in (none while there is no
+master; another connection from that address too, whatever its uuid). The app dials none of these ports (seestar-spec `transport/ports.md`).
+Stock's guider gives a guest a small table instead of refusing; we refuse.
+
 ## Checked on a unit (2027-01-02)
 
 Two test clients from one computer, told apart by `cli_uuid`: refusals 103, 300 and 109 for the guest, `client` in `get_device_state`, release and
@@ -34,4 +42,4 @@ claim, and the old master closed when guest mode went off. Not tried: the Seesta
 ## Differences from stock
 
 Address, not MAC, groups connections and restores the master (one LAN: the same thing). The cap counts connections, not addresses, as the front
-already did. A batch from a guest is refused whole, as is one carrying `guest_mode`, `master_cli` or `cli_*`. A guest's requests go on written anew. The guider's own port (4400) is not restricted (D117).
+already did. A batch from a guest is refused whole, as is one carrying `guest_mode`, `master_cli` or `cli_*`. A guest's requests go on written anew. 

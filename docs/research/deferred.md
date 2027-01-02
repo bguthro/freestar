@@ -40,4 +40,3 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | partly done | 2026-12-31 |
 | D110 | night, owner | Declination play of about 15 arcmin: fixed take-up left off; stack dither now checks steps against the stars (not yet on the sky) | partly done | 2026-12-31 |
 | D116 | night, owner | RA wobble correction: built, off by default; not yet run on the sky | open | 2027-01-02 |
-| D117 | host | Guest mode does not restrict the guider port (4400) or Alpaca | open | 2027-01-02 |
