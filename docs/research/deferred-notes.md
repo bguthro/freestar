@@ -182,13 +182,15 @@ the two medians.
 
 **2027-01-02.** The stack step broken down on the unit (a throwaway binary, synthetic 1080 x 1920 frames): accumulating 1.07 s, alignment 0.45 s,
 color conversion 0.21 s, sky matching 0.20 s. Accumulating now runs a thread a channel (0.31 s) and alignment a band of rows a core (0.19 s),
-same output bits (checksum of the finished stack compared on the unit). Not yet measured in a release.
+same output bits (checksum of the finished stack compared on the unit). In release 0.5.0-125 on the unit (20 identity frames of 1 s, wheel
+closed): frames 2.1 s apart (2.9 s in release 1018). The stop took 9.6 and 10.6 s in two runs (6.5 s in release 1021, conditions not
+recorded closely); the save path is not touched by this change, and the difference is not looked into.
 
 **Deferred.** 2026-12-22
 
 **Why.** (3) the unit.
 
-**Picked up in.** a stack on a release with these threads (3).
+**Picked up in.** the stop time (3), if it matters; otherwise nothing is left to do here.
 
 ## D80 · The first slew after a reboot stops about 6 degrees short (the solve recovers it)
 
