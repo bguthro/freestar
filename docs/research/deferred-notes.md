@@ -92,20 +92,6 @@ Also not done: a way to capture untracked frames for long trails, and anything i
 
 **Picked up in.** after 4z, one at a time, if wanted
 
-## D40 · Telemetry beyond metrics
-
-Tags: host. Status: partly done. Was row 59 of the old table.
-
-**Item.** Telemetry beyond metrics
-
-Log shipping, listed above as not done, is done and seen on the unit (release 719, `freestar-logship.service`).
-
-**Deferred.** 2026-12-12 (owner asked for a plan)
-
-**Why.** Traces: DONE 2026-12-17, host-tested and SEEN ON THE UNIT 2026-12-17 (release 588, the owner's Tempo over plain `http://host:4318`; spans for camerad `stream` (exposure, gain, frames), guider `request` (method, code) and stackd `frame`/`capture`/`solve`/`stack` reached it; the exporter is http only, so a Tempo behind https needs its plain OTLP port), for `freestar-camerad` (one span for each capture and each stream, with its settings and frame count) and the guider (one span for each request: the method from a fixed list, else `other`, the reply code, never parameters or replies); each takes `--otlp URL`, from `camerad.env` or `guider.env` under `/home/pi/freestar` (stackd already had them). NOT done for the front: a request goes out on one thread and its reply comes back on another, so a span has to be kept with the request's in-flight record in the core of the relay, a change that is not worth the risk until a latency question needs it; log shipping from journald to VictoriaLogs (needs a forwarder; the second VictoriaLogs datasource points at `localhost:9428` and is refused); (the IMU temperature is a metric since 2026-12-13, `freestar_sensor_temperature_celsius`); guider, front and updater metrics; TLS and authentication on the metrics port. The review minors of 2026-12-12 were fixed 2027-01-01 (host-tested).
-
-**Picked up in.** metrics first; `docs/superpowers/plans/2026-12-12-telemetry.md`
-
 ## D49 · Spec events we do not send (imager functions, imager plumbing, guider)
 
 Tags: host, day. Status: open.
@@ -414,3 +400,15 @@ later, installed, rebooted and was confirmed. The releases before it that night 
 
 **Picked up in** `daemons/updater` (`server.rs`, the control connection while `install` runs; the package check took unusually long) or
 `os/update/freestar-upload`. Cause not looked into.
+
+## D115 · A front blackbox test fails in full runs
+
+Tags: host. Status: open.
+
+**Item.** `write_through_unanswered_by_system_falls_back_to_stock_in_time` (`daemons/front/tests/blackbox.rs`) failed in three of three full
+`cargo test` runs of the crate on 2027-01-02 (the client's later `pi_get_time` was answered by the fake system, not stock) and passed in every
+run of `--test blackbox` alone (five with changes, one without). It has a 300 ms write-through window. Cause not looked into.
+
+**Why it matters.** `make check` can fail on it.
+
+**Picked up in** that test.

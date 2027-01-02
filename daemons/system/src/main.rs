@@ -14,8 +14,8 @@ const STOCK_TIMEOUT: Duration = Duration::from_secs(10);
 /// Seeding retries start here and double up to the cap.
 const SEED_FIRST: Duration = Duration::from_secs(1);
 const SEED_CAP: Duration = Duration::from_secs(10);
-/// The imaging daemons' loopback metrics ports, folded into this daemon's one port unless `--source` replaces them.
-const DEFAULT_SOURCES: [(&str, &str); 2] = [("stackd", "127.0.0.1:9477"), ("camerad", "127.0.0.1:9478")];
+/// The other daemons' loopback metrics ports, folded into this daemon's one port unless `--source` replaces them.
+const DEFAULT_SOURCES: [(&str, &str); 4] = [("stackd", "127.0.0.1:9477"), ("camerad", "127.0.0.1:9478"), ("guider", "127.0.0.1:9480"), ("front", "127.0.0.1:9481")];
 /// How often the battery and charger files are read for `--metrics`.
 const POWER_EVERY: Duration = Duration::from_secs(10);
 

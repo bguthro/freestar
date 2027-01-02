@@ -11,6 +11,8 @@ verified), one loopback connection per client. From stage 1 it also routes the m
 Design: `docs/superpowers/specs/2026-12-10-front-daemon-design.md`. The handshake, key envelope and `rpc1` records
 live in the shared crate `daemons/seestar-crypto`.
 
+`freestar-front [--config PATH] [--metrics ADDR:PORT]`: `--metrics` (127.0.0.1:9481 on the unit, collected by `freestar-system`) serves `freestar_front_replies_total` by method (a known one, else `other`) and code, `freestar_front_clients` and `freestar_front_refused_total`.
+
 Status: on the unit and used by the phone app (host tests, loopback tests, the seestar_alp interop test
 `tools/tests/test_front_interop.py`; the app's runs are in `docs/validation/app-run.md`). Beyond the relay it does more than the first design
 said; see "What else the front does".

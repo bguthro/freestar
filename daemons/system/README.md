@@ -117,6 +117,6 @@ The daemon logs method names, codes and counts. It never logs request or reply b
 
 ## Metrics and the low-battery park
 
-`freestar-system --metrics ADDR` serves the kernel's battery and charger readings (and, when they run, the imaging daemons' series) as Prometheus
+`freestar-system --metrics ADDR` serves the kernel's battery and charger readings (and, when they run, the series of `stackd`, `camerad`, the guider and the front, from loopback ports 9477, 9478, 9480 and 9481) as Prometheus
 text on one port (9479 on the unit). `--park-below PERCENT` parks the scope once per low-battery episode; it is off by default and is switched on with
 `FREESTAR_SYSTEM_ARGS` in `/home/pi/freestar/system.env`. Evidence: `docs/validation/power-status-on-unit.md`.

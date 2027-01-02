@@ -22,7 +22,7 @@ ProtectSystem=full
 #   FREESTAR_GUIDER_ARGS=--otlp http://HOST:4318
 # in /home/pi/freestar/guider.env, which a release does not erase (method and reply code only).
 EnvironmentFile=-/home/pi/freestar/guider.env
-ExecStart=/usr/lib/freestar/freestar-guider $FREESTAR_GUIDER_ARGS
+ExecStart=/usr/lib/freestar/freestar-guider --metrics 127.0.0.1:9480 $FREESTAR_GUIDER_ARGS
 # It must come back after a crash and never give up, but a crash loop must not flood the journal.
 Restart=always
 RestartSec=2

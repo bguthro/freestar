@@ -57,9 +57,12 @@ pub struct Routes {
     not_found: (i64, String),
     /// The methods the camera daemons answer while the hand-over is on (`stack-routes.json`); empty without a usable file.
     stack: HashMap<String, Backend>,
+    /// Every method the classification names, whatever its disposition.
+    names: HashSet<String>,
 }
 
 struct Table {
+    names: HashSet<String>,
     rules: HashMap<String, Rule>,
     refusals: HashMap<String, (i64, String)>,
     not_found: (i64, String),
@@ -73,10 +76,10 @@ impl Routes {
             .map_err(|e| format!("cannot read {}: {e}", path.display()))
             .and_then(|t| parse(&t, to_stock).map_err(|e| format!("{} {e}", path.display())));
         match parsed {
-            Ok(Table { rules, refusals, not_found }) => Routes { rules, refusals, not_found, stack: HashMap::new() },
+            Ok(Table { rules, refusals, not_found, names }) => Routes { rules, refusals, not_found, stack: HashMap::new(), names },
             Err(e) => {
                 crate::warn_once("classification", &format!("classification {e}; routing every method to the stock imager"));
-                Routes { rules: HashMap::new(), refusals: HashMap::new(), not_found: (103, String::new()), stack: HashMap::new() }
+                Routes { rules: HashMap::new(), refusals: HashMap::new(), not_found: (103, String::new()), stack: HashMap::new(), names: HashSet::new() }
             }
         }
     }
@@ -92,6 +95,11 @@ impl Routes {
             Err(e) => crate::warn_once("stack-routes", &format!("stack routes {e}; camera methods stay with the stock imager")),
         }
         self
+    }
+
+    /// Whether the classification or the stack routes name this method.
+    pub fn knows(&self, method: &str) -> bool {
+        self.names.contains(method) || self.stack.contains_key(method)
     }
 
     /// The target of one request line with the camera hand-over off (an object, or a batch whose elements all share a System target).
@@ -301,7 +309,7 @@ fn parse(text: &str, to_stock: &[String]) -> Result<Table, &'static str> {
             rules.insert(name.clone(), rule);
         }
     }
-    Ok(Table { rules, refusals, not_found: (103, not_found.to_owned()) })
+    Ok(Table { names: methods.keys().cloned().collect(), rules, refusals, not_found: (103, not_found.to_owned()) })
 }
 
 #[cfg(test)]

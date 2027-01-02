@@ -1626,3 +1626,19 @@ fn many_clients_that_come_and_go_leave_both_slots_free() {
     }
 }
 
+
+#[test]
+fn replies_are_counted_by_method_and_code_and_clients_as_they_come() {
+    let up = FakeUpstream::start();
+    let registry = freestar_telemetry::Registry::new();
+    let opts = ServeOptions { metrics: Some(registry.clone()), ..Default::default() };
+    let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), opts));
+    let mut s = c.handshake();
+    assert_eq!(c.call(&mut s, 8, "pi_get_time")["code"], 0);
+    assert_eq!(c.call(&mut s, 9, "made_up_41_5")["code"], 0);
+    let text = registry.render();
+    for want in [r#"freestar_front_replies_total{method="pi_get_time",code="0"} 1"#, r#"freestar_front_replies_total{method="other",code="0"} 1"#, "freestar_front_clients 1"] {
+        assert!(text.contains(want), "{want} in:\n{text}");
+    }
+    assert!(!text.contains("made_up"), "{text}");
+}

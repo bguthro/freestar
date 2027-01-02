@@ -40,6 +40,7 @@ fn main() {
     let (mut json, mut control, mut raw) = ("0.0.0.0:4400".to_string(), "0.0.0.0:4040".to_string(), "0.0.0.0:4030".to_string());
     let mut cfg_path = PathBuf::from("/home/pi/freestar/guider.json");
     let mut otlp: Option<String> = None;
+    let mut metrics: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let v = args.next().unwrap_or_else(|| usage(&a));
@@ -49,6 +50,7 @@ fn main() {
             "--bridge" => raw = v,
             "--config" => cfg_path = PathBuf::from(v),
             "--otlp" => otlp = Some(v),
+            "--metrics" => metrics = Some(v),
             _ => usage(&a),
         }
     }
@@ -99,11 +101,19 @@ fn main() {
         Some(tracer) => Arc::new(freestar_guider::trace::Spanned::new(handler, tracer)),
         None => handler,
     };
+    let handler: Arc<dyn freestar_guider::server::Handler> = match metrics.as_deref() {
+        Some(addr) => {
+            let registry = freestar_telemetry::Registry::new();
+            freestar_telemetry::serve_or_warn(registry.clone(), Some(addr), "freestar-guider");
+            Arc::new(freestar_guider::trace::Counted::new(handler, registry))
+        }
+        None => handler,
+    };
     serve(l_json, handler, hub, Options::default());
 }
 
 fn usage(bad: &str) -> ! {
-    eprintln!("freestar-guider: bad argument {bad}\nusage: freestar-guider [--listen ADDR:PORT] [--control ADDR:PORT] [--bridge ADDR:PORT] [--config FILE] [--otlp URL]");
+    eprintln!("freestar-guider: bad argument {bad}\nusage: freestar-guider [--listen ADDR:PORT] [--control ADDR:PORT] [--bridge ADDR:PORT] [--config FILE] [--otlp URL] [--metrics ADDR:PORT]");
     std::process::exit(2);
 }
 

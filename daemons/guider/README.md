@@ -136,7 +136,7 @@ without ZWO's guider), and a warning is logged once if a client asks for anythin
 
 ## Configuration
 
-`freestar-guider [--listen ADDR:PORT] [--control ADDR:PORT] [--bridge ADDR:PORT] [--config FILE] [--otlp URL]`. With `--otlp http://HOST:4318` it sends
+`freestar-guider [--listen ADDR:PORT] [--control ADDR:PORT] [--bridge ADDR:PORT] [--config FILE] [--otlp URL] [--metrics ADDR:PORT]`. `--metrics` (127.0.0.1:9480 on the unit, collected by `freestar-system`) serves `freestar_guider_requests_total` by method and reply code. With `--otlp http://HOST:4318` it sends
 a trace span for each request (method and reply code only, never a body); without it nothing is sent.
 
 **Start-up.** Like the stock guider, `freestar-guider` configures the mount by itself once it answers: `:GV#` until it

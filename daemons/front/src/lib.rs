@@ -10,6 +10,7 @@ mod events;
 mod goto;
 mod initialize;
 mod lamps;
+mod metrics;
 mod moon;
 mod mosaic;
 mod mount;

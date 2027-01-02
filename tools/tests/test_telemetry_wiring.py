@@ -13,7 +13,7 @@ DIR = REPO / "docs" / "telemetry"
 
 def emitted():
     names = set()
-    for src in [REPO / "daemons/imaging/src/metrics.rs", REPO / "daemons/telemetry/src/power.rs", *sorted((REPO / "daemons/camera/src").glob("metrics.rs"))]:
+    for src in [REPO / "daemons/imaging/src/metrics.rs", REPO / "daemons/telemetry/src/power.rs", REPO / "daemons/front/src/metrics.rs", REPO / "daemons/guider/src/trace.rs", *sorted((REPO / "daemons/camera/src").glob("metrics.rs"))]:
         names |= set(re.findall(r'"(freestar_[a-z_]+)"', src.read_text()))
     return names
 

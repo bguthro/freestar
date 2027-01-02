@@ -50,7 +50,7 @@ def test_unit_is_notify_unprivileged_and_restarts():
     t = active(UNIT.read_text())
     for line in ("Type=notify", "NotifyAccess=main", "User=pi", "NoNewPrivileges=yes", "ProtectSystem=full",
                  "Restart=always", "RestartSec=2", "StartLimitIntervalSec=0",
-                 "ExecStart=/usr/lib/freestar/freestar-front"):
+                 "ExecStart=/usr/lib/freestar/freestar-front --metrics 127.0.0.1:9481"):
         assert re.search(rf"^{re.escape(line)}$", t, re.M), line
     assert re.search(r"^After=.*freestar-stock-world\.service", t, re.M)
     # a fresh image has no front.json: the unit must stay inactive rather than restart forever

@@ -10,6 +10,7 @@ use crate::events::{self, Hub, Listener};
 use crate::route::Routes;
 use crate::session::{ClientSession, Out};
 use rsa::RsaPublicKey;
+use freestar_telemetry::Registry;
 use std::io::{self, BufRead, BufReader, ErrorKind, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -48,11 +49,13 @@ pub struct ServeOptions {
     pub event_poll: Duration,
     /// The most one camera request (or batch) may take at the daemons.
     pub camera_timeout: Duration,
+    /// Where the counters go (`--metrics`); `None` counts nothing.
+    pub metrics: Option<Arc<Registry>>,
 }
 
 impl Default for ServeOptions {
     fn default() -> Self {
-        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10), event_poll: Duration::from_millis(500), camera_timeout: crate::backend::CALL_TIMEOUT }
+        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10), event_poll: Duration::from_millis(500), camera_timeout: crate::backend::CALL_TIMEOUT, metrics: None }
     }
 }
 
@@ -106,7 +109,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("hold", &format!("no thread to hold Alpaca off the camera: {e}"));
         }
     }
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel };
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel, metrics: opts.metrics.clone() };
     let mut refusal_logged = None;
     for conn in listener.incoming() {
         let client = match conn {
@@ -125,15 +128,24 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             if crate::log_due(&mut refusal_logged, Instant::now(), REFUSAL_LOG_GAP) {
                 eprintln!("freestar-front: {peer} refused: {} clients already connected (a refusal is logged once a minute)", cfg.max_clients);
             }
+            if let Some(r) = &ctx.metrics {
+                crate::metrics::refused(r);
+            }
             refuse(client, &drainers);
             continue;
         }
-        let slot = Slot(active.clone());
+        if let Some(r) = &ctx.metrics {
+            crate::metrics::clients(r, active.load(Ordering::SeqCst));
+        }
+        let (slot, still) = (Slot(active.clone()), active.clone());
         let (ctx, key) = (ctx.clone(), key.clone());
         let spawned = std::thread::Builder::new().name("front-client".into()).spawn(move || {
             let reason = relay(client, &ctx, &peer, key);
             eprintln!("freestar-front: {peer} closed: {reason}");
             drop(slot);
+            if let Some(r) = &ctx.metrics {
+                crate::metrics::clients(r, still.load(Ordering::SeqCst));
+            }
         });
         if let Err(e) = spawned {
             eprintln!("freestar-front: no thread for a client: {e}");
@@ -194,6 +206,7 @@ struct Ctx {
     /// The debug session recording, when its flag existed at start.
     recorder: Option<Arc<crate::recorder::Recorder>>,
     dither_speed_per_pixel: f64,
+    metrics: Option<Arc<Registry>>,
 }
 
 /// What a client's threads share: the session and the client's writer, under one lock so sealed lines are written in
@@ -215,6 +228,8 @@ struct Shared {
     recorder: Option<Arc<crate::recorder::Recorder>>,
     dither_speed_per_pixel: f64,
     client_no: u64,
+    /// The counters and the table that says which method names may label them.
+    metrics: Option<(Arc<Registry>, Arc<Routes>)>,
 }
 
 impl Listener for Shared {
@@ -229,6 +244,9 @@ impl Shared {
     fn to_client(&self, line: &str) -> Option<Vec<String>> {
         if let Some(r) = &self.recorder {
             r.record(self.client_no, false, line);
+        }
+        if let Some((registry, routes)) = &self.metrics {
+            crate::metrics::reply(registry, routes, line);
         }
         self.step(|s| s.from_upstream(line))
     }
@@ -521,6 +539,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         recorder: ctx.recorder.clone(),
         dither_speed_per_pixel: ctx.dither_speed_per_pixel,
         client_no: CLIENTS.fetch_add(1, Ordering::Relaxed) as u64,
+        metrics: ctx.metrics.clone().map(|r| (r, ctx.routes.clone())),
     });
 
     let listener: Arc<dyn Listener> = shared.clone();

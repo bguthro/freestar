@@ -6,16 +6,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 fn usage(arg: &str) -> ! {
-    eprintln!("freestar-front: unexpected argument {arg}; usage: freestar-front [--config <path>]");
+    eprintln!("freestar-front: unexpected argument {arg}; usage: freestar-front [--config <path>] [--metrics <addr:port>]");
     std::process::exit(2);
 }
 
 fn main() {
     let mut cfg_path = PathBuf::from("/home/pi/freestar/front.json");
     let mut args = std::env::args().skip(1);
+    let mut metrics: Option<String> = None;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--config" => cfg_path = PathBuf::from(args.next().unwrap_or_else(|| usage(&a))),
+            "--metrics" => metrics = Some(args.next().unwrap_or_else(|| usage(&a))),
             _ => usage(&a),
         }
     }
@@ -57,7 +59,12 @@ fn main() {
         // 10 minutes: stock starts after us and is slow to
         std::thread::spawn(move || freestar_front::seed_stock(stock, &setting, Duration::from_secs(5), 120));
     }
-    if let Err(e) = net::serve(listener, cfg, Arc::new(key)) {
+    let metrics = metrics.map(|addr| {
+        let registry = freestar_telemetry::Registry::new();
+        freestar_telemetry::serve_or_warn(registry.clone(), Some(&addr), "freestar-front");
+        registry
+    });
+    if let Err(e) = net::serve_with(listener, cfg, Arc::new(key), net::ServeOptions { metrics, ..Default::default() }) {
         eprintln!("freestar-front: {e}");
         std::process::exit(1);
     }

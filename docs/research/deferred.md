@@ -14,7 +14,7 @@ A row has more than one tag when it has more than one part; the first tag is the
 (the next `D` number, its tags, a title of one line, `open`, the date) and its detail under the same id in [`deferred-notes.md`](deferred-notes.md): what was deferred, why, where it is
 picked up. When an item is finished, proved or superseded, delete its line and its notes: the evidence belongs in the validation note, README or design it changed,
 and the history is in git (`git log -S'## D38' -- docs/research/deferred-notes.md`). An item with some parts done and some open stays as `partly done`, with the done parts marked in its notes.
-Ids are never reused: the next one is **D115** (raise it when you take it).
+Ids are never reused: the next one is **D116** (raise it when you take it).
 
 ## Open
 
@@ -28,7 +28,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D31 | host | Special stacking modes: comet, star removal, AVI (star trails and the streak picture built) | partly done | 2026-12-11 |
-| D40 | host | Telemetry: front traces, guider, front and updater metrics, review minors | partly done | 2026-12-12 |
 | D49 | host, day | Spec events we do not send (imager functions, imager plumbing, guider) | open | 2026-12-21 |
 | D58 | host, owner | Initialise before a record-button stack that has a master | open | 2026-12-15 |
 | D59 | night, owner | Planet mode; Moon view: zoom, tracking rate, stacking | partly done | 2026-12-16 |
@@ -45,3 +44,4 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | partly done | 2026-12-31 |
 | D110 | night, owner | Declination play of about 15 arcmin: fixed take-up left off; stack dither now checks steps against the stars (not yet on the sky) | partly done | 2026-12-31 |
 | D114 | indoors | An upload reported failure while the install went on and succeeded | open | 2027-01-02 |
+| D115 | host | A front blackbox test (write-through time limit) fails in full runs | open | 2027-01-02 |

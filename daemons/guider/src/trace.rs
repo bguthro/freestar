@@ -67,6 +67,42 @@ const METHODS: &[&str] = &[
     "set_setting", "speed_move_ratio", "test_connection",
 ];
 
+/// Wraps a handler so that each request is counted (`freestar_guider_requests_total`) by method, from the fixed list, and reply code.
+pub struct Counted {
+    inner: Arc<dyn Handler>,
+    registry: Arc<freestar_telemetry::Registry>,
+}
+
+impl Counted {
+    pub fn new(inner: Arc<dyn Handler>, registry: Arc<freestar_telemetry::Registry>) -> Counted {
+        Counted { inner, registry }
+    }
+
+    fn count(&self, req: &Request, out: &Result<Success, Failure>) {
+        let code = out.as_ref().err().map_or(0, |(c, _)| *c).to_string();
+        let method = freestar_telemetry::known(&req.method, METHODS);
+        self.registry.counter("freestar_guider_requests_total", "Requests the guider answered, by method and reply code.", &[("method", method), ("code", &code)]).inc();
+    }
+}
+
+impl Handler for Counted {
+    fn call_conn(&self, req: &Request, hub: &Hub, conn: &ConnInfo) -> Result<Success, Failure> {
+        let out = self.inner.call_conn(req, hub, conn);
+        self.count(req, &out);
+        out
+    }
+
+    fn closed(&self, conn: &ConnInfo) {
+        self.inner.closed(conn);
+    }
+
+    fn call(&self, req: &Request, hub: &Hub) -> Result<Success, Failure> {
+        let out = self.inner.call(req, hub);
+        self.count(req, &out);
+        out
+    }
+}
+
 /// Wraps a handler so that each request is a span (`request`: the method, the reply code, failed or not), exported to the collector.
 /// Never the parameters or the reply.
 pub struct Spanned {
@@ -135,3 +171,30 @@ mod method_list_tests {
 #[cfg(test)]
 #[path = "trace_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod counted_tests {
+    use super::*;
+
+    struct Answers;
+    impl Handler for Answers {
+        fn call(&self, req: &Request, _: &Hub) -> Result<Success, Failure> {
+            if req.method == "scope_goto" { Err((207, "fail to operate".into())) } else { Ok(Success::new("0")) }
+        }
+    }
+
+    #[test]
+    fn each_request_is_counted_by_method_and_reply_code_and_a_made_up_method_is_other() {
+        let registry = freestar_telemetry::Registry::new();
+        let counted = Counted::new(Arc::new(Answers), registry.clone());
+        let ask = |m: &str| drop(counted.call(&Request { method: m.to_string(), id: serde_json::Value::Null, params: serde_json::Value::Null }, &Hub::new()));
+        for method in ["scope_park", "scope_park", "scope_goto", "secret place 41.5"] {
+            ask(method);
+        }
+        let text = registry.render();
+        for want in [r#"freestar_guider_requests_total{method="scope_park",code="0"} 2"#, r#"{method="scope_goto",code="207"} 1"#, r#"{method="other",code="0"} 1"#] {
+            assert!(text.contains(want), "{want} in:\n{text}");
+        }
+        assert!(!text.contains("secret"), "{text}");
+    }
+}

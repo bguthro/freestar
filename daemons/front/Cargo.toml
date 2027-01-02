@@ -24,6 +24,8 @@ freestar-events = { path = "../events" }
 freestar-sdnotify = { path = "../sdnotify" }
 # where the Sun is: one copy of the keep-away rule, shared with the guider
 freestar-sun = { path = "../sun" }
+# counters for --metrics
+freestar-telemetry = { path = "../telemetry" }
 # for the RsaPublicKey type the sessions share; the same crate seestar-crypto already pulls in
 rsa = { version = "0.9", default-features = false, features = ["std"] }
 # to see duplicate keys, which serde_json's Value hides (already in the lock through serde_json)

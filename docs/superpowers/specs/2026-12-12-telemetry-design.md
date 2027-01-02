@@ -62,6 +62,14 @@ nights without Claude watching a terminal, and seeing performance change between
 | `freestar_camera_frames_total` | counter | `result` = `ok`, `failed` | camerad |
 | `freestar_camera_capture_seconds` | histogram | none | camerad |
 | `freestar_soc_temperature_celsius` | gauge | none | stackd, camerad |
+| `freestar_front_replies_total` | counter | `method` (named by the classification or the stack routes, else `other`), `code` | front |
+| `freestar_front_clients` | gauge | none | front |
+| `freestar_front_refused_total` | counter | none | front |
+| `freestar_guider_requests_total` | counter | `method` (the span list, else `other`), `code` | guider |
+
+The front and guider rows were added 2027-01-02 (D40): the front counts where every line to a client passes, so the relay is unchanged;
+the guider (9480) and the front (9481) are collected through `freestar-system`'s one port. Left out: updater metrics (the journal has
+each install), front traces (a change to the relay with no latency question to answer), and authentication on the metrics port.
 
 `freestar_focus_hfd_pixels` (last median HFD) is left out until auto-focus is wired into `freestar-stackd`; a gauge that always reads 0 would mislead.
 
