@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-112-gdf63d4f**, installed 2027-01-02 by the updater (indoors, parked; confirmed; the upload client reported a failure while the install went on, D114). Stack dither checks declination steps against the stars (D110). Open check: a clear night with dither on, how often it pushes and how far the field overshoots.
+**Build 0.5.0-117-g138bd4c**, installed 2027-01-02 by the updater (indoors, parked; confirmed). Guider and front counters on port 9479 (D40, seen). A restarted view service starts its Scenery view again, and not after a stop (seen with a client on the view socket). Open check: the app watching such a restart (D49).
+
+Before it: **build 0.5.0-112-gdf63d4f**, installed 2027-01-02 by the updater (indoors, parked; confirmed; the upload client reported a failure while the install went on, D114). Stack dither checks declination steps against the stars (D110). Open check: a clear night with dither on, how often it pushes and how far the field overshoots.
 
 Before it: **build 0.5.0-104-g9d40491**, installed 2027-01-02 by the updater (outside, parked; confirmed). 103 and 104: an Alpaca `MoveAxis` change of speed or direction takes (D92, seen). Declination take-up measured the same night (D110) and left off.
 
