@@ -1,6 +1,6 @@
 //! Focus: a star-size measure on a frame, a fit of size against focuser position, and the sweep that finds the best position.
 
-use freestar_solver::extract::extract_stars;
+use freestar_solver::extract::extract_stars_at_least;
 use freestar_solver::fits::Frame;
 use freestar_solver::luma::bin_bayer;
 use ndarray::Array2;
@@ -12,6 +12,8 @@ const MAX_STARS: usize = 40;
 const MIN_SAMPLES: usize = 3;
 /// Half-width of the measuring window on the binned plane (so the window is 2 * 7 + 1 = 15 binned pixels, 30 sensor pixels).
 const WINDOW: i64 = 7;
+/// How far above the noise around it a star's peak must stand to be measured.
+const PEAK_SIGMAS: f32 = 6.0;
 
 /// The half-flux diameter of one star, in sensor pixels, from background-subtracted light in a window around `(x, y)` on the
 /// binned plane (pixel centers at integers); `None` at an edge or with no light.
@@ -30,6 +32,14 @@ fn hfd(plane: &Array2<f32>, x: f64, y: f64) -> Option<f64> {
     }
     ring.sort_by(f32::total_cmp);
     let bg = ring[ring.len() / 2];
+    // a blob of noise is not a star: the peak must stand well above the ring's spread (the median absolute deviation, as a sigma)
+    let mut spread: Vec<f32> = ring.iter().map(|v| (v - bg).abs()).collect();
+    spread.sort_by(f32::total_cmp);
+    let floor = bg + PEAK_SIGMAS * 1.4826 * spread[spread.len() / 2];
+    let lit = (cy - 1..=cy + 1).flat_map(|py| (cx - 1..=cx + 1).map(move |px| (py, px))).any(|(py, px)| plane[[py as usize, px as usize]] > floor);
+    if !lit {
+        return None;
+    }
     let (mut sum, mut moment) = (0.0f64, 0.0f64);
     for py in cy - WINDOW..=cy + WINDOW {
         for px in cx - WINDOW..=cx + WINDOW {
@@ -52,7 +62,7 @@ pub struct Measure {
 /// Measures a frame (GRBG mosaic). `None` with fewer than `MIN_STARS` measurable stars.
 pub fn measure(frame: &Frame) -> Option<Measure> {
     let plane = bin_bayer(frame);
-    let mut sizes: Vec<f64> = extract_stars(&plane, MAX_STARS)
+    let mut sizes: Vec<f64> = extract_stars_at_least(&plane, MAX_STARS, MIN_STARS)
         .iter()
         .filter_map(|s| hfd(&plane, (s.x - 0.5) / 2.0, (s.y - 0.5) / 2.0))
         .collect();
@@ -251,6 +261,38 @@ mod tests {
         }
         let pixels = px.iter().map(|v| (500.0 + v + (next() - 0.5) * 8.0).clamp(0.0, 65535.0) as u16).collect();
         Frame { width: W, height: H, pixels, header: Header { bayer: Some("GRBG".into()), ..Header::default() } }
+    }
+
+    // D94: the short focus frames of a sparse field; the extractor's opening step erases small faint stars
+    #[test]
+    fn small_faint_stars_are_still_measured() {
+        let mut f = field(1.5, 1);
+        let mut seed = 7u64;
+        for (i, p) in f.pixels.iter_mut().enumerate() {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let (x, y) = ((i % W) as f64, (i / W) as f64);
+            let mut v = 500.0 + ((seed >> 60) as f64 - 7.5);
+            for k in 0..12 {
+                let (sx, sy) = (60.0 + (k % 4) as f64 * 91.0, 60.0 + (k / 4) as f64 * 91.0);
+                v += 60.0 * (-((x - sx).powi(2) + (y - sy).powi(2)) / (2.0 * 1.0 * 1.0)).exp();
+            }
+            *p = v as u16;
+        }
+        assert!(freestar_solver::extract::extract_stars(&bin_bayer(&f), MAX_STARS).len() < MIN_STARS, "the premise: the usual extraction misses them");
+        assert!(measure(&f).is_some());
+    }
+
+    #[test]
+    fn noise_alone_is_not_a_measure_even_without_the_opening_step() {
+        for seed in 1..=20u64 {
+            let mut f = field(1.5, 1);
+            let mut s = seed;
+            for p in f.pixels.iter_mut() {
+                s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                *p = 480 + (0..4).map(|k| ((s >> (40 + 6 * k)) & 15) as u16).sum::<u16>();
+            }
+            assert_eq!(measure(&f), None, "seed {seed}");
+        }
     }
 
     #[test]

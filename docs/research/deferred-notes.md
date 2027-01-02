@@ -386,6 +386,11 @@ Tags: night, host. Status: partly done.
 
 **Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
 
+2027-01-01, on the unit (release 0.5.0-96): reproduced on M74 (`no_minimum`), with 0 to 4 stars per position on M74, M77, M97 and M81. Cause
+found: `measure` used the plain extraction, whose opening step erases the small faint stars of a short frame. It now searches again without
+that step when under 5 stars come out, and needs each star's peak 6 sigma above the noise (without that, pure noise measured as 5 stars).
+To see: a sweep completes on one of these fields.
+
 ## D99 · A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`)
 
 Tags: indoors, host. Status: partly done.
