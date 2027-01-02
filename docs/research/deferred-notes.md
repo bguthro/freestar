@@ -558,3 +558,7 @@ then 49 arcminutes off, which may be the cause if the solve trusts the mount too
 **Picked up in.** The front does not handle `start_solve`: stock's imager answers it. Later the same evening it solved a Double Cluster view at
 once, so what differs is the field (or the bright star in it), not the hand-over itself. Try Capella again, and a second field outside our tiles.
 
+2027-01-01, later: the solve failed on every field tried, the Double Cluster included (the one earlier success was most likely a goto's event):
+stock's imager has no camera under the hand-over. The front now answers `start_solve` and `get_solve_result` itself. Left: see it on the unit;
+whether the app itself ever asks is not known.
+

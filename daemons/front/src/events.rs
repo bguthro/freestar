@@ -47,6 +47,9 @@ pub(crate) struct Hub {
     /// The stage a run last reported (a pause says it again).
     pub(crate) polar_stage: Mutex<(&'static str, u8)>,
     pub(crate) polar_finish: AtomicBool,
+    /// The app's `start_solve` is running; the last one's result (`Some(None)`: it found nothing; `None`: none yet).
+    pub(crate) solving: AtomicBool,
+    pub(crate) solved: Mutex<Option<Option<Value>>>,
     /// A goto is under way; how many times one has been told to give up; held while one of its slews is sent.
     pub(crate) goto_running: AtomicBool,
     pub(crate) goto_cancels: AtomicU64,

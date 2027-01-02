@@ -173,6 +173,9 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   stack daemon (`compose_mosaic`, which owns the album; the front runs as `pi`) to join the tiles into `MyWorks/<name>_mosaic/Stacked_...fit`. The app's `set_setting {mosaic: {scale, angle}}` asks for a time estimate, which stock refuses with no camera (318, seen on a unit): the front answers `{estimated_hours}` for our own centers (six exposures each). Not done: stock's `mosaic_round`/`progress` fields on `Stack` events, a say in the frames per center (4). Each center is stacked at the app's `exp_ms.stack_l` (10 s when it cannot be read).
 - **Opening steps of a stack** (`src/initialize.rs`): the wheel, dark and focus steps stock runs before a capture, and stock's first
   `ContinuousExposure` and `View` events. When a continuous capture ends the front also turns stock's `stack.cont_capt` off, as stock does (on a thread of its own: a slow stock does not hold up events).
+- **The app's solve** (under the hand-over, where stock has no camera): `start_solve` takes a 2 s frame and solves it as a goto does (the
+  mount's place as the hint, then the whole sky), sends `PlateSolve` `solving` and `complete` or `fail` (251), and moves and syncs nothing;
+  `get_solve_result` then answers `{ra_dec, angle}` (215 after a failure; stock's reply before any solve). Host-tested; the `tag` is ours.
 - **Moon goto**: a `solar_sys` view start slews with stock's events and no solve; the picture is `freestar-viewd`'s. The app's Moon button sends no
   coordinates: the front computes the Moon's place from the clock and the guider's site (`freestar_sun::moon`, parallax included), slews there, then
   centers the disc (`moon.rs`, `Goto::center_moon`): a 1 ms frame from viewd and the stack daemon's `find_disc` say where the lit part is; when it is

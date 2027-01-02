@@ -808,3 +808,47 @@ fn a_park_refused_while_the_mount_clears_an_abort_is_asked_again() {
     world.mount().park();
     assert_eq!(world.count("scope_park"), 4);
 }
+
+#[test]
+fn the_apps_solve_is_answered_from_our_frame() {
+    // stock has no camera under the hand-over, so its own solve always failed (D113)
+    let r = rig(World::solving(&[Some(0.5)]), "appsolve");
+    let ask = |m: &str| solve_request(&json!({"id": 3, "method": m}), &r.view, &r.stack, r.mount, &r.hub).map(|l| serde_json::from_str::<Value>(&l[0]).unwrap());
+    assert!(ask("get_solve_result").is_none(), "nothing of ours yet: stock answers");
+    assert_eq!(ask("start_solve").unwrap()["code"], 0);
+    let end = r.solve_end();
+    assert_eq!((end["state"].clone(), end["page"].clone()), (json!("complete"), json!("preview")), "{end}");
+    let (ra, dec) = (far().0, far().1 - 2.0); // where the fake mount says it is, the hint
+    let got = ask("get_solve_result").unwrap();
+    let at = |i: usize| got["result"]["ra_dec"][i].as_f64().unwrap();
+    assert!(got["code"] == 0 && (at(0) - ra).abs() < 1e-6 && (at(1) - (dec + 0.5)).abs() < 1e-6, "{got}"); // `far` moves with the clock
+    assert_eq!(end["result"], got["result"]);
+    assert_eq!(r.world.count("scope_goto") + r.world.count("scope_sync"), 0, "a solve moves and changes nothing");
+}
+
+#[test]
+fn a_solve_that_finds_nothing_says_so_and_keeps_no_result() {
+    let r = rig(World::solving(&[None]), "appsolvefail");
+    let ask = |m: &str| solve_request(&json!({"id": 3, "method": m}), &r.view, &r.stack, r.mount, &r.hub).map(|l| serde_json::from_str::<Value>(&l[0]).unwrap());
+    assert_eq!(ask("start_solve").unwrap()["code"], 0);
+    let end = r.solve_end();
+    assert_eq!((end["state"].clone(), end["code"].clone(), end["error"].clone()), (json!("fail"), json!(251), json!("solve failed")), "{end}");
+    let got = ask("get_solve_result").unwrap();
+    assert_eq!((got["code"].clone(), got["error"].clone()), (json!(215), json!("no solve data")), "{got}");
+}
+
+impl Rig {
+    /// The `PlateSolve` event that ends the app's solve.
+    fn solve_end(&self) -> Value {
+        let t = Instant::now();
+        loop {
+            let lines = self.lines.0.lock().unwrap().clone();
+            let end = lines.iter().map(|l| serde_json::from_str::<Value>(l).unwrap()).find(|e| e["Event"] == "PlateSolve" && ["complete", "fail"].contains(&e["state"].as_str().unwrap_or("")));
+            if let Some(e) = end {
+                return e;
+            }
+            assert!(t.elapsed() < Duration::from_secs(10), "the solve never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}

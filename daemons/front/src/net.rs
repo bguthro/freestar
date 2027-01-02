@@ -397,6 +397,9 @@ impl Shared {
                     let hours = crate::mosaic::estimated_hours(scale, angle, exposure);
                     vec![crate::backend::reply_parts(request, &Ok(serde_json::json!({"code": 0, "result": {"estimated_hours": hours}}))).0]
                 }),
+                (false, [(_, request)], _) if matches!(request.get("method").and_then(|m| m.as_str()), Some("start_solve" | "get_solve_result")) => {
+                    self.dispatch.handover().and_then(|c| crate::goto::solve_request(request, &c.view, &c.stack, GUIDER, &self.hub))
+                }
                 (false, [(_, request)], _) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_match_target_name") => crate::goto::match_target_name(request, &self.hub),
                 (false, [(_, request)], _) if matches!(request.get("method").and_then(|m| m.as_str()), Some("start_create_dark" | "start_create_calib_frame")) => {
                     self.dispatch.handover().and_then(|c| crate::initialize::dark_in_view(request, &c.view))

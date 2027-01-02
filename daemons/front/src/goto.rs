@@ -565,6 +565,58 @@ pub(crate) fn release(hub: &Hub) {
     hub.initializing.store(false, Ordering::SeqCst);
 }
 
+/// The app's own solve button under the hand-over: stock has no camera then, so its `start_solve` only ever failed (D113). The frame
+/// and the solver are a goto's; nothing is moved or synced. `get_solve_result` answers from the last such solve, and is stock's before one.
+pub(crate) fn solve_request(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>) -> Option<Vec<String>> {
+    let last = || hub.solved.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    match request["method"].as_str()? {
+        "get_solve_result" => answer(request, match last()? {
+            Some(result) => json!({"code": 0, "result": result}),
+            None => json!({"code": 215, "error": "no solve data"}),
+        }),
+        "start_solve" => {
+            if hub.solving.swap(true, Ordering::SeqCst) {
+                return answer(request, json!({"code": 203, "error": "already working"}));
+            }
+            let (view, stack, hub_) = (view.to_path_buf(), stack.to_path_buf(), hub.clone());
+            let work = move || {
+                let hub = hub_;
+                let tell = |state: &str, extra: Value| {
+                    let mut e = json!({"Event": "PlateSolve", "page": "preview", "tag": "Solve", "state": state});
+                    e.as_object_mut().expect("an object").extend(extra.as_object().cloned().unwrap_or_default());
+                    if let Some(line) = event_line(&e) {
+                        hub.broadcast(&line);
+                    }
+                };
+                tell("solving", json!({}));
+                let frame = call(&view, "save_frame", &json!({"exposure_ms": SOLVE_EXPOSURE_MS, "stars": true}), FRAME_TIMEOUT).ok().filter(|r| r["code"] == 0);
+                // the mount's place is the hint; the whole sky when that finds nothing (a mount that was never synced)
+                let solved = frame.and_then(|frame| {
+                    let (ra, dec) = mount.position()?;
+                    [false, true].into_iter().find_map(|wide| {
+                        let ask = json!({"ra": ra, "dec": dec, "exposure_ms": frame["result"]["exposure_ms"], "wide": wide});
+                        let r = call(&stack, "solve_frame", &ask, SOLVE_TIMEOUT).ok().filter(|r| r["code"] == 0)?;
+                        let (ra, dec) = r["result"]["ra"].as_f64().zip(r["result"]["dec"].as_f64())?;
+                        Some(json!({"ra_dec": [ra, dec], "angle": r["result"]["roll"].as_f64().map(|a| (a + 180.0).rem_euclid(360.0) - 180.0)}))
+                    })
+                });
+                *hub.solved.lock().unwrap_or_else(|e| e.into_inner()) = Some(solved.clone());
+                hub.solving.store(false, Ordering::SeqCst);
+                match solved {
+                    Some(result) => tell("complete", json!({"result": result})),
+                    None => tell("fail", json!({"code": 251, "error": "solve failed"})),
+                }
+            };
+            if std::thread::Builder::new().name("front-solve".into()).spawn(work).is_err() {
+                hub.solving.store(false, Ordering::SeqCst);
+                return answer(request, json!({"code": 207, "error": "fail to operate"}));
+            }
+            answer(request, json!({"code": 0, "result": 0}))
+        }
+        _ => None,
+    }
+}
+
 /// A view start with a target: answered at once, as stock does, and run on a thread of its own. `None` for any other request.
 pub(crate) fn begin(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>) -> Option<Vec<String>> {
     begin_with(request, view, stack, mount, hub, &crate::plan::guider_site, unix_now())
