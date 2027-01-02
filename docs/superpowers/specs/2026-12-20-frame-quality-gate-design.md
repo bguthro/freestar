@@ -28,3 +28,9 @@ setting to decide whether they are still written to the album.
 
 After 5 accepted frames, a frame is bad if its star count is under 0.5 of the median of accepted frames, or its median star width or median
 elongation is over 1.3 times theirs (first 1.5; tightened 2026-12-20 after the sky run: good frames vary by about 5 percent, 200 steps of defocus widen stars 1.4 to 1.5 times). A bad frame is not added to the history and never becomes the reference. From 2026-12-30: a median elongation over 3 is bad at any time, the first five included (a stack of M97 began with the mount still, and stacked its trails).
+
+## Doubled stars (2027-01-01)
+
+A jump of the mount mid-exposure leaves every star twice, each round and narrow, so neither width nor elongation sees it (2026-12-22). `Quality`
+carries `doubled`: among the 40 brightest stars, at least 4 pairs share one step (3 to 75 binned pixels, equal within 1.5) and take in half of
+the stars. Like the elongation limit it needs no history. A step under 3 binned pixels merges into one long star, which elongation catches.

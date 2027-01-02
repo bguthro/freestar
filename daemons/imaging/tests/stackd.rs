@@ -1443,7 +1443,7 @@ fn a_stop_does_not_wait_for_the_exposure_in_flight() {
 /// A stack whose first five frames are good and the rest poor, run until two have been dropped: (sub-frame files, stacked, dropped, events).
 fn run_with_poor_frames(name: &str, flags: Option<SaveFlags>) -> (usize, u64, u64, Vec<serde_json::Value>) {
     let n = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let good = Quality { stars: 40, width: 2.0, elongation: 1.1 };
+    let good = Quality { stars: 40, width: 2.0, elongation: 1.1, doubled: false };
     let dir = album(name);
     let mut svc = StackService::new(dir.clone(), camera(), solved()).with_quality(move |_: &_| {
         if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 5 { good } else { Quality { stars: 5, ..good } }

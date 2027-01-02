@@ -26,7 +26,7 @@ pub struct Gate {
 impl Gate {
     /// True to stack the frame (it joins the history), false to leave it out.
     pub fn judge(&mut self, q: Quality) -> bool {
-        if q.elongation > MAX_ELONGATION || (self.history.len() >= WARMUP && !self.fits(q)) {
+        if q.elongation > MAX_ELONGATION || q.doubled || (self.history.len() >= WARMUP && !self.fits(q)) {
             return false;
         }
         self.history.push(q);
@@ -50,7 +50,7 @@ mod tests {
     use super::*;
 
     fn q(stars: usize, width: f64, elongation: f64) -> Quality {
-        Quality { stars, width, elongation }
+        Quality { stars, width, elongation, doubled: false }
     }
 
     /// A gate past its warm-up, whose history is five frames of 40 stars, width 2.0, elongation 1.1.
@@ -60,6 +60,12 @@ mod tests {
             assert!(g.judge(q(40, 2.0, 1.1)));
         }
         g
+    }
+
+    #[test]
+    fn a_doubled_frame_is_rejected_from_the_first() {
+        assert!(!Gate::default().judge(Quality { doubled: true, ..q(40, 2.0, 1.1) }));
+        assert!(!warm().judge(Quality { doubled: true, ..q(40, 2.0, 1.1) }));
     }
 
     #[test]

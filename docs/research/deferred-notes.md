@@ -12,13 +12,14 @@ Night 2026-12-22: with deliberate nudges, no nudged frame was rejected (stars se
 
 2026-12-30: a stack of M97 began with the mount still (D104); the first eight frames, streaks 7 to 9 times longer than wide, went in during the warm-up and every star of the stack carried a line. Frames over an elongation of 3 are now dropped from the first.
 
-2027-01-01, on the unit: a stack started through the front with tracking off dropped all 9 of its trailed 10 s frames and stacked none; with tracking turned on, the next 11 stacked. Left: the measure for doubled stars.
-
-**Deferred.** 2026-12-20
+2027-01-01, on the unit: a stack started through the front with tracking off dropped all 9 of its trailed 10 s frames and stacked none; with tracking turned on, the next 11 stacked. **Deferred.** 2026-12-20
 
 **Why.** what stock itself counts as a failed frame is not known, and no poor frame has been seen on the sky
 
 **Picked up in.** a clear night: stack through a passing cloud or a tracking slip, read the drops and the saved sub-frames, tune the three numbers; fold the measure into the solve result if the extra extraction shows in the frame time
+
+2027-01-01: the measure for doubled stars is built (`solver/src/extract.rs`, `doubled`; in the gate from the first frame). 189 good saved
+frames of seven fields flagged none. To see: a real doubled frame (nudge the mount during a stack) is dropped.
 
 ## D08 · Photometry screen: no daemon handles its nine methods
 

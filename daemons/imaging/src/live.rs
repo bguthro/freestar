@@ -410,7 +410,7 @@ mod tests {
     }
 
     fn good() -> Quality {
-        Quality { stars: 40, width: 2.0, elongation: 1.1 }
+        Quality { stars: 40, width: 2.0, elongation: 1.1, doubled: false }
     }
 
     /// A stack with five accepted frames, so the gate is judging.

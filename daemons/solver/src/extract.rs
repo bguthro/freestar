@@ -51,6 +51,8 @@ pub struct Quality {
     pub stars: usize,
     pub width: f64,
     pub elongation: f64,
+    /// Every star is there twice, a fixed step apart: the mount jumped during the exposure (see [`doubled`]).
+    pub doubled: bool,
 }
 
 /// The middle value of `values` (the mean of the two middle ones for an even count), 0.0 for none. Sorts in place.
@@ -63,12 +65,39 @@ pub fn median(values: &mut [f64]) -> f64 {
     }
 }
 
+/// Whether the brightest stars (binned pixels, brightest first) come in pairs a common step apart: at least 4 pairs sharing one step,
+/// taking in half of the stars. Double stars and clusters have their pairs at all sorts of steps; a step under 3 pixels merges into
+/// one long star, which the elongation catches.
+fn doubled(stars: impl Iterator<Item = (f64, f64)>) -> bool {
+    const LOOKED_AT: usize = 40;
+    const STEP: std::ops::RangeInclusive<f64> = 3.0..=75.0;
+    const SAME: f64 = 1.5;
+    const MIN_PAIRS: usize = 4;
+    let s: Vec<(f64, f64)> = stars.take(LOOKED_AT).collect();
+    let mut steps = Vec::new();
+    for (i, a) in s.iter().enumerate() {
+        for b in &s[i + 1..] {
+            let (mut dy, mut dx) = (b.0 - a.0, b.1 - a.1);
+            if dy < 0.0 || (dy == 0.0 && dx < 0.0) {
+                (dy, dx) = (-dy, -dx);
+            }
+            if STEP.contains(&dy.hypot(dx)) {
+                steps.push((dy, dx));
+            }
+        }
+    }
+    steps.iter().any(|a| {
+        let pairs = steps.iter().filter(|b| (a.0 - b.0).hypot(a.1 - b.1) <= SAME).count();
+        pairs >= MIN_PAIRS && pairs * 4 >= s.len()
+    })
+}
+
 /// The quality of a frame's binned plane, from the same extraction `extract_stars` does.
 pub fn plane_quality(plane: &Array2<f32>, max_stars: usize) -> Quality {
     let found = centroids(plane, max_stars, true);
     let mut width: Vec<f64> = found.iter().map(|c| (c.m2_xx + c.m2_yy).sqrt()).collect();
     let mut elongation: Vec<f64> = found.iter().map(|c| c.axis_ratio).collect();
-    Quality { stars: found.len(), width: median(&mut width), elongation: median(&mut elongation) }
+    Quality { stars: found.len(), width: median(&mut width), elongation: median(&mut elongation), doubled: doubled(found.iter().map(|c| (c.y, c.x))) }
 }
 
 /// The quality of a Bayer frame (see [`plane_quality`]).
@@ -130,7 +159,7 @@ impl Detections {
     pub fn quality(&self) -> Quality {
         let mut width: Vec<f64> = self.found.iter().map(|c| (c.m2_xx + c.m2_yy).sqrt()).collect();
         let mut elongation: Vec<f64> = self.found.iter().map(|c| c.axis_ratio).collect();
-        Quality { stars: self.found.len(), width: median(&mut width), elongation: median(&mut elongation) }
+        Quality { stars: self.found.len(), width: median(&mut width), elongation: median(&mut elongation), doubled: doubled(self.found.iter().map(|c| (c.y, c.x))) }
     }
 
     /// The brightest `n` as `(y, x)` on the binned plane (what `extract_binned(plane, n)` gives). `n` over `max` gives all there are.
@@ -324,9 +353,21 @@ mod tests {
         assert!(trailed.width > 1.5 * round.width, "{trailed:?} vs {round:?}");
     }
 
+    // D06: a jump of the mount mid-exposure shows every star twice, each still round and narrow
+    #[test]
+    fn a_field_seen_twice_is_doubled_and_a_field_seen_once_is_not() {
+        let twice: Vec<(f64, f64, f64)> = STARS.iter().flat_map(|&(x, y, f)| [(x, y, f), (x + 14.0, y - 9.0, f * 0.7)]).collect();
+        let q = plane_quality(&plane_with(&twice), 100);
+        assert!(q.doubled, "{q:?}");
+        assert!(!plane_quality(&synthetic_plane(), 100).doubled);
+        for seed in 1..=50 {
+            assert!(!plane_quality(&random_field(seed, 80), 100).doubled, "seed {seed}");
+        }
+    }
+
     #[test]
     fn an_empty_frame_has_no_stars_and_zeroes() {
-        assert_eq!(plane_quality(&plane_with(&[]), 100), Quality { stars: 0, width: 0.0, elongation: 0.0 });
+        assert_eq!(plane_quality(&plane_with(&[]), 100), Quality { stars: 0, width: 0.0, elongation: 0.0, doubled: false });
     }
 
     #[test]
