@@ -38,6 +38,8 @@ frame cannot make later ones fail to solve (it can still mislead the `off_target
 First data point (2027-01-01, M35, passing cloud): first frame 100 stars, width 1.36, elongation 1.18; 46 stacked, 11 dropped in bursts,
 all `poor_quality`, no `no_match`.
 
+2027-01-02, second data point: M37, first frame 55 stars, width 1.34, elongation 1.16; 245 stacked, 0 dropped in 45 minutes.
+
 ## D08 · Photometry screen: no daemon handles its nine methods
 
 Tags: night, owner. Status: open. Was row 27 of the old table.
@@ -391,6 +393,7 @@ A lead, not tried: 8.5 minutes before the stray, opening the arm sent `:R9#` `:M
 took until the axis was stopped. It now stops the axis and waits 0.2 s before a changed rate (seen on the unit, 0.5.0-104). The stray dither
 step itself is still unexplained.
 
+2027-01-02, wedge, M37, 45 minutes with 24 dither steps: no stray. The mount's reported move matched the ask within 14" in declination and about 25" in RA, except the first step (15" of 67" in RA).
 
 ## D99 · A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`)
 
@@ -442,6 +445,8 @@ Tags: night. Status: open.
 **Picked up in.** `daemons/guider`: log the mount's status letters when a goto ends and a little after; a stack's start could check that the mount reports tracking. Frames to look at: the unit's `MyWorks/M97_sub`.
 
 2027-01-01: M35 goto then a 9-minute stack, stacked from the first frame (50 stacked, 1 dropped).
+
+2027-01-02: a goto to M37 and a 45-minute stack straight after it: no stall.
 
 ## D105 · A mosaic and a view plan from the app's screens
 
