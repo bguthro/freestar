@@ -21,7 +21,7 @@ Status: run on a unit 2026-12-06 (`docs/validation/updates.md`, "The updater dae
    - anything else (a ZWO package, a damaged file): a failing `Update` event with the reason,
      the file is deleted, nothing is installed.
 5. Limits: 2 connections per port (a third is closed at once), 15 s of silence closes a
-   connection, a receive idle for 10 s ends, `file_len` at most 416 MiB (the gate's cap).
+   connection (not a control connection while a package is being received or installed, D114), a receive idle for 10 s ends, `file_len` at most 416 MiB (the gate's cap).
 
 It never parses a package. Not covered yet: the `ota_*` methods and `OtaUpdate` event,
 aborting a running receive on `stop_recv` (it ends by its idle limit), the mount-firmware

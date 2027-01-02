@@ -110,24 +110,33 @@ def upload(host: str, pkg: Path, port: int, upload_port: int, timeout: float, ou
     threading.Thread(target=push, daemon=True).start()
     last_beat = last_heard = time.monotonic()
     hb = 1000
-    while True:
-        ev = ctl.line(1.0)
-        now = time.monotonic()
-        if ev is None:
-            if now - last_heard > timeout:
-                raise Unreachable(f"nothing from the updater for {timeout:g} s")
-        else:
-            last_heard = now
-            if "Event" in ev:
-                print(describe(ev), file=out, flush=True)
-                if ev["Event"] == "Update" and ev.get("state") == "fail":
-                    return 1
-                if ev["Event"] == "Update" and ev.get("desc") == "restart server":
-                    return 0
-        if now - last_beat >= HEARTBEAT:
-            hb += 1
-            ctl.send({"id": hb, "method": "test_connection"})
-            last_beat = now
+    installing = False
+    try:
+        while True:
+            ev = ctl.line(1.0)
+            now = time.monotonic()
+            if ev is None:
+                if now - last_heard > timeout:
+                    raise Unreachable(f"nothing from the updater for {timeout:g} s")
+            else:
+                last_heard = now
+                if "Event" in ev:
+                    print(describe(ev), file=out, flush=True)
+                    installing = installing or ev["Event"] == "Update"
+                    if ev["Event"] == "Update" and ev.get("state") == "fail":
+                        return 1
+                    if ev["Event"] == "Update" and ev.get("desc") == "restart server":
+                        return 0
+            if now - last_beat >= HEARTBEAT:
+                hb += 1
+                ctl.send({"id": hb, "method": "test_connection"})
+                last_beat = now
+    except Unreachable as e:
+        if not installing:
+            raise
+        # the install does not need the link: starting a second one over it is the harm (D114)
+        raise Unreachable(f"{e}. The install may still be running on the unit: wait a few minutes, then check `freestar status` "
+                          "before installing again") from e
 
 
 def main(argv: list[str]) -> int:

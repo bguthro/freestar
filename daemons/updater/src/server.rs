@@ -167,6 +167,21 @@ fn read_request_line<R: BufRead>(r: &mut R) -> Option<Vec<u8>> {
     }
 }
 
+/// A control connection's reads: the idle time does not end them while a package is being received or installed (D114).
+struct KeptWhileBusy(TcpStream, Arc<Shared>);
+
+impl Read for KeptWhileBusy {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use std::io::ErrorKind::{TimedOut, WouldBlock};
+        loop {
+            match self.0.read(buf) {
+                Err(e) if matches!(e.kind(), WouldBlock | TimedOut) && self.1.state.lock().unwrap().busy => {}
+                r => return r,
+            }
+        }
+    }
+}
+
 fn control_conn(sh: Arc<Shared>, stream: TcpStream, _g: ConnGuard) {
     let Some(ip) = peer_ip(&stream) else { return };
     let _ = stream.set_read_timeout(Some(sh.cfg.idle_conn));
@@ -178,7 +193,7 @@ fn control_conn(sh: Arc<Shared>, stream: TcpStream, _g: ConnGuard) {
     sh.state.lock().unwrap().writers.push((id, ip, writer.clone()));
     std::thread::spawn(move || {
         let _g = _g;
-        let mut rd = BufReader::new(stream);
+        let mut rd = BufReader::new(KeptWhileBusy(stream, sh.clone()));
         while let Some(line) = read_request_line(&mut rd) {
             let reply = match protocol::parse_line(&line) {
                 Parsed::Request(r) => handle(&sh, ip, r),

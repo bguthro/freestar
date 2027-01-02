@@ -352,19 +352,6 @@ Left: a clear night with dither on; how often it pushes, and how far the field o
 
 **Picked up in** `daemons/front` (`dither.rs`), `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
-## D114 · An upload reported failure while the install went on and succeeded
-
-Tags: indoors. Status: open.
-
-**Item.** 2027-01-02, installing 0.5.0-112 with `make install`: `freestar-upload` printed `copy file`, `write disk` and then `the updater
-closed the control connection`, and exited with an error. `freestar install` was still running on the unit; it logged `INSTALL` about a minute
-later, installed, rebooted and was confirmed. The releases before it that night installed without this.
-
-**Why it matters.** A reader of the error could start a second install while the first runs.
-
-**Picked up in** `daemons/updater` (`server.rs`, the control connection while `install` runs; the package check took unusually long) or
-`os/update/freestar-upload`. Cause not looked into.
-
 ## D115 · A front blackbox test fails in full runs
 
 Tags: host. Status: open.

@@ -15,11 +15,12 @@ struct Fake {
     install_err: Mutex<Option<String>>,
     reboot_err: Mutex<Option<String>>,
     calls: Mutex<Vec<String>>,
+    install_takes: Mutex<Duration>,
 }
 
 impl Fake {
     fn new(v: Verdict) -> Arc<Fake> {
-        Arc::new(Fake { verdict: Mutex::new(v), install_err: Mutex::new(None), reboot_err: Mutex::new(None), calls: Mutex::new(vec![]) })
+        Arc::new(Fake { verdict: Mutex::new(v), install_err: Mutex::new(None), reboot_err: Mutex::new(None), calls: Mutex::new(vec![]), install_takes: Mutex::new(Duration::ZERO) })
     }
     fn calls(&self) -> Vec<String> {
         self.calls.lock().unwrap().clone()
@@ -36,6 +37,7 @@ impl Installer for Fake {
     }
     fn install(&self, _pkg: &Path) -> Result<(), String> {
         self.calls.lock().unwrap().push("install".into());
+        std::thread::sleep(*self.install_takes.lock().unwrap());
         match &*self.install_err.lock().unwrap() {
             Some(e) => Err(e.clone()),
             None => Ok(()),
@@ -186,6 +188,25 @@ fn a_silent_connection_is_closed_after_the_idle_time() {
     let mut c = rig.control();
     c.r.get_mut().set_read_timeout(Some(Duration::from_secs(3))).unwrap();
     assert!(c.closed());
+}
+
+#[test]
+fn a_control_connection_silent_through_an_install_is_kept() {
+    // D114: heartbeats stopped getting through during an install, the link was dropped, and the client reported a failed install
+    let rig = Rig::with(Verdict::Freestar, 200, 2000);
+    *rig.fake.install_takes.lock().unwrap() = Duration::from_millis(800);
+    let mut c = rig.control();
+    let mut d = rig.upload();
+    let data = b"package";
+    c.send(begin(1, data));
+    assert_eq!(c.line().unwrap()["result"], 0);
+    d.write_all(data).unwrap();
+    loop {
+        let v = c.line().expect("the control connection was dropped during the install");
+        if v["desc"] == "restart server" {
+            break;
+        }
+    }
 }
 
 #[test]
