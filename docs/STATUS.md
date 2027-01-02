@@ -53,7 +53,7 @@ left out is in the deferred list.
 Everything decided "not now" is in [`research/deferred.md`](research/deferred.md), one row each, tagged by where it can be done
 ([details](research/deferred-notes.md)). The larger ones:
 
-- **Not built:** photometry (the app's star-mode screen), comet and star-removal stacking, AVI,
+- **Not built:** photometry (the app's star-mode screen), star-removal stacking, comet stacking in the live stack (saved frames only, `freestar-stack --comet`), AVI,
   a meridian flip. The methods Freestar does not answer go to the stock imager.
 - **Needs a clear night:** dithering, declination play, tracking drift on some fields, the gaps between our mosaics and stock's.
 - **Needs the phone app:** a mosaic and a plan from its screens, its stack sliders, zoom, photo and recording in the Moon view.
