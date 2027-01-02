@@ -31,6 +31,10 @@ reference and the first five frames pass with nothing to compare with; the unit 
 journal (shipped to VictoriaLogs) now has each stack's `first frame:` quality and every drop with the running totals. Look after a few nights:
 of the stacks with many drops, how many began poorly. If many, choose the reference from the first few frames instead of the first.
 
+Narrowed the same day: the hunch is about failures with code 264. Here each frame is plate-solved against the catalog by itself, so a poor first
+frame cannot make later ones fail to solve (it can still mislead the `off_target` test and the fine alignment). Count `no_match` drops apart from
+`poor_quality` ones when judging.
+
 ## D08 · Photometry screen: no daemon handles its nine methods
 
 Tags: night, owner. Status: open. Was row 27 of the old table.
