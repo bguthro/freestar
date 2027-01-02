@@ -38,7 +38,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D80 | night | The first slew after a reboot stopped about 6 degrees short: not seen on EQ boots since 2026-12-26, alt-az left to check | partly done | 2026-12-22 |
 | D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
 | D87 | indoors, owner | Calibration frames: the app's screen, a picture with a flat, the automatic run | partly done | 2026-12-12 |
-| D99 | indoors, host | A USB-C Ethernet adapter: works from the app and after a reboot; file transfer after switching back to check | partly done | 2026-12-28 |
 | D100 | day, night, owner | App checks under the hand-over: zoom, photo and recording in the Moon view, the focus box, the stack sliders | open | 2026-12-29 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | partly done | 2026-12-31 |

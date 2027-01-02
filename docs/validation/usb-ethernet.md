@@ -136,3 +136,9 @@ adapter came up at 1000 Mb/s with no port errors, beside Wi-Fi.
 
 Then the adapter was swapped for a charger, the setting still `net`: the port stayed a host, the boost off, and the battery charged
 (about 1.35 A into the cell at 88 %).
+
+## After switching back to file transfer (2027-01-02)
+
+The owner switched the app back from Ethernet to file transfer mode and saw the unit's files on a computer over USB-C.
+
+Not done, closed with D99: a low-battery cut-off while the port is a host, and the powered hub, on which no device enumerated.

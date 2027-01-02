@@ -256,27 +256,6 @@ Tags: indoors, owner. Status: partly done.
 
 **Picked up in.** an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`).
 
-## D99 · A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`)
-
-Tags: indoors, host. Status: partly done.
-
-**Item.** The app's "Interface mode" switch (Transfer or Ethernet) puts the unit on a wired network through a USB-C Ethernet adapter with its own power. Under Freestar it does nothing: the switch sends `set_setting {"typec_mode": "net"}`, which goes to the stock imager, and the port never becomes a USB host. Three parts: (1) the kernel: stock 10.03's kernel forces the port's controller to host (`dwc3 ...: Force mode: HOST`); the kernel built from public source has no such step, and a write of `host` to the controller's debugfs `mode` changes nothing there; (2) a daemon that owns `typec_mode` (get and set, applied at boot) and takes the file-transfer gadget away while the port is a host; (3) nothing for the address: `dhcpcd` takes the new interface by itself on stock, and Freestar runs it the same way.
-
-2027-01-01: the kernel is already dual-role; the role request is dropped by its runtime path (`docs/validation/usb-ethernet.md`). So part (1)
-was a small change there: patch 0006, installed, and the port becomes a host and back. Open: no device enumerates on the owner's
-powered hub (`docs/validation/usb-ethernet.md`), and a runtime switch must also turn off the PHY's ID pull-up. A plain adapter works by hand: charger boost, ID pull-up off,
-host, USB2 LPM off; it got a lease. Left: do those in the kernel or `freestar-system`, with `arp_ignore=1` and `arp_announce=2` so Wi-Fi keeps its address
-(seen), and a general way to turn USB2 LPM off (the runtime quirk names one adapter). The powered hub still shows nothing. Part (2), the setting, waits on that.
-
-**Deferred.** 2026-12-28
-
-**Why.** found on a contributor's units while looking for a way round a poor Wi-Fi link; it needs a change to the kernel build
-
-**Picked up in.** the dwc3 role code of the kernel build (`tools/kernel/`) or a device-tree choice, then `daemons/system` for the setting. Evidence and the working case on stock: `docs/validation/usb-ethernet.md`.
-
-2027-01-01: built as `freestar-usbnet`, the front's routing and kernel patch 0007 (design, part 2). The app's switch works with a plain adapter (release 0.5.0-74).
-A reboot keeps it, and the unit charges in Ethernet mode. Left: USB file transfer after a round trip, a low-battery cut-off.
-
 ## D100 · App checks under the hand-over: photo, recording and zoom on the newer video path, the focus box, the stack sliders
 
 Tags: day, night, owner. Status: open.
