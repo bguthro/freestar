@@ -237,20 +237,30 @@ impl Client {
     /// `get_verify_str` answered by the front itself: proves the connection is alive and relayed.
     fn ping(&mut self) {
         self.send(r#"{"id":1,"method":"get_verify_str"}"#);
-        let r: Value = serde_json::from_str(&self.recv()).unwrap();
+        let r = self.recv_reply();
         assert_eq!(r["code"], 0, "{r}");
+    }
+
+    /// The next plain line that is not an event.
+    fn recv_reply(&mut self) -> Value {
+        loop {
+            let v: Value = serde_json::from_str(&self.recv()).unwrap();
+            if v.get("Event").is_none() {
+                return v;
+            }
+        }
     }
 
     /// The signed handshake; returns the client side of the rpc1 session.
     fn handshake(&mut self) -> Session {
         self.send(r#"{"id":1,"method":"get_verify_str"}"#);
-        let r: Value = serde_json::from_str(&self.recv()).unwrap();
+        let r = self.recv_reply();
         let challenge = r["result"]["str"].as_str().unwrap().to_owned();
         let private = RsaPrivateKey::from_pkcs8_pem(TEST_PRIVATE).unwrap();
         let sig = SigningKey::<sha1::Sha1>::new(private.clone()).sign(challenge.as_bytes());
         let sign = base64::engine::general_purpose::STANDARD.encode(sig.to_bytes());
         self.send(&json!({"id": 2, "method": "verify_client", "params": {"sign": sign, "data": challenge}}).to_string());
-        let r: Value = serde_json::from_str(&self.recv()).unwrap();
+        let r = self.recv_reply();
         assert_eq!(r["code"], 0, "{r}");
         let data = r["result"]["key_envelope"]["data"].as_str().unwrap();
         let data = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
@@ -541,7 +551,7 @@ fn write_through_goes_to_stock_first_then_system() {
     assert_eq!((r["id"].clone(), r["code"].clone(), r["result"].clone()), (json!(10), json!(0), json!("system:set_setting")));
     assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "system:set_setting"]);
     // a member Freestar does not own sends the whole request to stock only
-    let r = c.call_with(&mut s, json!({"id": 11, "method": "set_setting", "params": {"lang": "en", "guest_mode": true}}));
+    let r = c.call_with(&mut s, json!({"id": 11, "method": "set_setting", "params": {"lang": "en", "stack_dither": {"enable": false}}}));
     assert_eq!(r["result"], "echo:set_setting");
     assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "system:set_setting", "stock:set_setting"]);
 }
@@ -1642,4 +1652,50 @@ fn replies_are_counted_by_method_and_code_and_clients_as_they_come() {
         assert!(text.contains(want), "{want} in:\n{text}");
     }
     assert!(!text.contains("made_up"), "{text}");
+}
+
+/// A front that takes loopback clients for phones, with its own guest-mode flag.
+fn guest_front(upstream: SocketAddr, system: SocketAddr, name: &str) -> SocketAddr {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let addr = l.local_addr().unwrap();
+    let flag = std::env::temp_dir().join(format!("fs-blackbox-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_file(&flag);
+    let classification = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../system/classification.json");
+    let cfg = Config { listen_port: addr.port(), upstream, system, classification, guest_flag: flag, ..Default::default() };
+    let key = Arc::new(seestar_crypto::parse_public_key(TEST_PUBLIC).unwrap());
+    std::thread::spawn(move || serve_with(l, cfg, key, ServeOptions { loopback_is_external: true, ..Default::default() }));
+    addr
+}
+
+/// The reply with this id, the events before it passed over.
+fn answer(c: &mut Client, s: &mut Session, req: Value) -> Value {
+    let mut got = c.call_with(s, req.clone());
+    while got["id"] != req["id"] {
+        got = c.recv_sealed(s);
+    }
+    got
+}
+
+#[test]
+fn a_guest_is_refused_the_controls_and_closed_when_guest_mode_goes_off() {
+    let up = FakeUpstream::start();
+    let addr = guest_front(up.addr, fake_system(up.log.clone()), "guest");
+    let mut master = Client::connect(addr);
+    let mut ms = master.handshake();
+    let set = |id: u64, params: Value| json!({"id": id, "method": "set_setting", "params": params});
+    assert_eq!(answer(&mut master, &mut ms, set(10, json!({"guest_mode": true})))["code"], 0);
+    let mut guest = Client::connect(addr);
+    let mut gs = guest.handshake();
+    assert_eq!(answer(&mut guest, &mut gs, set(11, json!({"cli_uuid": "g"})))["code"], 0);
+    // a third client fits in guest mode
+    Client::connect(addr).ping();
+    let before = up.log.lock().unwrap().len();
+    assert_eq!(answer(&mut guest, &mut gs, json!({"id": 12, "method": "scope_park"}))["code"], 103);
+    assert_eq!(up.log.lock().unwrap().len(), before, "nothing of it reaches a backend");
+    assert_eq!(answer(&mut guest, &mut gs, json!({"id": 13, "method": "get_phone_list"}))["result"][0]["ip"], "127.0.0.1");
+    // the master's other settings go on without the front's members
+    assert_eq!(answer(&mut master, &mut ms, set(14, json!({"stack_dither": {"enable": false}, "cli_name": "Phone"})))["result"], "echo:set_setting");
+    assert_eq!(answer(&mut master, &mut ms, set(15, json!({"guest_mode": false})))["code"], 0);
+    while guest.try_recv_sealed(&mut gs, WAIT).is_some() {}
+    guest.expect_closed();
 }

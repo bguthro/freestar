@@ -45,6 +45,14 @@ imager is internal and never idles out, so nothing else would free a vanished cl
 clients are served at once; one more gets the stock `Exceed the maximum number of connections` Alert and is closed.
 Request and reply bodies, keys and session values are never logged.
 
+## Guest mode
+
+`set_setting {"guest_mode": true}` is the front's (stock sees every client as local, so its own guest mode cannot work behind the front). The client
+that sends it is master; others get only `get_device_state`, `get_phone_list`, `set_setting` (their own `cli_name`, `cli_uuid`, `master_cli`),
+`test_connection` and `iscope_get_app_state`, and 103 for anything else. Up to 8 connections. A client is its `cli_uuid`, or its address until it
+sends one. It is kept across restarts (`/home/pi/freestar/guest-mode`); turning it off closes the other clients. **It covers port 4700 only**: the
+guider (4400), Alpaca and the other ports are not restricted (D117). Design: `docs/superpowers/specs/2027-01-02-guest-mode-design.md`.
+
 ## Routing
 
 After decryption and all of the checks above, each request line is routed by the method classification
@@ -104,7 +112,7 @@ keeps its default, with one log line.
 | `listen_port` | `4705` | the TCP port the front listens on; always 4705, the port the redirect targets: any other value is logged once and ignored |
 | `upstream` | `"127.0.0.1:4700"` | the stock imager it relays to (`ip:port`) |
 | `public_key` | none | absolute path of the PEM RSA public key clients' signatures are checked against (the same file the guider's `public_key` names) |
-| `max_clients` | `2` | clients served at once, 1 to 8 |
+| `max_clients` | `2` | clients served at once, 1 to 8 (8 while guest mode is on) |
 | `system` | `"127.0.0.1:4706"` | `freestar-system` (`ip:port`) |
 | `classification` | `"/usr/share/freestar/system-classification.json"` | absolute path of the method classification |
 | `to_stock` | `[]` | methods, `"group:<name>"` groups, or `"*"` (everything), always sent to the stock imager, except `refuse` methods, which the front answers (see Routing) |

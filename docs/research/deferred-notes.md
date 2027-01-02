@@ -52,30 +52,6 @@ Tags: night, owner. Status: open. Was row 27 of the old table.
 
 **Picked up in.** if anyone needs it: first record the screen's calls after a good `check_photometry` answer on a stock boot (hand-over off), then design it; it needs the solver and a star catalog
 
-## D12 · Guest mode (8-client cap, guest method table)
-
-Tags: host. Status: open. Was row 31 of the old table.
-
-**Item.** Guest mode: the 8-client cap, the five-method guest table, `set_setting guest_mode` taking effect, closing guests when it goes off
-
-**Deferred.** 2026-12-10 (owner)
-
-**Why.** relayed clients are local to the stock imager, so its guest mode cannot apply behind the front; the owner does not need it yet
-
-**Picked up in.** a front stage that owns `set_setting` and the client table; behavior in `docs/validation/imager-request-surface.md` (Guest table, Guest mode)
-
-## D13 · Master claim and release, client identity
-
-Tags: host. Status: open. Was row 32 of the old table.
-
-**Item.** Master claim and release (`master_cli`), client identity (`cli_name`, `cli_uuid`), `Client` events, MAC-based master restore
-
-**Deferred.** 2026-12-10 (owner)
-
-**Why.** same as guest mode
-
-**Picked up in.** same as guest mode
-
 ## D31 · Special stacking modes (comet, star trails, meteors, star removal, AVI)
 
 Tags: host. Status: partly done. Was row 50 of the old table.
@@ -379,3 +355,17 @@ shows the mount differently while pulses go out.
 **Why.** needs the sky
 
 **Picked up in.** `daemons/front/src/wobble.rs`
+
+## D117 · Guest mode does not restrict the guider port (4400) or Alpaca
+
+Tags: host. Status: open.
+
+**Item.** The front enforces guest mode on 4700. A client that connects straight to the guider (4400) can still move the mount, and Alpaca and the
+serial bridge (4030) are open too. Stock's imager passes `set_setting guest_mode` on to its guider; ours is not told and does not see which client
+is master.
+
+**Deferred.** 2027-01-02
+
+**Why.** D12 and D13 were the front's client table; whether the app or a guest ever opens 4400 itself has not been checked.
+
+**Picked up in.** `daemons/guider`, `daemons/front/src/guest.rs`

@@ -12,6 +12,8 @@ use std::time::Duration;
 /// Something that can be handed an event line: a connected client. `deliver` is false once the client is gone.
 pub(crate) trait Listener: Send + Sync {
     fn deliver(&self, line: &str) -> bool;
+    /// Close its connection.
+    fn kick(&self) {}
 }
 
 /// The clients to tell. Holds them weakly, so a closed client is dropped from the list by the next event.

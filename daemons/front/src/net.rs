@@ -4,7 +4,8 @@
 //! (`dispatch` decides where each request goes). Closing the client or the imager side shuts everything down, and the
 //! client's slot is held until every reader has finished; losing `freestar-system` only routes the client to the
 //! imager. Logs peer addresses and close reasons, never line contents.
-use crate::config::Config;
+use crate::guest::{Roster, Verdict};
+use crate::config::{Config, MAX_CLIENTS_LIMIT};
 use crate::dispatch::{Act, CameraPaths, Dispatch};
 use crate::events::{self, Hub, Listener};
 use crate::route::Routes;
@@ -51,11 +52,13 @@ pub struct ServeOptions {
     pub camera_timeout: Duration,
     /// Where the counters go (`--metrics`); `None` counts nothing.
     pub metrics: Option<Arc<Registry>>,
+    /// Tests only: take a client from this machine for a phone.
+    pub loopback_is_external: bool,
 }
 
 impl Default for ServeOptions {
     fn default() -> Self {
-        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10), event_poll: Duration::from_millis(500), camera_timeout: crate::backend::CALL_TIMEOUT, metrics: None }
+        ServeOptions { idle: Duration::from_secs(15), write_through: Duration::from_secs(10), event_poll: Duration::from_millis(500), camera_timeout: crate::backend::CALL_TIMEOUT, metrics: None, loopback_is_external: false }
     }
 }
 
@@ -109,7 +112,8 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("hold", &format!("no thread to hold Alpaca off the camera: {e}"));
         }
     }
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel, ra_wobble_period_s: cfg.ra_wobble_period_s, metrics: opts.metrics.clone() };
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel, ra_wobble_period_s: cfg.ra_wobble_period_s, metrics: opts.metrics.clone(), roster: Arc::new(Roster::new(cfg.guest_flag.clone(), opts.loopback_is_external)) };
+    let roster = ctx.roster.clone();
     let mut refusal_logged = None;
     for conn in listener.incoming() {
         let client = match conn {
@@ -122,11 +126,13 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             }
         };
         let peer = client.peer_addr().map_or_else(|_| "unknown peer".to_owned(), |p| p.to_string());
-        if active.fetch_add(1, Ordering::SeqCst) >= cfg.max_clients {
+        // stock's guest mode admits 8 clients
+        let limit = if roster.on() { MAX_CLIENTS_LIMIT } else { cfg.max_clients };
+        if active.fetch_add(1, Ordering::SeqCst) >= limit {
             active.fetch_sub(1, Ordering::SeqCst);
             // a client that keeps retrying would fill the journal
             if crate::log_due(&mut refusal_logged, Instant::now(), REFUSAL_LOG_GAP) {
-                eprintln!("freestar-front: {peer} refused: {} clients already connected (a refusal is logged once a minute)", cfg.max_clients);
+                eprintln!("freestar-front: {peer} refused: {} clients already connected (a refusal is logged once a minute)", limit);
             }
             if let Some(r) = &ctx.metrics {
                 crate::metrics::refused(r);
@@ -195,6 +201,7 @@ fn refuse(mut client: TcpStream, drainers: &Arc<AtomicUsize>) {
 /// What every client needs from the config and options.
 #[derive(Clone)]
 struct Ctx {
+    roster: Arc<Roster>,
     upstream: SocketAddr,
     system: SocketAddr,
     routes: Arc<Routes>,
@@ -230,6 +237,7 @@ struct Shared {
     dither_speed_per_pixel: f64,
     ra_wobble_period_s: f64,
     client_no: u64,
+    roster: Arc<Roster>,
     /// The counters and the table that says which method names may label them.
     metrics: Option<(Arc<Registry>, Arc<Routes>)>,
 }
@@ -239,11 +247,17 @@ impl Listener for Shared {
     fn deliver(&self, line: &str) -> bool {
         self.to_client(line).is_some()
     }
+
+    fn kick(&self) {
+        self.close("guest mode turned off");
+    }
 }
 
 impl Shared {
     /// A stock-format line for the client, sealed and written (the one place every line the app receives passes), recorded first when recording.
     fn to_client(&self, line: &str) -> Option<Vec<String>> {
+        let filled = self.roster.reply(self.client_no, line);
+        let line = filled.as_deref().unwrap_or(line);
         if let Some(r) = &self.recorder {
             r.record(self.client_no, false, line);
         }
@@ -542,11 +556,15 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         dither_speed_per_pixel: ctx.dither_speed_per_pixel,
         ra_wobble_period_s: ctx.ra_wobble_period_s,
         client_no: CLIENTS.fetch_add(1, Ordering::Relaxed) as u64,
+        roster: ctx.roster.clone(),
         metrics: ctx.metrics.clone().map(|r| (r, ctx.routes.clone())),
     });
 
     let listener: Arc<dyn Listener> = shared.clone();
     ctx.hub.add(Arc::downgrade(&listener));
+    if let Ok(from) = shared.client.peer_addr() {
+        ctx.roster.join(shared.client_no, from.ip(), Arc::downgrade(&listener));
+    }
     drop(listener);
 
     let sh = shared.clone();
@@ -613,6 +631,16 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                     }
                 }
                 if !up.iter().all(|l| {
+                    // before anything acts on it: a guest's stop must not interrupt the master's plan
+                    let forward;
+                    let l = match shared.roster.request(shared.client_no, l) {
+                        Verdict::Pass => l,
+                        Verdict::Forward(rest) => {
+                            forward = rest;
+                            &forward
+                        }
+                        Verdict::Reply(line) => return shared.to_client(&line).is_some(),
+                    };
                     crate::plan::interrupted(&shared.hub, l);
                     crate::goto::interrupted(&shared.hub, GUIDER, l);
                     shared.run(shared.dispatch.request(l))
@@ -627,6 +655,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
             Err(e) => break shared.close(format!("client read: {e}")),
         }
     }
+    ctx.roster.leave(shared.client_no);
     if let Ok(t) = upstream_reader {
         let _ = t.join();
     }
