@@ -86,7 +86,7 @@ Owner present for every first movement; keep gotos and stacks clear of the merid
 4. Park, noting how long it takes (our watcher gives up after 120 s; stock's has no limit), and confirm the mode is still EQ.
 5. A stack, then the other pending checks (`unit-status.md`). Log the status letters when nearing the meridian, and stop before it.
 
-## The app's polar alignment, under Freestar (D09)
+## The app's polar alignment, under Freestar
 
 Run once on the sky on a contributor's unit (2026-12-28, `polar-align-on-unit.md`); the figure's direction is still unconfirmed, and it has not solved on the owner's unit. Scope on the wedge, EQ mode on, hand-over on. Start Polar Align from the app and see: the
 arm opens, the goto ends near the zenith with tracking off, two turns east across the meridian, then the error figures. Turn one knob a

@@ -52,24 +52,6 @@ Tags: night, owner. Status: open. Was row 27 of the old table.
 
 **Picked up in.** if anyone needs it: first record the screen's calls after a good `check_photometry` answer on a stock boot (hand-over off), then design it; it needs the solver and a star catalog
 
-## D09 · Polar alignment under the hand-over (stock has no camera then)
-
-Done 2026-12-30: each figure moves as the app's arrow says, seen by the maintainer turning the knobs (`docs/validation/polar-align-on-unit.md`).
-
-Tags: night. Status: partly done. Was row 28 of the old table.
-
-**Done, host-tested only (2026-12-27).** The whole EQ three-point procedure as the app drives it (`daemons/front/src/polar_run.rs`, `polar.rs`, `polar_math.rs`), from a recording of a stock run. Run once on the sky 2026-12-28 on a contributor's unit (`validation/polar-align-on-unit.md`): the turns went west, fixed, then both went east and the error came down as the knobs were turned.
-
-**Not done.** The one-star form (`is_one_star`; it gets an error under the hand-over); resuming a paused run (stock resumes on a start without `restart`; ours refuses it unless the three points were taken), `clear_polar_align`, `get_3p_pa_state` and the rest of the 12 (the app did not send them in the recording); `Exposure` and `PlateSolve` progress events during a run. `next_spot` checks only the far end of a retry move. A base that is not level makes the figure read low after a large azimuth correction: take the three points again. Three points within about 10 degrees of the pole would be too close for a circle (a run starts near the zenith, so only a site near a pole). In the southern hemisphere the sign of `x` is unproven (ours follows increasing azimuth; stock was recorded in the north only), and so is the direction of the turns: the front asks a negative angle at every site, seen to go east in the north only; if the mount does not reverse its east and west moves by hemisphere, a southern run turns west. A stop during a solve lets go of the camera only when the solve returns (up to about 30 s; a restart meanwhile is busy). The app closing its connection does not end a run (stock ends it). A third point solved by the astrometry.net fallback (above the tiles, declination over about 54) has a roll good to a degree only, which the 0.2 degree test may reject.
-
-**Item.** Polar alignment under the hand-over (stage 4h, the 12 `*polar_align*`, `3p_pa` and `check_pa_alt` methods): with the hand-over on they go to the stock imager, which has no camera, so the app's Polar Align screen cannot work. Design notes 2026-12-20: three-point axis fit from solves at turned RA positions, error as azimuth and altitude arcseconds (stock's `pa_error`), live update by re-solving (stock reads the motion sensor, which the stock imager holds); the solver tiles stop at declination 54, so pole fields would use the astrometry.net fallback, not yet timed
-
-**Deferred.** 2026-12-20
-
-**Why.** the owner aligns by laser on Polaris and does not use the app's screen, so it is parity only; with the hand-over off stock's own screen should still work (not tried)
-
-**Picked up in.** if the owner wants a precision check, or a non-stock client needs it
-
 ## D12 · Guest mode (8-client cap, guest method table)
 
 Tags: host. Status: open. Was row 31 of the old table.
@@ -93,18 +75,6 @@ Tags: host. Status: open. Was row 32 of the old table.
 **Why.** same as guest mode
 
 **Picked up in.** same as guest mode
-
-## D14 · Guider limit warning: built, not yet seen or heard on the unit
-
-Tags: indoors, owner. Status: partly done.
-
-**Done, host-tested (2026-12-28).** The only sound the stock guider asks for is the mount-limit warning of a manual move (spec R26a; one call site in its binary). Ours now sends the `Alert` and asks the imager on 4701 for the prompt, unless `beep_volume` is `close`, `dark_mode` is on, or the settings cannot be read. On the unit 4701 answers `get_setting` with both.
-
-**Left.** A manual move that reaches a limit, with sound on and someone listening; and the same with sound off, silent. Nudges of about 2 degrees from park reached no limit; a longer turn needs the cable off. Sounds the stock imager makes for its own views and stacks, which are Freestar's under the hand-over, are not covered and not listed.
-
-**Deferred.** 2026-12-09
-
-**Picked up in.** an indoor session with the owner
 
 ## D31 · Special stacking modes (comet, star trails, meteors, star removal, AVI)
 
@@ -181,18 +151,6 @@ Moon view zoom is not built: the view daemon holds it at 1x (from D02; the app's
 
 **Picked up in.** Record stock's Moon and planet sessions on a clear night (camera trace with an approved strace window), then extend
 
-## D61 · Scenery picture turns purple or gets a strip on the left
-
-Tags: day. Status: open. Was row 81 of the old table.
-
-**Item.** Scenery picture sometimes turns purple, or has a strip down the left that differs from the rest (release 490)
-
-**Deferred.** 2026-12-16
-
-**Why.** Seen twice, not reproduced on demand (and not in 14 more daylight cycles on 2026-12-18, `validation/scenery-daylight-2026-12-18.md`): direct camera streams with stalls and exposure changes, and many view sessions with autofocus, zoom, photo and video, were all normal. Likely the sensor frame arriving shifted by some rows (an odd shift swaps the color order; red and blue were exactly equal with green low). Stopping and starting the view cleared it Manual exposure shows a purple tint in very dim or very short pictures: probably noise clipped unevenly, not proven
-
-**Picked up in.** When it is seen again. Then: have camerad check each frame's color order, log it and restart the stream (stacks read the same frames)
-
 ## D64 · Goto review minors (the Sun check trusts the clock; the slew's path)
 
 Tags: host. Status: partly done. Was row 84 of the old table.
@@ -232,26 +190,6 @@ Tracked about 3 hours past the meridian with no flip, limit or event (above); wh
 **Why.** what the mount does at the meridian (stops tracking, raises a flag, or runs on into the wedge) is unknown, and the recalibration after a flip needs a solve. Until then: keep EQ stacks clear of the meridian, or watch one crossing with the owner present
 
 **Picked up in.** the first EQ night (`validation/night-tests.md`), then a design; blocks long unattended EQ stacks
-
-## D71 · The guider raises no limit alerts
-
-Tags: night. Status: partly done. Was row 92 of the old table.
-
-**Item.** The guider raises no limit alerts. Stock's reads the flags `R` `r` `l` `L` in `:GU#` every few seconds and raises alerts 532, 533, 540 and 541 (`daemons/guider/spec/guider/mount-serial-commands.md` R16)
-
-The alerts for a manual move are built (`daemons/guider/src/limits.rs`, D14 has what is not yet seen). Left: the watcher while nothing is being moved by hand.
-
-**Deferred.** 2026-12-20
-
-**Why.** the meaning of the flags is only inferred; none has been seen
-
-**Picked up in.** log the status letters on the first EQ night, then add the watcher
-
-## D74 · Mosaic v1 differs from stock's (events, live canvas, canvas JPG)
-
-Tags: night, host. Status: partly done. Was row 139 of the old table.
-
-**Item.** Mosaic v1 (a plan of centers, a compositor) is not stock's: no `mosaic_round`/`progress` fields on `Stack` events, no live canvas that grows while it runs, and no JPG of the canvas at stock's size. Picked up when the app is run against it (D105): see what its screen needs.
 
 ## D78 · Rust review leftovers (minors, tests, unit timing)
 
@@ -305,29 +243,6 @@ Once on build 0.5.0-37 (2026-12-31, wedge, arm opened, goto by `scope_goto`): th
 2027-01-01, EQ, after that evening's updater reboot: the first slew (Alpaca, no solve) landed 36 arcmin off, the mount model's usual error without
 a sync; no 6 degree stop. Alt-az still to check.
 
-## D83 · Tracking drifts on some fields
-
-Tags: night. Status: open.
-
-**Item.** On the M35 field a stack began with stars drifting about 20 pixels per 10 s frame, mostly along altitude, for two minutes; later readings were 2 to 6 pixels (one 26). The Double Cluster field, minutes apart, was 0 to 2 (release 863, `validation/night-2026-12-22.md`). The tracking is the mount firmware's; whether stock shows the same is not known.
-
-Again the same night: M81 0 to 1 pixel per 10 s over three minutes; M35 2 to 5 pixels and then, within the same three minutes, 20 to 36 pixels, in azimuth, with the stars visibly drawn out and no command sent to the guider.
-
-**Deferred.** 2026-12-23
-
-**Why.** seen on one field on one night
-
-**Picked up in.** a night with a stock boot: the same field, the drift between sub-frames compared
-
-Measured 2026-12-23 (`docs/validation/night-2026-12-22.md`): on M35 a smooth swing of period 12 to 14 minutes, on M81 a steady 0.2 px/s. Next: the same field twice an hour apart, and the stock imager on the same field, to tell the drive from ours.
-
-2026-12-30, EQ on an aligned wedge (`docs/validation/night-2026-12-30.md`): 10 s frames of an M45 mosaic trailed 15 to 30" off and on, in changing directions, with little net drift. A 10 minute stack on the same field right after (55 frames) did not show it again (3.4 half-resolution pixels at most).
-
-2026-12-31, wedge: four fields (M35, the Double Cluster, M45, M37), 15 solves over 4.7 min each: at most 10 arcsec per 10 s. Not reproduced.
-
-2027-01-01, wedge, M35 again: a 50-frame stack of 10 s frames, shifts measured from the sub-frames. Between dithers the field moved about 4 px
-(full resolution) in 40 s; no swing. Not reproduced for the third night.
-
 ## D86 · Signed update packages from the prebuilt-image build
 
 Tags: host, owner. Status: open.
@@ -356,32 +271,6 @@ Tags: indoors, owner. Status: partly done.
 **Why.** What the app shows during an automatic run has not been recorded.
 
 **Picked up in.** an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`).
-
-## D92 · A dither step once moved the mount 4.4 degrees in RA
-
-Tags: night. Status: partly done.
-
-**Item.** On the wedge, the first dither step of a stack asked `scope_fine_move` for speed -7.29, 8.20 (1 s); Dec moved 135" as asked, RA 15930". The later steps and direct calls after another goto were normal. A guess, not shown: the `:Rvr` rate did not take and the timed move ran at the last slew's speed.
-
-Later that night: 16 goto-then-move trials and a 45-minute dithered stack on build 965, which ends the dithering on a stray, showed no repeat.
-
-2026-12-30: the mount ignores a new rate while a timed move is running, and the next `:MT` runs at the old rate (`../validation/guider-on-unit.md`). That fits the size of the stray. What was running that night is not known: the guider's requests in the ten minutes before show no timed or speed move, and the serial bytes are not logged. Read in the code, not tried: `scope_axis_rate` (`axis.rs`) re-sends rate and move while running, so a changed rate would not take until the axis is stopped; the joystick sends the same shape, as stock does.
-
-A lead, not tried: 8.5 minutes before the stray, opening the arm sent `:R9#` `:Mn#` `:Q#` (`scope_move_to_horizon`); then came three gotos, and the stray step held the first `:Rvr` since. Mount firmware 2.3.9 (`:GV#`). Try `:R9#` then a slow `:Rvr` and `:MT` on the base, with and without the move and stop between, and after a goto. Tried the same day, base, no move between: `:R9#`, 1 s, `:Rvr4#` `:MTe01#` moved 66", so `:R9#` alone does not block the next rate. Nor after the arm actually opened (`:R9#` `:Mn#` `:Q#`): the first `:Rvr4#` on the base moved 63" in 1 s. Left of that night's sequence: the gotos (needs the sky), and tracking on. Then, with a goto indoors (`../validation/guider-on-unit.md`): after opening the arm and a goto, a bare `:MT` moved the base 4.34 degrees, and a rate command split by a 150 ms pause is dropped. So one lost `:Rvr` explains the size of the stray; why it was lost that night is not known (the guider writes each command in one write). Guard built and seen on the unit (2026-12-30): the guider sends `:Rvr1.00#` `:Rvd1.00#` once the opened arm is idle. Not covered: an aborted opening, and the other top-rate users (joystick level 1, `scope_move_left_by_angle`, `scope_move`). Gotos still slew fast with it.
-
-**Deferred.** 2026-12-26
-
-**Why.** seen once; not reproduced that night
-
-**Picked up in.** `daemons/guider/src/methods.rs` (`scope_fine_move`) with a serial trace of a stack's first step on the unit; the front could also stop dithering when a step moves far more than asked. Evidence: `docs/validation/eq-night-2026-12-26.md`.
-
-2026-12-31, wedge: a 20-minute stack through the front (NGC 2841), 108 frames, none dropped, 10 dither steps all reported as asked; no jump, and the mount did not stall after the goto (D104).
-
-2027-01-02: the lead in `scope_axis_rate` was real: a 2 s timed move always runs, so a changed rate or direction from `MoveAxis` never
-took until the axis was stopped. It now stops the axis and waits 0.2 s before a changed rate (seen on the unit, 0.5.0-104). The stray dither
-step itself is still unexplained.
-
-2027-01-02, wedge, M37, 45 minutes with 24 dither steps: no stray. The mount's reported move matched the ask within 14" in declination and about 25" in RA, except the first step (15" of 67" in RA).
 
 ## D99 · A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`)
 
@@ -418,24 +307,6 @@ A photo and a video in Scenery were checked from the app on release 897 (`valida
 
 **Picked up in.** an app session with the owner; the sliders need a clear night.
 
-## D104 · The mount stood still after a goto
-
-Tags: night. Status: open.
-
-**Item.** 2026-12-30, build 38, EQ, a view plan: the goto to M97 ended normally, the solve synced and a 1 s goto followed, then the autofocus ran. The stack's first frames, from about a minute after that goto, show the stars moving at the sky's full rate: the mount was not following. From the ninth frame (about two minutes after the goto) it tracked and stayed on. No request between changed the tracking state, and no other item of the night did this (M74, M76, M45 and M35 tracked from their first frame).
-
-2027-01-01: the quality gate now keeps such frames out of the stack (D06, seen on the unit); why the mount stood still is still not known.
-
-**Deferred.** 2026-12-30
-
-**Why.** seen once; the cause is not known (tracking off, or an axis that did not move)
-
-**Picked up in.** `daemons/guider`: log the mount's status letters when a goto ends and a little after; a stack's start could check that the mount reports tracking. Frames to look at: the unit's `MyWorks/M97_sub`.
-
-2027-01-01: M35 goto then a 9-minute stack, stacked from the first frame (50 stacked, 1 dropped).
-
-2027-01-02: a goto to M37 and a 45-minute stack straight after it: no stall.
-
 ## D105 · A mosaic and a view plan from the app's screens
 
 Tags: night, owner. Status: open.
@@ -448,6 +319,10 @@ Also unchecked: the app connected through an hours-long run (from D10), and our 
 **Deferred.** 2026-12-31
 
 **Why.** needs the owner, the app and the sky
+
+Also from D74 (folded in 2027-01-02): mosaic v1 (a plan of centers and a compositor) is not stock's. It sends no `mosaic_round`/`progress`
+fields on `Stack` events, has no live canvas that grows while it runs, and writes no JPG of the canvas at stock's size; see what the app's
+screen needs.
 
 **Picked up in.** a night with the app: make a short plan and a small mosaic from its screens, the session recorder on (`handover.sh record on`), and
 compare with `docs/validation/night-2026-12-30.md`.
