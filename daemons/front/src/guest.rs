@@ -2,7 +2,9 @@
 //! of the front as itself, so the front keeps the switch, the list of clients and who is master, and filters what a guest may ask.
 
 use crate::events::Listener;
+use crate::backend::event_line;
 use crate::session::{error_line, timestamp};
+use freestar_events::system;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 use std::net::IpAddr;
@@ -246,7 +248,7 @@ impl Roster {
                 g.on = on;
                 g.lost = None;
                 g.master = g.conns.get(&no).filter(|_| on).map(Conn::key);
-                let event = json!({"Event": "Setting", "Timestamp": timestamp(), "guest_mode": on}).to_string();
+                let event = event_line(&system::setting_guest_mode(on)).unwrap_or_default();
                 for (n, c) in &g.conns {
                     let Some(peer) = c.peer.upgrade() else { continue };
                     after.lines.push((peer.clone(), event.clone()));
@@ -310,10 +312,10 @@ fn notify(g: &Inner) -> After {
     }
     for (no, c) in &g.conns {
         let Some(peer) = c.peer.upgrade() else { continue };
-        let mut event = section(g, *no);
-        event["Event"] = json!("Client");
-        event["Timestamp"] = json!(timestamp());
-        after.lines.push((peer, event.to_string()));
+        let s = section(g, *no);
+        let names: Vec<String> = s["connected"].as_array().into_iter().flatten().filter_map(|n| n.as_str().map(str::to_owned)).collect();
+        let event = system::client(&names, s["master_index"].as_i64().unwrap_or(-1), s["is_master"] == true);
+        after.lines.extend(event_line(&event).map(|line| (peer, line)));
     }
     after
 }

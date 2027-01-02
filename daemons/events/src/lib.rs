@@ -106,6 +106,8 @@ pub fn samples() -> Vec<(&'static str, Value)> {
         ("polar::pa_stage", polar::pa_stage("delay1", 6, 55148, 0, None)),
         ("polar::pa_stage", polar::pa_stage("calc3", 14, 76172, 1, Some((-0.25, 0.5)))),
         ("system::alert_connection_limit", system::alert_connection_limit()),
+        ("system::client", system::client(&["Phone".to_owned()], 0, true)),
+        ("system::setting_guest_mode", system::setting_guest_mode(true)),
         ("guiding::star_selected", guiding::star_selected(10.5, 20.5)),
         ("guiding::lock_position_set", guiding::lock_position_set(10.0, 20.0)),
         ("guiding::lock_position_lost", guiding::lock_position_lost()),

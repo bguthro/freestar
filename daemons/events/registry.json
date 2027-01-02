@@ -80,8 +80,8 @@
   "reason": "we do not have the photometry check yet"
  },
  "control/Client": {
-  "status": "stock",
-  "reason": "stock still runs this function under the hand-over and the front relays its event: guest mode (the front does not implement it)"
+  "status": "ours",
+  "owner": "front"
  },
  "control/CompassCalibration": {
   "status": "stock",
@@ -254,7 +254,10 @@
  },
  "control/Setting": {
   "status": "ours",
-  "owner": "camera"
+  "owner": [
+   "camera",
+   "front"
+  ]
  },
  "control/Settle": {
   "status": "stock",
