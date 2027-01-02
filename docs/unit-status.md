@@ -5,7 +5,7 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-104-g9d40491**, installed 2027-01-02 by the updater (outside, parked; confirmed). 103 and 104: an Alpaca `MoveAxis` change of speed or direction takes (D92, seen). A declination take-up of 13.5' is set in `guider.json` while D110 is measured.
+**Build 0.5.0-104-g9d40491**, installed 2027-01-02 by the updater (outside, parked; confirmed). 103 and 104: an Alpaca `MoveAxis` change of speed or direction takes (D92, seen). Declination take-up measured the same night (D110) and left off.
 
 Before it: **Build 0.5.0-99**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). The stack daemon logs each stack's first-frame quality (D06).
 

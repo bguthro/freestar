@@ -482,9 +482,9 @@ reports against what was asked).
 2027-01-01, pulses under the sky (same file): RA 2000 ms moves about 14" of 15", both ways, on the first pulse; 500 ms moves; declination
 does not move for at least 60" of pulses after a reversal (D110). Left: 100 ms, the goto and sync offsets with a solve correction, alt-az.
 
-## D110 · Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky
+## D110 · Declination play of about 15 arcmin: take-up built and left off (15 measured, but the play is not always there)
 
-Tags: night. Status: partly done.
+Tags: night, owner. Status: partly done.
 
 **Item.** Seen 2026-12-31 through Alpaca on a wedge: 3 arcmin steps stop moving the field for several steps. Dithering in declination cannot work like this; dithering in RA only may. Not compared with stock, not tried with the tube balanced the other way.
 
@@ -512,5 +512,19 @@ reversal moved the field 15 arcmin (12 plus the 3 asked), so it overshot by all 
 (`method not found`), seen only on those 14 s moves. Take-up off: a reversal lost about 0.6 arcmin, both with `backlash_comp` true (`:MTD`)
 and false (`:MT`). It stays off. What changed is not known (the `:SBC900#` of the same day, the polar alignment, handling). Before closing,
 measure on another night; before using a take-up, see why the long move answers 103.
+
+2027-01-02 (after midnight), on the sky, M35, 3' fine moves with a solve after each (take-up off earlier the same night also showed the
+play with pulses): the play was back. Over a reversal and eight steps (24' told):
+
+| Take-up | South: lost | South, first three steps | North: lost | North, first step |
+|---|---|---|---|---|
+| 12' | 2' (first step 1.4', then full) | 1.4', 2.9', 2.8' | not measured (solve failed) | |
+| 13.5' | 1.9' | 5.8', 0.0', 1.8' | 1.1' | 1.3' |
+| 15' | 0.8' | 7.5', 0.0', 1.3' | none | 2.9' |
+
+So 15' is right going north on a night with play. Going south the first step jumps and the next ones stall, by more with more take-up
+(the tube seems to drop across the play under its own weight; not shown). All replies were code 0 (direct to 4400). **Left off**: the
+play was absent the evening before, when a take-up overshot by all of itself. A take-up that is safe would need to know whether the play
+is there, which nothing on the mount reports.
 
 **Picked up in** `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.

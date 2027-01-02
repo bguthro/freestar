@@ -52,4 +52,4 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | open | 2026-12-31 |
-| D110 | night | Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky | partly done | 2026-12-31 |
+| D110 | night, owner | Declination play of about 15 arcmin: take-up built and left off (15 measured, but the play is not always there) | partly done | 2026-12-31 |
