@@ -34,6 +34,9 @@ Stock's answers, recorded first: a start of a running view answers 0; a start du
 - `air_ble` stopped (it did not restart): the app, closed and reopened, connected over station Wi-Fi and Scenery worked (D25). Not tried:
   pairing or Wi-Fi setup without it.
 
+2027-01-02, release 0.5.0-117: `freestar-viewd` restarted under the app's open Scenery view. The view service started the view again by itself
+(working within 3 s), and the owner saw the picture come back and move, without backing out.
+
 ## Do not disturb: the lamps (release 901, 2026-12-23)
 
 Stock alone, `dark_mode` true: a Scenery view switches GPIO 85, 86 (power lamp) and 110, 111, 116, 117 (battery lamps) low, and the stop

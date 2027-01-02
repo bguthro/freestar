@@ -28,7 +28,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D31 | host | Special stacking modes: comet, star removal, AVI (star trails and the streak picture built) | partly done | 2026-12-11 |
-| D49 | indoors, owner | A restarted view service starts its view again: to be seen in the app | partly done | 2026-12-21 |
 | D58 | host, owner | Initialise before a record-button stack that has a master | open | 2026-12-15 |
 | D59 | night, owner | Planet mode; Moon view: zoom, tracking rate, stacking | partly done | 2026-12-16 |
 | D64 | host | Goto review minors (the Sun check trusts the clock; the slew's path) | partly done | 2026-12-16 |

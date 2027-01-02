@@ -92,19 +92,6 @@ Also not done: a way to capture untracked frames for long trails, and anything i
 
 **Picked up in.** after 4z, one at a time, if wanted
 
-## D49 · A restarted view service starts its view again: to be seen in the app
-
-Tags: indoors, owner. Status: partly done.
-
-**Item.** 2026-12-23, from the app: `freestar-viewd` restarted under a running Scenery view froze the picture with no event; backing out recovered
-(`docs/validation/app-tour-on-unit.md`). Built 2027-01-02: the view service notes the running view's mode and starts it again once after a restart,
-which sends `View` and `RTSP working`. Left: restart it under a Scenery view with the app watching, and see that the picture comes back.
-
-The rest of this item, the events in `daemons/events/registry.json` still marked `to-build`, was closed by decision the same day: nearly all announce a
-function Freestar does not have, and an event is added with its function.
-
-**Picked up in** `daemons/camera/src/view/control.rs` (`resume`).
-
 ## D58 · Initialise before a record-button stack that has a master
 
 Tags: owner. Status: open. Was row 78 of the old table.
