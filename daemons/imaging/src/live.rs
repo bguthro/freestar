@@ -232,13 +232,14 @@ impl LiveStack {
     /// `min_cover` of the frames is missing. `None` before the first frame is stacked. With `gradient`, the background gradient
     /// is subtracted.
     pub fn snapshot(&self, min_cover: f32, gradient: bool) -> Option<(Rgb, Meta, Counts)> {
-        self.clone_stacker()?.finish_with(self.meta(), min_cover, gradient, self.sharpen)
+        self.clone_stacker()?.finish_with(self.meta(), min_cover, gradient, self.sharpen, &|| ())
     }
 
-    /// As `snapshot`, but only the copy is made now: the returned job does the work, away from whatever lock guards the stack.
-    pub fn later(&self) -> Option<impl FnOnce(f32, bool) -> Snapshot> {
+    /// As `snapshot`, but only the copy is made now: the returned job does the work, away from whatever lock guards the stack. It calls
+    /// `pause` between its passes, which may hold it there while something more urgent has the cores.
+    pub fn later(&self) -> Option<impl FnOnce(f32, bool, &dyn Fn()) -> Snapshot> {
         let (stacker, meta, sharpen) = (self.clone_stacker()?, self.meta(), self.sharpen);
-        Some(move |min_cover, gradient| stacker.finish_with(meta, min_cover, gradient, sharpen))
+        Some(move |min_cover, gradient, pause: &dyn Fn()| stacker.finish_with(meta, min_cover, gradient, sharpen, pause))
     }
 
     fn clone_stacker(&self) -> Option<StackerCopy> {
@@ -258,7 +259,7 @@ impl LiveStack {
     /// As `snapshot`, ending the stack (no copy).
     pub fn finish(self, min_cover: f32, gradient: bool) -> Result<(Rgb, Meta, Counts), StackError> {
         let meta = self.meta();
-        StackerCopy(self.stacker.ok_or(StackError::NoFrames)?).finish_with(meta, min_cover, gradient, self.sharpen).ok_or(StackError::NoFrames)
+        StackerCopy(self.stacker.ok_or(StackError::NoFrames)?).finish_with(meta, min_cover, gradient, self.sharpen, &|| ()).ok_or(StackError::NoFrames)
     }
 }
 
@@ -271,18 +272,20 @@ struct StackerCopy(Stacker);
 pub type Snapshot = Option<(Rgb, Meta, Counts)>;
 
 impl StackerCopy {
-    fn finish_with(self, meta: Meta, min_cover: f32, gradient: bool, sharpen: bool) -> Option<(Rgb, Meta, Counts)> {
+    fn finish_with(self, meta: Meta, min_cover: f32, gradient: bool, sharpen: bool, pause: &dyn Fn()) -> Option<(Rgb, Meta, Counts)> {
         let (mut image, counts) = self.0.finish_covered(min_cover);
         if counts.frames == 0 {
             return None;
         }
         balance_background(&mut image);
+        pause();
         if gradient {
             subtract_gradient(&mut image);
         }
         // stock's stack is sharper than a plain mean of the same frames; this is what closes the gap
         if sharpen {
-            crate::sharpen::sharpen(&mut image);
+            pause();
+            crate::sharpen::sharpen_pausing(&mut image, pause);
         }
         Some((image, meta, counts))
     }
@@ -401,6 +404,18 @@ mod tests {
         // 0.02 degrees of RA further east: 72 arcsec of RA, whatever the declination
         assert_eq!(s.add(big(), |_| Ok(Pose { ra_deg: 10.02, ..pose() })), Ok(Outcome::Stacked));
         assert!((s.drift().unwrap() - 72.0).abs() < 1.0, "{:?}", s.drift());
+    }
+
+    #[test]
+    fn a_picture_made_behind_can_be_held_between_its_passes() {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        for _ in 0..2 {
+            s.add(frame(3000, 80), |_| Ok(pose())).unwrap();
+        }
+        let paused = std::cell::Cell::new(0);
+        assert!(s.later().unwrap()(0.0, true, &|| paused.set(paused.get() + 1)).is_some());
+        // before the gradient, before the sharpening, and between its passes
+        assert_eq!(paused.get(), 2 + 7);
     }
 
     /// A frame big enough for the star extractor, with a scatter of stars shifted by `shift` pixels.

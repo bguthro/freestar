@@ -145,32 +145,6 @@ Tracked about 3 hours past the meridian with no flip, limit or event (above); wh
 
 **Picked up in.** the first EQ night (`validation/night-tests.md`), then a design; blocks long unattended EQ stacks
 
-## D78 · Rust review leftovers (minors, tests, unit timing)
-
-Tags: host. Status: open.
-
-**Item.** The adversarial review of 2026-12-22 (`docs/validation/rust-review-2026-12-22.md`, findings R01 to R26) is fixed. What is left: (1) CLOSED 2026-12-22: stock saves no stack either when a continuous capture ends by itself (`validation/night-2026-12-22.md`). (2) `write_master` labels a master 0.0 C when the sensor temperature cannot be read: DECIDED 2026-12-22 by the owner to stay as it is (stock's file name needs a number). (3) Measured 2026-12-22 on release 821, an identity stack of 1 s frames: 8.6 s from one frame to the next, the worker thread busy the whole time (25.5 s of CPU in 26 s), while the `stack` stage metric is 1.8 s per frame and `capture` 0.04 s. Attributed 2026-12-22 by the unit's traces (release 827, `save_sub` and `preview` spans, 8 frames): of 8.6 s, `preview` 6.4 s, `stack` 1.96 s, `save_sub` 0.10 s, `capture` 0.02 s. The preview is the full-size picture made after each stacked frame (stack copy and finish, gradient removal when on, sharpen, 12 MB file), on the same thread as the stacking; which part of it costs most is not measured. Done 2026-12-22: when it takes longer than the exposure leaves, it is made behind the stack and skipped while one is being made. On the unit (release 829), 20 identity frames of 1 s: 2.1 to 2.4 s apart after the first (8.9 s, start and first picture), a new picture about every 8 s (6 in 50 s), available memory 1592 MB before and 1394 MB at the lowest. Hardware: the RV1126 has no GPU; the RGA scales and blends but cannot deconvolve, the ISP sharpens only the live path, and the NPU needs Rockchip's closed runtime; a NEON (likely integer) blur is one way to make the render itself cheaper. Timed on the unit 2026-12-22 (a one-off binary, synthetic 1920x1080 picture, stock idle): sharpen 5.85 s, gradient removal 0.82 s, preview file write 0.36 s; `save_stack` of a 5-frame stack 7.24 s; a stop 12.95 s (it waits for the frame in progress first; the rest of the difference is not explained). So sharpening is most of the picture and of the save. It runs on one of four cores: splitting its blur rows across the cores (`std::thread::scope`, same arithmetic, so the same output) is the cheapest thing to try before NEON. Done the same day (blur only, one thread per available core, so a chip with more cores uses them): on the unit the same output bits on one core and on four, sharpen 6.17 s to 3.06 s, `save_stack` 7.24 s to 4.54 s, stop 12.95 s to 10.25 s (benchmark binary). In release 833 on the unit, 20 identity frames of 1 s: preview spans 3.4 to 3.5 s (6.4 s before), 10 pictures in 49 s (6 in 50 s), frames 1.9 to 2.5 s apart (first 5.1 s), available memory 1394 MB at the lowest. Two times, not four. Then measured why: a column pass cost almost three times a row pass (197 against 71 ms on one core) because it went over each output row once a tap; copying memory runs at 818 MB/s on one core and 1212 MB/s on four; a new 8 MB buffer each pass is 2025 page faults (17 ms); about 1.8 of the 3.06 s was single-core loops outside the blur. Fixed the same day: those loops run on every core, the buffers are made once, the column pass writes each row once (padding its scratch rows at widths near a multiple of 1024, where nine rows would share a cache set; 2048 ran 2.5 times slower unpadded). Same output bits; sharpen 1.88 s on four cores, 5.65 s on one (benchmark binary, not yet in a release). Left: the two medians (0.24 s, one core) and the memory bandwidth; NEON after that if it is still wanted. (4) The interleavings of R07 and R09 cannot be tested beyond the property tests that exist.
-
-**2026-12-28, on the unit** (20 identity frames of 1 s, wheel closed, gradient removal off). Release 1015 had lost the gains: preview 5.4 to 6.1 s,
-stack step about 3.0 s, frames 3.0 s apart, `save_stack` 12.8 s, stop 15.1 s. Sharpening alone had grown from 1.85 s to 3.5 s (the halo, near-star
-and sky passes of 2026-12-24 and 25 ran on one core), and the per-frame sky matching added 0.42 s. Both fixed with the same output bits (release
-1018): preview 4.5 to 5.2 s, stack step about 2.55 s, frames 2.9 s apart, save 11.9 s, stop 13.2 s. Then the `.jpg` and thumbnail, 5 to 7 s of
-that save, were given one stretch for both, a thread a plane, same bytes out (release 1021): save 6.4 s, stop 6.5 s, both pictures written within
-2 s of the `.fit`. Left: the stack step (2.55 s; 1.96 s in release 833, not broken down), the preview (drawn while the next frame is stacked) and
-the two medians.
-
-**2027-01-02.** The stack step broken down on the unit (a throwaway binary, synthetic 1080 x 1920 frames): accumulating 1.07 s, alignment 0.45 s,
-color conversion 0.21 s, sky matching 0.20 s. Accumulating now runs a thread a channel (0.31 s) and alignment a band of rows a core (0.19 s),
-same output bits (checksum of the finished stack compared on the unit). In release 0.5.0-125 on the unit (20 identity frames of 1 s, wheel
-closed): frames 2.1 s apart (2.9 s in release 1018). The stop took 9.6 and 10.6 s in two runs (6.5 s in release 1021, conditions not
-recorded closely); the save path is not touched by this change, and the difference is not looked into.
-
-**Deferred.** 2026-12-22
-
-**Why.** (3) the unit.
-
-**Picked up in.** the stop time (3), if it matters; otherwise nothing is left to do here.
-
 ## D80 · The first slew after a reboot stops about 6 degrees short (the solve recovers it)
 
 Tags: night. Status: partly done.

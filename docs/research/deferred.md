@@ -31,7 +31,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D64 | night | Goto: only the end of a slew is Sun-checked, not its path | partly done | 2026-12-16 |
 | D67 | blocked | A velocity path for an open mount firmware | open | 2026-12-17 |
 | D70 | night | EQ mode: no meridian flip under the hand-over | open | 2026-12-20 |
-| D78 | host | Rust review leftovers (minors, tests, unit timing) | open | 2026-12-22 |
 | D80 | night | The first slew after a reboot stopped about 6 degrees short: not seen on EQ boots since 2026-12-26, alt-az left to check | partly done | 2026-12-22 |
 | D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
 | D87 | indoors, owner | Calibration frames: the app's screen, a picture with a flat, the automatic run | partly done | 2026-12-12 |

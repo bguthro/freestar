@@ -178,6 +178,8 @@ pub struct StackService {
     preview: Option<PathBuf>,
     /// Bumped when the preview is removed, so a render that started before never brings it back.
     preview_made_for: Arc<Mutex<u64>>,
+    /// A stop is saving its stack: the preview holds between its passes.
+    saving: Arc<AtomicBool>,
     /// The app's background-gradient removal (stock's `stack.dbe_enable`), for that picture only.
     dbe: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
     /// The app's light-pollution filter (stock's `stack_lenhance`), for the frames' names.
@@ -438,7 +440,7 @@ impl StackService {
             filter: "",
             exposure_ms: 0,
         };
-        StackService { album, open: Arc::new(open), solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), seen: Arc::default(), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), dbe: None, lp_filter: None, stack_exposure: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
+        StackService { album, open: Arc::new(open), solve: Arc::new(Mutex::new(solve)), wide: None, shared: Arc::new(Mutex::new(shared)), seen: Arc::default(), worker: Mutex::new(None), busy: Arc::new(Mutex::new(())), mount_hint: None, capture_mode: None, measure: None, save_flags: None, preview: None, preview_made_for: Arc::default(), saving: Arc::default(), dbe: None, lp_filter: None, stack_exposure: None, camera_cancel: None, solve_file: None, temperature: Arc::new(sensor_temperature), free_space: Arc::new(crate::subframe::free_bytes), focuser: None, focus_center: None, metrics: Arc::new(StackMetrics::new(&freestar_telemetry::Registry::new())), tracer: None }
     }
 
     fn stack_json(s: &Shared) -> Value {
@@ -683,21 +685,23 @@ impl StackService {
         let busy = self.busy.clone();
         let camera_cancel = self.camera_cancel.clone();
         let (preview, preview_made_for) = (self.preview.clone(), self.preview_made_for.clone());
+        let saving = self.saving.clone();
         let dbe = self.dbe.as_ref().is_some_and(|f| f());
         let exposure_s = exposure_ms as f64 / 1000.0;
         let handle = std::thread::spawn(move || {
-            let pictures = sub_pictures();
+            let pictures = sub_pictures(saving.clone());
             let (mut done_frames, mut died_with_frames, mut expired) = (0u32, false, false);
             // the picture for the app: how long the last one took to make, the one being made behind the stack, and whether a frame went without
             let render_took = Arc::new(AtomicU64::new(0));
             let mut rendering: Option<std::thread::JoinHandle<()>> = None;
             let mut stale = false;
             let render = |made_for: u64, span: Option<freestar_telemetry::Span>| {
+                let saving = saving.clone();
                 let job = shared.lock().unwrap().live.later();
                 let (path, current, took) = (preview.clone(), preview_made_for.clone(), render_took.clone());
                 move || {
                     let (_span, began) = (span, Instant::now());
-                    if let Some((path, (image, _, _))) = path.zip(job.and_then(|job| job(0.0, dbe))) {
+                    if let Some((path, (image, _, _))) = path.zip(job.and_then(|job| job(0.0, dbe, &|| hold_while(&saving)))) {
                         let _ = write_preview(&path, &image, &current, made_for);
                     }
                     took.store(began.elapsed().as_micros() as u64, Ordering::SeqCst);
@@ -978,7 +982,10 @@ impl StackService {
             return vec![];
         }
         // A stopped stack with frames is saved, as stock's is: the stop event names the file.
+        // a preview being made waits: it and the save each want every core, and the stop took a third longer for it (D78)
+        self.saving.store(true, Ordering::SeqCst);
         let jpg = self.save().ok();
+        self.saving.store(false, Ordering::SeqCst);
         let s = self.shared.lock().unwrap();
         let canceled = ev::stack_report(
             "cancel",
@@ -1029,9 +1036,9 @@ impl StackService {
     }
 }
 
-/// Writes the `.jpg` and `_thn.jpg` stock puts beside each sub-frame, which the app previews from. Behind the stack and at a low
-/// priority, one at a time and from the file, so only names queue up; what is queued is still written after the stack ends.
-fn sub_pictures() -> std::sync::mpsc::Sender<PathBuf> {
+/// Writes the `.jpg` and `_thn.jpg` stock puts beside each sub-frame, which the app previews from. Behind the stack, held while a stop
+/// saves, and at a low priority, one at a time and from the file, so only names queue up; what is queued is still written after the stack ends.
+fn sub_pictures(saving: Arc<AtomicBool>) -> std::sync::mpsc::Sender<PathBuf> {
     let (send, queue) = std::sync::mpsc::channel::<PathBuf>();
     std::thread::spawn(move || {
         // on Linux this lowers this thread only
@@ -1041,6 +1048,8 @@ fn sub_pictures() -> std::sync::mpsc::Sender<PathBuf> {
             libc::nice(10);
         }
         for path in queue {
+            // a stop is not kept waiting for a picture nobody is yet looking for
+            hold_while(&saving);
             if let Ok(fits) = std::fs::read(&path) {
                 write_pictures(&path, &fits);
             }
@@ -1074,6 +1083,13 @@ pub(crate) fn write_pictures_of(fits_path: &Path, image: &freestar_image_filer::
     });
     if written.is_err() {
         eprintln!("freestar-stackd: could not write the picture beside a stack file");
+    }
+}
+
+/// Waits for as long as `busy` is set.
+fn hold_while(busy: &AtomicBool) {
+    while busy.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -1742,6 +1758,26 @@ fn save_stack(shared: &Mutex<Shared>, album: &Path) -> Result<String, i64> {
 #[cfg(test)]
 mod preview_tests {
     use super::*;
+
+    #[test]
+    fn sub_frame_pictures_wait_while_a_stop_saves() {
+        let dir = std::env::temp_dir().join(format!("freestar-subpic-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (fits, jpg) = (dir.join("a.fit"), dir.join("a.jpg"));
+        let image = Rgb { width: 64, height: 64, planes: [vec![100.0; 4096], vec![200.0; 4096], vec![300.0; 4096]] };
+        std::fs::write(&fits, to_bytes_with(&image, &Meta { exposure_s: 1.0, gain: 80, stack_count: 1 }, &Sky { pose: None, object: None, filter: None })).unwrap();
+        let saving = Arc::new(AtomicBool::new(true));
+        sub_pictures(saving.clone()).send(fits).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!jpg.exists(), "made while the stop saves");
+        saving.store(false, Ordering::SeqCst);
+        let end = Instant::now() + Duration::from_secs(5);
+        while !jpg.exists() && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(jpg.exists(), "and afterwards");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_picture_made_for_a_stack_since_removed_is_not_published() {

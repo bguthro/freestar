@@ -16,12 +16,17 @@ const PEDESTAL: f32 = 5.0;
 /// every star is not touched, so its noise stays what the stack made it. A pixel missing (NaN) in any plane stays as it is in all
 /// of them.
 pub fn sharpen(img: &mut Rgb) {
+    sharpen_pausing(img, &|| ());
+}
+
+/// As `sharpen`, calling `pause` between its passes.
+pub fn sharpen_pausing(img: &mut Rgb, pause: &dyn Fn()) {
     // as many threads as the chip has cores: a faster scope needs no change here
-    sharpen_on(img, std::thread::available_parallelism().map_or(1, |n| n.get()));
+    sharpen_on(img, std::thread::available_parallelism().map_or(1, |n| n.get()), pause);
 }
 
 /// `sharpen` on up to `threads` threads; the result does not depend on how many.
-fn sharpen_on(img: &mut Rgb, threads: usize) {
+fn sharpen_on(img: &mut Rgb, threads: usize, pause: &dyn Fn()) {
     let (w, h) = (img.width, img.height);
     let n = w * h;
     let mut missing = vec![false; n];
@@ -39,7 +44,7 @@ fn sharpen_on(img: &mut Rgb, threads: usize) {
     });
     let Some((sky, spread)) = sky_of(&luma) else { return };
     let mut sharp = luma.clone();
-    sharpen_plane(&mut sharp, w, h, (sky, spread), threads);
+    sharpen_plane(&mut sharp, w, h, (sky, spread), threads, pause);
     // under `RATIO_FROM` spreads above the sky the change is added, over `RATIO_FULL` it is a ratio, and in between a mix of the two
     let (from, full) = (RATIO_FROM * spread, RATIO_FULL * spread);
     // only around light: a pixel takes the change when something within `REACH` of it stands `RATIO_FULL` spreads above the sky. The
@@ -193,7 +198,7 @@ pub(crate) fn sky_of(plane: &[f32]) -> Option<(f32, f32)> {
     Some((sky, 1.4826 * *valid.select_nth_unstable_by(mid, f32::total_cmp).1))
 }
 
-fn sharpen_plane(plane: &mut [f32], w: usize, h: usize, (bg, spread): (f32, f32), threads: usize) {
+fn sharpen_plane(plane: &mut [f32], w: usize, h: usize, (bg, spread): (f32, f32), threads: usize, pause: &dyn Fn()) {
     // `bg` and `spread` are the background and its spread (`sky_of`). The work is on the signal above the background plus a pedestal of
     // PEDESTAL spreads: the ratios stay finite, and the background noise below the median is kept instead of clipped (a clip
     // flattens the background and loses faint signal).
@@ -210,6 +215,7 @@ fn sharpen_plane(plane: &mut [f32], w: usize, h: usize, (bg, spread): (f32, f32)
     // made once: a new picture-sized buffer each pass is thousands of page faults
     let (mut blurred, mut correction, mut tmp) = (vec![0f32; w * h], vec![0f32; w * h], vec![0f32; scratch_stride(w) * h]);
     for _ in 0..ITERATIONS {
+        pause();
         blur(&est, &mut blurred, &mut tmp, w, h, &kernel, threads);
         in_bands(&mut blurred, w, threads, |first, band| {
             for (b, xv) in band.iter_mut().zip(&x[first * w..]) {
@@ -420,7 +426,7 @@ mod tests {
         img.planes[0][5] = f32::NAN;
         let run = |threads| {
             let mut i = img.clone();
-            sharpen_on(&mut i, threads);
+            sharpen_on(&mut i, threads, &|| ());
             i.planes.iter().flatten().map(|v| v.to_bits()).collect::<Vec<_>>()
         };
         let one = run(1);
