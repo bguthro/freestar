@@ -46,7 +46,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D83 | night | Tracking drifts on some fields (seen on M35: up to 20 px per 10 s frame) | open | 2026-12-23 |
 | D86 | host, owner | Signed update packages from the prebuilt-image build | open | 2026-12-24 |
 | D87 | indoors, owner | Calibration frames: the app's screen, a picture with a flat, the automatic run | partly done | 2026-12-12 |
-| D90 | night | A plan cut off by a front restart: its stack ends itself, not yet seen with a real plan | partly done | 2026-12-26 |
 | D92 | night | A dither step once moved the mount 4.4 degrees in RA (EQ, first step of a stack) | partly done | 2026-12-26 |
 | D94 | night, host | Star autofocus gives up on sparse fields: the 5-star minimum or a longer exposure | partly done | 2026-12-27 |
 | D99 | indoors, host | A USB-C Ethernet adapter: works from the app and after a reboot; file transfer after switching back to check | partly done | 2026-12-28 |

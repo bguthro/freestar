@@ -863,7 +863,10 @@ impl StackService {
                 }
                 match dropped_reason {
                     None => metrics.stacked(solve_time, add_time.saturating_sub(solve_time), u64::from(s.live.stacked())),
-                    Some(r) => metrics.dropped(r, solve_time),
+                    Some(r) => {
+                        metrics.dropped(r, solve_time);
+                        eprintln!("freestar-stackd: frame dropped: {r}");
+                    }
                 }
                 let report = ev::stack_frame_report(
                     state,

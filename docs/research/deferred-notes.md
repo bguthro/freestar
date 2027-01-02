@@ -349,24 +349,6 @@ Tags: indoors, owner. Status: partly done.
 
 **Picked up in.** an app run of the calibration screen first (`superpowers/specs/2026-12-24-calib-frames-design.md`).
 
-## D90 · A plan cut off by a front restart: its stack ends itself, not yet seen with a real plan
-
-Tags: night. Status: partly done.
-
-Not possible indoors (2027-01-01): a plan stacks only after its goto is confirmed by a plate solve.
-
-**Done, host-tested (2026-12-27).** A plan gives each stack `until` (a minute past its window, stacking time or dawn) and `freestar-stackd` saves and ends the stack then. Seen on the unit indoors (release 1000): a stack given `until`, sent straight to `stackd`, ended and saved by itself about 13 s later (frames of about 3.5 s, then the save). **Left:** a real plan cut off by a front restart. The arm still stays where it is.
-
-**Item.** A front restart (a crash, or `handover.sh record on|off`) ends a running plan without a word, and `freestar-stackd` stacks on past the item's window and past dawn. First step: the front gives the stack daemon an end time (the window's end or dawn) when it starts the stack, and the stack daemon stops itself. This does not park the arm; that waits on the sequencer moving out of the front.
-
-A plan does not survive a front restart: resuming it would need the plan, its start day and the stack state saved (from D65).
-
-**Deferred.** 2026-12-26
-
-**Why.** found by reading, in the architectural review (A2); no code was changed in that review
-
-**Picked up in.** `daemons/front/src/plan.rs` and `daemons/imaging/src/stackd.rs`; host tests, then seen on the unit indoors. Evidence: `docs/validation/architecture-review-2026-12-25.md` (A2).
-
 ## D92 · A dither step once moved the mount 4.4 degrees in RA
 
 Tags: night. Status: partly done.

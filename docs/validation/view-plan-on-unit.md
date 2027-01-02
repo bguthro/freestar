@@ -26,3 +26,9 @@ dark steps inside a plan. Host tests cover each; the night run covers them on th
 on the daemon sockets: star view for 5 s, `iscope_stop_view`, `start_auto_focuse`. The sweep took the camera and ran all its positions
 (18.9 s), ended `fail` 279 `no star is detected` at position 1403 (the first position, as expected with the arm closed), and put the
 focuser back to where it was (1563). No camera error. Still unseen: a plan doing this itself, on stars.
+
+## A plan cut off by a front restart (2027-01-01, on the sky, release 0.5.0-93)
+
+A 4 minute, one target plan from a test client (`set_view_plan`). The front was restarted with 3 frames stacked. The stack daemon carried on,
+ended by itself at the deadline the front had given it (the window's end plus a minute; state `cancel`) and saved its picture. The plan itself
+does not resume, and the arm stays open (as designed). 10 of the 24 frames were dropped in the last 90 s, reason not logged then.
