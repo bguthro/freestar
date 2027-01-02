@@ -106,18 +106,6 @@ Tags: indoors, owner. Status: partly done.
 
 **Picked up in.** an indoor session with the owner
 
-## D26 · Stock Bluetooth firmware update path under a Freestar boot
-
-Tags: host. Status: open. Was row 45 of the old table.
-
-**Item.** Whether the stock Bluetooth firmware update path (one RSA signature check, per `docs/CAMERA_SPEC.md`) can install anything under a Freestar boot
-
-**Deferred.** 2026-12-10 (from `docs/CAMERA_SPEC.md`)
-
-**Why.** not yet read; the update docs cover only the 4350 updater
-
-**Picked up in.** an updates pass: read `air_ble`'s update handling for names and paths only, then decide whether to stop it
-
 ## D31 · Special stacking modes (comet, star trails, meteors, star removal, AVI)
 
 Tags: host. Status: partly done. Was row 50 of the old table.
@@ -538,3 +526,16 @@ daemon finds the next frames and pushes 3' further while the sky has not moved (
 Left: a clear night with dither on; how often it pushes, and how far the field overshoots. Not covered: gotos and Alpaca pulses.
 
 **Picked up in** `daemons/front` (`dither.rs`), `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
+
+## D111 · An upload reported failure while the install went on and succeeded
+
+Tags: indoors. Status: open.
+
+**Item.** 2027-01-02, installing 0.5.0-112 with `make install`: `freestar-upload` printed `copy file`, `write disk` and then `the updater
+closed the control connection`, and exited with an error. `freestar install` was still running on the unit; it logged `INSTALL` about a minute
+later, installed, rebooted and was confirmed. The releases before it that night installed without this.
+
+**Why it matters.** A reader of the error could start a second install while the first runs.
+
+**Picked up in** `daemons/updater` (`server.rs`, the control connection while `install` runs; the package check took unusually long) or
+`os/update/freestar-upload`. Cause not looked into.

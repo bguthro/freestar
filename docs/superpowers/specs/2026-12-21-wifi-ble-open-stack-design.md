@@ -100,6 +100,8 @@ ZWO file is edited, no log is cleared.
   `set_wifi_country`, `check_internet`, `remote_*`, `pi_encrypt`) and the
   front's `enc1:` field decryption move with this stage, as one piece (owner,
   2027-01-01; was deferred item D20). Until then they stay with stock.
+- The stock Bluetooth firmware update path under a Freestar boot is handled with this stage (owner, 2027-01-02; was deferred item D26,
+  whose notes are in `docs/research/deferred-notes.md` as of commit df63d4f).
 - The staged tests in section 8 were written for a stock boot. Do not run a
   stage that can drop Wi-Fi under a Freestar boot until a USB network path
   exists and is proven there (today nothing in `os/` brings up `usb0`;

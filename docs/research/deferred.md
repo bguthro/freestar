@@ -29,7 +29,6 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D12 | host, owner | Guest mode (8-client cap, guest method table) | open | 2026-12-10 |
 | D13 | host, owner | Master claim and release, client identity | open | 2026-12-10 |
 | D14 | indoors, owner | Guider limit warning: built, not yet seen or heard on the unit | partly done | 2026-12-09 |
-| D26 | host | Stock Bluetooth firmware update path under a Freestar boot | open | 2026-12-10 |
 | D31 | host | Special stacking modes: comet, star removal, AVI (star trails and the streak picture built) | partly done | 2026-12-11 |
 | D40 | host | Telemetry: front traces, guider, front and updater metrics, review minors | partly done | 2026-12-12 |
 | D49 | host, day | Spec events we do not send (imager functions, imager plumbing, guider) | open | 2026-12-21 |
@@ -53,3 +52,4 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | partly done | 2026-12-31 |
 | D110 | night, owner | Declination play of about 15 arcmin: fixed take-up left off; stack dither now checks steps against the stars (not yet on the sky) | partly done | 2026-12-31 |
+| D111 | indoors | An upload reported failure while the install went on and succeeded | open | 2027-01-02 |
