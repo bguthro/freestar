@@ -218,9 +218,12 @@ fn a_changed_rate_stops_the_axis_first_because_the_mount_ignores_it_during_a_tim
     d.set_rate(7, 0, X300).unwrap();
     settle();
     assert_eq!(count(&log, ":Qe#"), 0, "the same rate is only sent again");
+    let t = std::time::Instant::now();
     d.set_rate(7, 0, 10.0 * SIDEREAL_DEG_S).unwrap();
+    assert!(t.elapsed() >= crate::pulse::SETTLE, "a rate sent right after the stop is lost (seen on the unit)");
     settle();
-    let sent = log.lock().unwrap().clone();
+    // motor commands only: the keepalive's status queries may fall anywhere
+    let sent: Vec<String> = log.lock().unwrap().iter().filter(|c| !c.starts_with(":G")).cloned().collect();
     let rate = sent.iter().position(|c| c == ":Rvr10.00#").unwrap();
     assert_eq!(sent[rate - 1], ":Qe#", "{sent:?}");
     assert_eq!(count(&log, ":Qe#"), 1, "the re-sends of the new rate do not stop it");

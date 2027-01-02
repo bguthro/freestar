@@ -286,6 +286,10 @@ the sequence. None of these commands sent a reply.
 
 Not tried: the arm (`:Rvd`), tracking on (and whether `:Qe#` disturbs it), a change of direction during a move.
 
+2027-01-02, base, tracking off, over the raw bridge: 64x stopped with `:Qe#` and then `:Rvr8#` `:MTe06#` with no gap still ran at 63x; with
+0.2, 0.6 or 1.5 s between the stop and the rate it ran at 7x to 9x. So the rate needs about 0.2 s after a stop (the `SETTLE` of `pulse.rs`).
+Release 0.5.0-103 stopped without waiting: through Alpaca `MoveAxis` a change of direction took, a change of speed did not.
+
 ### A lost rate after the arm has opened makes a 4 degree move (2026-12-30)
 
 Also suggested by another developer. Base measured; `w`/`e` as sent.

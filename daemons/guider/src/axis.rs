@@ -228,6 +228,7 @@ impl Drive {
             // D92: while a timed move runs the mount ignores a new rate, and one of ours always runs: a changed rate stops the axis first
             if old[a] != 0.0 && old[a] != r[a] {
                 self.mount.send_only(stop).map_err(|e| e.failure())?;
+                std::thread::sleep(crate::pulse::SETTLE); // a rate sent right after a stop is lost
             }
             self.mount.send_only(&format!(":Rv{letter}{x:.2}#")).map_err(|e| e.failure())?;
             self.mount.send_only(&format!(":MT{dir}{MOVE_SECS:02}#")).map_err(|e| e.failure())?;
