@@ -35,6 +35,9 @@ Narrowed the same day: the hunch is about failures with code 264. Here each fram
 frame cannot make later ones fail to solve (it can still mislead the `off_target` test and the fine alignment). Count `no_match` drops apart from
 `poor_quality` ones when judging.
 
+First data point (2027-01-01, M35, passing cloud): first frame 100 stars, width 1.36, elongation 1.18; 46 stacked, 11 dropped in bursts,
+all `poor_quality`, no `no_match`.
+
 ## D08 · Photometry screen: no daemon handles its nine methods
 
 Tags: night, owner. Status: open. Was row 27 of the old table.
