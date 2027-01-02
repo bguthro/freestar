@@ -26,6 +26,11 @@ rules R35 to R39.
   is_master}` while guest mode is on; `get_setting` gets the front's `guest_mode`. Each change sends every external client its own `Client` event.
 - **Cap.** 8 connections in guest mode, else `max_clients` (2).
 
+## Checked on a unit (2027-01-02)
+
+Two test clients from one computer, told apart by `cli_uuid`: refusals 103, 300 and 109 for the guest, `client` in `get_device_state`, release and
+claim, and the old master closed when guest mode went off. Not tried: the Seestar app, and clients at two addresses.
+
 ## Differences from stock
 
 Address, not MAC, groups connections and restores the master (one LAN: the same thing). The cap counts connections, not addresses, as the front

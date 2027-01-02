@@ -29,7 +29,7 @@ Experimental: proven on very few scopes, and most features on only a night or tw
 | Backup, restore, USB recovery | done, rehearsed | [guide](guides/backup.md), [validation](validation/backup-recovery-validation.md) |
 | Boot, root image, signed updates, rollback | done, on the unit | [validation](validation/updates.md), [`os/`](../os/README.md) |
 | Open kernel drivers (sensor, capture, focuser, beeper, LEDs, compass) | on the unit; the camera stack must not be unloaded at runtime | [validation](validation/open-drivers.md) |
-| Front (4700), system methods, album and files, discovery | done; system methods narrower than planned (network and power stay with stock) | [`daemons/`](../daemons/README.md) |
+| Front (4700), system methods, album and files, discovery | done; system methods narrower than planned (network and power stay with stock); guest mode and the master client on 4700 (not yet tried from the app) | [`daemons/`](../daemons/README.md) |
 | Plate solving and annotation, including the Mark labels | done, matched against stock on saved frames | [solver](validation/solver-on-unit.md), [annotation](validation/annotate-on-unit.md) |
 | Camera and live view | on the sky; dark frames match stock; scenery and Moon are hardware-encoded video | [camera](validation/camera-on-unit.md), [encoder](validation/hardware-encoder-on-unit.md) |
 | Live stacking and saved files | on the sky, long runs without drops | [night](validation/night-2026-12-18.md), [replay](validation/replay-on-unit.md) |
@@ -53,7 +53,7 @@ left out is in the deferred list.
 Everything decided "not now" is in [`research/deferred.md`](research/deferred.md), one row each, tagged by where it can be done
 ([details](research/deferred-notes.md)). The larger ones:
 
-- **Not built:** photometry (the app's star-mode screen), guest mode and master/client identity, comet and star-removal stacking, AVI,
+- **Not built:** photometry (the app's star-mode screen), comet and star-removal stacking, AVI,
   a meridian flip. The methods Freestar does not answer go to the stock imager.
 - **Needs a clear night:** dithering, declination play, tracking drift on some fields, the gaps between our mosaics and stock's.
 - **Needs the phone app:** a mosaic and a plan from its screens, its stack sliders, zoom, photo and recording in the Moon view.
