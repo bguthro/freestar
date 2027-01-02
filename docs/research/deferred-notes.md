@@ -124,7 +124,7 @@ Moon view zoom is not built: the view daemon holds it at 1x (from D02; the app's
 
 ## D64 · Goto review minors (the Sun check trusts the clock; the slew's path)
 
-Tags: host. Status: partly done. Was row 84 of the old table.
+Tags: night. Status: partly done. Was row 84 of the old table.
 
 **Item.** Goto review, minor, still open: the Sun check trusts the unit clock (a wrong clock moves the Sun; the mount clock is set from the same phone time, so comparing them proves little); only the end of a slew is Sun-checked, not its path (the mount moves its axes its own way, so the path would need the site and a model of the slew). DONE 2026-12-17: a raw `scope_goto` from any client is refused 207 by the guider itself within 30 degrees of the Sun (shared crate `daemons/sun`); `save_frame` skipping one queued frame only is harmless
 
@@ -133,6 +133,10 @@ Tags: host. Status: partly done. Was row 84 of the old table.
 **Why.** Narrow; a manual move (`scope_move`, `scope_speed_move`) is the user's own and unchecked
 
 **Picked up in.** Before any daytime use, the path check
+
+**2027-01-02.** The clock half needs no code: the check compares sky coordinates, where the time of day does not enter, and the Sun moves about a
+degree a day against the 30 degree margin, so the date would have to be weeks wrong. The path half waits on a record of how the mount moves its axes
+in a goto (positions sampled during ordinary night slews, in both mount modes).
 
 ## D67 · A velocity path for an open mount firmware
 
