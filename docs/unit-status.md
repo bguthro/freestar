@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-135-ge0f41c7**, installed 2027-01-02 (indoors, parked; confirmed): in guest mode only the master reaches the other control ports (D117; `freestar-guest-fence`). Checked on the unit; guest mode left off.
+**Build 0.5.0-138-gbb7a8ea**, installed 2027-01-02 (indoors, parked; confirmed): a stop no longer competes with the preview and the sub-frame pictures (D78, closed): a 20-frame 1 s identity stack stopped in 7.7 s, 21 sub-frames and 21 pictures. The test folders were removed.
+
+Before it: **build 0.5.0-135-ge0f41c7**, installed 2027-01-02 (indoors, parked; confirmed): in guest mode only the master reaches the other control ports (D117; `freestar-guest-fence`). Checked on the unit; guest mode left off.
 
 Before it: **build 0.5.0-132-ga57073c**, installed 2027-01-02 (indoors, parked; confirmed): guest mode and the master client (D12, D13; off unless a client turns it on; checked with two test clients and left off). Open: try it from the app.
 
