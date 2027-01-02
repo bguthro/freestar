@@ -288,7 +288,9 @@ Not tried: the arm (`:Rvd`), tracking on (and whether `:Qe#` disturbs it), a cha
 
 2027-01-02, base, tracking off, over the raw bridge: 64x stopped with `:Qe#` and then `:Rvr8#` `:MTe06#` with no gap still ran at 63x; with
 0.2, 0.6 or 1.5 s between the stop and the rate it ran at 7x to 9x. So the rate needs about 0.2 s after a stop (the `SETTLE` of `pulse.rs`).
-Release 0.5.0-103 stopped without waiting: through Alpaca `MoveAxis` a change of direction took, a change of speed did not.
+Release 0.5.0-103 stopped without waiting: through Alpaca `MoveAxis` a change of direction took, a change of speed did not. With the wait (0.5.0-104),
+on a tracking wedge, 64x to 8x to -8x to -64x each took (motor readings 65, 9, -7 and -63 times sidereal of sky motion), and tracking was
+still on after rate 0.
 
 ### A lost rate after the arm has opened makes a 4 degree move (2026-12-30)
 

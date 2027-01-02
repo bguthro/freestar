@@ -1,11 +1,13 @@
 # The maintainer's unit
 
 What is installed on the maintainer's own S50 and what is still to be checked there. This is one scope's state, not the project's: the
-project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2027-01-01.**
+project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Last updated: 2027-01-02.**
 
 ## What is installed
 
-**Build 0.5.0-99**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). The stack daemon logs each stack's first-frame quality (D06).
+**Build 0.5.0-104-g9d40491**, installed 2027-01-02 by the updater (outside, parked; confirmed). 103 and 104: an Alpaca `MoveAxis` change of speed or direction takes (D92, seen). A declination take-up of 13.5' is set in `guider.json` while D110 is measured.
+
+Before it: **Build 0.5.0-99**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). The stack daemon logs each stack's first-frame quality (D06).
 
 Before it: **Build 0.5.0-98-ga94770c**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). 96: a dropped frame's reason is logged. 97: autofocus measures small faint stars (D94). 98: a frame with every star doubled is dropped (D06). A reboot leaves the dew heater off.
 

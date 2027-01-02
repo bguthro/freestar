@@ -388,7 +388,7 @@ A lead, not tried: 8.5 minutes before the stray, opening the arm sent `:R9#` `:M
 2026-12-31, wedge: a 20-minute stack through the front (NGC 2841), 108 frames, none dropped, 10 dither steps all reported as asked; no jump, and the mount did not stall after the goto (D104).
 
 2027-01-02: the lead in `scope_axis_rate` was real: a 2 s timed move always runs, so a changed rate or direction from `MoveAxis` never
-took until the axis was stopped. It now stops the axis before a changed rate (host-tested; to be seen on the unit). The stray dither
+took until the axis was stopped. It now stops the axis and waits 0.2 s before a changed rate (seen on the unit, 0.5.0-104). The stray dither
 step itself is still unexplained.
 
 
