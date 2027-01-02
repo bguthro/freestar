@@ -527,7 +527,7 @@ Left: a clear night with dither on; how often it pushes, and how far the field o
 
 **Picked up in** `daemons/front` (`dither.rs`), `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
-## D111 · An upload reported failure while the install went on and succeeded
+## D114 · An upload reported failure while the install went on and succeeded
 
 Tags: indoors. Status: open.
 

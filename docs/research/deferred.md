@@ -14,7 +14,7 @@ A row has more than one tag when it has more than one part; the first tag is the
 (the next `D` number, its tags, a title of one line, `open`, the date) and its detail under the same id in [`deferred-notes.md`](deferred-notes.md): what was deferred, why, where it is
 picked up. When an item is finished, proved or superseded, delete its line and its notes: the evidence belongs in the validation note, README or design it changed,
 and the history is in git (`git log -S'## D38' -- docs/research/deferred-notes.md`). An item with some parts done and some open stays as `partly done`, with the done parts marked in its notes.
-Ids are never reused: the next one is **D114** (raise it when you take it).
+Ids are never reused: the next one is **D115** (raise it when you take it).
 
 ## Open
 
@@ -52,4 +52,4 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | partly done | 2026-12-31 |
 | D110 | night, owner | Declination play of about 15 arcmin: fixed take-up left off; stack dither now checks steps against the stars (not yet on the sky) | partly done | 2026-12-31 |
-| D111 | indoors | An upload reported failure while the install went on and succeeded | open | 2027-01-02 |
+| D114 | indoors | An upload reported failure while the install went on and succeeded | open | 2027-01-02 |
