@@ -562,10 +562,13 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
 
     let listener: Arc<dyn Listener> = shared.clone();
     ctx.hub.add(Arc::downgrade(&listener));
-    if let Ok(from) = shared.client.peer_addr() {
-        ctx.roster.join(shared.client_no, from.ip(), Arc::downgrade(&listener));
-    }
+    // listed, and given a role, only once it has verified: anyone can open the port
+    let mut unlisted = Some(Arc::downgrade(&listener));
+    let from = shared.client.peer_addr().map(|a| a.ip());
     drop(listener);
+    if from.is_err() {
+        shared.close("no peer address");
+    }
 
     let sh = shared.clone();
     let upstream_reader = std::thread::Builder::new().name("front-upstream".into()).spawn(move || {
@@ -625,6 +628,13 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
                 // upstream writes happen outside the session lock (dispatch orders them under its own), so a stalled
                 // imager cannot hold up lines sealed toward the client
                 let Some(up) = shared.step(|s| s.from_client(&text)) else { break };
+                if let Ok(ip) = &from {
+                    if shared.session.lock().unwrap_or_else(|e| e.into_inner()).0.verified() {
+                        if let Some(peer) = unlisted.take() {
+                            shared.roster.join(shared.client_no, *ip, peer);
+                        }
+                    }
+                }
                 if let Some(r) = &shared.recorder {
                     for l in &up {
                         r.record(shared.client_no, true, l);

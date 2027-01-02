@@ -81,7 +81,7 @@ fn the_client_that_turns_guest_mode_on_is_master_and_a_guest_gets_five_methods()
     assert_eq!((role(&phone), role(&tablet)), ((true, 0), (false, 0)));
     assert_eq!(send(&r, 1, "scope_park", json!({})), Verdict::Pass);
     for m in ["get_device_state", "iscope_get_app_state", "test_connection"] {
-        assert_eq!(send(&r, 2, m, json!({})), Verdict::Pass, "{m}");
+        assert_eq!(send(&r, 2, m, json!({})), Verdict::Forward(json!({"id": 7, "method": m, "params": {}}).to_string()), "{m}");
     }
     for m in ["scope_park", "get_setting", "iscope_start_view", "pi_shutdown"] {
         assert_eq!(code(send(&r, 2, m, json!({}))), 103, "{m}");
@@ -158,10 +158,57 @@ fn the_front_lists_the_addresses_and_fills_device_state_and_settings() {
     assert_eq!(v["result"], json!([{"ip": PHONE, "support_socks5": false}, {"ip": TABLET, "support_socks5": false}]));
     let state = r#"{"method":"get_device_state","result":{"ap":1},"code":0,"id":1}"#;
     let add = |line: &str, no| serde_json::from_str::<Value>(&r.reply(no, line).unwrap()).unwrap();
-    assert_eq!(add(state, 1)["result"], json!({"ap": 1}), "no client section with guest mode off");
+    assert_eq!(add(r#"{"method":"get_device_state","result":{"client":{}},"code":0,"id":1}"#, 1)["result"], json!({"client": {}}), "stock's stays with guest mode off");
     assert_eq!(set(&r, 1, json!({"guest_mode": true})), 0);
     assert_eq!(set(&r, 2, json!({"cli_name": "Tablet"})), 0);
     assert_eq!(add(state, 2)["result"]["client"], json!({"connected": [PHONE, "Tablet"], "master_index": 0, "is_master": false}));
     assert_eq!(add(r#"{"method":"get_setting","result":{"guest_mode":false},"code":0,"id":1}"#, 1)["result"]["guest_mode"], true);
     assert_eq!(r.reply(1, r#"{"method":"scope_park","result":0,"code":0,"id":1}"#), None);
+}
+
+#[test]
+fn a_guest_cannot_become_master_by_naming_itself_after_an_address_or_with_nothing() {
+    let r = roster("spoof");
+    join(&r, 1, PHONE);
+    assert_eq!(set(&r, 1, json!({"guest_mode": true})), 0);
+    join(&r, 2, TABLET);
+    assert_eq!(set(&r, 2, json!({"cli_uuid": PHONE})), 0);
+    assert_eq!(code(send(&r, 2, "scope_park", json!({}))), 103);
+    assert_eq!(set(&r, 2, json!({"cli_uuid": ""})), 209);
+}
+
+#[test]
+fn nothing_of_a_guests_goes_on_as_it_was_written() {
+    let r = roster("raw");
+    join(&r, 1, PHONE);
+    assert_eq!(set(&r, 1, json!({"guest_mode": true})), 0);
+    join(&r, 2, TABLET);
+    // stock takes the front for itself: a set_setting without an object must not reach it
+    for line in [r#"{"id":1,"method":"set_setting"}"#, r#"{"id":1,"method":"set_setting","params":[1]}"#, r#"{"id":1,"method":"set_setting","params":{"lang":"fr"},"params":0}"#] {
+        assert_eq!(code(r.request(2, line)), 107, "{line}");
+    }
+    let doubled = r#"{"id":1,"method":"test_connection","params":{"a":1},"params":{},"extra":2}"#;
+    assert_eq!(r.request(2, doubled), Verdict::Forward(r#"{"id":1,"method":"test_connection","params":{}}"#.to_owned()));
+}
+
+#[test]
+fn the_master_keeps_the_role_when_it_names_itself_with_a_second_connection_open() {
+    let r = roster("second");
+    join(&r, 1, PHONE);
+    assert_eq!(set(&r, 1, json!({"guest_mode": true})), 0);
+    join(&r, 2, PHONE);
+    assert_eq!(set(&r, 1, json!({"cli_uuid": "a"})), 0);
+    for no in [1, 2] {
+        assert_eq!(send(&r, no, "scope_park", json!({})), Verdict::Pass, "connection {no} is the same client");
+    }
+}
+
+#[test]
+fn a_batch_cannot_carry_the_fronts_own_members_past_it() {
+    let r = roster("batch");
+    join(&r, 1, PHONE);
+    let batch = r#"[{"id":1,"method":"set_setting","params":{"guest_mode":true}}]"#;
+    assert_eq!(code(r.request(1, batch).first_of_batch()), 109);
+    assert!(!r.on());
+    assert_eq!(r.request(1, r#"[{"id":1,"method":"scope_park"}]"#), Verdict::Pass);
 }

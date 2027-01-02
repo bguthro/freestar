@@ -34,9 +34,12 @@ struct Conn {
 }
 
 impl Conn {
-    /// Who this is: the uuid it sent, or its address.
+    /// Who this is: the uuid it sent, or its address. The two kinds never match each other, whatever a client names itself.
     fn key(&self) -> String {
-        self.uuid.clone().unwrap_or_else(|| self.ip.to_string())
+        match &self.uuid {
+            Some(uuid) => format!("u:{uuid}"),
+            None => format!("a:{}", self.ip),
+        }
     }
 }
 
@@ -59,11 +62,12 @@ struct After {
 
 impl After {
     fn run(self) {
-        for (peer, line) in self.lines {
-            peer.deliver(&line);
-        }
+        // the closing first: a guest that has stopped reading would hold up its own closing
         for peer in self.kick {
             peer.kick();
+        }
+        for (peer, line) in self.lines {
+            peer.deliver(&line);
         }
     }
 }
@@ -123,11 +127,14 @@ impl Roster {
         let mut g = self.lock();
         let guest = g.on && g.conns.get(&no).is_some_and(|c| g.master.as_ref() != Some(&c.key()));
         if let Value::Array(a) = &v {
-            if !guest {
-                return Verdict::Pass;
-            }
-            // stock has no such thing as a half-refused batch here: a guest's is refused whole
-            let all: Vec<Value> = a.iter().map(|e| serde_json::from_str(&refusal(e, 103, "method not found")).unwrap_or_default()).collect();
+            // refused whole: a guest's, and one that would take the front's own members past it to stock
+            let owned = |e: &Value| e["method"] == "set_setting" && e["params"].as_object().is_some_and(|p| p.keys().any(|k| OWN.contains(&k.as_str())));
+            let (code, text) = match (guest, a.iter().any(owned)) {
+                (true, _) => (103, "method not found"),
+                (false, true) => (109, "unexpected param"),
+                (false, false) => return Verdict::Pass,
+            };
+            let all: Vec<Value> = a.iter().map(|e| serde_json::from_str(&refusal(e, code, text)).unwrap_or_default()).collect();
             return Verdict::Reply(Value::Array(all).to_string());
         }
         let method = v.get("method").and_then(Value::as_str).unwrap_or_default().to_owned();
@@ -144,7 +151,22 @@ impl Roster {
             let list: Vec<Value> = ips.iter().map(|ip| json!({"ip": ip.to_string(), "support_socks5": false})).collect();
             return Verdict::Reply(ok(&v, json!(list)));
         }
-        let Some(params) = v.get("params").and_then(Value::as_object).filter(|_| method == "set_setting") else { return Verdict::Pass };
+        // what a guest may send goes on written anew, so stock's parser cannot read more in it than was checked
+        let anew = |v: &Value| {
+            let mut m = Map::new();
+            for k in ["id", "method", "params"] {
+                if let Some(value) = v.get(k) {
+                    m.insert(k.into(), value.clone());
+                }
+            }
+            Verdict::Forward(Value::Object(m).to_string())
+        };
+        if method != "set_setting" {
+            return if guest { anew(&v) } else { Verdict::Pass };
+        }
+        let Some(params) = v.get("params").and_then(Value::as_object) else {
+            return if guest { Verdict::Reply(refusal(&v, 107, "expected object param")) } else { Verdict::Pass };
+        };
         if guest && !params.keys().all(|k| IDENTITY.contains(&k.as_str())) {
             return Verdict::Reply(refusal(&v, 109, "unexpected param"));
         }
@@ -186,15 +208,19 @@ impl Roster {
             }
             "cli_uuid" => {
                 let uuid = text()?;
-                if let Some(old) = g.conns.get(&no).map(Conn::key) {
-                    // the role goes with the master's new name unless another connection still goes by the old one
-                    let moves = g.master.as_ref() == Some(&old) && !g.conns.iter().any(|(n, c)| *n != no && c.key() == old);
-                    if moves {
-                        g.master = Some(uuid.clone());
+                if uuid.is_empty() {
+                    return Err((209, "invalid value"));
+                }
+                let Some((old, ip)) = g.conns.get(&no).map(|c| (c.key(), c.ip)) else { return Ok(()) };
+                // the role goes with the name of the master's first connection, and its others (no name of their own yet) with it
+                let moves = g.master.as_ref() == Some(&old) && g.conns.iter().find(|(_, c)| c.key() == old).is_some_and(|(n, _)| *n == no);
+                for (n, c) in g.conns.iter_mut() {
+                    if *n == no || (moves && c.ip == ip && c.key() == old) {
+                        c.uuid = Some(uuid.clone());
                     }
-                    if let Some(c) = g.conns.get_mut(&no) {
-                        c.uuid = Some(uuid);
-                    }
+                }
+                if moves {
+                    g.master = g.conns.get(&no).map(Conn::key);
                 }
             }
             "master_cli" => {
@@ -247,7 +273,6 @@ impl Roster {
                 result.insert("guest_mode".into(), json!(g.on));
             }
             "get_device_state" => {
-                result.remove("client");
                 if g.on {
                     result.insert("client".into(), section(&g, no));
                 }

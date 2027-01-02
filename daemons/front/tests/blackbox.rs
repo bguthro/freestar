@@ -1685,6 +1685,9 @@ fn a_guest_is_refused_the_controls_and_closed_when_guest_mode_goes_off() {
     let set = |id: u64, params: Value| json!({"id": id, "method": "set_setting", "params": params});
     assert_eq!(answer(&mut master, &mut ms, set(10, json!({"guest_mode": true})))["code"], 0);
     let mut guest = Client::connect(addr);
+    // not verified yet: no role, and not listed
+    let listed = answer(&mut master, &mut ms, json!({"id": 9, "method": "get_phone_list"}));
+    assert_eq!(listed["result"].as_array().unwrap().len(), 1);
     let mut gs = guest.handshake();
     assert_eq!(answer(&mut guest, &mut gs, set(11, json!({"cli_uuid": "g"})))["code"], 0);
     // a third client fits in guest mode

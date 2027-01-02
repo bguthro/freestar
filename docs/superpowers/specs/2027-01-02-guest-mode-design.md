@@ -14,7 +14,7 @@ rules R35 to R39.
 ## Behavior
 
 - **Who.** A client is its `cli_uuid`; until it sends one, its address. A new connection takes the uuid of another from the same address.
-  Connections from the unit itself are never guests and are not listed.
+  A connection is listed once it has verified. Connections from the unit itself are never guests and are not listed.
 - **Switch.** `set_setting {"guest_mode"}`, kept across restarts (a flag file). On makes the caller master. Off is the master's (a guest cannot
   send it) and closes every other external connection. Sending the current value fails (207).
 - **Master.** The first external client while guest mode is on. `master_cli` true/false claims and releases: 210 with guest mode off, 200 from
@@ -29,4 +29,4 @@ rules R35 to R39.
 ## Differences from stock
 
 Address, not MAC, groups connections and restores the master (one LAN: the same thing). The cap counts connections, not addresses, as the front
-already did. A batch from a guest is refused whole. The guider's own port (4400) is not restricted (D117).
+already did. A batch from a guest is refused whole, as is one carrying `guest_mode`, `master_cli` or `cli_*`. A guest's requests go on written anew. The guider's own port (4400) is not restricted (D117).
