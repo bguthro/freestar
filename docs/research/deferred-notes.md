@@ -485,7 +485,8 @@ near the last synced field, 8, 11 and 27 arcmin on fields farther off. ConformU'
 reports against what was asked).
 
 2027-01-01, pulses under the sky (same file): RA 2000 ms moves about 14" of 15", both ways, on the first pulse; 500 ms moves; declination
-does not move for at least 60" of pulses after a reversal (D110). Left: 100 ms, the goto and sync offsets with a solve correction, alt-az.
+does not move for at least 60" of pulses after a reversal (D110). Goto and sync measured the same night: a sync takes (under 1' at that field), other fields 5' to 39' off by distance
+(same file). Left: 100 ms and alt-az.
 
 ## D110 · Declination play of about 15 arcmin: take-up built and left off (15 measured, but the play is not always there)
 

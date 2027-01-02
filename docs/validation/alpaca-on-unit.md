@@ -121,3 +121,22 @@ between view frames (4.75" a binned pixel). Still frames moved under 1" a step.
 So declination does not move within at least 8 s of pulses (60") after a reversal, which agrees with the play of about 15 arcmin in
 D110: a guider using these pulses gets no declination correction after a reversal. 100 ms pulses are below what this method resolves
 and were not run. A first attempt the same night was thrown away: the sky had clouded and the "stars" were hot pixels.
+
+## Goto offsets after a sync (wedge, release 0.5.0-104)
+
+A goto to M67, a sync (`synctocoordinates`) to the blind solve of what was there, then gotos with no further correction, each solved.
+Two rounds, each starting with a new sync:
+
+| Field (from the synced M67) | Offset, round 1 | Round 2 |
+|---|---|---|
+| M67 again | 1.0' | 0.4' |
+| M44 | 5.2' | 5.5' |
+| M81 | 14.4' | 13.8' |
+| M3 | 32.9' | no solve |
+| M51 | 37.4' | 38.8' |
+| M67 at the end | 5.5' | 4.7' |
+
+A sync takes (33' off before it, under 1' after), and corrects the neighborhood only: the offset grows with the distance from the
+synced field and repeats from round to round, so it is the mount's geometry or alignment, not noise. The app's goto and the view's goto
+solve and correct on arrival, so this is what a plain Alpaca client gets without its own solver.
+
