@@ -143,31 +143,6 @@ Tags: host, day. Status: open.
 
 **Picked up in.** When a function is built or the app is seen to want one: add the constructor in `daemons/events` and change the registry row to `ours`.
 
-## D57 · AutoFocus events (partly done)
-
-Tags: night, owner. Status: partly done. Was row 77 of the old table.
-
-**Item.** PARTLY DONE 2026-12-17 (release 568): ours now sends `AutoFocus` `working` with `result` (`x_scale`, `y_scale`, `points`, `status_flag` 1) after every sample, host-tested; each move waits by the clock (0.8 s plus 1.5 ms a step), so a sweep takes about 12 s, nearer stock's 17 to 24 s. Seen 2026-12-18 on stars: a sweep in the Double Cluster took 19 s, 9 samples from 1403 to 1723, best 1591 (stock's 17 to 24 s). Not seen: the app drawing the graph. Was: Auto-focus curve: stock sends `AutoFocus` `working` events with a `result` (`x_scale`, `y_scale`, `points`, `status_flag`) after each sample of the sweep; ours sends none. Also our sweep takes about 3 s where stock took 24 s indoors
-
-Night 2026-12-22 (`validation/night-2026-12-22.md`): a sweep on the Double Cluster completed in 31 s with a clean curve after release 837 (the sweep had measured frames queued before each move). Left: the app drawing the graph, and stock's result on the same field.
-
-Night 2026-12-22: stock on the same field agreed (ours 1567 and 1570, stock 1570 and 1565). Left: the app drawing the graph.
-
-2026-12-26 on the sky, in EQ: a sweep on M34 took 29 s, 9 samples from 1403 to 1723 with a clean V (minimum at 1563), and left the focuser at 1571.
-
-2026-12-28, a contributor's unit: the app showed nothing during a sweep (`validation/polar-align-on-unit.md`).
-
-**Deferred.** 2026-12-15
-
-**Why.** Not seen to matter indoors (flat curve); the owner saw the "Autofocusing" label. The sweep's quality against stock needs stars
-
-**Picked up in.** A clear night: compare the focus result, and the app's graph, with stock
-
-2027-01-01, on the sky: stock's star view draws no graph either; it shows "Autofocusing". The owner saw nothing under the hand-over while the sweep
-ran: our star-view events had no `route`, stock's have `["View"]` (both recorded, then deleted). Fixed in `freestar-stackd`. On the unit with
-release 0.5.0-90 a sweep's events carry it (best 1579). Left: the owner sees the notice.
-
-
 ## D58 · Initialise before a record-button stack that has a master
 
 Tags: owner. Status: open. Was row 78 of the old table.

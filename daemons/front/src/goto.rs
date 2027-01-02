@@ -566,11 +566,10 @@ pub(crate) fn release(hub: &Hub) {
 }
 
 /// The app's own solve button under the hand-over: stock has no camera then, so its `start_solve` only ever failed (D113). The frame
-/// and the solver are a goto's; nothing is moved or synced. `get_solve_result` answers from the last such solve, and is stock's before one.
+/// and the solver are a goto's; nothing is moved or synced. `get_solve_result` answers from the last such solve.
 pub(crate) fn solve_request(request: &Value, view: &Path, stack: &Path, mount: Mount, hub: &Arc<Hub>) -> Option<Vec<String>> {
-    let last = || hub.solved.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match request["method"].as_str()? {
-        "get_solve_result" => answer(request, match last()? {
+        "get_solve_result" => answer(request, match hub.solved.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             Some(result) => json!({"code": 0, "result": result}),
             None => json!({"code": 215, "error": "no solve data"}),
         }),
@@ -600,7 +599,7 @@ pub(crate) fn solve_request(request: &Value, view: &Path, stack: &Path, mount: M
                         Some(json!({"ra_dec": [ra, dec], "angle": r["result"]["roll"].as_f64().map(|a| (a + 180.0).rem_euclid(360.0) - 180.0)}))
                     })
                 });
-                *hub.solved.lock().unwrap_or_else(|e| e.into_inner()) = Some(solved.clone());
+                *hub.solved.lock().unwrap_or_else(|e| e.into_inner()) = solved.clone();
                 hub.solving.store(false, Ordering::SeqCst);
                 match solved {
                     Some(result) => tell("complete", json!({"result": result})),

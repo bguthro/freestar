@@ -814,7 +814,7 @@ fn the_apps_solve_is_answered_from_our_frame() {
     // stock has no camera under the hand-over, so its own solve always failed (D113)
     let r = rig(World::solving(&[Some(0.5)]), "appsolve");
     let ask = |m: &str| solve_request(&json!({"id": 3, "method": m}), &r.view, &r.stack, r.mount, &r.hub).map(|l| serde_json::from_str::<Value>(&l[0]).unwrap());
-    assert!(ask("get_solve_result").is_none(), "nothing of ours yet: stock answers");
+    assert_eq!(ask("get_solve_result").unwrap()["code"], 215, "nothing yet");
     assert_eq!(ask("start_solve").unwrap()["code"], 0);
     let end = r.solve_end();
     assert_eq!((end["state"].clone(), end["page"].clone()), (json!("complete"), json!("preview")), "{end}");
