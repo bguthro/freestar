@@ -298,7 +298,7 @@ mod watch {
         let f = fakes("on", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": true}}));
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
-        Dither { mount: f.guider, speed_per_pixel: 0.1 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
+        Dither { mount: f.guider, speed_per_pixel: 0.1, wobble_period: 0.0 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
         wait_for(&f.moves, 2);
         stop.store(true, Ordering::SeqCst);
         let moves = f.moves.lock().unwrap();
@@ -314,7 +314,7 @@ mod watch {
         let f = fakes_with("stuck", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": true}}), json!([40.0, 120.0]), json!([0.0, 0.0]));
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
-        Dither { mount: f.guider, speed_per_pixel: 0.1 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
+        Dither { mount: f.guider, speed_per_pixel: 0.1, wobble_period: 0.0 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
         let n = 2 + PUSHES;
         let end = std::time::Instant::now() + Duration::from_secs(40);
         while f.moves.lock().unwrap().len() < n && std::time::Instant::now() < end {
@@ -336,7 +336,7 @@ mod watch {
         let f = fakes_at("high", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": true}}), json!([80.0, 10.0]));
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
-        Dither { mount: f.guider, speed_per_pixel: 0.15 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
+        Dither { mount: f.guider, speed_per_pixel: 0.15, wobble_period: 0.0 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
         wait_for(&f.moves, 3);
         stop.store(true, Ordering::SeqCst);
         let moves = f.moves.lock().unwrap();
@@ -352,7 +352,7 @@ mod watch {
         let f = fakes_at("noalt", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": true}}), json!("not a list"));
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
-        Dither { mount: f.guider, speed_per_pixel: 0.15 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
+        Dither { mount: f.guider, speed_per_pixel: 0.15, wobble_period: 0.0 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
         std::thread::sleep(Duration::from_millis(2500));
         stop.store(true, Ordering::SeqCst);
         assert!(f.moves.lock().unwrap().is_empty());
@@ -361,9 +361,9 @@ mod watch {
     #[test]
     fn the_mount_is_not_moved_when_the_app_has_dither_off_or_there_is_no_calibration() {
         let off = fakes("off", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": false}}));
-        Dither { mount: off.guider, speed_per_pixel: 0.1 }.watch(off.stack.clone(), off.stock, || false);
+        Dither { mount: off.guider, speed_per_pixel: 0.1, wobble_period: 0.0 }.watch(off.stack.clone(), off.stock, || false);
         let on = fakes("uncalibrated", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": true}}));
-        Dither { mount: on.guider, speed_per_pixel: 0.0 }.watch(on.stack.clone(), on.stock, || false);
+        Dither { mount: on.guider, speed_per_pixel: 0.0, wobble_period: 0.0 }.watch(on.stack.clone(), on.stock, || false);
         std::thread::sleep(Duration::from_millis(2500));
         assert!(off.moves.lock().unwrap().is_empty() && on.moves.lock().unwrap().is_empty());
     }
@@ -374,7 +374,7 @@ mod watch {
         let f = fakes("stopped-mid-step", json!({"stack_dither": {"pix": 40, "interval": 1, "enable": true}}));
         f.busy.store(3, Ordering::SeqCst);
         let moves = f.moves.clone();
-        Dither { speed_per_pixel: 0.15, mount: f.guider }.watch(f.stack.clone(), f.stock, move || !moves.lock().unwrap().is_empty());
+        Dither { speed_per_pixel: 0.15, mount: f.guider, wobble_period: 0.0 }.watch(f.stack.clone(), f.stock, move || !moves.lock().unwrap().is_empty());
         let end = std::time::Instant::now() + Duration::from_secs(8);
         while !f.log.lock().unwrap().iter().any(|l| l == "moving false") && std::time::Instant::now() < end {
             std::thread::sleep(Duration::from_millis(50));

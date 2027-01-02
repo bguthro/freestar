@@ -44,11 +44,12 @@ pub struct LiveStack {
     comet: Option<Comet>,
     /// When the reference frame was taken, for a comet's motion.
     reference_time: f64,
+    drift: Option<f64>,
 }
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, flat: None, sharpen: true, streaks: false, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, offset: None, dropped: 0, gate: Gate::default(), comet: None, reference_time: 0.0 }
+        LiveStack { kappa, method, dark, flat: None, sharpen: true, streaks: false, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, offset: None, dropped: 0, gate: Gate::default(), comet: None, reference_time: 0.0, drift: None }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
@@ -80,6 +81,11 @@ impl LiveStack {
         self.stacked
     }
 
+    /// Where the last stacked frame points, in arcseconds of RA east of the reference frame (the front's wobble correction follows it).
+    pub fn drift(&self) -> Option<f64> {
+        self.drift
+    }
+
     /// How far the last stacked frame lies from the reference frame at the center, in pixels; `None` before the first. The front's
     /// dither reads it to see whether a step of the mount moved the sky.
     pub fn offset(&self) -> Option<(f64, f64)> {
@@ -102,6 +108,7 @@ impl LiveStack {
         self.reference_stars.clear();
         self.stacker = None;
         self.stacked = 0;
+        self.drift = None;
         self.offset = None;
         self.gate.reset();
         self.dropped = 0;
@@ -168,6 +175,7 @@ impl LiveStack {
         }
         let mut rgb = debayer(self.method, &mosaic.data, w, h);
         drop(mosaic);
+        let mut drift = 0.0;
         let offset = match self.reference {
             None => {
                 self.sky = mosaic::medians(&rgb);
@@ -198,10 +206,15 @@ impl LiveStack {
                 // the sky changes during a stack (the Moon, haze): where only some frames cover, the difference would be a step
                 mosaic::level(&mut rgb, self.sky);
                 let (x, y) = t.apply(cx, cy);
+                // the reference pixel this frame's center looks at (the turn between two frames of a stack is too small to matter here)
+                let (ra, _) = register::pixel_to_sky(&r, w, h, cx + cx - x, cy + cy - y);
+                let east = (ra - r.ra_deg.to_radians() + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+                drift = east.to_degrees() * 3600.0;
                 (x - cx, y - cy)
             }
         };
         self.offset = Some(offset);
+        self.drift = Some(drift);
         let (kappa, streaks) = (self.kappa, self.streaks);
         let stacker = self.stacker.get_or_insert_with(|| {
             let mut s = Stacker::new(w, h, kappa);
@@ -376,6 +389,18 @@ mod tests {
         assert!(smeared_start < 1500.0 && smeared_later < 1500.0, "without it the comet is smeared or clipped away: {smeared_start} {smeared_later}");
         let (start, later) = green(Some(comet));
         assert!(start > 2500.0 && later < 400.0, "with it the comet is where the first frame had it: {start} {later}");
+    }
+
+    #[test]
+    fn where_a_frame_points_is_told_as_arcseconds_of_ra_from_the_reference() {
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        assert_eq!(s.drift(), None);
+        let big = || Frame { width: 640, height: 480, pixels: vec![100; 640 * 480], header: Header { bayer: Some("GRBG".into()), gain: Some(80), exptime_s: Some(10.0), ..Header::default() } };
+        assert_eq!(s.add(big(), |_| Ok(pose())), Ok(Outcome::Stacked));
+        assert!(s.drift().unwrap().abs() < 1e-6);
+        // 0.02 degrees of RA further east: 72 arcsec of RA, whatever the declination
+        assert_eq!(s.add(big(), |_| Ok(Pose { ra_deg: 10.02, ..pose() })), Ok(Outcome::Stacked));
+        assert!((s.drift().unwrap() - 72.0).abs() < 1.0, "{:?}", s.drift());
     }
 
     /// A frame big enough for the star extractor, with a scatter of stars shifted by `shift` pixels.

@@ -121,6 +121,9 @@ impl Sequence {
     fn dither(&self) {
         if let Some(d) = self.dither {
             d.watch(self.stack.clone(), self.stock, self.hub.dither_canceled(self.stops));
+            if d.wobble_period > 0.0 {
+                crate::wobble::watch(d.wobble_period, d.mount, self.stack.clone(), self.hub.dither_canceled(self.stops));
+            }
         }
     }
 

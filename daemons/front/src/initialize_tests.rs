@@ -682,7 +682,7 @@ fn a_stack_the_app_dithers_has_its_mount_stepped_once_it_starts_and_a_stop_of_th
     let (sock, addr) = w.start("dither-wired");
     let (guider, moves) = guider();
     let (hub, _lines) = hub();
-    let dither = crate::dither::Dither { mount: crate::mount::Mount(guider, Duration::from_secs(5)), speed_per_pixel: 0.1 };
+    let dither = crate::dither::Dither { mount: crate::mount::Mount(guider, Duration::from_secs(5)), speed_per_pixel: 0.1, wobble_period: 0.0 };
     begin(&request(), &sock, &[], addr, &hub, Some(dither)).expect("handled");
     settle(&hub);
     assert!(moves_after(&moves, 1) >= 1, "the stack started and the mount was never stepped");
@@ -699,7 +699,7 @@ fn a_stack_without_dither_on_does_not_move_the_mount() {
     let (sock, addr) = w.start("dither-off");
     let (guider, moves) = guider();
     let (hub, _lines) = hub();
-    let dither = crate::dither::Dither { mount: crate::mount::Mount(guider, Duration::from_secs(5)), speed_per_pixel: 0.1 };
+    let dither = crate::dither::Dither { mount: crate::mount::Mount(guider, Duration::from_secs(5)), speed_per_pixel: 0.1, wobble_period: 0.0 };
     begin(&request(), &sock, &[], addr, &hub, Some(dither)).expect("handled");
     settle(&hub);
     std::thread::sleep(Duration::from_millis(2500));

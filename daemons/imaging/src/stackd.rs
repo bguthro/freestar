@@ -76,6 +76,8 @@ const STEP_LIMIT: Duration = Duration::from_secs(30);
 struct Shared {
     /// Since when the mount has been still (in the future while it moves): a frame whose exposure began before this has trails.
     still_since: Option<Instant>,
+    /// The mount moves reported, ever: whoever follows the drift starts a new stretch at each.
+    moves: u64,
     live: LiveStack,
     working: bool,
     started: Option<Instant>,
@@ -423,6 +425,7 @@ impl StackService {
             live: LiveStack::new(KAPPA, Method::Bilinear, None),
             working: false,
             still_since: None,
+            moves: 0,
             started: None,
             target: "Unknown".into(),
             first_stamp: String::new(),
@@ -443,6 +446,7 @@ impl StackService {
         json!({"state": if s.working { "working" } else if s.failed { "fail" } else { "cancel" }, "lapse_ms": lapse, "frame_errcode": 0,
                "stacked_frame": s.live.stacked(), "dropped_frame": s.live.dropped(), "can_annotate": s.live.stacked() > 0,
                "offset": s.live.offset().map(|(x, y)| [x, y]),
+               "sky": s.live.drift().map(|ra| json!({"ra": ra, "moves": s.moves, "moving": s.still_since.is_some_and(|t| t > Instant::now())})),
                "dark": s.dark_name, "flat": s.flat_name, "stacking": s.working && s.job == "stack", "target_name": s.target})
     }
 
@@ -512,7 +516,9 @@ impl StackService {
             // the front, around a step of the mount; a step that never reports its end is let go after a while
             "mount_moving" => {
                 let now = Instant::now();
-                self.shared.lock().unwrap().still_since = Some(if params["moving"] == true { now + STEP_LIMIT } else { now });
+                let mut s = self.shared.lock().unwrap();
+                s.still_since = Some(if params["moving"] == true { now + STEP_LIMIT } else { now });
+                s.moves += u64::from(params["moving"] == true);
                 Ok((json!(0), vec![]))
             }
             // (the control loop is serial: a poll that waited for the frame being added would hold up the state read behind it)

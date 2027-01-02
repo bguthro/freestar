@@ -38,6 +38,8 @@ pub struct Config {
     pub record_dir: PathBuf,
     /// How a dither step in pixels becomes the speed of `scope_fine_move` (see `dither.rs`). 0 never moves the mount.
     pub dither_speed_per_pixel: f64,
+    /// The period of the mount's RA wobble (`wobble.rs`), to be corrected during a stack in EQ mode; 0 leaves the mount alone. An S50: 598.36.
+    pub ra_wobble_period_s: f64,
     /// The app's `stack_dither` setting as Freestar sends it to stock at each start (stock forgets it across a restart).
     /// `None` (`null` in front.json) leaves stock's own.
     pub stack_dither: Option<Value>,
@@ -63,6 +65,7 @@ impl Default for Config {
             record_flag: PathBuf::from(RECORD_FLAG),
             record_dir: PathBuf::from(RECORD_DIR),
             dither_speed_per_pixel: DITHER_SPEED_PER_PIXEL,
+            ra_wobble_period_s: 0.0,
             stack_dither: Some(json!({"pix": 50, "interval": 10, "enable": true})),
         }
     }
@@ -160,6 +163,12 @@ pub fn read(path: &Path) -> Config {
     match v.get("dither_speed_per_pixel").map(|d| d.as_f64().filter(|d| d.is_finite() && *d >= 0.0)) {
         Some(Some(d)) => c.dither_speed_per_pixel = d,
         Some(None) => crate::warn_once("config-dither", "front.json \"dither_speed_per_pixel\" must be a number, 0 or more; the default is used"),
+        None => {}
+    }
+    // a gear wave takes minutes; anything shorter is a typing error that would have the mount chasing noise
+    match v.get("ra_wobble_period_s").map(|d| d.as_f64().filter(|d| *d == 0.0 || (120.0..=3600.0).contains(d))) {
+        Some(Some(d)) => c.ra_wobble_period_s = d,
+        Some(None) => crate::warn_once("config-wobble", "front.json \"ra_wobble_period_s\" must be 0 or 120 to 3600 seconds; the default is used"),
         None => {}
     }
     match v.get("stack_dither") {

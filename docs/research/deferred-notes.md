@@ -365,3 +365,17 @@ Left: a clear night with dither on; how often it pushes, and how far the field o
 
 **Picked up in** `daemons/front` (`dither.rs`), `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
+## D116 · RA wobble correction: built, off by default; not yet run on the sky
+
+Tags: night, owner. Status: open.
+
+**Item.** `front/src/wobble.rs` (design `superpowers/specs/2027-01-02-ra-wobble-design.md`) is tested in simulation only. On a clear EQ night:
+measure our own wave first (an hour or more on one field with sub-frames saved, dither off), then set `ra_wobble_period_s` and compare the motion
+and the star shape with it on and off. Not known: whether a pulse moves the mount by what is asked at a tenth of sidereal, and whether the app
+shows the mount differently while pulses go out.
+
+**Deferred.** 2027-01-02
+
+**Why.** needs the sky
+
+**Picked up in.** `daemons/front/src/wobble.rs`

@@ -5,6 +5,7 @@ pub mod backend;
 pub mod config;
 mod dispatch;
 mod dither;
+mod wobble;
 pub use dither::seed_stock;
 mod events;
 mod goto;

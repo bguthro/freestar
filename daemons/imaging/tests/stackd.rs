@@ -1725,10 +1725,12 @@ fn frames_exposed_while_the_mount_moves_are_neither_stacked_nor_dropped() {
     std::thread::sleep(Duration::from_secs(2));
     let state = || svc.call("get_stack_state", &json!({}), 3)["result"].clone();
     let held = state()["stacked_frame"].as_u64().unwrap();
+    assert_eq!((state()["sky"]["moves"].as_u64(), state()["sky"]["moving"].as_bool()), (Some(1), Some(true)), "told to whoever follows the drift");
     std::thread::sleep(Duration::from_secs(3));
     assert_eq!((state()["stacked_frame"].as_u64(), state()["dropped_frame"].as_u64()), (Some(held), Some(0)));
     assert_eq!(svc.call("mount_moving", &json!({"moving": false}), 4)["code"], 0);
     wait_for(&svc, held + 2);
+    assert_eq!((state()["sky"]["moves"].as_u64(), state()["sky"]["moving"].as_bool()), (Some(1), Some(false)));
     svc.call("iscope_stop_stack", &json!({}), 5);
     let _ = std::fs::remove_dir_all(&dir); // pictures may still be landing
 }

@@ -110,6 +110,11 @@ fn the_recording_flag_and_directory_default_and_can_be_set() {
 
 #[test]
 fn the_dither_calibration_is_a_number_of_zero_or_more_and_defaults_to_the_s50s() {
+    assert_eq!(with("{}").ra_wobble_period_s, 0.0, "the wobble correction is off until asked for");
+    assert_eq!(with(r#"{"ra_wobble_period_s":598.36}"#).ra_wobble_period_s, 598.36);
+    for bad in [r#"{"ra_wobble_period_s":30}"#, r#"{"ra_wobble_period_s":"x"}"#] {
+        assert_eq!(with(bad).ra_wobble_period_s, 0.0, "{bad}");
+    }
     assert_eq!(with("{}").dither_speed_per_pixel, 0.15, "the app's dither is honored out of the box");
     assert_eq!(with(r#"{"dither_speed_per_pixel":0}"#).dither_speed_per_pixel, 0.0);
     assert_eq!(with(r#"{"dither_speed_per_pixel":0.25}"#).dither_speed_per_pixel, 0.25);

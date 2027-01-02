@@ -26,6 +26,8 @@ pub(crate) struct Settings {
 pub(crate) struct Dither {
     pub(crate) mount: Mount,
     pub(crate) speed_per_pixel: f64,
+    /// See `wobble.rs`; 0 for none.
+    pub(crate) wobble_period: f64,
 }
 
 /// A watch ends once the stack has not been running this many looks in a row.

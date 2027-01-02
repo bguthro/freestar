@@ -111,6 +111,11 @@ impl Mount {
         self.call_within("scope_fine_move", json!({"speed": speed, "dur_sec": 1}), FINE_MOVE_TIMEOUT).map(|_| ())
     }
 
+    /// A guide pulse (`scope_pulse_guide`): `direction` for `ms` at `rate` times sidereal.
+    pub(crate) fn pulse(&self, direction: &str, ms: u64, rate: f64) -> Result<(), i64> {
+        self.call("scope_pulse_guide", json!({"direction": direction, "ms": ms, "rate": rate})).map(|_| ())
+    }
+
     /// Where the mount says it points: right ascension in hours and declination in degrees.
     pub(crate) fn position(&self) -> Option<(f64, f64)> {
         let v = self.list("scope_get_ra_dec")?;

@@ -109,7 +109,7 @@ pub fn serve_with(listener: TcpListener, cfg: Config, key: Arc<RsaPublicKey>, op
             crate::warn_once("hold", &format!("no thread to hold Alpaca off the camera: {e}"));
         }
     }
-    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel, metrics: opts.metrics.clone() };
+    let ctx = Ctx { upstream: cfg.upstream, system: cfg.system, routes, idle: opts.idle, write_through: opts.write_through, camera, hub, camera_timeout: opts.camera_timeout, recorder: crate::recorder::Recorder::open_if_enabled(&cfg.record_flag, &cfg.record_dir).map(Arc::new), dither_speed_per_pixel: cfg.dither_speed_per_pixel, ra_wobble_period_s: cfg.ra_wobble_period_s, metrics: opts.metrics.clone() };
     let mut refusal_logged = None;
     for conn in listener.incoming() {
         let client = match conn {
@@ -206,6 +206,7 @@ struct Ctx {
     /// The debug session recording, when its flag existed at start.
     recorder: Option<Arc<crate::recorder::Recorder>>,
     dither_speed_per_pixel: f64,
+    ra_wobble_period_s: f64,
     metrics: Option<Arc<Registry>>,
 }
 
@@ -227,6 +228,7 @@ struct Shared {
     hub: Arc<Hub>,
     recorder: Option<Arc<crate::recorder::Recorder>>,
     dither_speed_per_pixel: f64,
+    ra_wobble_period_s: f64,
     client_no: u64,
     /// The counters and the table that says which method names may label them.
     metrics: Option<(Arc<Registry>, Arc<Routes>)>,
@@ -388,7 +390,7 @@ impl Shared {
             // a continuous capture has a sequence of its own (wheel, dark or focus) before the frames
             let initialized = match (job.0, job.1.as_slice(), self.upstream.peer_addr()) {
                 (false, [(stack, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_stack") => {
-                    crate::initialize::begin(request, stack, &job.2, stock, &self.hub, Some(crate::dither::Dither { mount: GUIDER, speed_per_pixel: self.dither_speed_per_pixel }))
+                    crate::initialize::begin(request, stack, &job.2, stock, &self.hub, Some(crate::dither::Dither { mount: GUIDER, speed_per_pixel: self.dither_speed_per_pixel, wobble_period: self.ra_wobble_period_s }))
                 }
                 (false, [(view, request)], Ok(stock)) if request.get("method").and_then(|m| m.as_str()) == Some("iscope_start_view") => {
                     self.dispatch.handover().and_then(|c| match crate::mosaic::plan_request(request, &|| {
@@ -538,6 +540,7 @@ fn relay(client: TcpStream, ctx: &Ctx, peer: &str, key: Arc<RsaPublicKey>) -> St
         hub: ctx.hub.clone(),
         recorder: ctx.recorder.clone(),
         dither_speed_per_pixel: ctx.dither_speed_per_pixel,
+        ra_wobble_period_s: ctx.ra_wobble_period_s,
         client_no: CLIENTS.fetch_add(1, Ordering::Relaxed) as u64,
         metrics: ctx.metrics.clone().map(|r| (r, ctx.routes.clone())),
     });
