@@ -51,5 +51,5 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D100 | day, night, owner | App checks under the hand-over: zoom, photo and recording in the Moon view, the focus box, the stack sliders | open | 2026-12-29 |
 | D104 | night | The mount once stood still for two minutes after a goto, then tracked (M 97, a view plan) | open | 2026-12-30 |
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
-| D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | open | 2026-12-31 |
+| D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | partly done | 2026-12-31 |
 | D110 | night, owner | Declination play of about 15 arcmin: take-up built and left off (15 measured, but the play is not always there) | partly done | 2026-12-31 |

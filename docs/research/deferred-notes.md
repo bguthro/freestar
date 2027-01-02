@@ -467,7 +467,7 @@ compare with `docs/validation/night-2026-12-30.md`.
 
 ## D108 · Alpaca stage 1: the checks not yet made
 
-Tags: night, owner. Status: open.
+Tags: night, owner. Status: partly done.
 
 **Item.** Under stars: the goto and sync offsets and pulse readings ConformU flagged, the smallest pulse the
 optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, including the direction of `MoveAxis` on the primary axis (fixed and seen on a wedge 2026-12-31; alt-az is unchanged).
