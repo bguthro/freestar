@@ -1,6 +1,6 @@
 # Project status
 
-Where Freestar stands, on one page. **Last updated: 2027-01-01.** Each commit that moves a stage updates it; detail lives in the linked
+Where Freestar stands, on one page. **Last updated: 2027-01-02.** Each commit that moves a stage updates it; detail lives in the linked
 documents. What the maintainer's own scope runs is on [`unit-status.md`](unit-status.md).
 
 ## What Freestar is
