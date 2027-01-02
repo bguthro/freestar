@@ -92,20 +92,18 @@ Also not done: a way to capture untracked frames for long trails, and anything i
 
 **Picked up in.** after 4z, one at a time, if wanted
 
-## D49 · Spec events we do not send (imager functions, imager plumbing, guider)
+## D49 · A restarted view service starts its view again: to be seen in the app
 
-Tags: host, day. Status: open.
+Tags: indoors, owner. Status: partly done.
 
-**Item.** The registry rows marked `to-build` in `daemons/events/registry.json`, in three groups:
-- Functions we do not have: `AutoExp`, `BatchStack`, `PlanetStack`, `FindStar`, `ScanSun`, `ObjectTrack`, `CheckPhotoMetry`, `ExportImage`, `GoPixel`, `Sleep`, and `Annotate` (`get_annotate_result` is answered, but no event is sent). Smart track (following a subject, `ObjectTrack`) needs stock recorded doing it.
-- Imager plumbing: `Alert` kinds other than the connection limit and the manual-move limits, `AppStateChange`, `CameraStateChange`, `AutoOpenDevice`, `SelectCamera`, `SecondView`, `ViewTargetNameChanged`. A view service restart freezes the app's picture with no event; backing out recovers (`docs/validation/app-tour-on-unit.md`).
-- Guider: `AppState`, `AutoCloseMount`, `AutoOpenCamera`, `MountConnection`, `StarPos`, `Temperature` (the last two need guide-camera state the guider does not hold).
+**Item.** 2026-12-23, from the app: `freestar-viewd` restarted under a running Scenery view froze the picture with no event; backing out recovered
+(`docs/validation/app-tour-on-unit.md`). Built 2027-01-02: the view service notes the running view's mode and starts it again once after a restart,
+which sends `View` and `RTSP working`. Left: restart it under a Scenery view with the app watching, and see that the picture comes back.
 
-**Deferred.** 2026-12-21
+The rest of this item, the events in `daemons/events/registry.json` still marked `to-build`, was closed by decision the same day: nearly all announce a
+function Freestar does not have, and an event is added with its function.
 
-**Why.** The functions behind them are not built, and none of the rest is known to be needed by the app.
-
-**Picked up in.** When a function is built or the app is seen to want one: add the constructor in `daemons/events` and change the registry row to `ours`.
+**Picked up in** `daemons/camera/src/view/control.rs` (`resume`).
 
 ## D58 · Initialise before a record-button stack that has a master
 

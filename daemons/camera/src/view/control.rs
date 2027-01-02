@@ -81,6 +81,8 @@ pub struct ViewService {
     focus: Arc<AtomicU8>,
     /// Events with no request to ride on (a camera failure); `poll_events` hands them out once.
     pending: Arc<Mutex<Vec<Value>>>,
+    /// Where the running view is noted, so that a restarted service starts it again (see `resume`).
+    resume: Option<std::path::PathBuf>,
     album: Option<std::path::PathBuf>,
     zoom: Option<ZoomSetting>,
     look: Option<LookSetting>,
@@ -123,6 +125,7 @@ impl ViewService {
             encoder: Arc::new(encoder),
             hd: false,
             album: None,
+            resume: None,
             zoom: None,
             look: None,
             roi: Arc::default(),
@@ -194,6 +197,43 @@ impl ViewService {
         match state.take() {
             Some(Ask::Done(true)) => Ok(json!({"exposure_ms": asked_ms.unwrap_or(STAR_EXPOSURE_US / 1000)})),
             _ => Err(207),
+        }
+    }
+
+    /// A file, cleared by a reboot, that holds the running view's mode while there is one.
+    pub fn with_resume(mut self, file: std::path::PathBuf) -> ViewService {
+        self.resume = Some(file);
+        self
+    }
+
+    /// Starts the view that was running when the service last went, so the app's picture comes back and it is told (D49). Once for
+    /// each start from a client: the note is taken away first, so a view that takes the service down is not started for ever.
+    pub fn resume(&self) {
+        let Some(file) = &self.resume else { return };
+        let Some(params) = std::fs::read_to_string(file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { return };
+        let _ = std::fs::remove_file(file);
+        match self.start(&params) {
+            Ok(events) => self.pending.lock().unwrap().extend(events),
+            Err((why, code)) => eprintln!("freestar-viewd: the view was not started again: {why} ({code})"),
+        }
+    }
+
+    /// Notes the view a client started (its mode and the Moon view's target, nothing else), or takes the note away.
+    fn note(&self, params: Option<&Value>) {
+        let Some(file) = &self.resume else { return };
+        match params {
+            Some(p) => {
+                let mut kept = json!({});
+                for key in ["mode", "target_type"] {
+                    if let Some(v) = p.get(key).filter(|v| v.is_string()) {
+                        kept[key] = v.clone();
+                    }
+                }
+                let _ = std::fs::write(file, kept.to_string());
+            }
+            None => {
+                let _ = std::fs::remove_file(file);
+            }
         }
     }
 
@@ -308,12 +348,18 @@ impl ViewService {
     pub fn call(&self, method: &str, params: &Value, id: u64) -> Value {
         let (result, code, events): (Value, i64, Vec<Value>) = match method {
             "iscope_start_view" => match self.start(params) {
-                Ok(ev) => (json!(0), 0, ev),
+                Ok(ev) => {
+                    self.note(Some(params));
+                    (json!(0), 0, ev)
+                }
                 Err((_, code)) => (Value::Null, code, vec![]),
             },
             // a named stage stops that stage alone (spec, READ) and the view runs none of its own: only no stage, or one that is no string, stops it all
             "iscope_stop_view" if params.get("stage").is_some_and(Value::is_string) => (json!(0), 0, vec![]),
-            "iscope_stop_view" => (json!(0), 0, self.stop_with_look()),
+            "iscope_stop_view" => {
+                self.note(None);
+                (json!(0), 0, self.stop_with_look())
+            }
             "start_auto_focuse" => match self.start_focus() {
                 Ok(ev) => (json!(0), 0, ev),
                 Err(code) => (Value::Null, code, vec![]),
@@ -971,6 +1017,35 @@ mod tests {
 
     fn names(reply: &Value) -> Vec<String> {
         reply["events"].as_array().unwrap().iter().map(|e| format!("{} {} {}", e["Event"], e["state"], e["mode"]).replace('"', "")).collect()
+    }
+
+    #[test]
+    fn a_view_running_when_the_service_went_is_started_again_once_and_a_stopped_one_is_not() {
+        // D49: a restarted view service left the app's picture frozen, with no event
+        let file = std::env::temp_dir().join(format!("fs-view-resume-{}", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        let boot = || service(Arc::new(Hub::default()), fake_open()).with_resume(file.clone());
+        let mode = |svc: &ViewService| svc.call("get_view_state", &json!({}), 1)["result"]["View"]["mode"].clone();
+
+        boot().call("iscope_start_view", &json!({"mode": "scenery", "target_ra_dec": [-1, -1]}), 1);
+        assert!(!std::fs::read_to_string(&file).unwrap().contains("target_ra_dec"), "the mode only, no coordinates");
+        let second = boot();
+        second.resume();
+        assert_eq!(mode(&second), "scenery");
+        assert!(second.call("poll_events", &json!({}), 2)["result"].as_array().unwrap().iter().any(|e| e["Event"] == "View" && e["state"] == "working"), "the app is told");
+        second.shutdown();
+
+        // once: a view that takes the service down does not do so for ever
+        let third = boot();
+        third.resume();
+        assert_eq!(mode(&third), Value::Null, "no view");
+
+        let fourth = boot();
+        fourth.call("iscope_start_view", &json!({"mode": "star"}), 1);
+        fourth.call("iscope_stop_view", &json!({}), 2);
+        let fifth = boot();
+        fifth.resume();
+        assert_eq!(mode(&fifth), Value::Null, "a stopped view stays stopped");
     }
 
     /// Polls until an event satisfies `done`; all the events seen.

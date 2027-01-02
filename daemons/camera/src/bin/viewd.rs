@@ -174,7 +174,7 @@ fn main() -> ExitCode {
     let optics = Optics(freestar_optics::client::Client(freestar_optics::client::SOCKET.into()));
     let svc = Arc::new(ViewService::new(hub.clone(), open, video.clone(), encoders).with_focuser(Box::new(optics))
         // the album, as the stack daemon has it
-        .with_thermometer(Box::new(thermometer)).with_frame_file("/run/freestar/solve.raw".into()).with_album(std::path::PathBuf::from("/boot/Image"))
+        .with_resume("/run/freestar/view.resume".into()).with_thermometer(Box::new(thermometer)).with_frame_file("/run/freestar/solve.raw".into()).with_album(std::path::PathBuf::from("/boot/Image"))
         // the app's zoom is a stock setting: read it where stock keeps it
         .with_star_gain(gain).with_hd(hd).with_zoom(Box::new(|| stock("get_setting", serde_json::json!({}))?["rtsp_roi_index"].as_u64().map(|v| v as u32)))
         .with_look(Box::new(|| {
@@ -196,6 +196,8 @@ fn main() -> ExitCode {
         let (svc, s) = (svc.clone(), stop.clone());
         std::thread::spawn(move || serve_control(&unix, &svc, &s))
     };
+    // a view that was running when this service last went (a crash, a restart) is started again
+    svc.resume();
     while !freestar_camera::v4l2::interrupted() {
         std::thread::sleep(Duration::from_millis(200));
     }
