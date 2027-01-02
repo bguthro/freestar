@@ -46,6 +46,16 @@ setting honored and a fallback of "no dither" if the mapping is not yet calibrat
 a way nobody measured), then calibrate on the first clear night and set the constant. Approach 2 stays as the fallback if the calibration
 shows `scope_fine_move` is too coarse or too slow.
 
+## Declination play: feedback from the stars (2027-01-02, D110)
+
+The declination gears have about 15 arcmin of play, present on some nights and not on others; the mount reports a move either way, and a
+fixed take-up overshot by all of itself on a night without play. So the front checks each declination step against the sky: the step's `y`
+is moved alone, `freestar-stackd` reports where each stacked frame lies (`offset` in `get_stack_state`), and while the field has shifted
+less than half the step the mount is pushed 3 arcmin further the same way, at most six times. Only the length of the shift is used, so
+neither the mount mode nor the sensor's angle matters. Considered: a fixed take-up (overshoots without play), dithering in RA only (no
+measurement, but no dither across the other axis). Limits: steps under 15 px are not checked, each check costs about two frames' time
+(the frames are stacked), and only stack dither has it, not gotos or Alpaca pulses.
+
 ## Open (the builder settles, or the night shows)
 
 - `pix` to `speed`/`dur_sec` mapping and axis signs (night, needs stars).

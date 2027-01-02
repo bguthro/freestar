@@ -147,6 +147,51 @@ fn a_move_is_the_pixels_times_the_calibration_and_none_without_one() {
     assert_eq!(speed((10.0, -4.0), f64::NAN), None);
 }
 
+/// The moves `take_up` makes when the field moves by `shifts` (pixels from where it was) after each of them.
+fn take(dy: f64, shifts: &[Option<f64>]) -> (bool, Vec<f64>) {
+    let moves = RefCell::new(Vec::new());
+    let moved = take_up(
+        dy,
+        f64::INFINITY,
+        (10.0, 10.0),
+        &|v| {
+            moves.borrow_mut().push(v);
+            true
+        },
+        &|| shifts.get(moves.borrow().len() - 1).copied().flatten().map(|d| (10.0, 10.0 + d)),
+    );
+    (moved, moves.into_inner())
+}
+
+#[test]
+fn a_declination_step_that_moved_the_sky_is_not_pushed_again() {
+    assert_eq!(take(40.0, &[Some(38.0)]), (true, vec![40.0]));
+    assert_eq!(take(-40.0, &[Some(25.0)]), (true, vec![-40.0]), "part of it is moving");
+}
+
+#[test]
+fn a_declination_step_lost_in_the_play_is_pushed_the_same_way_until_the_sky_moves() {
+    assert_eq!(take(-40.0, &[Some(1.0), Some(2.0), Some(50.0)]), (true, vec![-40.0, -PUSH_PX, -PUSH_PX]));
+}
+
+#[test]
+fn the_pushes_end_after_a_few_and_when_the_field_cannot_be_seen() {
+    let (moved, moves) = take(40.0, &[Some(0.0); 20]);
+    assert!(moved && moves.len() == 1 + PUSHES, "{moves:?}");
+    assert_eq!(take(40.0, &[None, Some(0.0)]), (true, vec![40.0]), "no new frame: nothing is known, so nothing is pushed");
+}
+
+#[test]
+fn a_push_is_cut_to_the_mounts_reach_and_a_move_that_fails_ends_it() {
+    let moves = RefCell::new(Vec::new());
+    let moved = take_up(20.0, 30.0, (0.0, 0.0), &|v| {
+        moves.borrow_mut().push(v);
+        moves.borrow().len() < 2
+    }, &|| Some((0.0, 0.0)));
+    assert!(!moved);
+    assert_eq!(moves.into_inner(), vec![20.0, 30.0]);
+}
+
 // the whole watch against fakes of stock, the stack daemon and the guider
 mod watch {
     use super::*;
@@ -188,6 +233,11 @@ mod watch {
 
     /// The guider's `scope_get_horiz_coord` answers `horiz`: altitude then azimuth, or whatever a broken one says.
     fn fakes_at(name: &str, setting: Value, horiz: Value) -> Fakes {
+        fakes_with(name, setting, horiz, Value::Null)
+    }
+
+    /// The stack daemon's `offset` member is `offset`: the same in every frame, as when the sky does not move.
+    fn fakes_with(name: &str, setting: Value, horiz: Value, offset: Value) -> Fakes {
         let stock = tcp(move |_| setting.clone());
         let moves = Arc::new(Mutex::new(Vec::new()));
         let m = moves.clone();
@@ -230,7 +280,7 @@ mod watch {
                     let _ = writeln!(w, "{}", json!({"code": 0, "result": 0}));
                     continue;
                 }
-                let _ = writeln!(w, "{}", json!({"code": 0, "result": {"stacking": true, "stacked_frame": n.fetch_add(1, Ordering::SeqCst)}}));
+                let _ = writeln!(w, "{}", json!({"code": 0, "result": {"stacking": true, "stacked_frame": n.fetch_add(1, Ordering::SeqCst), "offset": offset}}));
             }
         });
         Fakes { stock, stack: sock, guider: Mount(guider, Duration::from_secs(5)), moves, log, busy }
@@ -257,6 +307,28 @@ mod watch {
         assert_eq!(moves[0], json!({"speed": [dx * 0.1, dy * 0.1], "dur_sec": 1}));
         // the stack is told around each step, so the frame the step trails is not stacked
         assert_eq!(f.log.lock().unwrap()[..3], ["moving true", "move", "moving false"]);
+    }
+
+    #[test]
+    fn with_the_field_seen_declination_goes_first_and_is_pushed_while_the_sky_stays() {
+        let f = fakes_with("stuck", json!({"stack_dither": {"pix": 50, "interval": 1, "enable": true}}), json!([40.0, 120.0]), json!([0.0, 0.0]));
+        let stop = Arc::new(AtomicBool::new(false));
+        let s = stop.clone();
+        Dither { mount: f.guider, speed_per_pixel: 0.1 }.watch(f.stack.clone(), f.stock, move || s.load(Ordering::SeqCst));
+        let n = 2 + PUSHES;
+        let end = std::time::Instant::now() + Duration::from_secs(40);
+        while f.moves.lock().unwrap().len() < n && std::time::Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        stop.store(true, Ordering::SeqCst);
+        let moves = f.moves.lock().unwrap();
+        assert!(moves.len() >= n, "{moves:?}");
+        let (dx, dy) = point(1, 50.0);
+        assert_eq!(moves[0], json!({"speed": [0.0, dy * 0.1], "dur_sec": 1}));
+        for m in &moves[1..n - 1] {
+            assert_eq!(*m, json!({"speed": [0.0, PUSH_PX.copysign(dy) * 0.1], "dur_sec": 1}));
+        }
+        assert_eq!(moves[n - 1], json!({"speed": [dx * 0.1, 0.0], "dur_sec": 1}));
     }
 
     #[test]

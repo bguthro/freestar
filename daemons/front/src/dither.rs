@@ -6,6 +6,10 @@
 //!
 //! How a distance in pixels becomes a `scope_fine_move` speed was measured on the sky (`docs/superpowers/specs/2026-12-22-stack-dither-design.md`):
 //! it is `dither_speed_per_pixel` in `front.json` (0.15 unless set; 0 never moves the mount).
+//!
+//! The declination gears have about 15 arcmin of play that is there on some nights and not on others, and the mount reports the move
+//! either way (D110). So a declination step is checked against the stars: the stack daemon says where each frame lies, and while the
+//! sky has not moved, the mount is pushed further the same way.
 use crate::mount::Mount;
 use serde_json::Value;
 use std::time::Duration;
@@ -29,6 +33,35 @@ const GONE_LOOKS: u32 = 5;
 const POLL: Duration = Duration::from_secs(1);
 /// A step is over when the mount has stopped, which takes seconds; the same limit as an aborted slew.
 const STEP_LIMIT: Duration = crate::mount::IDLE_LIMIT;
+
+/// A push while the declination play is being taken up: 3 arcmin, in pixels.
+const PUSH_PX: f64 = 75.0;
+/// The most pushes after one step, 18 arcmin: a little over the play seen.
+const PUSHES: usize = 6;
+/// A declination step shorter than this (pixels) is not checked: drift between frames is too near it.
+const CHECK_PX: f64 = 15.0;
+/// The longest wait for the frames that show where a move left the field.
+const FRAME_WAIT: Duration = Duration::from_secs(150);
+
+/// Moves `dy` pixels of declination and, while the field is still within half of it of `from` (where it was), pushes the same way
+/// again. `look` is where the field is once a new frame shows it, None if that cannot be told (nothing more is moved then).
+/// False if a move failed.
+fn take_up(dy: f64, reach: f64, from: (f64, f64), mv: &dyn Fn(f64) -> bool, look: &dyn Fn() -> Option<(f64, f64)>) -> bool {
+    if !mv(dy) {
+        return false;
+    }
+    for _ in 0..PUSHES {
+        // only the distance is looked at, so how the sensor lies to the mount's axes does not matter
+        let Some(at) = look() else { break };
+        if (at.0 - from.0).hypot(at.1 - from.1) >= dy.abs().min(PUSH_PX) / 2.0 {
+            break;
+        }
+        if !mv(PUSH_PX.min(reach).copysign(dy)) {
+            return false;
+        }
+    }
+    true
+}
 
 /// The member `stack_dither` of stock's `get_setting`, if it is on and asks for a step.
 pub(crate) fn settings(setting: &Value) -> Option<Settings> {
@@ -138,16 +171,20 @@ impl Dither {
         }
         let work = move || {
             let Some(s) = crate::initialize::stock_call(stock, "get_setting", serde_json::json!({})).as_ref().and_then(settings) else { return };
-            let stacked = || {
+            let state = || {
                 let r = crate::backend::call(&stack, "get_stack_state", &serde_json::json!({}), crate::backend::CALL_TIMEOUT).ok()?;
-                (r["result"]["stacking"] == true).then(|| r["result"]["stacked_frame"].as_u64()).flatten()
+                (r["result"]["stacking"] == true).then(|| r["result"].clone())
             };
+            let stacked = || state()?["stacked_frame"].as_u64();
+            let offset = |s: &Value| Some((s["offset"][0].as_f64()?, s["offset"][1].as_f64()?));
             let astray = std::cell::Cell::new(false);
-            let step = |dx: f64, dy: f64| {
-                // the guider clamps a move, so a step is cut to what it will take at this altitude, and the rest is left to the next step
-                let (rx, ry) = reach(self.speed_per_pixel, self.mount.altitude()?);
-                let (dx, dy) = (dx.clamp(-rx, rx), dy.clamp(-ry, ry));
-                let v = speed((dx, dy), self.speed_per_pixel)?;
+            let stopped = || astray.get() || canceled();
+            // one move of the mount by pixels, waited for; false if it did not go
+            let moves = |dx: f64, dy: f64| {
+                let Some(v) = speed((dx, dy), self.speed_per_pixel) else { return false };
+                if stopped() {
+                    return false;
+                }
                 let before = self.mount.position();
                 // the stack leaves out any frame exposed while the mount moves
                 let moving = |m: bool| drop(crate::backend::call(&stack, "mount_moving", &serde_json::json!({ "moving": m }), crate::backend::CALL_TIMEOUT));
@@ -158,7 +195,9 @@ impl Dither {
                     self.mount.wait_idle(STEP_LIMIT, &|| false);
                 }
                 moving(false);
-                moved.ok()?;
+                if moved.is_err() {
+                    return false;
+                }
                 // what the mount says it moved by, for the calibration: the difference only, in arcseconds
                 if let (Some(a), Some(b)) = (before, self.mount.position()) {
                     eprintln!("freestar-front: dither step of {dx:.1}, {dy:.1} px at speed {:.2}, {:.2}: the mount reports {:.1}, {:.1} arcsec of RA (not scaled by the declination) and Dec", v[0], v[1], (b.0 - a.0) * 54_000.0, (b.1 - a.1) * 3_600.0);
@@ -167,9 +206,34 @@ impl Dither {
                         astray.set(true);
                     }
                 }
-                Some((dx, dy))
+                true
             };
-            run(s, &stacked, &step, &|| astray.get() || canceled(), POLL);
+            // where the field is after a move: the second new frame, since the first may have been exposed before it and still been
+            // in the works when it was counted from
+            let look = || {
+                let (first, end) = (stacked()?, std::time::Instant::now() + FRAME_WAIT);
+                while !stopped() && std::time::Instant::now() < end {
+                    std::thread::sleep(POLL);
+                    let s = state()?;
+                    if s["stacked_frame"].as_u64()? >= first + 2 {
+                        return offset(&s);
+                    }
+                }
+                None
+            };
+            let step = |dx: f64, dy: f64| {
+                // the guider clamps a move, so a step is cut to what it will take at this altitude, and the rest is left to the next step
+                let (rx, ry) = reach(self.speed_per_pixel, self.mount.altitude()?);
+                let (dx, dy) = (dx.clamp(-rx, rx), dy.clamp(-ry, ry));
+                // declination goes on its own first when it is to be checked against the stars
+                let from = (dy.abs() >= CHECK_PX).then(|| offset(&state()?)).flatten();
+                let went = match from {
+                    Some(from) => take_up(dy, ry, from, &|v| moves(0.0, v), &look) && (dx == 0.0 || moves(dx, 0.0)),
+                    None => moves(dx, dy),
+                };
+                went.then_some((dx, dy))
+            };
+            run(s, &stacked, &step, &stopped, POLL);
         };
         if std::thread::Builder::new().name("front-dither".into()).spawn(work).is_err() {
             crate::warn_once("dither-thread", "the dither watch could not start");

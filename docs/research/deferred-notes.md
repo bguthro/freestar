@@ -533,4 +533,8 @@ So 15' is right going north on a night with play. Going south the first step jum
 play was absent the evening before, when a take-up overshot by all of itself. A take-up that is safe would need to know whether the play
 is there, which nothing on the mount reports.
 
-**Picked up in** `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
+2027-01-02, indoors: built for the stack dither instead of a fixed take-up: the front checks each declination step against where the stack
+daemon finds the next frames and pushes 3' further while the sky has not moved (design `2026-12-22-stack-dither-design.md`). Host-tested.
+Left: a clear night with dither on; how often it pushes, and how far the field overshoots. Not covered: gotos and Alpaca pulses.
+
+**Picked up in** `daemons/front` (`dither.rs`), `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.

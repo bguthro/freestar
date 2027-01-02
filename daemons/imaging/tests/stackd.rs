@@ -56,6 +56,8 @@ fn a_stack_grows_saves_its_sub_frames_and_is_saved_when_stopped() {
     let r = svc.call("iscope_start_stack", &json!({"restart": true, "target_name": "TestField", "exposure_ms": 10}), 2);
     assert_eq!(r["code"], 0, "{r}");
     wait_for(&svc, 3);
+    // where the last frame lies, for the front's dither: the same sky every time here
+    assert_eq!(svc.call("get_stack_state", &json!({}), 2)["result"]["offset"], json!([0.0, 0.0]));
     // the spec's code for a second start (`iscope_start_stack` 259); 203 is "equipment is moving" there
     let again = svc.call("iscope_start_stack", &json!({"restart": true}), 3);
     assert_eq!((again["code"].clone(), again["error"].clone()), (json!(259), json!("stack is already running")), "already running");

@@ -36,13 +36,15 @@ pub struct LiveStack {
     sky: [f32; 3],
     stacker: Option<Stacker>,
     stacked: u32,
+    /// See `offset`.
+    offset: Option<(f64, f64)>,
     dropped: u32,
     gate: Gate,
 }
 
 impl LiveStack {
     pub fn new(kappa: f32, method: Method, dark: Option<Mosaic>) -> LiveStack {
-        LiveStack { kappa, method, dark, flat: None, sharpen: true, streaks: false, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, dropped: 0, gate: Gate::default() }
+        LiveStack { kappa, method, dark, flat: None, sharpen: true, streaks: false, shape: None, reference: None, reference_stars: Vec::new(), sky: [0.0; 3], stacker: None, stacked: 0, offset: None, dropped: 0, gate: Gate::default() }
     }
 
     /// Sets the dark subtracted from every frame stacked from now on.
@@ -69,6 +71,12 @@ impl LiveStack {
         self.stacked
     }
 
+    /// How far the last stacked frame lies from the reference frame at the center, in pixels; `None` before the first. The front's
+    /// dither reads it to see whether a step of the mount moved the sky.
+    pub fn offset(&self) -> Option<(f64, f64)> {
+        self.offset
+    }
+
     pub fn dropped(&self) -> u32 {
         self.dropped
     }
@@ -85,6 +93,7 @@ impl LiveStack {
         self.reference_stars.clear();
         self.stacker = None;
         self.stacked = 0;
+        self.offset = None;
         self.gate.reset();
         self.dropped = 0;
     }
@@ -145,11 +154,12 @@ impl LiveStack {
         }
         let mut rgb = debayer(self.method, &mosaic.data, w, h);
         drop(mosaic);
-        match self.reference {
+        let offset = match self.reference {
             None => {
                 self.sky = mosaic::medians(&rgb);
                 self.reference = Some(pose);
                 self.reference_stars = stars;
+                (0.0, 0.0)
             }
             Some(r) => {
                 let by_pose = register::between(&r, &pose, w, h);
@@ -164,8 +174,11 @@ impl LiveStack {
                 rgb = register::warp(&rgb, &t);
                 // the sky changes during a stack (the Moon, haze): where only some frames cover, the difference would be a step
                 mosaic::level(&mut rgb, self.sky);
+                let (x, y) = t.apply(cx, cy);
+                (x - cx, y - cy)
             }
-        }
+        };
+        self.offset = Some(offset);
         let (kappa, streaks) = (self.kappa, self.streaks);
         let stacker = self.stacker.get_or_insert_with(|| {
             let mut s = Stacker::new(w, h, kappa);
@@ -345,6 +358,23 @@ mod tests {
             let (lo, hi) = seen.iter().fold((f32::MAX, f32::MIN), |(a, b), &v| (a.min(v), b.max(v)));
             assert!(hi - lo < 1.0, "a step of {} in the sky", hi - lo);
         }
+    }
+
+    #[test]
+    fn where_the_last_stacked_frame_lies_is_told_in_reference_pixels() {
+        // the front's dither reads this to see whether the mount's step moved the sky (D110)
+        let mut s = LiveStack::new(3.5, Method::Bilinear, None);
+        assert_eq!(s.offset(), None);
+        assert_eq!(s.add(frame(100, 80), |_| Ok(pose())), Ok(Outcome::Stacked));
+        assert_eq!(s.offset(), Some((0.0, 0.0)));
+        let moved = Pose { dec_deg: pose().dec_deg + 4.0 * pose().scale_arcsec_per_px / 3600.0, ..pose() };
+        assert_eq!(s.add(frame(100, 80), |_| Ok(moved)), Ok(Outcome::Stacked));
+        let (x, y) = s.offset().unwrap();
+        assert!((x.hypot(y) - 4.0).abs() < 0.01, "{x} {y}");
+        assert_eq!(s.add(frame(100, 80), |_| Err("no_solve")), Ok(Outcome::Dropped("no_solve")));
+        assert_eq!(s.offset(), Some((x, y)), "a dropped frame says nothing");
+        s.clear();
+        assert_eq!(s.offset(), None);
     }
 
     #[test]
