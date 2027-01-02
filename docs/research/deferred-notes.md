@@ -294,6 +294,8 @@ Later that night: found for that case. astrometry.net did not match the 14 or 15
 Once on build 0.5.0-37 (2026-12-31, wedge, arm opened, goto by `scope_goto`): the first slew after a boot ended 0.6 deg from the target and the next
 0.75 deg, both unsynced. Not the 6 degrees. One trial; the row stays until it is seen again or not over more boots.
 
+2027-01-01, EQ, after that evening's updater reboot: the first slew (Alpaca, no solve) landed 36 arcmin off, the mount model's usual error without
+a sync; no 6 degree stop. Alt-az still to check.
 
 ## D83 · Tracking drifts on some fields
 
@@ -521,23 +523,3 @@ and false (`:MT`). It stays off. What changed is not known (the `:SBC900#` of th
 measure on another night; before using a take-up, see why the long move answers 103.
 
 **Picked up in** `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
-
-## D113 · The app's solve fails on a starry view of a field outside our tiles
-
-Tags: night. Status: open.
-
-**Item.** 2027-01-01, EQ, a star view on Capella just after dusk: `start_solve` through the front ended `solve failed` three times. A view frame
-had dozens of sharp stars, and stock's `solve-field` run by hand (blind, binned 2x2) solved it at once. No tile covers the field. The mount was
-then 49 arcminutes off, which may be the cause if the solve trusts the mount too closely; not shown.
-
-**Deferred.** 2027-01-01
-
-**Why.** found during another test
-
-**Picked up in.** The front does not handle `start_solve`: stock's imager answers it. Later the same evening it solved a Double Cluster view at
-once, so what differs is the field (or the bright star in it), not the hand-over itself. Try Capella again, and a second field outside our tiles.
-
-2027-01-01, later: the solve failed on every field tried, the Double Cluster included (the one earlier success was most likely a goto's event):
-stock's imager has no camera under the hand-over. The front now answers `start_solve` and `get_solve_result` itself. Left: see it on the unit;
-whether the app itself ever asks is not known.
-

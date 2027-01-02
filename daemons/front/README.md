@@ -175,7 +175,7 @@ To roll back only `freestar-system` (the front then sends every method to stock,
   `ContinuousExposure` and `View` events. When a continuous capture ends the front also turns stock's `stack.cont_capt` off, as stock does (on a thread of its own: a slow stock does not hold up events).
 - **The app's solve** (under the hand-over, where stock has no camera): `start_solve` takes a 2 s frame and solves it as a goto does (the
   mount's place as the hint, then the whole sky), sends `PlateSolve` `solving` and `complete` or `fail` (251), and moves and syncs nothing;
-  `get_solve_result` then answers `{ra_dec, angle}` (215 before a solve or after a failed one). Host-tested; the `tag` is ours.
+  `get_solve_result` then answers `{ra_dec, angle}` (215 before a solve or after a failed one). Seen on the unit 2027-01-01 (three fields, 4 to 7 s, within about an arcminute of a blind solve); the `tag` is ours.
 - **Moon goto**: a `solar_sys` view start slews with stock's events and no solve; the picture is `freestar-viewd`'s. The app's Moon button sends no
   coordinates: the front computes the Moon's place from the clock and the guider's site (`freestar_sun::moon`, parallax included), slews there, then
   centers the disc (`moon.rs`, `Goto::center_moon`): a 1 ms frame from viewd and the stack daemon's `find_disc` say where the lit part is; when it is

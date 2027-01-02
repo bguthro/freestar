@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-90-gd701cd2**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). Star-view autofocus events carry `route` (the "Autofocusing" notice: owner to see). Declination play did not show tonight (D110); take-up off.
+**Build 0.5.0-93-g598aed1**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). The app's `start_solve` answers from our solver (three fields); "Autofocusing" shows again (owner, on 0.5.0-92).
+
+Before it: **Build 0.5.0-90-gd701cd2**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). Star-view autofocus events carry `route` (the "Autofocusing" notice: owner to see). Declination play did not show tonight (D110); take-up off.
 
 Before it: **Build 0.5.0-83-g0733101**, installed 2027-01-01 by the updater (indoors; confirmed). ConformU: camera, focuser, wheel and switch pass; telescope left with its two refusals and the pulse and pointing readings (under the sky). Also in it: busy batches answered as one array, the telemetry review fixes.
 
