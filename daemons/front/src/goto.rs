@@ -581,9 +581,7 @@ pub(crate) fn solve_request(request: &Value, view: &Path, stack: &Path, mount: M
             let work = move || {
                 let hub = hub_;
                 let tell = |state: &str, extra: Value| {
-                    let mut e = json!({"Event": "PlateSolve", "page": "preview", "tag": "Solve", "state": state});
-                    e.as_object_mut().expect("an object").extend(extra.as_object().cloned().unwrap_or_default());
-                    if let Some(line) = event_line(&e) {
+                    if let Some(line) = event_line(&ev::plate_solve_requested(state, extra)) {
                         hub.broadcast(&line);
                     }
                 };

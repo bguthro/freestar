@@ -36,6 +36,13 @@ pub fn plate_solve_page(state: &str, ac_count: u64, failure: Option<(i64, &str)>
     failed(json!({"Event": "PlateSolve", "page": "preview", "tag": "Exposure-AutoGoto", "ac_count": ac_count, "state": state}), failure)
 }
 
+/// The `PlateSolve` of the app's `start_solve`: `more` is the `result`, or the `code` and `error`.
+pub fn plate_solve_requested(state: &str, more: Value) -> Value {
+    let mut v = json!({"Event": "PlateSolve", "page": "preview", "tag": "Solve", "state": state});
+    v.as_object_mut().expect("an object").extend(more.as_object().cloned().unwrap_or_default());
+    v
+}
+
 /// `ScopeGoto working` through a slew: where the mount is now (`cur_ra_dec`, as in `complete`) and how far it has to go. Stock
 /// sends one about once a second, and the app draws the pointing from them.
 pub fn scope_goto_working(lapse_ms: u64, ra: f64, dec: f64, dist_deg: f64) -> Value {
