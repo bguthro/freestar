@@ -315,6 +315,8 @@ Measured 2026-12-23 (`docs/validation/night-2026-12-22.md`): on M35 a smooth swi
 
 2026-12-31, wedge: four fields (M35, the Double Cluster, M45, M37), 15 solves over 4.7 min each: at most 10 arcsec per 10 s. Not reproduced.
 
+2027-01-01, wedge, M35 again: a 50-frame stack of 10 s frames, shifts measured from the sub-frames. Between dithers the field moved about 4 px
+(full resolution) in 40 s; no swing. Not reproduced for the third night.
 
 ## D86 · Signed update packages from the prebuilt-image build
 
@@ -448,6 +450,8 @@ Tags: night. Status: open.
 **Why.** seen once; the cause is not known (tracking off, or an axis that did not move)
 
 **Picked up in.** `daemons/guider`: log the mount's status letters when a goto ends and a little after; a stack's start could check that the mount reports tracking. Frames to look at: the unit's `MyWorks/M97_sub`.
+
+2027-01-01: M35 goto then a 9-minute stack, stacked from the first frame (50 stacked, 1 dropped).
 
 ## D105 · A mosaic and a view plan from the app's screens
 
