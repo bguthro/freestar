@@ -350,6 +350,12 @@ measure our own wave first (an hour or more on one field with sub-frames saved, 
 and the star shape with it on and off. Not known: whether a pulse moves the mount by what is asked at a tenth of sidereal, and whether the app
 shows the mount differently while pulses go out.
 
+**A community report, 2027-01-02** (one S50 user, their own N.I.N.A. correction on the same idea, 120 s frames; not ours, not checked by us):
+a model learned on another part of the sky was stale after the slew, and learning on the target fixed it (ours starts fresh with each stack);
+measuring every 5 s did better than every 10, and 10 better than 15; the fitted wave was 90.6 arcsec, above the 32 to 87 of the research
+document (about 0.95 arcsec/s at its steepest, under our cap of 1.2); they would not rely on it for perfect 120 s frames. For the sky test:
+compare at 10 s and at 20 to 30 s frames.
+
 **Deferred.** 2027-01-02
 
 **Why.** needs the sky
