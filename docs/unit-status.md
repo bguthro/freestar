@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-132-ga57073c**, installed 2027-01-02 (indoors, parked; confirmed): guest mode and the master client (D12, D13; off unless a client turns it on; checked with two test clients and left off). Open: try it from the app.
+**Build 0.5.0-135-ge0f41c7**, installed 2027-01-02 (indoors, parked; confirmed): in guest mode only the master reaches the other control ports (D117; `freestar-guest-fence`). Checked on the unit; guest mode left off.
+
+Before it: **build 0.5.0-132-ga57073c**, installed 2027-01-02 (indoors, parked; confirmed): guest mode and the master client (D12, D13; off unless a client turns it on; checked with two test clients and left off). Open: try it from the app.
 
 Before it: **build 0.5.0-128-g425f621**, installed 2027-01-02 (indoors, parked; confirmed): the RA wobble correction (off: no `ra_wobble_period_s` in `front.json`; D116). The 125 to 128 install ran over the new updater with no lost link (D114).
 

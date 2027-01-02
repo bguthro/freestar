@@ -39,6 +39,10 @@ Stock's guider gives a guest a small table instead of refusing; we refuse.
 Two test clients from one computer, told apart by `cli_uuid`: refusals 103, 300 and 109 for the guest, `client` in `get_device_state`, release and
 claim, and the old master closed when guest mode went off. Not tried: the Seestar app, and clients at two addresses.
 
+The other ports (D117), same day: with the testing computer as master, 4030, 4040, 4400, 4701 and 11111 opened; with no master all five were
+refused and a connection already open on 4400 was reset, also after a front restart (the flag is kept); they opened again on a claim, and no rule
+was left after guest mode went off. Not tried: a second computer.
+
 ## Differences from stock
 
 Address, not MAC, groups connections and restores the master (one LAN: the same thing). The cap counts connections, not addresses, as the front
