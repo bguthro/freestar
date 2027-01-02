@@ -41,4 +41,3 @@ a tag can start; `--status open`, and `--notes D38` prints one item's notes. Sta
 | D105 | night, owner | A mosaic and a view plan started from the app's own screens (run so far by a test client) | open | 2026-12-31 |
 | D108 | night, owner | Alpaca stage 1: pulses and pointing under stars | partly done | 2026-12-31 |
 | D110 | night, owner | Declination play of about 15 arcmin: fixed take-up left off; stack dither now checks steps against the stars (not yet on the sky) | partly done | 2026-12-31 |
-| D115 | host | A front blackbox test (write-through time limit) fails in full runs | open | 2027-01-02 |

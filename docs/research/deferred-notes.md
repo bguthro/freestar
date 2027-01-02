@@ -352,14 +352,3 @@ Left: a clear night with dither on; how often it pushes, and how far the field o
 
 **Picked up in** `daemons/front` (`dither.rs`), `daemons/guider` (`dec_takeup_arcmin`, and pulses) or in client settings. **Evidence:** `docs/validation/alpaca-on-unit.md`.
 
-## D115 · A front blackbox test fails in full runs
-
-Tags: host. Status: open.
-
-**Item.** `write_through_unanswered_by_system_falls_back_to_stock_in_time` (`daemons/front/tests/blackbox.rs`) failed in three of three full
-`cargo test` runs of the crate on 2027-01-02 (the client's later `pi_get_time` was answered by the fake system, not stock) and passed in every
-run of `--test blackbox` alone (five with changes, one without). It has a 300 ms write-through window. Cause not looked into.
-
-**Why it matters.** `make check` can fail on it.
-
-**Picked up in** that test.

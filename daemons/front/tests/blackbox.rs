@@ -708,7 +708,7 @@ fn stock_reply_to_an_earlier_request_is_not_taken_for_a_write_through() {
 #[test]
 fn write_through_unanswered_by_system_falls_back_to_stock_in_time() {
     let up = FakeUpstream::start();
-    let opts = ServeOptions { write_through: Duration::from_millis(300), ..Default::default() };
+    let opts = ServeOptions { write_through: Duration::from_secs(1), ..Default::default() };
     let mut c = Client::connect(routed_front(up.addr, fake_system(up.log.clone()), opts));
     let mut s = c.handshake();
     // stock accepts the write-through; freestar-system reads the follow-up but never answers. Within the write-through
@@ -720,11 +720,12 @@ fn write_through_unanswered_by_system_falls_back_to_stock_in_time() {
     let first = c.recv_sealed(&mut s);
     let second = c.recv_sealed(&mut s);
     let took = t0.elapsed();
-    assert!(took < Duration::from_millis(1500), "replies took {took:?}");
+    assert!(took < Duration::from_millis(2500), "replies took {took:?}");
     assert_eq!((first["id"].clone(), first["code"].clone(), first["result"].clone()), (json!(7), json!(0), json!("echo:set_setting")));
     assert_eq!((second["id"].clone(), second["result"].clone()), (json!(7), json!("echo:set_setting")));
     assert_eq!(received(&up.log, "set_setting"), ["stock:set_setting", "system:set_setting", "stock:set_setting", "stock:set_setting"]);
-    // the client is on stock from now on
+    // the client is on stock until one more such timeout has passed, when freestar-system is tried again; the window is the timeout, so
+    // it has to be well over what two replies take (300 ms of it lost the race in full runs, D115)
     assert_eq!(c.call(&mut s, 8, "pi_get_time")["result"], "echo:pi_get_time");
 }
 
