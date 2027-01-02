@@ -861,11 +861,17 @@ impl StackService {
                     }
                     f.attr_int("frames", i64::from(s.live.stacked()));
                 }
+                // the first frame in is what every later one is aligned to: logged to judge how much a poor one costs a stack (D06)
+                if dropped_reason.is_none() && s.live.stacked() == 1 {
+                    if let Some(q) = quality {
+                        eprintln!("freestar-stackd: first frame: {} stars, width {:.2}, elongation {:.2}", q.stars, q.width, q.elongation);
+                    }
+                }
                 match dropped_reason {
                     None => metrics.stacked(solve_time, add_time.saturating_sub(solve_time), u64::from(s.live.stacked())),
                     Some(r) => {
                         metrics.dropped(r, solve_time);
-                        eprintln!("freestar-stackd: frame dropped: {r}");
+                        eprintln!("freestar-stackd: frame dropped: {r} (stacked {}, dropped {})", s.live.stacked(), s.live.dropped());
                     }
                 }
                 let report = ev::stack_frame_report(

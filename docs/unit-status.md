@@ -5,7 +5,9 @@ project's state is in [`STATUS.md`](STATUS.md). Updated with each install. **Las
 
 ## What is installed
 
-**Build 0.5.0-93-g598aed1**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). The app's `start_solve` answers from our solver (three fields); "Autofocusing" shows again (owner, on 0.5.0-92).
+**Build 0.5.0-98-ga94770c**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). 96: a dropped frame's reason is logged. 97: autofocus measures small faint stars (D94). 98: a frame with every star doubled is dropped (D06). A reboot leaves the dew heater off.
+
+Before it: **Build 0.5.0-93-g598aed1**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). The app's `start_solve` answers from our solver (three fields); "Autofocusing" shows again (owner, on 0.5.0-92).
 
 Before it: **Build 0.5.0-90-gd701cd2**, installed 2027-01-01 evening by the updater (outside, parked; confirmed). Star-view autofocus events carry `route` (the "Autofocusing" notice: owner to see). Declination play did not show tonight (D110); take-up off.
 

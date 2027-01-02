@@ -21,6 +21,16 @@ Night 2026-12-22: with deliberate nudges, no nudged frame was rejected (stars se
 2027-01-01: the measure for doubled stars is built (`solver/src/extract.rs`, `doubled`; in the gate from the first frame). 189 good saved
 frames of seven fields flagged none. To see: a real doubled frame (nudge the mount during a stack) is dropped.
 
+Stock's codes for a frame it does not stack, as a community member reports them (2027-01-01): 263 too few stars, 264 transform failed (stars
+found, frame not matched), 530 star trails. The meanings fit what this unit has shown (263 with no stars, `validation/continuous-capture-on-stock.md`;
+a 530 "star trails" alert, `validation/night-2026-12-18.md`; 264 and "transform failed" in one run, `validation/night-2026-12-21.md`). We send
+263 for every dropped frame. Next: send 264 for a frame that does not solve or match and 530 for a trailed one, after reading how the app shows them.
+
+A community member's hunch (2027-01-01): the quality of the first stacked frame matters a lot to whether a stack fails. It is the alignment
+reference and the first five frames pass with nothing to compare with; the unit has shown it twice (2026-12-22, 2026-12-30). To judge it, the
+journal (shipped to VictoriaLogs) now has each stack's `first frame:` quality and every drop with the running totals. Look after a few nights:
+of the stacks with many drops, how many began poorly. If many, choose the reference from the first few frames instead of the first.
+
 ## D08 · Photometry screen: no daemon handles its nine methods
 
 Tags: night, owner. Status: open. Was row 27 of the old table.
@@ -370,27 +380,6 @@ A lead, not tried: 8.5 minutes before the stray, opening the arm sent `:R9#` `:M
 
 2026-12-31, wedge: a 20-minute stack through the front (NGC 2841), 108 frames, none dropped, 10 dither steps all reported as asked; no jump, and the mount did not stall after the goto (D104).
 
-
-## D94 · Star autofocus gives up on sparse fields (NGC 2903, M 97)
-
-Tags: night, host. Status: partly done.
-
-**Item.** In a view plan with autofocus on, the sweep ended `no star is detected` on NGC 2903 and on M97: fewer than 3 positions had the 5 measurable stars `focus::measure` asks for. The focus stayed where it was, and NGC 2903 then stacked 157 frames with none dropped.
-
-2026-12-30: stars per short position, by field: NGC 2903 1 to 4, M42 2 to 4, M51 0 to 4, M101 3 to 4, M3 3, M74 1 to 4, M97 3 to 4. A nebula (M42) is short too, so it is not only galaxy fields.
-
-2026-12-31: a sweep that finds too few stars, or has no minimum with positions skipped, is now repeated with 2 s frames (host-tested). On the unit one sweep on M 97 ended `no_minimum` with 5 positions skipped before the second half of the change; after it, six sweeps (M 97, M 109, NGC 3184, NGC 2841) completed on the first pass, so the repeat has not been seen there.
-
-**Deferred.** 2026-12-27
-
-**Why.** harmless that night; how many stars each position had is not logged, and what stock does on the same fields is not known
-
-**Picked up in.** `daemons/imaging/src/focus.rs` (`measure`, `MIN_STARS`) and the sweep's exposure in `stackd.rs`: log the star count per position first. Evidence: `docs/validation/eq-night-2026-12-26.md`.
-
-2027-01-01, on the unit (release 0.5.0-96): reproduced on M74 (`no_minimum`), with 0 to 4 stars per position on M74, M77, M97 and M81. Cause
-found: `measure` used the plain extraction, whose opening step erases the small faint stars of a short frame. It now searches again without
-that step when under 5 stars come out, and needs each star's peak 6 sigma above the noise (without that, pure noise measured as 5 stars).
-To see: a sweep completes on one of these fields.
 
 ## D99 · A USB-C Ethernet adapter (the app's Interface mode: Ethernet, `typec_mode`)
 
