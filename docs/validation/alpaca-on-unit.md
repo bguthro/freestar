@@ -104,3 +104,20 @@ Mirfak 8.2, Hamal 10.7, Alpheratz 27.4. The app's own goto solves and corrects, 
 
 Open: why the first slew was 49 arcminutes off after the app's polar alignment, and why the app's `start_solve` failed three times on a view
 with some 66 stars that the blind solve found at once (Capella is outside Freestar's tiles).
+
+## Pulse guiding under the sky (2027-01-01, wedge, release 0.5.0-99)
+
+Four still frames, then runs of four pulses one way, eight back and four forward again, with the shift of 66 to 137 stars measured
+between view frames (4.75" a binned pixel). Still frames moved under 1" a step.
+
+| Pulses | Expected at 0.5x sidereal | Seen |
+|---|---|---|
+| RA 2000 ms, east and west | 15" | about 14" (half the east to west difference), on the first pulse, no dead zone |
+| RA 500 ms, east and west | 3.75" | moves both ways; about 4" to 7", RA drift of a few arcsec a step blurs it |
+| Declination 2000 ms, south, after four north pulses | 15" | nothing for four pulses, then 10" to 14" a pulse |
+| Declination 2000 ms, north, after that | 15" | nothing in four pulses |
+| Declination 500 ms | 3.75" | nothing (all inside the play) |
+
+So declination does not move within at least 8 s of pulses (60") after a reversal, which agrees with the play of about 15 arcmin in
+D110: a guider using these pulses gets no declination correction after a reversal. 100 ms pulses are below what this method resolves
+and were not run. A first attempt the same night was thrown away: the sky had clouded and the "stars" were hot pixels.

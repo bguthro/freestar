@@ -475,6 +475,9 @@ optics see and the backlash in each direction (100, 500, 2000 ms), and alt-az, i
 near the last synced field, 8, 11 and 27 arcmin on fields farther off. ConformU's 14 to 104 arcsec are a different measure (what the mount
 reports against what was asked).
 
+2027-01-01, pulses under the sky (same file): RA 2000 ms moves about 14" of 15", both ways, on the first pulse; 500 ms moves; declination
+does not move for at least 60" of pulses after a reversal (D110). Left: 100 ms, the goto and sync offsets with a solve correction, alt-az.
+
 ## D110 · Declination play of about 15 arcmin: take-up built and off, amount not yet measured on the sky
 
 Tags: night. Status: partly done.
